@@ -269,6 +269,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -446,11 +447,18 @@ mod tests {
         let pred = creature_predicate(ControllerRelation::Any, false);
         let (catalog, mut state, caster_a, caster_b, opp_creature) = setup(
             vec![TargetRequirement::OpponentPlayer],
-            vec![Operation::PlaceCountersOnSet {
-                predicate: pred.clone(),
-                kind: CounterKind::PlusOnePlusOne,
-                count: 0,
-            }],
+            vec![
+                Operation::PlaceCountersOnSet {
+                    predicate: pred.clone(),
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                },
+                Operation::PlacePlayerCounters {
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    counter: PlayerCounterName::poison(),
+                    amount: 1,
+                },
+            ],
         );
         let entry = make_entry(None, vec![Target::Player { seat: OPPONENT }]);
 
@@ -512,6 +520,9 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidState);
 
+        let mut live_stack_entry = make_entry(None, vec![]);
+        live_stack_entry.id = StackId(99);
+        state.scheduler.stack.push(live_stack_entry);
         let stack_target_entry = make_entry(
             None,
             vec![Target::Stack {

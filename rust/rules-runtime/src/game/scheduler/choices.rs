@@ -1109,6 +1109,7 @@ mod tests {
             triggered_target_groups: vec![],
             trigger_declaration: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),

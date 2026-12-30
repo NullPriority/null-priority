@@ -354,6 +354,152 @@ mod tests {
         // Explicit LifeLost carrier carries u32 directly when both source and cause exist.
         assert!(check_individual_loss_delta(too_large, Some(src), Some(EventId(1))).is_ok());
     }
+
+    fn life_test_fixture(lives: [i32; 3]) -> (Catalog, State) {
+        let dummy = crate::game::artifacts::CardDefinition {
+            id: "00000000-0000-0000-0000-000000000001".into(),
+            name: "Dummy".into(),
+            card_types: vec![crate::game::artifacts::CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                "00000000-0000-0000-0000-000000000001:spell",
+                crate::game::artifacts::AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        let catalog = crate::game::artifacts::fixture_catalog(vec![dummy]).unwrap();
+        let players = lives
+            .into_iter()
+            .enumerate()
+            .map(|(idx, life)| crate::game::state::FixturePlayer {
+                label: format!("P{idx}"),
+                life,
+            })
+            .collect();
+        let state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "life-batch-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players,
+                cards: Vec::new(),
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    #[test]
+    fn apply_life_batch_all_players_preserves_order_and_net_zero_events() {
+        let (catalog, mut state) = life_test_fixture([40, 40, 40]);
+        let cursor = super::super::tail(&state);
+        let losses = vec![(SeatId(2), 2), (SeatId(0), 2), (SeatId(1), 2)];
+        apply_life_batch(
+            &mut state,
+            &catalog,
+            LifeBatch {
+                losses,
+                gain: LifeGainPlan::Fixed {
+                    seat: SeatId(0),
+                    amount: 2,
+                },
+                source: None,
+                cause: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 40);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 38);
+        assert_eq!(state.player(SeatId(2)).unwrap().life, 38);
+
+        let emitted: Vec<(SeatId, i32)> = super::super::events_after(&state, cursor)
+            .iter()
+            .filter_map(|event| match event.kind {
+                EventKind::LifeChanged { seat, delta } => Some((seat, delta)),
+                EventKind::LifeGained { seat, amount, .. } => Some((seat, amount as i32)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            emitted,
+            vec![
+                (SeatId(2), -2),
+                (SeatId(0), -2),
+                (SeatId(1), -2),
+                (SeatId(0), 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_life_batch_overflow_is_atomic() {
+        let (catalog, mut state) = life_test_fixture([40, 40, 40]);
+        let cause = emit(
+            &mut state,
+            EventKind::LifeGained {
+                seat: SeatId(0),
+                amount: 1,
+                source: None,
+            },
+        )
+        .unwrap();
+        let src = DamageSource {
+            object: None,
+            controller: SeatId(0),
+            keywords: super::super::DamageKeywords::default(),
+            colors: super::super::SourceColors::default(),
+            protection_creature: None,
+        };
+        let err = apply_life_batch(
+            &mut state,
+            &catalog,
+            LifeBatch {
+                losses: vec![(SeatId(0), u32::MAX), (SeatId(1), 1)],
+                gain: LifeGainPlan::None,
+                source: Some(src),
+                cause: Some(cause),
+            },
+        );
+        assert!(err.is_err());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 40);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 40);
+
+        let (catalog, mut min_state) = life_test_fixture([i32::MIN + 1, 40, 40]);
+        let err = apply_life_batch(
+            &mut min_state,
+            &catalog,
+            LifeBatch {
+                losses: vec![(SeatId(1), 2), (SeatId(0), 2)],
+                gain: LifeGainPlan::None,
+                source: None,
+                cause: None,
+            },
+        );
+        assert!(err.is_err());
+        assert_eq!(min_state.player(SeatId(0)).unwrap().life, i32::MIN + 1);
+        assert_eq!(min_state.player(SeatId(1)).unwrap().life, 40);
+    }
 }
 
 fn activation_life_source_admitted(

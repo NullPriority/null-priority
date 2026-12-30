@@ -1,13 +1,14 @@
 use super::attack_obligations::{
     attack_objective, best_independent_attack_aims, declared_required_attackers_snapshot,
-    required_attack_duties,
+    required_attack_duties_with_rules,
 };
-use super::constraints::{DeclarationProblem, Edge, Restriction};
+use super::constraints::{DeclarationProblem, Edge, Requirement, Restriction};
 use super::declaration_rules::{
-    BlockPairInput, MENACE_MIN_BLOCKERS, attacker_allows_own_declaration,
+    BlockPairInput, DeclarationRestriction, attacker_allows_own_declaration,
     bands::{band_facts_from_characteristics, is_band_leader, validate_bands},
     blocker_allows_own_declaration, blocker_capacity, blocker_count_cap, blocker_count_satisfied,
     defender_land_subtypes, evaluate_block_pair, flanking_trigger_count, menace_satisfied,
+    minimum_blockers, must_be_blocked_by_all, must_be_blocked_by_all_requirements,
     requires_another_attacker,
 };
 use super::restrictions::{AttackTaxSource, attack_tax_per_attacker, unrestricted_mana_total};
@@ -62,7 +63,11 @@ fn evaluate_attacker_candidate(
     {
         return Ok(None);
     }
-    let duties = required_attack_duties(card, required_attackers.contains(&attacker));
+    let duties = required_attack_duties_with_rules(
+        card,
+        required_attackers.contains(&attacker),
+        &creature.declaration_rules,
+    );
     let (aims, required) = if taxes.is_empty() {
         let objective = attack_objective(attacker, aims, duties);
         best_independent_attack_aims(attacker, aims, &objective)
@@ -229,9 +234,13 @@ pub(super) fn attack_problem_with_costs(
     for option in options {
         if !costed.is_empty() {
             let card = state.object(option.attacker)?;
-            let duties = required_attack_duties(
+            let rules = read.current(option.attacker)?;
+            let duties = required_attack_duties_with_rules(
                 card,
                 state.combat.required_attackers.contains(&option.attacker),
+                rules
+                    .as_ref()
+                    .map_or(&[], |facts| facts.declaration_rules.as_slice()),
             );
             if !duties.is_empty() {
                 requirements.extend(attack_objective(option.attacker, &option.aims, duties));
@@ -246,7 +255,7 @@ pub(super) fn attack_problem_with_costs(
                     opponent,
                 })
                 .collect();
-            requirements.push(super::constraints::Requirement { acceptable });
+            requirements.push(Requirement { acceptable });
         }
     }
     Ok(DeclarationProblem {
@@ -562,10 +571,11 @@ pub fn blocker_offers(
                 .get(&attacker.reference)
                 .copied()
                 .unwrap_or_default();
-            let cap_conflicts_with_menace = attacker.has_keyword(Keyword::Menace)
-                && blocker_count_cap(attacker)
-                    .is_some_and(|max| usize::from(max) < MENACE_MIN_BLOCKERS);
-            !menace_satisfied(attacker, count) || cap_conflicts_with_menace
+            minimum_blockers(attacker).is_some_and(|min| {
+                let min = usize::from(min);
+                (count > 0 && count < min)
+                    || blocker_count_cap(attacker).is_some_and(|max| usize::from(max) < min)
+            })
         })
         .map(|(attacker, _)| attacker.reference)
         .collect();
@@ -576,7 +586,12 @@ pub fn blocker_offers(
     }
     options.retain(|option| !option.attackers.is_empty());
     options.sort_by_key(|option| option.blocker);
-    if !state.combat.blocking_requirements.is_empty() {
+    let has_static_block_req = if state.combat.blocking_requirements.is_empty() {
+        has_static_blocking_requirement(&read, &options)?
+    } else {
+        false
+    };
+    if !state.combat.blocking_requirements.is_empty() || has_static_block_req {
         let possible = blocking_problem_with_costs(catalog, state, &options, BTreeSet::new())?
             .optimum(&BTreeSet::new())?
             .possible_edges;
@@ -586,6 +601,35 @@ pub fn blocker_offers(
         options.retain(|option| !option.attackers.is_empty());
     }
     Ok(options)
+}
+
+fn has_static_blocking_requirement(
+    read: &CharacteristicRead<'_>,
+    options: &[BlockOption],
+) -> Result<bool, CombatError> {
+    let mut seen_attackers = BTreeSet::new();
+    for option in options {
+        if live_battlefield_creature(read, option.blocker, None)?.is_some_and(|creature| {
+            creature
+                .declaration_rules
+                .contains(&DeclarationRestriction::BlockEachCombatIfAble)
+        }) {
+            return Ok(true);
+        }
+        for &attacker in &option.attackers {
+            if seen_attackers.insert(attacker)
+                && live_battlefield_creature(read, attacker, None)?.is_some_and(|creature| {
+                    creature
+                        .declaration_rules
+                        .contains(&DeclarationRestriction::MustBeBlockedIfAble)
+                        || must_be_blocked_by_all(&creature)
+                })
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Unified blocking declaration constraint problem with optional tax/payment hook edges.
@@ -601,18 +645,40 @@ pub(super) fn blocking_problem_with_costs(
             .iter()
             .map(|option| (option.blocker, option.attackers.iter().copied())),
     );
+    let mut requirements: Vec<Requirement<ObjectRef>> = state
+        .combat
+        .blocking_requirements
+        .iter()
+        .map(|requirement| requirement.objective(edges.iter().copied()))
+        .collect();
     let mut restrictions = Vec::new();
     let attackers: BTreeSet<_> = edges.iter().map(|edge| edge.opponent).collect();
     for opponent in attackers {
         if let Some(creature) = live_battlefield_creature(&read, opponent, None)? {
-            if creature.has_keyword(Keyword::Menace) {
-                restrictions.push(Restriction::MinimumWhenUsed {
-                    opponent,
-                    minimum: MENACE_MIN_BLOCKERS as u16,
-                });
+            if let Some(minimum) = minimum_blockers(&creature) {
+                restrictions.push(Restriction::MinimumWhenUsed { opponent, minimum });
             }
             if let Some(maximum) = blocker_count_cap(&creature) {
                 restrictions.push(Restriction::Maximum { opponent, maximum });
+            }
+            if creature
+                .declaration_rules
+                .contains(&DeclarationRestriction::MustBeBlockedIfAble)
+            {
+                let acceptable: BTreeSet<_> = edges
+                    .iter()
+                    .copied()
+                    .filter(|edge| edge.opponent == opponent)
+                    .collect();
+                if !acceptable.is_empty() {
+                    requirements.push(Requirement { acceptable });
+                }
+            }
+            if must_be_blocked_by_all(&creature) {
+                requirements.extend(must_be_blocked_by_all_requirements(
+                    opponent,
+                    edges.iter().copied(),
+                ));
             }
         }
     }
@@ -623,14 +689,21 @@ pub(super) fn blocking_problem_with_costs(
             if cap != 1 {
                 capacities.insert(option.blocker, cap);
             }
+            if creature
+                .declaration_rules
+                .contains(&DeclarationRestriction::BlockEachCombatIfAble)
+            {
+                let acceptable: BTreeSet<_> = edges
+                    .iter()
+                    .copied()
+                    .filter(|edge| edge.source == option.blocker)
+                    .collect();
+                if !acceptable.is_empty() {
+                    requirements.push(Requirement { acceptable });
+                }
+            }
         }
     }
-    let requirements = state
-        .combat
-        .blocking_requirements
-        .iter()
-        .map(|requirement| requirement.objective(edges.iter().copied()))
-        .collect();
     Ok(DeclarationProblem {
         edges,
         capacities,
@@ -677,7 +750,7 @@ pub(super) fn commit_blockers(
         *assigned_by_blocker.entry(assignment.blocker).or_default() += 1;
         *block_counts.entry(assignment.attacker).or_default() += 1;
     }
-    {
+    let has_static_block_req = {
         let read = CharacteristicRead::new(state, catalog);
         for (&blocker, &count) in &assigned_by_blocker {
             if let Some(creature) = live_battlefield_creature(&read, blocker, None)?
@@ -703,9 +776,14 @@ pub(super) fn commit_blockers(
                 }
             }
         }
-    }
+        if state.combat.blocking_requirements.is_empty() {
+            has_static_blocking_requirement(&read, options)?
+        } else {
+            false
+        }
+    };
 
-    if !state.combat.blocking_requirements.is_empty() {
+    if !state.combat.blocking_requirements.is_empty() || has_static_block_req {
         let chosen = assignments
             .iter()
             .map(|block| Edge {
@@ -783,4 +861,494 @@ pub(super) fn commit_blockers(
             automatic: options.is_empty(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::combat::begin_combat;
+    use crate::game::layers::add_declaration_restriction_until_end_of_turn;
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn test_uuid(id: &str) -> String {
+        let mut hex = String::with_capacity(32);
+        for byte in id.bytes().chain(std::iter::repeat(0u8)).take(16) {
+            use std::fmt::Write;
+            let _ = write!(hex, "{byte:02x}");
+        }
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
+    }
+
+    fn creature_def(id: &str, power: i32, toughness: i32) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let uuid = test_uuid(id);
+        CardDefinition {
+            id: uuid.clone(),
+            name: id.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            saga_final_chapter: None,
+            abilities: vec![fixture_ability(
+                format!("{uuid}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn setup_block_step(
+        attackers: &[(&str, i32, i32)],
+        blockers: &[(&str, i32, i32, bool)],
+    ) -> (Catalog, State, Vec<ObjectRef>, Vec<ObjectRef>) {
+        let mut defs = Vec::with_capacity(attackers.len() + blockers.len());
+        let mut cards = Vec::with_capacity(attackers.len() + blockers.len());
+        for &(id, power, toughness) in attackers {
+            defs.push(creature_def(id, power, toughness));
+            cards.push(FixtureCard {
+                definition: test_uuid(id),
+                owner: A,
+                controller: A,
+                zone: Zone::Battlefield,
+                tapped: true,
+                commander: false,
+            });
+        }
+        for &(id, power, toughness, tapped) in blockers {
+            defs.push(creature_def(id, power, toughness));
+            cards.push(FixtureCard {
+                definition: test_uuid(id),
+                owner: B,
+                controller: B,
+                zone: Zone::Battlefield,
+                tapped,
+                commander: false,
+            });
+        }
+        let catalog = fixture_catalog_v6_with_tokens(defs, vec![]).unwrap();
+        let fixture = Fixture {
+            game_id: "combat-declarations-wave7ac".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+            ],
+            cards,
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let find = |id: &str| {
+            let uuid = test_uuid(id);
+            state
+                .battlefield()
+                .find(|card| card.definition == uuid)
+                .unwrap()
+                .reference()
+        };
+        let attacker_refs: Vec<ObjectRef> = attackers.iter().map(|&(id, _, _)| find(id)).collect();
+        let blocker_refs: Vec<ObjectRef> = blockers.iter().map(|&(id, _, _, _)| find(id)).collect();
+        begin_combat(&mut state);
+        state.combat.attackers_declared = true;
+        state.combat.had_attackers = !attacker_refs.is_empty();
+        state.combat.attacks = attacker_refs
+            .iter()
+            .copied()
+            .map(|attacker| Attack {
+                assignment: AttackAssignment {
+                    attacker,
+                    defender: B,
+                    permanent: None,
+                },
+                was_blocked: false,
+                recipient_removed: false,
+                entry_receipt: None,
+            })
+            .collect();
+        (catalog, state, attacker_refs, blocker_refs)
+    }
+
+    #[test]
+    fn must_be_blocked_by_all_requires_all_eligible_blockers_and_respects_eligibility() {
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("lure", 2, 2), ("plain", 2, 2)],
+            &[
+                ("b1", 2, 2, false),
+                ("b2", 2, 2, false),
+                ("b_tapped", 2, 2, true),
+                ("b_cant", 2, 2, false),
+            ],
+        );
+        let (lure, plain) = (attackers[0], attackers[1]);
+        let (b1, b2, b_tapped, b_cant) = (blockers[0], blockers[1], blockers[2], blockers[3]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lure,
+            DeclarationRestriction::MustBeBlockedByAllIfAble,
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            b_cant,
+            DeclarationRestriction::CantBlock,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(
+            offers,
+            vec![
+                BlockOption {
+                    blocker: b1,
+                    attackers: vec![lure],
+                },
+                BlockOption {
+                    blocker: b2,
+                    attackers: vec![lure],
+                },
+            ]
+        );
+        assert!(
+            offers
+                .iter()
+                .all(|opt| opt.blocker != b_tapped && opt.blocker != b_cant)
+        );
+        let problem = blocking_problem_with_costs(&catalog, &state, &offers, BTreeSet::new())
+            .unwrap();
+        assert_eq!(problem.requirements.len(), 2);
+
+        assert!(declare_blockers(&catalog, &mut state, B, &[]).is_err());
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[BlockAssignment {
+                    blocker: b1,
+                    attacker: lure,
+                }],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[
+                    BlockAssignment {
+                        blocker: b1,
+                        attacker: lure,
+                    },
+                    BlockAssignment {
+                        blocker: b2,
+                        attacker: plain,
+                    },
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[
+                    BlockAssignment {
+                        blocker: b1,
+                        attacker: lure,
+                    },
+                    BlockAssignment {
+                        blocker: b2,
+                        attacker: lure,
+                    },
+                ],
+            )
+            .is_ok()
+        );
+
+        // Evasion: flying lure only requires flyers to block; ground blocker stays free.
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("lure", 2, 2), ("plain", 2, 2)],
+            &[("b_fly", 2, 2, false), ("b_ground", 2, 2, false)],
+        );
+        let (lure, plain) = (attackers[0], attackers[1]);
+        let (b_fly, b_ground) = (blockers[0], blockers[1]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lure,
+            DeclarationRestriction::MustBeBlockedByAllIfAble,
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lure,
+            DeclarationRestriction::Flying,
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            b_fly,
+            DeclarationRestriction::Flying,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(
+            offers,
+            vec![
+                BlockOption {
+                    blocker: b_fly,
+                    attackers: vec![lure],
+                },
+                BlockOption {
+                    blocker: b_ground,
+                    attackers: vec![plain],
+                },
+            ]
+        );
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[BlockAssignment {
+                    blocker: b_fly,
+                    attacker: lure,
+                }],
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn minimum_blockers_prunes_impossible_menace_and_conflicts_with_block_cap() {
+        // Only 2 blockers available against MinimumBlockers(3) + MustBeBlockedIfAble.
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("triple", 3, 3), ("plain", 2, 2)],
+            &[("b1", 2, 2, false), ("b2", 2, 2, false)],
+        );
+        let (triple, plain) = (attackers[0], attackers[1]);
+        let (b1, b2) = (blockers[0], blockers[1]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MinimumBlockers { minimum: 3 },
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MustBeBlockedIfAble,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(
+            offers,
+            vec![
+                BlockOption {
+                    blocker: b1,
+                    attackers: vec![plain],
+                },
+                BlockOption {
+                    blocker: b2,
+                    attackers: vec![plain],
+                },
+            ]
+        );
+        assert!(declare_blockers(&catalog, &mut state, B, &[]).is_ok());
+
+        // With 3 eligible blockers, MinimumWhenUsed(3) + MustBeBlockedIfAble forces all 3.
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("triple", 3, 3), ("plain", 2, 2)],
+            &[
+                ("b1", 2, 2, false),
+                ("b2", 2, 2, false),
+                ("b3", 2, 2, false),
+            ],
+        );
+        let (triple, plain) = (attackers[0], attackers[1]);
+        let (b1, b2, b3) = (blockers[0], blockers[1], blockers[2]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MinimumBlockers { minimum: 3 },
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MustBeBlockedIfAble,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(
+            offers,
+            vec![
+                BlockOption {
+                    blocker: b1,
+                    attackers: vec![triple],
+                },
+                BlockOption {
+                    blocker: b2,
+                    attackers: vec![triple],
+                },
+                BlockOption {
+                    blocker: b3,
+                    attackers: vec![triple],
+                },
+            ]
+        );
+        let problem = blocking_problem_with_costs(&catalog, &state, &offers, BTreeSet::new())
+            .unwrap();
+        assert!(problem.restrictions.contains(&Restriction::MinimumWhenUsed {
+            opponent: triple,
+            minimum: 3,
+        }));
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[
+                    BlockAssignment {
+                        blocker: b1,
+                        attacker: triple,
+                    },
+                    BlockAssignment {
+                        blocker: b2,
+                        attacker: triple,
+                    },
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[
+                    BlockAssignment {
+                        blocker: b1,
+                        attacker: triple,
+                    },
+                    BlockAssignment {
+                        blocker: b2,
+                        attacker: triple,
+                    },
+                    BlockAssignment {
+                        blocker: b3,
+                        attacker: triple,
+                    },
+                ],
+            )
+            .is_ok()
+        );
+
+        // Adding BlockCap(2) conflicts with MinimumBlockers(3) even with 3 blockers available.
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("triple", 3, 3), ("plain", 2, 2)],
+            &[
+                ("b1", 2, 2, false),
+                ("b2", 2, 2, false),
+                ("b3", 2, 2, false),
+            ],
+        );
+        let (triple, plain) = (attackers[0], attackers[1]);
+        let (b1, b2, b3) = (blockers[0], blockers[1], blockers[2]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MinimumBlockers { minimum: 3 },
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::MustBeBlockedIfAble,
+        )
+        .unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            triple,
+            DeclarationRestriction::BlockCap { maximum: 2 },
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(
+            offers,
+            vec![
+                BlockOption {
+                    blocker: b1,
+                    attackers: vec![plain],
+                },
+                BlockOption {
+                    blocker: b2,
+                    attackers: vec![plain],
+                },
+                BlockOption {
+                    blocker: b3,
+                    attackers: vec![plain],
+                },
+            ]
+        );
+        assert!(declare_blockers(&catalog, &mut state, B, &[]).is_ok());
+    }
 }

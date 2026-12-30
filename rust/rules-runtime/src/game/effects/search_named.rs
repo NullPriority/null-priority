@@ -340,7 +340,7 @@ mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, fixture_catalog_with_tokens,
+        ManaCost, fixture_catalog_v6_with_tokens,
     };
     use crate::game::events::EventKind;
     use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
@@ -407,7 +407,7 @@ mod tests {
         library_defs: &[&str],
         graveyard_defs: &[&str],
     ) -> (Catalog, State, StackEntry) {
-        let catalog = fixture_catalog_with_tokens(
+        let catalog = fixture_catalog_v6_with_tokens(
             vec![
                 card_def(
                     SEARCH_SPELL,
@@ -493,6 +493,7 @@ mod tests {
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),

@@ -5,10 +5,18 @@ use super::{
     stack,
 };
 use crate::game::actions::{LandAnnouncement, PendingLandPlay};
-use crate::game::artifacts::{Catalog, Keyword, ManaColor};
-use crate::game::events::{
-    self, EventId, EventKind, ZoneChoice, ZoneChoiceKind, ZoneContinuation, ZoneSelection,
+use crate::game::artifacts::{
+    AbilityKind, CardDefinition, CardType, CastPermission, Catalog, Keyword, ManaColor,
+    TopOfLibraryFilter,
 };
+use crate::game::effects::w9_static_permissions::{
+    StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
+};
+use crate::game::events::{
+    self, EventId, EventKind, ZoneChoice, ZoneChoiceKind, ZoneContinuation, ZoneProposal,
+    ZoneSelection,
+};
+use crate::game::layers::{CharacteristicRead, active_source_abilities};
 use crate::game::state::{ObjectRef, SeatId, SiegeMode, StackId, State, Zone};
 use crate::game::wire::{
     Action, ChoiceSlot, ChoiceValue, DecisionId, Error, ErrorCode, Offer, Selection, Target,
@@ -125,13 +133,6 @@ impl EntryFrame {
                     )
                 });
                 if announcement.source != proposal.object
-                    || proposal.origin
-                        != if announcement.permission.is_some() {
-                            Zone::Exile
-                        } else {
-                            Zone::Hand
-                        }
-                    || announcement.permission.is_none() && proposal.owner != actor
                     || turn.active != actor
                     || !super::policies::clock_step(state).main_phase()
                     || !stack(state).is_empty()
@@ -148,6 +149,7 @@ impl EntryFrame {
                         "Saved land entry lost its original authorized action",
                     ));
                 }
+                validate_land_resume_permission(catalog, state, announcement, proposal)?;
             }
             EntryResume::Spell {
                 stack: id,
@@ -530,6 +532,195 @@ fn color_id(color: ManaColor) -> Option<&'static str> {
     ["W", "U", "B", "R", "G"].get(color.index()).copied()
 }
 
+fn top_of_library_filter_allows_land(filter: TopOfLibraryFilter) -> bool {
+    matches!(
+        filter,
+        TopOfLibraryFilter::Any
+            | TopOfLibraryFilter::Lands
+            | TopOfLibraryFilter::CardType {
+                card_type: CardType::Land
+            }
+    )
+}
+
+fn printed_allows_own_graveyard_land_play(printed: &CardDefinition) -> bool {
+    printed.abilities.iter().any(|ability| {
+        matches!(
+            &ability.kind,
+            AbilityKind::CastPermission {
+                permission: CastPermission::PrintedPublicZones { zones }
+            } if zones.contains(&Zone::Graveyard)
+        )
+    })
+}
+
+fn has_battlefield_top_library_land_permission(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    for card in state.battlefield() {
+        if card.controller != actor
+            || card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card.reference())? else {
+            continue;
+        };
+        if active.programs.iter().any(|program| {
+            matches!(
+                &program.kind,
+                AbilityKind::CastPermission {
+                    permission: CastPermission::PlayFromTopOfLibrary { filter }
+                } if top_of_library_filter_allows_land(*filter)
+            )
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn collect_own_graveyard_land_permissions(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<Vec<StaticPermissionSource>, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut sources = Vec::new();
+    for card in state.battlefield() {
+        if card.controller != actor
+            || card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card.reference())? else {
+            continue;
+        };
+        for program in active.programs {
+            if matches!(
+                &program.kind,
+                AbilityKind::StaticActionPermission {
+                    permission: StaticActionPermission::LandPlayOwnGraveyard
+                }
+            ) {
+                sources.push(StaticPermissionSource {
+                    source: card.reference(),
+                    controller: card.controller,
+                    permission: StaticActionPermission::LandPlayOwnGraveyard,
+                });
+            }
+        }
+    }
+    Ok(sources)
+}
+
+fn validate_land_resume_permission(
+    catalog: &Catalog,
+    state: &State,
+    announcement: &LandAnnouncement,
+    proposal: &ZoneProposal,
+) -> Result<(), Error> {
+    let actor = announcement.actor;
+    let card = state
+        .object(announcement.source)
+        .map_err(|_| invalid_state("Saved land entry lost its source card"))?;
+    if card.zone != proposal.origin
+        || card.owner != proposal.owner
+        || card.physical.is_none()
+        || card.face_down
+        || card.phased_out
+    {
+        return Err(invalid_state(
+            "Saved land entry card is no longer eligible to be played",
+        ));
+    }
+    let printed = catalog
+        .card(&card.definition)
+        .ok_or_else(|| invalid_state("Saved land entry card definition is missing"))?;
+    if !printed.has_type(CardType::Land) {
+        return Err(invalid_state(
+            "Saved land entry source is no longer a land",
+        ));
+    }
+    if let Some(permission_id) = announcement.permission {
+        match proposal.origin {
+            Zone::Exile => {}
+            Zone::Graveyard if proposal.owner == actor => {}
+            Zone::Library if proposal.owner == actor => {
+                // Hidden-info invariant: never reveal library order or other cards
+                // when rejecting a stale top-of-library land entry.
+                if state.top_of_library(actor) != Some(announcement.source) {
+                    return Err(invalid_state(
+                        "Saved library land entry is no longer the top card of its owner's library",
+                    ));
+                }
+            }
+            _ => {
+                return Err(invalid_state(
+                    "Saved land entry lost its original authorized action",
+                ));
+            }
+        }
+        state
+            .prepare_play_permission(actor, announcement.source, permission_id)
+            .map_err(|_| invalid_state("Saved land entry lost its scoped play permission"))?;
+        return Ok(());
+    }
+    if proposal.owner != actor {
+        return Err(invalid_state(
+            "Saved land entry lost its original authorized action",
+        ));
+    }
+    match proposal.origin {
+        Zone::Hand => Ok(()),
+        Zone::Graveyard => {
+            if printed_allows_own_graveyard_land_play(printed) {
+                return Ok(());
+            }
+            let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
+            if can_play_land_from_own_graveyard(
+                state,
+                catalog,
+                actor,
+                announcement.source,
+                &static_permissions,
+            ) {
+                Ok(())
+            } else {
+                Err(invalid_state(
+                    "Saved graveyard land entry lost its active permission",
+                ))
+            }
+        }
+        Zone::Library => {
+            // Hidden-info invariant: never reveal library order or other cards
+            // when rejecting a stale top-of-library land entry.
+            if state.top_of_library(actor) != Some(announcement.source) {
+                return Err(invalid_state(
+                    "Saved library land entry is no longer the top card of its owner's library",
+                ));
+            }
+            if has_battlefield_top_library_land_permission(state, catalog, actor)? {
+                Ok(())
+            } else {
+                Err(invalid_state(
+                    "Saved library land entry lost its active top-of-library permission",
+                ))
+            }
+        }
+        _ => Err(invalid_state(
+            "Saved land entry lost its original authorized action",
+        )),
+    }
+}
+
 fn invalid_reply() -> Error {
     Error::new(
         ErrorCode::InvalidSelection,
@@ -686,5 +877,357 @@ mod tests {
         assert!(decode_zone_choice(&held, &reply("entry_tribute", "put_counters")).is_err());
         assert!(decode_zone_choice(&held, &reply("entry_optional_counters", "decline")).is_err());
         assert!(decode_zone_choice(&held, &Selection::default()).is_err());
+    }
+
+    mod land_resume_tests {
+        use super::*;
+        use crate::game::artifacts::entry::EntryRule;
+        use crate::game::artifacts::{
+            AbilityDefinition, ActivationSpec, CardProvenance, ManaCost, fixture_ability,
+            fixture_catalog_v6,
+        };
+        use crate::game::events::ZoneProgress;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const SHOCK_LAND: &str = "50000000-0000-0000-0000-000000000001";
+        const PLAIN_LAND: &str = "50000000-0000-0000-0000-000000000002";
+        const CRUCIBLE: &str = "50000000-0000-0000-0000-000000000003";
+        const TOP_LANDS: &str = "50000000-0000-0000-0000-000000000004";
+
+        fn card_def(
+            id: &str,
+            name: &str,
+            types: Vec<CardType>,
+            abilities: Vec<AbilityDefinition>,
+        ) -> CardDefinition {
+            let pin = "5".repeat(64);
+            let is_land = types.contains(&CardType::Land);
+            CardDefinition {
+                id: id.into(),
+                name: name.into(),
+                card_types: types,
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: None,
+                toughness: None,
+                keywords: Vec::new(),
+                colors: Vec::new(),
+                color_identity: if is_land {
+                    vec![ManaColor::Green]
+                } else {
+                    Vec::new()
+                },
+                mana_cost: (!is_land).then_some(ManaCost {
+                    generic: 3,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities,
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin,
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        }
+
+        fn fixture_catalog() -> Catalog {
+            fixture_catalog_v6(vec![
+                card_def(
+                    SHOCK_LAND,
+                    "Shock Land",
+                    vec![CardType::Land],
+                    vec![
+                        fixture_ability(
+                            format!("{SHOCK_LAND}:mana"),
+                            AbilityKind::Activated {
+                                activation: ActivationSpec::from_v1(ManaColor::Green),
+                            },
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                        fixture_ability(
+                            format!("{SHOCK_LAND}:entry"),
+                            AbilityKind::Entry {
+                                rule: EntryRule::TappedUnlessLifePaid { amount: 2 },
+                            },
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                    ],
+                ),
+                card_def(
+                    PLAIN_LAND,
+                    "Plain Land",
+                    vec![CardType::Land],
+                    vec![fixture_ability(
+                        format!("{PLAIN_LAND}:mana"),
+                        AbilityKind::Activated {
+                            activation: ActivationSpec::from_v1(ManaColor::Green),
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    )],
+                ),
+                card_def(
+                    CRUCIBLE,
+                    "Crucible Enabler",
+                    vec![CardType::Artifact],
+                    vec![
+                        fixture_ability(
+                            format!("{CRUCIBLE}:spell"),
+                            AbilityKind::Spell,
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                        fixture_ability(
+                            format!("{CRUCIBLE}:gy-lands"),
+                            AbilityKind::StaticActionPermission {
+                                permission: StaticActionPermission::LandPlayOwnGraveyard,
+                            },
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                    ],
+                ),
+                card_def(
+                    TOP_LANDS,
+                    "Top Library Land Enabler",
+                    vec![CardType::Enchantment],
+                    vec![
+                        fixture_ability(
+                            format!("{TOP_LANDS}:spell"),
+                            AbilityKind::Spell,
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                        fixture_ability(
+                            format!("{TOP_LANDS}:top"),
+                            AbilityKind::CastPermission {
+                                permission: CastPermission::PlayFromTopOfLibrary {
+                                    filter: TopOfLibraryFilter::Lands,
+                                },
+                            },
+                            Vec::new(),
+                            Vec::new(),
+                        ),
+                    ],
+                ),
+            ])
+            .unwrap()
+        }
+
+        fn fixture_card(definition: &str, owner: SeatId, zone: Zone) -> FixtureCard {
+            FixtureCard {
+                definition: definition.into(),
+                owner,
+                controller: owner,
+                zone,
+                tapped: false,
+                commander: false,
+            }
+        }
+
+        fn hold_land_frame(
+            catalog: &Catalog,
+            state: &mut State,
+            actor: SeatId,
+            source: ObjectRef,
+        ) -> EntryFrame {
+            if state.revision() == 0 {
+                state.advance_revision().unwrap();
+            }
+            state.scheduler.turn = crate::game::scheduler::TurnState {
+                number: 1,
+                active: actor,
+                step: crate::game::scheduler::Step::PrecombatMain,
+                priority: Some(actor),
+                direction: crate::game::scheduler::Direction::Forward,
+            };
+            state.scheduler.next_decision = 2;
+            let proposal =
+                ZoneProposal::for_object(state, source, Zone::Battlefield, Some(actor)).unwrap();
+            let ZoneProgress::Awaiting(continuation) =
+                events::prepare_zone_change(state, catalog, vec![proposal]).unwrap()
+            else {
+                panic!("expected shock land entry choice continuation");
+            };
+            let original_decision = DecisionId(1);
+            let accepted_revision = state.revision();
+            let land_plays_before = state.player(actor).unwrap().land_plays_remaining;
+            let intent = events::emit(
+                state,
+                EventKind::Scheduler(SchedulerEvent::LandEntryAccepted {
+                    actor,
+                    source,
+                    permission: None,
+                    decision: original_decision,
+                    revision: accepted_revision,
+                    land_plays: land_plays_before,
+                }),
+            )
+            .unwrap();
+            EntryFrame {
+                resume: EntryResume::Land {
+                    announcement: LandAnnouncement {
+                        actor,
+                        source,
+                        permission: None,
+                    },
+                    original_decision,
+                    accepted_revision,
+                    land_plays_before,
+                    intent,
+                },
+                zone: continuation,
+            }
+        }
+
+        #[test]
+        fn graveyard_land_resume_revalidates_static_permission() {
+            let catalog = fixture_catalog();
+            let p0 = SeatId(0);
+            let p1 = SeatId(1);
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "entry-resume-gy".into(),
+                    seed: 1,
+                    first_player: p0,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "A".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "B".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![
+                        fixture_card(CRUCIBLE, p0, Zone::Battlefield),
+                        fixture_card(SHOCK_LAND, p0, Zone::Graveyard),
+                    ],
+                },
+            )
+            .unwrap();
+            let crucible = state
+                .card(state.objects_in(p0, Zone::Battlefield)[0])
+                .unwrap()
+                .reference();
+            let land = state
+                .card(state.objects_in(p0, Zone::Graveyard)[0])
+                .unwrap()
+                .reference();
+
+            let frame = hold_land_frame(&catalog, &mut state, p0, land);
+            assert!(frame.validate(&catalog, &state, p0).is_ok());
+            assert!(
+                frame
+                    .authorized_prompt(&catalog, &state, p1)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                frame
+                    .authorized_prompt(&catalog, &state, p0)
+                    .unwrap()
+                    .is_some()
+            );
+
+            // Phasing out or removing the Crucible enabler fails closed on resume.
+            state.object_mut(crucible).unwrap().phased_out = true;
+            let phased_err = frame.validate(&catalog, &state, p0).unwrap_err();
+            assert_eq!(phased_err.code, ErrorCode::InvalidState);
+
+            state.object_mut(crucible).unwrap().phased_out = false;
+            assert!(frame.validate(&catalog, &state, p0).is_ok());
+
+            state.move_object(crucible, Zone::Graveyard, Some(p0)).unwrap();
+            let removed_err = frame.validate(&catalog, &state, p0).unwrap_err();
+            assert_eq!(removed_err.code, ErrorCode::InvalidState);
+            assert!(frame.authorized_prompt(&catalog, &state, p0).is_err());
+        }
+
+        #[test]
+        fn library_top_land_resume_requires_permission_and_top_position_without_leaks() {
+            let catalog = fixture_catalog();
+            let p0 = SeatId(0);
+            let p1 = SeatId(1);
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "entry-resume-lib".into(),
+                    seed: 2,
+                    first_player: p0,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "A".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "B".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![
+                        fixture_card(TOP_LANDS, p0, Zone::Battlefield),
+                        fixture_card(SHOCK_LAND, p0, Zone::Library),
+                        fixture_card(PLAIN_LAND, p0, Zone::Hand),
+                    ],
+                },
+            )
+            .unwrap();
+            let enabler = state
+                .card(state.objects_in(p0, Zone::Battlefield)[0])
+                .unwrap()
+                .reference();
+            let top_land = state.top_of_library(p0).unwrap();
+            let hand_land = state
+                .card(state.objects_in(p0, Zone::Hand)[0])
+                .unwrap()
+                .reference();
+
+            let frame = hold_land_frame(&catalog, &mut state, p0, top_land);
+            assert!(frame.validate(&catalog, &state, p0).is_ok());
+            // Hidden-info invariant: opponent never sees the top-of-library entry prompt.
+            assert!(
+                frame
+                    .authorized_prompt(&catalog, &state, p1)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                frame
+                    .authorized_prompt(&catalog, &state, p0)
+                    .unwrap()
+                    .is_some()
+            );
+
+            // Losing the top-of-library enabler fails closed.
+            state.object_mut(enabler).unwrap().phased_out = true;
+            let perm_err = frame.validate(&catalog, &state, p0).unwrap_err();
+            assert_eq!(perm_err.code, ErrorCode::InvalidState);
+
+            // Restoring the enabler restores validity while card stays on top.
+            state.object_mut(enabler).unwrap().phased_out = false;
+            assert!(frame.validate(&catalog, &state, p0).is_ok());
+
+            // Putting another card on top of the library fails closed without leaking IDs.
+            let displaced_by = state.move_object(hand_land, Zone::Library, Some(p0)).unwrap();
+            let moved_err = frame.validate(&catalog, &state, p0).unwrap_err();
+            assert_eq!(moved_err.code, ErrorCode::InvalidState);
+            assert!(!moved_err.detail.contains(&displaced_by.id.0.to_string()));
+            assert!(!moved_err.detail.contains(&top_land.id.0.to_string()));
+            assert!(frame.authorized_prompt(&catalog, &state, p0).is_err());
+        }
     }
 }

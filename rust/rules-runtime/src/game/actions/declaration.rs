@@ -39,7 +39,7 @@ impl Terms {
         selection: &Selection,
         complete: bool,
     ) -> Result<Self, Error> {
-        let x_allowed = spec.is_some_and(|cost| cost.x_units != 0);
+        let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.has_announced_x_life());
         let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
         let announced_x = if x_allowed {
             match single_number(selection, X_SLOT, "An admitted exact X is required")? {
@@ -121,7 +121,9 @@ impl Terms {
         let mut price = quote.before_reduction;
         if let Some(cost) = spec {
             if let Some(x) = self.announced_x {
-                price = price.add_generic(i64::from(x).saturating_mul(i64::from(cost.x_units)));
+                if cost.x_units != 0 {
+                    price = price.add_generic(i64::from(x).saturating_mul(i64::from(cost.x_units)));
+                }
             }
             if self.kicker_paid {
                 let kicker = cost
@@ -248,6 +250,22 @@ pub(super) fn offer(
         }
         .price(quote)?;
         merge_payment_slots(&mut payment, for_price(highest)?.slots()?);
+    } else if spec.has_announced_x_life() {
+        let max_payable_life = if quote.path.method == CastMethod::Printed && player.life > 0 {
+            let life = u32::try_from(player.life).unwrap_or(0);
+            if life > 0
+                && crate::game::events::can_pay_life(state, player.id, 1).map_err(Error::from)?
+            {
+                maximum_affordable(life, |x| {
+                    crate::game::events::can_pay_life(state, player.id, x).map_err(Error::from)
+                })?
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        declaration.push(numeric_slot(X_SLOT.into(), max_payable_life));
     }
     if spec.kicker.is_some() {
         let paid = Terms {

@@ -1,6 +1,7 @@
 //! Standalone Wave 9 lowering helpers for life, draw, drain, and discard opcodes.
 //!
-//! Mined from `np_project_v6_wave5/results.jsonl` + `corpus_enriched_jsonl`.
+//! Mined from `np_project_v6_wave5/results.jsonl` + `np_project_v6_wave6/results.jsonl`
+//! + `corpus_enriched_jsonl`.
 //! Every public helper matches the `OPCODE_TABLE` `Handler` signature in
 //! `super::instructions`:
 //! ```ignore
@@ -106,26 +107,34 @@ fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
     Ok(())
 }
 
+fn validate_dynamic_amount(
+    ctx: &LoweringContext<'_>,
+    amount: &AmountExpr,
+    label: &str,
+) -> LoweringResult<()> {
+    match amount {
+        AmountExpr::Fixed(_)
+        | AmountExpr::SourceStat { .. }
+        | AmountExpr::PublicQuery { .. } => Ok(()),
+        AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx),
+        AmountExpr::Adjusted { expr, .. } => validate_dynamic_amount(ctx, expr, label),
+        AmountExpr::Captured(other) => Err(err(format!(
+            "{label} captured binding `{other:?}` is not supported by this lowering path"
+        ))),
+    }
+}
+
 fn lower_dynamic_amount(
     ctx: &LoweringContext<'_>,
     raw: &Value,
     label: &str,
 ) -> LoweringResult<AmountExpr> {
     let amount = lower_amount_with_bindings(raw, None, None, ctx.schema_version)?;
-    match &amount {
-        AmountExpr::Fixed(n) if *n > 0 => Ok(amount),
-        AmountExpr::Fixed(_) => Err(err(format!("{label} fixed amount must be positive"))),
-        AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
-            require_announced_x(ctx)?;
-            Ok(amount)
-        }
-        AmountExpr::SourceStat { .. }
-        | AmountExpr::PublicQuery { .. }
-        | AmountExpr::Adjusted { .. } => Ok(amount),
-        AmountExpr::Captured(other) => Err(err(format!(
-            "{label} captured binding `{other:?}` is not supported by this lowering path"
-        ))),
+    if matches!(amount, AmountExpr::Fixed(n) if n <= 0) {
+        return Err(err(format!("{label} fixed amount must be positive")));
     }
+    validate_dynamic_amount(ctx, &amount, label)?;
+    Ok(amount)
 }
 
 fn is_single_player_target(targets: &[TargetRequirement]) -> bool {
@@ -135,11 +144,22 @@ fn is_single_player_target(targets: &[TargetRequirement]) -> bool {
     )
 }
 
+fn is_single_object_or_stack_target(targets: &[TargetRequirement]) -> bool {
+    matches!(
+        targets,
+        [target] if !target.is_player() && (target.is_battlefield_object() || target.is_stack())
+    )
+}
+
 fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> LoweringResult<()> {
     if let Some(obj) = raw.as_object() {
         if let Some(kind) = obj.get("kind").and_then(Value::as_str) {
             match kind {
                 "half_quantity"
+                | "third_quantity"
+                | "per_player_public_query_life_loss_amount"
+                | "source_entry_x_amount"
+                | "existing_named_counter_count"
                 | "target_player_public_query_amount"
                 | "current_turn_spell_count_life" => {
                     return Err(err(format!(
@@ -149,7 +169,8 @@ fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> LoweringResult<
                 "scalar_effect_amount" => match obj.get("origin").and_then(Value::as_str) {
                     Some("committed_event_amount")
                     | Some("event_object_characteristic")
-                    | Some("public_characteristic_aggregate") => {
+                    | Some("public_characteristic_aggregate")
+                    | Some("cast_mana_color_count") => {
                         return Err(err(format!(
                             "{label} scalar origin `{}` is not yet representable in AmountExpr",
                             obj["origin"].as_str().unwrap_or("")
@@ -184,6 +205,15 @@ pub fn lower_life_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("public_life_gain_version") {
+        let scope = map
+            .get("scope")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        return Err(err(format!(
+            "scoped public life gain (`scope: \"{scope}\"`) requires multi-player GainLifeAmount admission"
+        )));
+    }
     require_exact_keys(map, &["op", "player", "delta"], "life")?;
     if req_str(map, "op", "life")? != "life" {
         return Err(err("life op mismatch"));
@@ -303,6 +333,12 @@ pub fn lower_draw_w9(
                     "targeted draw (`$target.0`) requires one announced player or opponent target",
                 ));
             }
+            if count_val.is_object() {
+                reject_unrepresented_amount_kind(count_val, "draw.count")?;
+                return Err(err(
+                    "dynamic targeted draw (`$target.0`) requires a new Operation::DrawForAmount variant",
+                ));
+            }
             let amount = as_positive_u32(count_val).ok_or_else(|| {
                 err("targeted draw (`$target.0`) requires a positive fixed integer `count`")
             })?;
@@ -341,9 +377,14 @@ pub fn lower_draw_each_player_w9(
 
     if map.contains_key("scope") {
         let scope = req_str(map, "scope", "draw_each_player")?;
-        return Err(err(format!(
-            "draw_each_player scope `{scope}` is not yet representable on Operation::DrawEachPlayer"
-        )));
+        return match scope {
+            "controller_opponents" | "controller_and_opponents" => Err(err(format!(
+                "draw_each_player scope `{scope}` requires Operation::DrawFor with RecipientRef::Opponents admission in effects/admission.rs"
+            ))),
+            _ => Err(err(format!(
+                "draw_each_player scope `{scope}` is not yet representable on Operation::DrawEachPlayer"
+            ))),
+        };
     }
     if map.contains_key("creature_control_draw_query")
         || map.contains_key("controls_permanent_named")
@@ -353,9 +394,23 @@ pub fn lower_draw_each_player_w9(
         ));
     }
 
-    let count_val = req_field(map, "count", "draw_each_player")?;
+    if let Some(private_val) = map.get("private") {
+        if private_val.as_bool() != Some(true) {
+            return Err(err("draw_each_player requires `private: true` when specified"));
+        }
+    }
+    for key in map.keys() {
+        if !matches!(key.as_str(), "op" | "count" | "players" | "private") {
+            return Err(err(format!(
+                "draw_each_player field `{key}` is not supported"
+            )));
+        }
+    }
 
-    if map.len() == 2 && targets.is_empty() {
+    let count_val = req_field(map, "count", "draw_each_player")?;
+    let has_players = map.contains_key("players");
+
+    if !has_players && targets.is_empty() {
         if let Some(amount) = as_positive_u32(count_val) {
             return Ok(Operation::DrawEachPlayer { amount });
         }
@@ -364,33 +419,93 @@ pub fn lower_draw_each_player_w9(
         return Ok(Operation::DrawEachPlayerAmount { amount });
     }
 
-    if map.len() == 3 && map.contains_key("players") {
+    if has_players {
         let players = req_field(map, "players", "draw_each_player")?;
-        if players.as_str() == Some("$targets") {
-            return Err(err(
-                "draw_each_player with `players: \"$targets\"` is not yet supported",
-            ));
+        if let Some(player_str) = players.as_str() {
+            if player_str == "$targets" {
+                return Err(err(
+                    "draw_each_player with `players: \"$targets\"` is not yet supported",
+                ));
+            }
+            if player_str.starts_with("$target_group.") {
+                return Err(err(format!(
+                    "draw_each_player with `players: \"{player_str}\"` requires Operation::DrawFor with RecipientRef::AnnouncedPlayerSet admission in effects/admission.rs"
+                )));
+            }
         }
         let arr = players
             .as_array()
             .ok_or_else(|| err("draw_each_player.players must be an array"))?;
-        if arr.len() == 2
-            && arr[0].as_str() == Some("$controller")
-            && arr[1].as_str() == Some("$target.0")
-            && targets == [TargetRequirement::OpponentPlayer]
+        match arr
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+            .as_deref()
         {
-            let amount = as_positive_u32(count_val).ok_or_else(|| {
-                err("two-player draw_each_player requires a positive fixed integer `count`")
-            })?;
-            return Ok(Operation::Sequence {
-                body: vec![
-                    Operation::Draw { amount },
-                    Operation::DrawFor {
-                        amount,
-                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
-                    },
-                ],
-            });
+            Some(["$controller"]) if targets.len() <= 1 => {
+                if let Some(amount) = as_positive_u32(count_val) {
+                    return Ok(Operation::Draw { amount });
+                }
+                reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                let amount = lower_dynamic_amount(ctx, count_val, "draw_each_player.count")?;
+                return Ok(Operation::DrawAmount { amount });
+            }
+            Some(["$target.0"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic targeted draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("targeted draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::DrawFor {
+                    amount,
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                });
+            }
+            Some(["$controller", "$target.0"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic two-player draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("two-player draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::Sequence {
+                    body: vec![
+                        Operation::Draw { amount },
+                        Operation::DrawFor {
+                            amount,
+                            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        },
+                    ],
+                });
+            }
+            Some(["$target.0", "$controller"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic two-player draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("two-player draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::Sequence {
+                    body: vec![
+                        Operation::DrawFor {
+                            amount,
+                            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        },
+                        Operation::Draw { amount },
+                    ],
+                });
+            }
+            _ => {}
         }
     }
 
@@ -405,11 +520,18 @@ pub fn lower_draw_each_player_w9(
 
 /// Lower `lose_life` into [`Operation::LifeBatch`] with [`CompanionGain::None`].
 ///
-/// Fails closed with exact gap messages for `scope: "all_active_players"`,
-/// object `player` bindings (`target_controller_information`,
-/// `occurrence_controller_information`), and unrepresented `amount.kind`
-/// (`half_quantity`, `target_player_public_query_amount`,
-/// `current_turn_spell_count_life`).
+/// Supports `scope: "each_opponent"` ([`RecipientRef::Opponents`]) and
+/// `scope: "all_active_players"` ([`RecipientRef::AllPlayers`]) on schema v6+
+/// with empty target scope, `player: "$controller"` / `"$target.0"`, plus
+/// `player: "$target.current_controller.0"` and `target_controller_information`
+/// (`index: 0, schema_version: 1`) -> [`RecipientRef::TargetController`] for a
+/// single non-player battlefield object or stack target.
+///
+/// Fails closed with exact gap messages for other object `player` bindings
+/// (e.g., `occurrence_controller_information`), context bindings, and
+/// unrepresented `amount.kind` (`half_quantity`, `third_quantity`,
+/// `per_player_public_query_life_loss_amount`,
+/// `target_player_public_query_amount`, `current_turn_spell_count_life`).
 pub fn lower_lose_life_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -426,12 +548,17 @@ pub fn lower_lose_life_w9(
     if map.contains_key("scope") {
         require_exact_keys(map, &["op", "scope", "amount"], "lose_life")?;
         let scope = req_str(map, "scope", "lose_life")?;
-        if scope == "all_active_players" {
-            return Err(err(
-                "lose_life with scope `all_active_players` requires RecipientRef::AllPlayers admission in LifeBatch::has_closed_recipients",
-            ));
-        }
-        if scope != "each_opponent" || !targets.is_empty() {
+        let losers = match scope {
+            "each_opponent" => RecipientRef::Opponents,
+            "all_active_players" => RecipientRef::AllPlayers,
+            _ => {
+                return Err(err(format!(
+                    "lose_life scope `{scope}` with {} target(s) is not supported",
+                    targets.len()
+                )));
+            }
+        };
+        if !targets.is_empty() {
             return Err(err(format!(
                 "lose_life scope `{scope}` with {} target(s) is not supported",
                 targets.len()
@@ -443,7 +570,7 @@ pub fn lower_lose_life_w9(
         return Ok(Operation::LifeBatch {
             batch: LifeBatch {
                 amount,
-                losers: RecipientRef::Opponents,
+                losers,
                 gain: CompanionGain::None,
             },
         });
@@ -451,39 +578,80 @@ pub fn lower_lose_life_w9(
 
     require_exact_keys(map, &["op", "player", "amount"], "lose_life")?;
     let player_val = req_field(map, "player", "lose_life")?;
-    if let Some(player_obj) = player_val.as_object() {
+    let losers = if let Some(player_obj) = player_val.as_object() {
         let kind = player_obj
             .get("kind")
             .and_then(Value::as_str)
             .unwrap_or("unknown");
-        return Err(err(format!(
-            "lose_life with object player kind `{kind}` requires runtime RecipientRef binding"
-        )));
-    }
-    let player_str = player_val
-        .as_str()
-        .ok_or_else(|| err("lose_life.player must be a string"))?;
-    let losers = match player_str {
-        "$controller" => {
-            if targets.len() > 1 {
-                return Err(err(
-                    "controller lose_life supports at most one parent target slot",
-                ));
-            }
-            RecipientRef::Controller
-        }
-        "$target.0" => {
-            if !is_single_player_target(targets) {
-                return Err(err(
-                    "targeted lose_life requires one announced player target",
-                ));
-            }
-            RecipientRef::AnnouncedTarget { slot: 0 }
-        }
-        other => {
+        if kind != "target_controller_information" {
             return Err(err(format!(
-                "lose_life player binding `{other}` is not supported"
+                "lose_life with object player kind `{kind}` requires runtime RecipientRef binding"
             )));
+        }
+        require_exact_keys(
+            player_obj,
+            &["index", "kind", "schema_version"],
+            "lose_life.player",
+        )?;
+        if player_obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
+            return Err(err(
+                "lose_life.player target_controller_information requires `schema_version: 1`",
+            ));
+        }
+        if player_obj.get("index").and_then(Value::as_u64) != Some(0) {
+            return Err(err(
+                "lose_life.player target_controller_information requires `index: 0`",
+            ));
+        }
+        if !is_single_object_or_stack_target(targets) {
+            return Err(err(
+                "lose_life target_controller_information requires one non-player object or stack target",
+            ));
+        }
+        RecipientRef::TargetController { slot: 0 }
+    } else {
+        let player_str = player_val
+            .as_str()
+            .ok_or_else(|| err("lose_life.player must be a string"))?;
+        match player_str {
+            "$controller" => {
+                if targets.len() > 1 {
+                    return Err(err(
+                        "controller lose_life supports at most one parent target slot",
+                    ));
+                }
+                RecipientRef::Controller
+            }
+            "$target.0" => {
+                if !is_single_player_target(targets) {
+                    return Err(err(
+                        "targeted lose_life requires one announced player target",
+                    ));
+                }
+                RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+            "$target.current_controller.0" => {
+                if !is_single_object_or_stack_target(targets) {
+                    return Err(err(
+                        "lose_life for `$target.current_controller.0` requires one non-player object or stack target",
+                    ));
+                }
+                RecipientRef::TargetController { slot: 0 }
+            }
+            "$context.player"
+            | "$context.defending_player"
+            | "$context.previous_controller"
+            | "$context.controller"
+            | "$context.target" => {
+                return Err(err(format!(
+                    "lose_life context player binding `{player_str}` requires runtime RecipientRef binding"
+                )));
+            }
+            other => {
+                return Err(err(format!(
+                    "lose_life player binding `{other}` is not supported"
+                )));
+            }
         }
     };
 
@@ -596,10 +764,20 @@ pub fn lower_discard_whole_hands_w9(
     }
 
     for key in map.keys() {
-        if !matches!(key.as_str(), "op" | "players" | "player" | "random_count") {
+        if !matches!(
+            key.as_str(),
+            "op" | "players" | "player" | "random_count" | "actor"
+        ) {
             return Err(err(format!(
                 "discard_whole_hands field `{key}` is not supported by Operation::DiscardHands"
             )));
+        }
+    }
+    if let Some(actor_val) = map.get("actor") {
+        if actor_val.as_str() != Some("$controller") {
+            return Err(err(
+                "discard_whole_hands requires `actor: \"$controller\"` when specified",
+            ));
         }
     }
 
@@ -607,33 +785,71 @@ pub fn lower_discard_whole_hands_w9(
         .get("players")
         .or_else(|| map.get("player"))
         .ok_or_else(|| err("discard_whole_hands requires `players` or `player`"))?;
-    let players = match scope_val.as_str() {
-        Some("all") | Some("each_player") => {
-            if !targets.is_empty() {
-                return Err(err("each-player discard_whole_hands cannot bind targets"));
+    let players = match scope_val {
+        Value::String(s) => match s.as_str() {
+            "all" | "each_player" => {
+                if !targets.is_empty() {
+                    return Err(err("each-player discard_whole_hands cannot bind targets"));
+                }
+                RecipientRef::AllPlayers
             }
-            RecipientRef::AllPlayers
-        }
-        Some("opponents") | Some("each_opponent") => {
-            if !targets.is_empty() {
-                return Err(err("opponents discard_whole_hands cannot bind targets"));
+            "opponents" | "each_opponent" => {
+                if !targets.is_empty() {
+                    return Err(err("opponents discard_whole_hands cannot bind targets"));
+                }
+                RecipientRef::Opponents
             }
-            RecipientRef::Opponents
-        }
-        Some("$controller") => {
-            if !targets.is_empty() {
-                return Err(err("controller discard_whole_hands cannot bind targets"));
+            "$controller" => {
+                if !targets.is_empty() {
+                    return Err(err("controller discard_whole_hands cannot bind targets"));
+                }
+                RecipientRef::Controller
             }
-            RecipientRef::Controller
-        }
-        Some("$target.0") => {
-            if !is_single_player_target(targets) {
+            "$target.0" => {
+                if !is_single_player_target(targets) {
+                    return Err(err(
+                        "targeted discard_whole_hands requires one announced player or opponent target",
+                    ));
+                }
+                RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+            "$targets" => {
                 return Err(err(
-                    "targeted discard_whole_hands requires one announced player or opponent target",
+                    "discard_whole_hands does not yet support multi-target `$targets` players",
                 ));
             }
-            RecipientRef::AnnouncedTarget { slot: 0 }
-        }
+            other => {
+                return Err(err(format!(
+                    "discard_whole_hands player scope `{other}` is not supported"
+                )));
+            }
+        },
+        Value::Array(arr) => match arr
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+            .as_deref()
+        {
+            Some(["$controller"]) => {
+                if !targets.is_empty() {
+                    return Err(err("controller discard_whole_hands cannot bind targets"));
+                }
+                RecipientRef::Controller
+            }
+            Some(["$target.0"]) => {
+                if !is_single_player_target(targets) {
+                    return Err(err(
+                        "targeted discard_whole_hands requires one announced player or opponent target",
+                    ));
+                }
+                RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+            _ => {
+                return Err(err(format!(
+                    "discard_whole_hands player array `{arr:?}` is not supported"
+                )));
+            }
+        },
         other => {
             return Err(err(format!(
                 "discard_whole_hands player scope `{other:?}` is not supported"
@@ -666,8 +882,22 @@ pub fn lower_discard_whole_hands_w9(
 // 7. Explicit fail-closed gap handlers for unrepresented wave5 opcodes
 // ============================================================================
 
-/// Gap handler for `set_life_total` (19 wave5 cards / 12 solo).
+/// Gap handler for `set_life_total` (15 wave6 cards / 23 corpus occ).
 /// No `Operation::SetLifeTotal` variant exists in `artifacts::instruction`.
+///
+/// Minimal spec:
+/// ```ignore
+/// Operation::SetLifeTotal {
+///     players: RecipientRef, // Controller | AnnouncedTarget { slot: 0 } | AllPlayers (scope: "all_active_players")
+///     value: LifeTotalValue, // Fixed(u32) [9] | TwiceCurrent [3] | Lowest [2] | Highest [1]
+///                            // | Starting [1] | StartingHalfRoundedUp [1] | Creatures [2]
+///                            // | Permanents [1] | ControlledCreatureToughness [1]
+///                            // | SourceChargeLifeTotal [1] | Library [1]
+/// }
+/// ```
+/// Corpus keys: `["op", "player", "schema_version", "value"]` (17 occ:
+/// `$controller` 11, `$target.0` 5, `$context.defending_player` 1) or
+/// `["op", "schema_version", "scope", "value"]` (6 occ: `"all_active_players"`).
 pub fn lower_set_life_total_gap(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -685,8 +915,21 @@ pub fn lower_set_life_total_gap(
     )))
 }
 
-/// Gap handler for `discard_hands_then_draw` (18 wave5 cards / 11 solo).
+/// Gap handler for `discard_hands_then_draw` (18 wave6 cards / 20 corpus occ).
 /// Requires atomic hand-size capture + wheel draw (no existing single `Operation` variant).
+///
+/// Minimal spec:
+/// ```ignore
+/// Operation::DiscardHandsThenDraw {
+///     players: RecipientRef,      // Controller [12] | AllPlayers [4] | Opponents [1]
+///                                 // (context: $context.defending_player [1], $context.target [2])
+///     reduction: HandDrawCount,   // Own [15] | Greatest [3] | None [1] | Fixed(AmountExpr) [1]
+///     offset: i8,                 // -1 [1] | 0 [15] | +1 [3]
+/// }
+/// ```
+/// Corpus keys:
+/// - `["actor", "offset", "op", "players", "reduction", "schema_version"]` (19 occ; `actor: "$controller"`)
+/// - `["actor", "count", "op", "players", "prompt", "schema_version"]` (1 occ; `cast_x_effect_amount`)
 pub fn lower_discard_hands_then_draw_gap(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -702,8 +945,19 @@ pub fn lower_discard_hands_then_draw_gap(
     )))
 }
 
-/// Gap handler for `exchange_two_life_totals` and
+/// Gap handler for `exchange_two_life_totals` (5 wave6 cards / 5 corpus occ) and
 /// `exchange_life_and_source_characteristic` (7 wave5 cards / 6 solo).
+///
+/// Minimal spec for `exchange_two_life_totals`:
+/// ```ignore
+/// Operation::ExchangeLifeTotals {
+///     first: RecipientRef,  // Controller (2 cards) | AnnouncedTarget { slot: 0 } (3 cards)
+///     second: RecipientRef, // AnnouncedTarget { slot: 0 } (2 cards) | AnnouncedTarget { slot: 1 } (3 cards)
+/// }
+/// ```
+/// Corpus keys: `["exchange", "op", "players"]` (5/5 occ):
+/// - `exchange.scope == "two_targets"`: `["$target.0", "$target.1"]`, 2 `any` player targets (*Axis of Mortality*, *Profane Transfusion*, *Soul Conduit*)
+/// - `exchange.scope == "controller_and_opponent"`: `["$controller", "$target.0"]`, 1 `opponent` player target (*Mirror Universe*, *Magus of the Mirror*)
 pub fn lower_exchange_life_gap(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -928,13 +1182,26 @@ mod tests {
         let ctx = LoweringContext::new(&rec, &prog, 6);
         let mut derivs = Vec::new();
 
-        let all_active = lower_lose_life_w9(
-            &ctx,
-            &obj(json!({"op": "lose_life", "scope": "all_active_players", "amount": 2})),
-            &[],
-            &mut derivs,
+        let all_active_instr =
+            obj(json!({"op": "lose_life", "scope": "all_active_players", "amount": 2}));
+        let all_active = lower_lose_life_w9(&ctx, &all_active_instr, &[], &mut derivs).unwrap();
+        assert_eq!(
+            all_active,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::AllPlayers,
+                    gain: CompanionGain::None,
+                },
+            }
         );
-        assert!(all_active.unwrap_err().message.contains("RecipientRef::AllPlayers"));
+
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(lower_lose_life_w9(&ctx_v5, &all_active_instr, &[], &mut derivs).is_err());
+        assert!(
+            lower_lose_life_w9(&ctx, &all_active_instr, &[TargetRequirement::Player], &mut derivs)
+                .is_err()
+        );
 
         let drain_x = lower_drain_each_opponent_w9(
             &ctx,
@@ -1022,5 +1289,687 @@ mod tests {
         .unwrap_err()
         .message
         .contains("loot"));
+    }
+
+    #[test]
+    fn adjusted_announced_x_enforces_printed_x() {
+        let rec_no_x = test_record(Some("{2}{B}"));
+        let rec_with_x = test_record(Some("{X}{B}{B}"));
+        let prog = test_program();
+        let ctx_no_x = LoweringContext::new(&rec_no_x, &prog, 6);
+        let ctx_with_x = LoweringContext::new(&rec_with_x, &prog, 6);
+        let mut derivs = Vec::new();
+
+        let instr = obj(json!({
+            "op": "lose_life",
+            "scope": "each_opponent",
+            "amount": {
+                "kind": "cast_x_effect_amount",
+                "coefficient": 2,
+                "schema_version": 2
+            }
+        }));
+
+        assert!(lower_lose_life_w9(&ctx_no_x, &instr, &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("{X}"));
+
+        let lowered = lower_lose_life_w9(&ctx_with_x, &instr, &[], &mut derivs).unwrap();
+        assert!(matches!(
+            lowered,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Adjusted { .. },
+                    losers: RecipientRef::Opponents,
+                    gain: CompanionGain::None,
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn wave6_unrepresented_amount_kinds_and_scoped_life_gaps() {
+        let rec = test_record(Some("{3}{B}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        for kind in [
+            "third_quantity",
+            "per_player_public_query_life_loss_amount",
+            "source_entry_x_amount",
+            "existing_named_counter_count",
+        ] {
+            let err_msg = lower_lose_life_w9(
+                &ctx,
+                &obj(json!({
+                    "op": "lose_life",
+                    "scope": "each_opponent",
+                    "amount": {"kind": kind, "schema_version": 1}
+                })),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message;
+            assert!(err_msg.contains(kind), "expected `{kind}` in `{err_msg}`");
+        }
+
+        let color_count_err = lower_draw_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw",
+                "player": "$controller",
+                "count": {
+                    "kind": "scalar_effect_amount",
+                    "origin": "cast_mana_color_count",
+                    "coefficient": 1,
+                    "schema_version": 6
+                },
+                "private": true
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(color_count_err.contains("cast_mana_color_count"));
+
+        let public_life_err = lower_life_w9(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "scope": "all_active_players",
+                "delta": 4,
+                "public_life_gain_version": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(public_life_err.contains("all_active_players"));
+    }
+
+    #[test]
+    fn draw_each_player_w7_widening_and_targeted_dynamic_gap() {
+        let rec = test_record(Some("{X}{2}{U}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        // Both Player and OpponentPlayer, plus reversed order and optional private: true.
+        let both_player = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$controller", "$target.0"],
+                "count": 2,
+                "private": true
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            both_player,
+            Operation::Sequence {
+                body: vec![
+                    Operation::Draw { amount: 2 },
+                    Operation::DrawFor {
+                        amount: 2,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    },
+                ],
+            }
+        );
+
+        let reversed = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$target.0", "$controller"],
+                "count": 1
+            })),
+            &[TargetRequirement::OpponentPlayer],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            reversed,
+            Operation::Sequence {
+                body: vec![
+                    Operation::DrawFor {
+                        amount: 1,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    },
+                    Operation::Draw { amount: 1 },
+                ],
+            }
+        );
+
+        let single_tgt = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$target.0"],
+                "count": 3
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            single_tgt,
+            Operation::DrawFor {
+                amount: 3,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }
+        );
+
+        let dyn_tgt_err = lower_draw_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw",
+                "player": "$target.0",
+                "count": {"kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1},
+                "private": true
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(dyn_tgt_err.contains("DrawForAmount"));
+    }
+
+    #[test]
+    fn lose_life_context_gaps_and_discard_array_players() {
+        let rec = test_record(Some("{1}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        for binding in [
+            "$context.player",
+            "$context.defending_player",
+            "$context.previous_controller",
+            "$context.controller",
+        ] {
+            let err_msg = lower_lose_life_w9(
+                &ctx,
+                &obj(json!({"op": "lose_life", "player": binding, "amount": 2})),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message;
+            assert!(err_msg.contains(binding), "expected `{binding}` in `{err_msg}`");
+        }
+
+        let arr_target = lower_discard_whole_hands_w9(
+            &ctx,
+            &obj(json!({
+                "op": "discard_whole_hands",
+                "actor": "$controller",
+                "players": ["$target.0"],
+                "random_count": 2
+            })),
+            &[TargetRequirement::OpponentPlayer],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            arr_target,
+            Operation::DiscardHands {
+                players: RecipientRef::AnnouncedTarget { slot: 0 },
+                random_count: Some(2),
+            }
+        );
+
+        let arr_ctrl = lower_discard_whole_hands_w9(
+            &ctx,
+            &obj(json!({
+                "op": "discard_whole_hands",
+                "players": ["$controller"]
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            arr_ctrl,
+            Operation::DiscardHands {
+                players: RecipientRef::Controller,
+                random_count: None,
+            }
+        );
+
+        let multi_err = lower_discard_whole_hands_w9(
+            &ctx,
+            &obj(json!({"op": "discard_whole_hands", "players": "$targets"})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(multi_err.contains("$targets"));
+    }
+
+    #[test]
+    fn lose_life_all_active_players_death_cloud_and_shepherd_of_rot() {
+        let prog = test_program();
+        let mut derivs = Vec::new();
+
+        // Death Cloud: {X}{B}{B}{B}, all_active_players, cast_x_effect_amount
+        let rec_dc = test_record(Some("{X}{B}{B}{B}"));
+        let ctx_dc = LoweringContext::new(&rec_dc, &prog, 6);
+        let dc = lower_lose_life_w9(
+            &ctx_dc,
+            &obj(json!({
+                "op": "lose_life",
+                "scope": "all_active_players",
+                "amount": {"coefficient": 1, "kind": "cast_x_effect_amount", "schema_version": 1}
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            dc,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                    losers: RecipientRef::AllPlayers,
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        // Shepherd of Rot: {1}{B}, all_active_players, public_query_effect_amount (Zombies on battlefield)
+        let rec_sr = test_record(Some("{1}{B}"));
+        let ctx_sr = LoweringContext::new(&rec_sr, &prog, 6);
+        let sr = lower_lose_life_w9(
+            &ctx_sr,
+            &obj(json!({
+                "op": "lose_life",
+                "scope": "all_active_players",
+                "amount": {
+                    "coefficient": 1,
+                    "kind": "public_query_effect_amount",
+                    "quantity": {
+                        "counter_name": null,
+                        "exclude_attached_object": false,
+                        "exclude_source": false,
+                        "query": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": ["zombie"],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": [],
+                            "types_any": [],
+                            "zones": ["battlefield"]
+                        },
+                        "schema_version": 1,
+                        "scope": "all_zones"
+                    },
+                    "schema_version": 1
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            sr,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::PublicQuery { .. },
+                    losers: RecipientRef::AllPlayers,
+                    gain: CompanionGain::None,
+                },
+            }
+        ));
+    }
+
+    #[test]
+    fn draw_each_player_w7q_siblings_and_remaining_all_active_reject() {
+        let rec = test_record(Some("{2}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        // Accept: Otherworld Atlas (source_characteristic charge counter count)
+        let atlas = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": {
+                    "binding_id": null,
+                    "characteristic": null,
+                    "coefficient": 1,
+                    "counter_name": "charge",
+                    "history_fact": null,
+                    "kind": "scalar_effect_amount",
+                    "origin": "source_characteristic",
+                    "schema_version": 2
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            atlas,
+            Operation::DrawEachPlayerAmount {
+                amount: AmountExpr::PublicQuery { .. } | AmountExpr::SourceStat { .. },
+            }
+        ));
+
+        // Reject: Master of the Feast / Deadpool / Words of Wisdom (scope: controller_opponents)
+        let opp_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "scope": "controller_opponents",
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(opp_err.contains("RecipientRef::Opponents"));
+
+        // Reject: Clockwork Fox (scope: controller_and_opponents, controller_count: 2)
+        let fox_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "scope": "controller_and_opponents",
+                "controller_count": 2,
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(fox_err.contains("RecipientRef::Opponents"));
+
+        // Reject: Huddle Up / Gleaming Splendor (players: $target_group.target_0)
+        let grp_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": "$target_group.target_0",
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(grp_err.contains("AnnouncedPlayerSet"));
+
+        // Reject: Shatter the Sky / Depopulate, Bonder's Ornament, Jace Memory Adept
+        for (instr, needle) in [
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 1,
+                    "private": true,
+                    "creature_control_draw_query": {}
+                }),
+                "conditional",
+            ),
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 1,
+                    "controls_permanent_named": "Bonder's Ornament"
+                }),
+                "conditional",
+            ),
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 20,
+                    "players": "$targets"
+                }),
+                "$targets",
+            ),
+        ] {
+            let msg = lower_draw_each_player_w9(&ctx, &obj(instr), &[], &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(msg.contains(needle), "expected `{needle}` in `{msg}`");
+        }
+
+        // Reject: remaining 6 all_active_players lose_life cards (3 unrepresented AmountExpr kinds)
+        for kind in [
+            "half_quantity",
+            "third_quantity",
+            "per_player_public_query_life_loss_amount",
+        ] {
+            let msg = lower_lose_life_w9(
+                &ctx,
+                &obj(json!({
+                    "op": "lose_life",
+                    "scope": "all_active_players",
+                    "amount": {"kind": kind, "schema_version": 1}
+                })),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message;
+            assert!(msg.contains(kind), "expected `{kind}` in `{msg}`");
+        }
+    }
+
+    #[test]
+    fn lose_life_target_controller_accept_and_reject() {
+        let rec = test_record(Some("{1}{U}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        let mut derivs = Vec::new();
+
+        let stack_spell = [TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        }];
+        let stack_any = [TargetRequirement::StackSpellOrAbility {
+            exclude_self: true,
+            predicate: None,
+        }];
+
+        // Accept: Punish Ignorance / Undermine / Countersquall / Psychic Barrier
+        for amount in [3i32, 2, 1] {
+            let op = lower_lose_life_w9(
+                &ctx,
+                &obj(json!({
+                    "op": "lose_life",
+                    "player": "$target.current_controller.0",
+                    "amount": amount
+                })),
+                &stack_spell,
+                &mut derivs,
+            )
+            .unwrap();
+            assert_eq!(
+                op,
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(amount),
+                        losers: RecipientRef::TargetController { slot: 0 },
+                        gain: CompanionGain::None,
+                    },
+                }
+            );
+        }
+
+        // Accept: Deny the Witch (public_query_effect_amount on StackSpellOrAbility)
+        let deny = lower_lose_life_w9(
+            &ctx,
+            &obj(json!({
+                "op": "lose_life",
+                "player": "$target.current_controller.0",
+                "amount": {
+                    "coefficient": 1,
+                    "kind": "public_query_effect_amount",
+                    "quantity": {
+                        "counter_name": null,
+                        "exclude_attached_object": false,
+                        "exclude_source": false,
+                        "query": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": [],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": ["creature"],
+                            "types_any": [],
+                            "zones": ["battlefield"]
+                        },
+                        "schema_version": 1,
+                        "scope": "controller_zone"
+                    },
+                    "schema_version": 1
+                }
+            })),
+            &stack_any,
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            deny,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::PublicQuery { .. },
+                    losers: RecipientRef::TargetController { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }
+        ));
+
+        // Accept: target_controller_information (Bitter Downfall on Creature)
+        let tci_instr = obj(json!({
+            "op": "lose_life",
+            "player": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            },
+            "amount": 2
+        }));
+        let tci = lower_lose_life_w9(
+            &ctx,
+            &tci_instr,
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            tci,
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::TargetController { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        // Reject: schema v5
+        assert!(lower_lose_life_w9(
+            &ctx_v5,
+            &obj(json!({
+                "op": "lose_life",
+                "player": "$target.current_controller.0",
+                "amount": 3
+            })),
+            &stack_spell,
+            &mut derivs,
+        )
+        .is_err());
+
+        // Reject: player / multi-type / empty / double targets
+        for bad_targets in [
+            vec![TargetRequirement::Player],
+            vec![TargetRequirement::OpponentPlayer],
+            vec![TargetRequirement::AnyTarget],
+            vec![TargetRequirement::PermanentOrPlayer],
+            vec![TargetRequirement::TargetController],
+            vec![],
+            vec![TargetRequirement::Creature, TargetRequirement::Creature],
+        ] {
+            assert!(
+                lower_lose_life_w9(
+                    &ctx,
+                    &obj(json!({
+                        "op": "lose_life",
+                        "player": "$target.current_controller.0",
+                        "amount": 3
+                    })),
+                    &bad_targets,
+                    &mut derivs,
+                )
+                .is_err(),
+                "expected reject for targets {bad_targets:?}"
+            );
+            assert!(
+                lower_lose_life_w9(&ctx, &tci_instr, &bad_targets, &mut derivs).is_err(),
+                "expected tci reject for targets {bad_targets:?}"
+            );
+        }
+
+        // Reject: extra top-level key
+        assert!(lower_lose_life_w9(
+            &ctx,
+            &obj(json!({
+                "op": "lose_life",
+                "player": "$target.current_controller.0",
+                "amount": 3,
+                "extra": true
+            })),
+            &stack_spell,
+            &mut derivs,
+        )
+        .is_err());
+
+        // Reject: extra key, wrong index, wrong schema_version in target_controller_information
+        for bad_player in [
+            json!({"index": 0, "kind": "target_controller_information", "schema_version": 1, "extra": 1}),
+            json!({"index": 1, "kind": "target_controller_information", "schema_version": 1}),
+            json!({"index": 0, "kind": "target_controller_information", "schema_version": 2}),
+        ] {
+            assert!(lower_lose_life_w9(
+                &ctx,
+                &obj(json!({"op": "lose_life", "player": bad_player, "amount": 2})),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err());
+        }
     }
 }

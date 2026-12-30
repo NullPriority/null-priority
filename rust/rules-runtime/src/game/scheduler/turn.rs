@@ -9,7 +9,12 @@ use super::{Direction, SchedulerEvent, StackEntry, Step, TurnState, invalid_stat
 use crate::game::artifacts::cast_permissions::{CastMethod, CastPermission};
 use crate::game::artifacts::instruction::TokenCleanup;
 use crate::game::artifacts::{Catalog, CounterKind, InstructionPath};
-use crate::game::effects;
+use crate::game::effects::{
+    self,
+    w9_static_permissions::{
+        StaticActionPermission, StaticPermissionSource, additional_land_plays_for_player,
+    },
+};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::Error;
@@ -783,12 +788,86 @@ pub(crate) fn retire_scheduled_cleanups_on_elimination(
     queue.retire_owner(owner)
 }
 
+fn collect_additional_land_play_sources(
+    catalog: &Catalog,
+    state: &State,
+) -> Result<Vec<StaticPermissionSource>, Error> {
+    let mut sources = Vec::new();
+    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+    for player in state.players() {
+        for id in state.objects_in(player.id, Zone::Battlefield) {
+            let Some(card) = state.card(*id) else {
+                continue;
+            };
+            if card.phased_out
+                || card.face_down
+                || !live(state, card.controller)
+                || state.synthetic_token_form(card.reference()).is_some()
+            {
+                continue;
+            }
+            let Some(abilities) =
+                crate::game::layers::active_source_abilities(&frame, card.reference())?
+            else {
+                continue;
+            };
+            for ability in abilities.programs {
+                if let crate::game::artifacts::AbilityKind::StaticActionPermission {
+                    permission: permission @ StaticActionPermission::AdditionalLandPlay { .. },
+                } = ability.kind
+                {
+                    sources.push(StaticPermissionSource {
+                        source: card.reference(),
+                        controller: card.controller,
+                        permission,
+                    });
+                }
+            }
+        }
+    }
+    Ok(sources)
+}
+
+/// Computes `1 + additional_land_plays_for_player(...)` for `active`'s turn-start
+/// reset. Allocates nothing and returns `1` immediately when no live phased-in
+/// face-up battlefield permanent carries `StaticActionPermission::AdditionalLandPlay`.
+pub(crate) fn turn_land_plays_allowance(
+    catalog: &Catalog,
+    state: &State,
+    active: SeatId,
+) -> Result<u32, Error> {
+    let sources = collect_additional_land_play_sources(catalog, state)?;
+    if sources.is_empty() {
+        return Ok(1);
+    }
+    let bonus = additional_land_plays_for_player(state, active, &sources)?;
+    1_u32
+        .checked_add(bonus)
+        .ok_or_else(|| invalid_state("Additional land play allowance overflow"))
+}
+
+/// Applies active `StaticActionPermission::AdditionalLandPlay` sources (e.g.
+/// *Azusa*, *Oracle of Mul Daya*, *Exploration*, *Rites of Flourishing*,
+/// *Ghirapur Orrery*) on top of the base `1` land play set by
+/// `State::begin_player_turn`.
+pub(crate) fn apply_additional_land_plays_at_turn_start(
+    catalog: &Catalog,
+    state: &mut State,
+    active: SeatId,
+) -> Result<u32, Error> {
+    let allowance = turn_land_plays_allowance(catalog, state, active)?;
+    if allowance > 1 {
+        state.player_mut(active)?.land_plays_remaining = allowance;
+    }
+    Ok(allowance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
-        fixture_ability, fixture_catalog_with_tokens,
+        fixture_ability, fixture_catalog_v6_with_tokens, fixture_catalog_with_tokens,
     };
     use crate::game::state::{Fixture, FixturePlayer, GameConfig};
 
@@ -1006,5 +1085,118 @@ mod tests {
             Some(DelayedCleanupKind::WarpExile)
         );
         assert_eq!(delayed_cleanup_for_cast_method(CastMethod::Printed), None);
+    }
+
+    #[test]
+    fn additional_land_plays_at_turn_start_respects_scope_and_base_allowance() {
+        use crate::game::effects::w9_static_permissions::LandPlayScope;
+        use crate::game::state::FixtureCard;
+
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let plain = dummy_card("30000000-0000-0000-0000-000000000010");
+        let mut azusa = dummy_card("30000000-0000-0000-0000-000000000011");
+        azusa.abilities.push(fixture_ability(
+            "30000000-0000-0000-0000-000000000011:extra-lands",
+            AbilityKind::StaticActionPermission {
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::Controller,
+                    amount: 2,
+                },
+            },
+            vec![],
+            vec![],
+        ));
+        let mut rites = dummy_card("30000000-0000-0000-0000-000000000012");
+        rites.abilities.push(fixture_ability(
+            "30000000-0000-0000-0000-000000000012:all-extra-lands",
+            AbilityKind::StaticActionPermission {
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::AllPlayers,
+                    amount: 1,
+                },
+            },
+            vec![],
+            vec![],
+        ));
+        let catalog = fixture_catalog_v6_with_tokens(vec![plain, azusa, rites], vec![]).unwrap();
+
+        let make_state = |cards: Vec<FixtureCard>| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "additional-land-plays-test".into(),
+                    seed: 7,
+                    first_player: a,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "P0".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "P1".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .unwrap()
+        };
+
+        // No AdditionalLandPlay sources: preserves base 1 with zero allocation.
+        let mut base = make_state(vec![FixtureCard {
+            definition: "30000000-0000-0000-0000-000000000010".into(),
+            owner: a,
+            controller: a,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        }]);
+        base.begin_player_turn(a).unwrap();
+        assert_eq!(
+            apply_additional_land_plays_at_turn_start(&catalog, &mut base, a).unwrap(),
+            1
+        );
+        assert_eq!(base.player(a).unwrap().land_plays_remaining, 1);
+
+        // Azusa (+2 controller) + Rites (+1 all players) owned by P0.
+        let mut boosted = make_state(vec![
+            FixtureCard {
+                definition: "30000000-0000-0000-0000-000000000011".into(),
+                owner: a,
+                controller: a,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            FixtureCard {
+                definition: "30000000-0000-0000-0000-000000000012".into(),
+                owner: a,
+                controller: a,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+        ]);
+        boosted.begin_player_turn(a).unwrap();
+        assert_eq!(
+            apply_additional_land_plays_at_turn_start(&catalog, &mut boosted, a).unwrap(),
+            4
+        );
+        assert_eq!(boosted.player(a).unwrap().land_plays_remaining, 4);
+
+        boosted.begin_player_turn(b).unwrap();
+        assert_eq!(
+            apply_additional_land_plays_at_turn_start(&catalog, &mut boosted, b).unwrap(),
+            2
+        );
+        assert_eq!(boosted.player(b).unwrap().land_plays_remaining, 2);
+
+        // Phased-out source no longer grants bonus land plays.
+        let azusa_id = boosted.objects_in(a, Zone::Battlefield)[0];
+        let azusa_ref = boosted.card(azusa_id).unwrap().reference();
+        boosted.object_mut(azusa_ref).unwrap().phased_out = true;
+        assert_eq!(turn_land_plays_allowance(&catalog, &boosted, a).unwrap(), 2);
     }
 }

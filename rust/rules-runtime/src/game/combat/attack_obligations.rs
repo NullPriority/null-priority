@@ -1,6 +1,7 @@
 //! Exact combat-start receipts and obligations for created attackers.
 
 use super::constraints::{Edge, Requirement};
+use super::declaration_rules::DeclarationRestriction;
 use super::{AttackRecipient, CombatError, invalid_selection, invalid_state};
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::events::{self, EventId, EventKind};
@@ -199,6 +200,19 @@ pub fn required_attack_duties(card: &Card, granted: bool) -> Vec<AttackDuty> {
     duties
 }
 
+/// Gather all current attack duties owed by `card`, including
+/// `DeclarationRestriction::AttackEachCombatIfAble` from projected rules.
+pub fn required_attack_duties_with_rules(
+    card: &Card,
+    granted: bool,
+    declaration_rules: &[DeclarationRestriction],
+) -> Vec<AttackDuty> {
+    required_attack_duties(
+        card,
+        granted || declaration_rules.contains(&DeclarationRestriction::AttackEachCombatIfAble),
+    )
+}
+
 /// Select the subset of legal aims achieving the maximum number of satisfied
 /// independent duties for a single attacker, plus whether any duty was met.
 pub fn best_independent_attack_aims(
@@ -226,16 +240,25 @@ pub(super) fn declared_required_attackers_snapshot(
     actor: SeatId,
     required_attackers: &BTreeSet<ObjectRef>,
 ) -> Result<BTreeSet<ObjectRef>, CombatError> {
-    read.state()
+    let mut snapshot = BTreeSet::new();
+    for card in read
+        .state()
         .battlefield()
         .filter(|card| card.controller == actor && !card.phased_out)
-        .filter(|card| !required_attack_duties(card, required_attackers.contains(&card.reference())).is_empty())
-        .map(|card| {
-            Ok(super::stabilization::live_battlefield_creature(read, card.reference(), Some(actor))?
-                .map(|facts| facts.reference))
-        })
-        .collect::<Result<Vec<_>, CombatError>>()
-        .map(|rows| rows.into_iter().flatten().collect())
+    {
+        if let Some(facts) =
+            super::stabilization::live_battlefield_creature(read, card.reference(), Some(actor))?
+            && !required_attack_duties_with_rules(
+                card,
+                required_attackers.contains(&facts.reference),
+                &facts.declaration_rules,
+            )
+            .is_empty()
+        {
+            snapshot.insert(facts.reference);
+        }
+    }
+    Ok(snapshot)
 }
 
 pub fn attack_objective(

@@ -1012,6 +1012,7 @@ mod tests {
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
@@ -1162,6 +1163,7 @@ mod tests {
                 triggered_target_groups: Vec::new(),
                 trigger_declaration: None,
                 counter_target_snapshot: None,
+                is_copy: false,
                 ward_payment: None,
                 object: StackObject {
                     controller: SeatId(0),

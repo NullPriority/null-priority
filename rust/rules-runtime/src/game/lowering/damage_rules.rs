@@ -904,13 +904,16 @@ fn lower_red_or_artifact_bonus(
         )));
     }
     let source = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
         controller: ControllerRelation::ContextController,
         any_of: vec![
             ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 colors_all: vec![ManaColor::Red],
                 ..ObjectPredicate::default()
             },
             ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 types_all: vec![CardType::Artifact],
                 ..ObjectPredicate::default()
             },
@@ -1680,5 +1683,213 @@ mod tests {
             }
             other => panic!("unexpected ability kind: {other:?}"),
         }
+    }
+
+    #[test]
+    fn keeps_missing_schema_damage_rules_fail_closed() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+
+        // Gisela n2 (accept): double damage to opponents / opponent permanents.
+        let gisela_double = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "opponent",
+                    "target_kinds": [],
+                    "target_types_all": [],
+                },
+                "modification": { "additional": 0, "multiplier": 2 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx, &gisela_double).unwrap(),
+            Some(AbilityKind::DamageRule {
+                rule: DamageRule::Multiply {
+                    factor: 2,
+                    recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+                    combat: None,
+                    ..
+                }
+            })
+        ));
+
+        // Unhandled handler_ids stay Ok(None) (fail closed at lowering/mod.rs):
+        // Gisela n3, Temple Altisaur, The Sound of Drums, Inquisitor's Flail.
+        for handler in [
+            json!({
+                "handler_id": "prevention.damage.half_rounded_up.v1",
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "recipient": "controller_or_controlled_permanent" },
+                "modification": { "amount": "half", "rounding": "up" },
+            }),
+            json!({
+                "handler_id": "prevention.damage.fixed_remainder.v1",
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "kind": "other_controlled_subtype", "subtype": "dinosaur" },
+                "modification": { "damage_remaining": 1 },
+            }),
+            json!({
+                "handler_id": "replacement.damage.attached_creature_combat_double.v1",
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": true,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "any",
+                    "target_kinds": ["player", "permanent"],
+                    "target_types_all": [],
+                },
+                "modification": { "additional": 0, "multiplier": 2 },
+            }),
+            json!({
+                "handler_id": "replacement.damage.equipped_combat_double_dealt.v1",
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": true,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "any",
+                    "target_kinds": ["player", "permanent"],
+                    "target_types_all": [],
+                },
+                "modification": { "additional": 0, "multiplier": 2 },
+            }),
+            json!({
+                "handler_id": "replacement.damage.equipped_combat_double_received.v1",
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": true,
+                    "source_controller_relation": "any",
+                    "source_types_all": ["creature"],
+                    "target_controller_relation": "any",
+                    "target_kinds": ["permanent"],
+                    "target_types_all": [],
+                },
+                "modification": { "additional": 0, "multiplier": 2 },
+            }),
+        ] {
+            let ab = damage_ability(handler, EVENT_DAMAGE, &[]);
+            assert!(lower_damage_rule(&ctx, &ab).unwrap().is_none());
+        }
+
+        // Sandskin: multi-scope prevent-all with $attached refs -> Err.
+        let sandskin = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_ALL_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "scopes": [
+                        {
+                            "application_group": "dealt_to_and_by",
+                            "damage_kind": "combat",
+                            "source_controller_turn_only": false,
+                            "scope": {
+                                "source_controller_relation": "any",
+                                "target_controller_relation": "any",
+                                "target_kinds": [],
+                                "source_characteristics_all": [],
+                                "source_characteristics_any": [],
+                                "source_characteristics_none": [],
+                                "source_colors_any": [],
+                                "source_colors_none": [],
+                                "target_characteristics_all": [],
+                                "target_characteristics_any": [],
+                                "target_characteristics_none": [],
+                                "source_ref": null,
+                                "target_ref": "$attached",
+                                "excluded_source_ref": null,
+                                "excluded_target_ref": null,
+                            }
+                        },
+                        {
+                            "application_group": "dealt_to_and_by",
+                            "damage_kind": "combat",
+                            "source_controller_turn_only": false,
+                            "scope": {
+                                "source_controller_relation": "any",
+                                "target_controller_relation": "any",
+                                "target_kinds": [],
+                                "source_characteristics_all": [],
+                                "source_characteristics_any": [],
+                                "source_characteristics_none": [],
+                                "source_colors_any": [],
+                                "source_colors_none": [],
+                                "target_characteristics_all": [],
+                                "target_characteristics_any": [],
+                                "target_characteristics_none": [],
+                                "source_ref": "$attached",
+                                "target_ref": null,
+                                "excluded_source_ref": null,
+                                "excluded_target_ref": null,
+                            }
+                        }
+                    ]
+                },
+                "modification": { "amount": "all" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx, &sandskin).is_err());
+
+        // Fated Firepower: dynamic counter-based bonus -> Err.
+        let fated_firepower = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_V2,
+                "schema_version": 2,
+                "event": "damage",
+                "condition": v2_condition(
+                    "source_controller", "opponent", json!([]),
+                    json!([]), json!([]), json!([]), json!([]), json!(null), false
+                ),
+                "modification": {
+                    "multiplier": 1,
+                    "additional": {
+                        "kind": "source_named_counter_damage_bonus",
+                        "name": "fire",
+                        "schema_version": 1,
+                    },
+                },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx, &fated_firepower).is_err());
+
+        // Daunting Defender: subtype recipient ("creature", "cleric") -> Err.
+        let daunting_defender = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_FIXED_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["permanent"],
+                    "target_types_all": ["creature", "cleric"],
+                },
+                "modification": { "amount": 1 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx, &daunting_defender).is_err());
     }
 }

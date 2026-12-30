@@ -1,12 +1,11 @@
 //! Wave 9 closed lowering helpers for removal, bounce, exile, sacrifice, edict,
 //! tuck, and filtered public-zone set moves.
 //!
-//! NOTE: `np_project_v6_wave5/results.jsonl` and `corpus_enriched_jsonl` were not
-//! present on disk in this worktree checkout (`gemini-runtime-1230`), so shapes
-//! below are derived directly from the repository's existing Rust runtime
-//! (`artifacts::instruction::Operation`, `effects::zone_results`,
-//! `lowering::instructions`, `lowering::move_ops`) and Python IR definitions
-//! (`quorune/public_zone_moves.py`, `quorune/effect_runtime/zones_and_attachments.py`).
+//! Audited against `np_project_v6_wave6/results.jsonl` and `corpus_enriched_jsonl/`
+//! in Wave 7B, alongside the repository's existing Rust runtime
+//! (`artifacts::instruction::Operation`, `artifacts::recipient::RecipientRef`,
+//! `effects::batch`, `effects::zone_results`, `lowering::instructions`,
+//! `lowering::move_ops`).
 //!
 //! Covers all 12 requested opcodes with the exact `lowering::instructions::Handler`
 //! signature so every helper drops directly into `OPCODE_TABLE`:
@@ -117,7 +116,7 @@ fn parse_regeneration(map: &Map<String, Value>, op: &str) -> LoweringResult<Rege
 fn parse_controller_relation(raw: &str, op: &str) -> LoweringResult<ControllerRelation> {
     match raw {
         "any" => Ok(ControllerRelation::Any),
-        "controller" | "self" => Ok(ControllerRelation::ContextController),
+        "actor" | "controller" | "self" => Ok(ControllerRelation::ContextController),
         "opponent" | "opponents" => Ok(ControllerRelation::Opponent),
         other => Err(err(format!(
             "`{op}` does not support controller_relation `{other}`"
@@ -158,6 +157,36 @@ fn parse_relation_axis(raw: &str, op: &str) -> LoweringResult<PublicZoneRelation
     }
 }
 
+fn parse_target_slot(raw: &str) -> Option<u8> {
+    let rest = raw.strip_prefix("$target.")?;
+    if rest.is_empty() || (rest.len() > 1 && rest.starts_with('0')) {
+        return None;
+    }
+    if !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    rest.parse::<u8>().ok()
+}
+
+fn require_target_slot<'a>(
+    raw: &str,
+    targets: &'a [TargetRequirement],
+    op: &str,
+) -> LoweringResult<(u8, &'a TargetRequirement)> {
+    let slot = parse_target_slot(raw).ok_or_else(|| {
+        err(format!(
+            "`{op}` does not support target binding `{raw}` (expected `$target.<slot>`)"
+        ))
+    })?;
+    let target = targets.get(usize::from(slot)).ok_or_else(|| {
+        err(format!(
+            "`{op}` target slot {slot} is out of bounds for {} target requirement(s)",
+            targets.len()
+        ))
+    })?;
+    Ok((slot, target))
+}
+
 fn parse_seat_scope(
     raw: &str,
     target_seat: Option<&Value>,
@@ -195,17 +224,13 @@ fn parse_seat_scope(
                     "`{op}` seat_relation `target_player` requires string `target_seat`"
                 ))
             })?;
-            if binding != "$target.0" {
+            let (slot, target) = require_target_slot(binding, targets, op)?;
+            if !is_player_target(target) {
                 return Err(err(format!(
-                    "`{op}` seat_relation `target_player` only supports `$target.0`, got `{binding}`"
+                    "`{op}` seat_relation `target_player` requires a player target in slot {slot}"
                 )));
             }
-            if targets.len() != 1 || !is_player_target(&targets[0]) {
-                return Err(err(format!(
-                    "`{op}` seat_relation `target_player` requires a single player target in slot 0"
-                )));
-            }
-            Ok(PublicZoneSeatScope::TargetPlayer { slot: 0 })
+            Ok(PublicZoneSeatScope::TargetPlayer { slot })
         }
         "target_players" => Err(err(format!(
             "`{op}` seat_relation `target_players` (multi-seat) has no PublicZoneSeatScope variant"
@@ -325,17 +350,33 @@ fn lower_filtered_set_spec(
         "seat_relation",
         "target_seat",
         "exclude_source",
+        "battlefield_controller",
+        "battlefield_tapped",
         "query",
     ];
     require_allowed_keys(set, ALLOWED, op)?;
+
+    if set.get("battlefield_controller").is_some_and(|v| !v.is_null()) {
+        return Err(err(format!(
+            "`{op}` requires null `set.battlefield_controller` (battlefield reanimation not supported)"
+        )));
+    }
+    if set
+        .get("battlefield_tapped")
+        .is_some_and(|v| !v.is_null() && v.as_bool() != Some(false))
+    {
+        return Err(err(format!(
+            "`{op}` requires null or `false` `set.battlefield_tapped` (battlefield reanimation not supported)"
+        )));
+    }
 
     let version = set
         .get("schema_version")
         .and_then(Value::as_u64)
         .unwrap_or(1);
-    if !matches!(version, 1 | 2) {
+    if !matches!(version, 1 | 2 | 12 | 15) {
         return Err(err(format!(
-            "`{op}` schema_version `{version}` uses an unrepresented public-zone move contract (only 1 or 2)"
+            "`{op}` schema_version `{version}` uses an unrepresented public-zone move contract (only 1, 2, 12, or 15)"
         )));
     }
 
@@ -450,10 +491,12 @@ fn lower_filtered_set_spec(
 
 /// Closed lowerer for `"destroy"`.
 ///
-/// - `schema_version < 3`: requires creature target `$target.0` -> `Operation::Destroy { target: 0 }`.
-/// - `schema_version >= 3`: permanent target `$target.0` with optional
+/// - `schema_version < 3`: requires creature target `$target.<slot>` -> `Operation::Destroy { target: slot }`.
+/// - `schema_version >= 3`: permanent target `$target.<slot>` (including multi-target
+///   shapes like `$target.1` from `target_player_sequences`) with optional
 ///   `regeneration_prohibited: true` -> `Operation::DestructionBatch`.
-/// - Fails closed on non-permanent targets, unknown fields, and `regeneration_prohibited: false`.
+/// - Fails closed on non-permanent targets, `$source` self-destroy, unknown fields,
+///   and `regeneration_prohibited: false`.
 pub fn lower_destroy(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -462,19 +505,28 @@ pub fn lower_destroy(
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 3 {
         require_exact_keys(map, &["op", "card"], "destroy")?;
-        if str_field(map, "card") == Some("$target.0") && targets == [TargetRequirement::Creature] {
-            return Ok(Operation::Destroy { target: 0 });
+        let card = req_str(map, "card", "destroy")?;
+        let (slot, target) = require_target_slot(card, targets, "destroy")?;
+        if *target == TargetRequirement::Creature {
+            return Ok(Operation::Destroy { target: slot });
         }
         return Err(err(
-            "`destroy` with schema_version < 3 requires `$target.0` creature target",
+            "`destroy` with schema_version < 3 requires a creature target slot",
         ));
     }
 
     require_allowed_keys(map, &["op", "card", "regeneration_prohibited"], "destroy")?;
     let regeneration = parse_regeneration(map, "destroy")?;
-    if str_field(map, "card") != Some("$target.0") || !is_permanent_target_list(targets) {
+    let card = req_str(map, "card", "destroy")?;
+    let (slot, target) = require_target_slot(card, targets, "destroy")?;
+    let valid_target = if slot == 0 && targets.len() == 1 {
+        is_permanent_target_list(targets) || is_battlefield_object_target(target)
+    } else {
+        is_battlefield_object_target(target)
+    };
+    if !valid_target {
         return Err(err(
-            "`destroy` requires `card: \"$target.0\"` and a single battlefield permanent target",
+            "`destroy` requires `card: \"$target.<slot>\"` targeting a battlefield permanent",
         ));
     }
 
@@ -488,7 +540,7 @@ pub fn lower_destroy(
 
     Ok(Operation::DestructionBatch {
         batch: DestructionBatch {
-            recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+            recipients: RecipientRef::AnnouncedTarget { slot },
             regeneration,
         },
     })
@@ -509,12 +561,29 @@ pub fn lower_destroy_all(
     }
     require_allowed_keys(
         map,
-        &["op", "source", "set", "regeneration_prohibited"],
+        &[
+            "op",
+            "source",
+            "set",
+            "regeneration_prohibited",
+            "source_incarnation_exclusion_version",
+        ],
         "destroy_all",
     )?;
-    if req_str(map, "source", "destroy_all")? != "$source" {
-        return Err(err("`destroy_all` requires `source: \"$source\"`"));
+    if !is_source_binding(req_str(map, "source", "destroy_all")?) {
+        return Err(err(
+            "`destroy_all` requires `source` to be `\"$source\"` or `\"$source.zone_object\"`",
+        ));
     }
+    let source_incarnation_exclusion = match map.get("source_incarnation_exclusion_version") {
+        None => false,
+        Some(v) if v.as_u64() == Some(1) => true,
+        Some(_) => {
+            return Err(err(
+                "`destroy_all` requires `source_incarnation_exclusion_version` to be `1` when present",
+            ));
+        }
+    };
     let regeneration = parse_regeneration(map, "destroy_all")?;
     let selector = map
         .get("set")
@@ -586,6 +655,11 @@ pub fn lower_destroy_all(
         "destroy_all.set",
     )?;
     let exclude_source = req_bool(selector, "exclude_source", "destroy_all.set")?;
+    if source_incarnation_exclusion && !exclude_source {
+        return Err(err(
+            "`destroy_all` `source_incarnation_exclusion_version: 1` requires `set.exclude_source: true`",
+        ));
+    }
     let mut predicate = lower_object_predicate(
         &selector["query"],
         &[Zone::Battlefield],
@@ -629,32 +703,25 @@ pub fn lower_exile(
 
     require_exact_keys(map, &["op", "card"], "exile")?;
     let card = req_str(map, "card", "exile")?;
-    if card != "$target.0" {
-        return Err(err(format!(
-            "`exile` does not support card binding `{card}` (gap: only `$target.0` or `cards: \"$targets\"` are lowered)"
-        )));
-    }
-    if targets.len() != 1 {
-        return Err(err("`exile` with `$target.0` requires exactly one target"));
-    }
-    let valid_target = is_battlefield_object_target(&targets[0])
-        || (ctx.schema_version >= 4 && is_graveyard_target(&targets[0]));
+    let (slot, target) = require_target_slot(card, targets, "exile")?;
+    let valid_target = is_battlefield_object_target(target)
+        || (ctx.schema_version >= 4 && is_graveyard_target(target));
     if !valid_target {
         return Err(err(
             "`exile` requires a battlefield permanent target (or V4+ graveyard target)",
         ));
     }
-    if targets[0] != TargetRequirement::Creature
+    if *target != TargetRequirement::Creature
         && is_spell_source(ctx)
         && ctx.current_ability.is_some_and(|a| a.effects.len() == 1)
-        && !is_graveyard_target(&targets[0])
+        && !is_graveyard_target(target)
         && !ctx.has_capability(CAP_EXILE_EFFECT)
     {
         return Err(err(format!(
             "`exile` on non-creature permanent spell requires capability `{CAP_EXILE_EFFECT}`"
         )));
     }
-    Ok(Operation::Exile { target: 0 })
+    Ok(Operation::Exile { target: slot })
 }
 
 /// Closed lowerer for `"exile_all"`.
@@ -697,8 +764,10 @@ pub fn lower_exile_all(
         ));
     }
     require_exact_keys(map, &["op", "source", "set"], "exile_all")?;
-    if req_str(map, "source", "exile_all")? != "$source" {
-        return Err(err("`exile_all` requires `source: \"$source\"`"));
+    if !is_source_binding(req_str(map, "source", "exile_all")?) {
+        return Err(err(
+            "`exile_all` requires `source` to be `\"$source\"` or `\"$source.zone_object\"`",
+        ));
     }
     let set = map
         .get("set")
@@ -711,13 +780,43 @@ pub fn lower_exile_all(
 /// Closed lowerer for `"return_to_hand"`.
 ///
 /// - `card == "$source" | "$source.zone_object"` -> `Operation::ReturnSourceToHand`.
-/// - `card == "$target.0"` on battlefield permanent or V3+ graveyard target -> `Operation::ReturnToHand { target: 0 }`.
+/// - `card == "$target.<slot>"` on battlefield permanent or V3+ graveyard target ->
+///   `Operation::ReturnToHand { target: slot }`.
+/// - `target == "$target.<slot>"` with `from_zone: "graveyard" | "battlefield"` and
+///   `to_zone: "hand"` (e.g. `p2_siege_designations`) -> `Operation::ReturnToHand { target: slot }`.
 pub fn lower_return_to_hand(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("target") {
+        require_exact_keys(map, &["op", "target", "from_zone", "to_zone"], "return_to_hand")?;
+        if req_str(map, "to_zone", "return_to_hand")? != "hand" {
+            return Err(err(
+                "`return_to_hand` requires `to_zone: \"hand\"`",
+            ));
+        }
+        let from_zone = req_str(map, "from_zone", "return_to_hand")?;
+        let binding = req_str(map, "target", "return_to_hand")?;
+        let (slot, target) = require_target_slot(binding, targets, "return_to_hand")?;
+        let ok = match from_zone {
+            "battlefield" => is_battlefield_object_target(target),
+            "graveyard" => ctx.schema_version >= 3 && is_graveyard_target(target),
+            other => {
+                return Err(err(format!(
+                    "`return_to_hand` does not support `from_zone: \"{other}\"`"
+                )));
+            }
+        };
+        if !ok {
+            return Err(err(format!(
+                "`return_to_hand` target slot {slot} does not match `from_zone: \"{from_zone}\"`"
+            )));
+        }
+        return Ok(Operation::ReturnToHand { target: slot });
+    }
+
     require_exact_keys(map, &["op", "card"], "return_to_hand")?;
     let card = req_str(map, "card", "return_to_hand")?;
     if is_source_binding(card) {
@@ -728,24 +827,15 @@ pub fn lower_return_to_hand(
         }
         return Ok(Operation::ReturnSourceToHand);
     }
-    if card != "$target.0" {
-        return Err(err(format!(
-            "`return_to_hand` does not support card binding `{card}`"
-        )));
-    }
-    if targets.len() != 1 {
-        return Err(err(
-            "`return_to_hand` with `$target.0` requires exactly one target",
-        ));
-    }
-    let ok = is_battlefield_object_target(&targets[0])
-        || (ctx.schema_version >= 3 && is_graveyard_target(&targets[0]));
+    let (slot, target) = require_target_slot(card, targets, "return_to_hand")?;
+    let ok = is_battlefield_object_target(target)
+        || (ctx.schema_version >= 3 && is_graveyard_target(target));
     if !ok {
         return Err(err(
             "`return_to_hand` requires a battlefield permanent target or V3+ graveyard target",
         ));
     }
-    Ok(Operation::ReturnToHand { target: 0 })
+    Ok(Operation::ReturnToHand { target: slot })
 }
 
 /// Closed lowerer for `"return_all"`.
@@ -769,8 +859,10 @@ pub fn lower_return_all(
         ));
     }
     require_exact_keys(map, &["op", "source", "set"], "return_all")?;
-    if req_str(map, "source", "return_all")? != "$source" {
-        return Err(err("`return_all` requires `source: \"$source\"`"));
+    if !is_source_binding(req_str(map, "source", "return_all")?) {
+        return Err(err(
+            "`return_all` requires `source` to be `\"$source\"` or `\"$source.zone_object\"`",
+        ));
     }
     let set = map
         .get("set")
@@ -805,17 +897,11 @@ pub fn lower_bounce(
         }
         return Ok(Operation::ReturnSourceToHand);
     }
-    if card != "$target.0" {
-        return Err(err(format!(
-            "`bounce` does not support card binding `{card}`"
-        )));
-    }
-    if targets == [TargetRequirement::Creature]
-        || (ctx.schema_version >= 4
-            && targets.len() == 1
-            && is_battlefield_object_target(&targets[0]))
+    let (slot, target) = require_target_slot(card, targets, "bounce")?;
+    if *target == TargetRequirement::Creature
+        || (ctx.schema_version >= 4 && is_battlefield_object_target(target))
     {
-        return Ok(Operation::ReturnToHand { target: 0 });
+        return Ok(Operation::ReturnToHand { target: slot });
     }
     Err(err(
         "`bounce` requires a creature target or V4+ battlefield permanent target",
@@ -893,9 +979,9 @@ pub fn lower_move_public_zone_set(
         ));
     }
     require_exact_keys(map, &["op", "set", "source"], "move_public_zone_set")?;
-    if req_str(map, "source", "move_public_zone_set")? != "$source" {
+    if !is_source_binding(req_str(map, "source", "move_public_zone_set")?) {
         return Err(err(
-            "`move_public_zone_set` requires `source: \"$source\"`",
+            "`move_public_zone_set` requires `source` to be `\"$source\"` or `\"$source.zone_object\"`",
         ));
     }
     let set = map
@@ -913,11 +999,11 @@ pub fn lower_move_public_zone_set(
 
 /// Closed lowerer for `"tuck"`.
 ///
-/// - `card == "$target.0"` with `position: "top" | "bottom" | 2..=4` ->
-///   `Operation::MoveToOwnerLibrary { target: 0, position }`.
-/// - `card == "$target.0"` with `position: "shuffle"` ->
-///   `Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }`.
-/// - Fails closed on `owner_choice`, multi-target, and non-battlefield/graveyard targets.
+/// - `card == "$target.<slot>"` with `position: "top" | "bottom" | 2..=4` ->
+///   `Operation::MoveToOwnerLibrary { target: slot, position }`.
+/// - `card == "$target.<slot>"` with `position: "shuffle"` ->
+///   `Operation::ShuffleTargetIntoOwnerLibrary { target: slot }`.
+/// - Fails closed on `owner_choice`, out-of-bounds slots, and non-battlefield/graveyard targets.
 pub fn lower_tuck(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -926,24 +1012,18 @@ pub fn lower_tuck(
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "card", "position"], "tuck")?;
     let card = req_str(map, "card", "tuck")?;
-    if card != "$target.0" {
-        return Err(err(format!(
-            "`tuck` does not support card binding `{card}` (only `$target.0`)"
-        )));
-    }
-    if targets.len() != 1
-        || (!is_battlefield_object_target(&targets[0]) && !is_graveyard_target(&targets[0]))
-    {
+    let (slot, target) = require_target_slot(card, targets, "tuck")?;
+    if !is_battlefield_object_target(target) && !is_graveyard_target(target) {
         return Err(err(
-            "`tuck` requires a single battlefield permanent or graveyard target in slot 0",
+            "`tuck` requires a battlefield permanent or graveyard target slot",
         ));
     }
     match parse_tuck_position(&map["position"], "tuck")? {
         TuckDestination::Library(position) => Ok(Operation::MoveToOwnerLibrary {
-            target: 0,
+            target: slot,
             position,
         }),
-        TuckDestination::Shuffle => Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }),
+        TuckDestination::Shuffle => Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: slot }),
     }
 }
 
@@ -1216,5 +1296,489 @@ mod tests {
             },
         });
         assert!(lower_move_public_zone_set(&ctx, as_map(&mixed), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn wave7_multi_slot_zone_source_and_explicit_zone_return_widenings() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![CAP_EXILE_EFFECT], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        let multi_targets = [TargetRequirement::Player, TargetRequirement::Creature];
+
+        // destroy `$target.1` (target_player_sequences shape)
+        let d_slot1 = json!({ "op": "destroy", "card": "$target.1" });
+        assert_eq!(
+            lower_destroy(&ctx, as_map(&d_slot1), &multi_targets, &mut derivs).unwrap(),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 1 },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        );
+
+        // destroy `$target.0` when slot 0 is a Player must fail closed
+        let d_player = json!({ "op": "destroy", "card": "$target.0" });
+        assert!(lower_destroy(&ctx, as_map(&d_player), &multi_targets, &mut derivs).is_err());
+
+        // destroy_all with `$source.zone_object`
+        let da_zone_obj = json!({
+            "op": "destroy_all",
+            "source": "$source.zone_object",
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "exclude_source": true,
+                "query": { "zones": ["battlefield"], "types_all": ["creature"] },
+            },
+        });
+        assert!(matches!(
+            lower_destroy_all(&ctx, as_map(&da_zone_obj), &[], &mut derivs).unwrap(),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield { .. },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        ));
+
+        // exile `$target.1`
+        let ex_slot1 = json!({ "op": "exile", "card": "$target.1" });
+        assert_eq!(
+            lower_exile(&ctx, as_map(&ex_slot1), &multi_targets, &mut derivs).unwrap(),
+            Operation::Exile { target: 1 }
+        );
+
+        // exile_all with `$source.zone_object` and `target_seat: "$target.1"`
+        let ex_all_slot1 = json!({
+            "op": "exile_all",
+            "source": "$source.zone_object",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.1",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+        });
+        assert!(matches!(
+            lower_exile_all(
+                &ctx,
+                as_map(&ex_all_slot1),
+                &[TargetRequirement::Creature, TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::Filtered {
+                    origin: Zone::Graveyard,
+                    destination: Zone::Exile,
+                    axis: PublicZoneRelationAxis::Owner,
+                    scope: PublicZoneSeatScope::TargetPlayer { slot: 1 },
+                    exclude_source: false,
+                    ..
+                },
+            }
+        ));
+
+        // return_to_hand explicit graveyard -> hand shape (p2_siege_designations)
+        let rth_gy = json!({
+            "op": "return_to_hand",
+            "target": "$target.0",
+            "from_zone": "graveyard",
+            "to_zone": "hand",
+        });
+        assert_eq!(
+            lower_return_to_hand(
+                &ctx,
+                as_map(&rth_gy),
+                &[TargetRequirement::OwnGraveyard {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    maximum_mana_value: None,
+                }],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+
+        // bounce `$target.1` and tuck `$target.1`
+        let bounce_slot1 = json!({ "op": "bounce", "card": "$target.1" });
+        assert_eq!(
+            lower_bounce(&ctx, as_map(&bounce_slot1), &multi_targets, &mut derivs).unwrap(),
+            Operation::ReturnToHand { target: 1 }
+        );
+
+        let tuck_slot1 = json!({ "op": "tuck", "card": "$target.1", "position": 3 });
+        assert_eq!(
+            lower_tuck(&ctx, as_map(&tuck_slot1), &multi_targets, &mut derivs).unwrap(),
+            Operation::MoveToOwnerLibrary {
+                target: 1,
+                position: LibraryPosition::FromTop(3),
+            }
+        );
+
+        // Invalid slot syntax fails closed (leading zero, out of bounds)
+        let bad_slot = json!({ "op": "tuck", "card": "$target.01", "position": "top" });
+        assert!(lower_tuck(&ctx, as_map(&bad_slot), &multi_targets, &mut derivs).is_err());
+        let oob_slot = json!({ "op": "bounce", "card": "$target.2" });
+        assert!(lower_bounce(&ctx, as_map(&oob_slot), &multi_targets, &mut derivs).is_err());
+    }
+
+    #[test]
+    fn wave7b_mpzs_sv2_sv12_sv15_and_destroy_all_source_incarnation_exclusion() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // sv=2 graveyard -> hand with null battlefield_controller and false battlefield_tapped
+        let sv2 = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 2,
+                "origin": "graveyard",
+                "destination": "hand",
+                "relation_axis": "owner",
+                "seat_relation": "actor",
+                "target_seat": null,
+                "exclude_source": false,
+                "battlefield_controller": null,
+                "battlefield_tapped": false,
+                "query": { "zones": ["graveyard"], "types_all": ["enchantment"] },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(&ctx, as_map(&sv2), &[], &mut derivs).unwrap(),
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::Filtered {
+                    origin: Zone::Graveyard,
+                    destination: Zone::Hand,
+                    axis: PublicZoneRelationAxis::Owner,
+                    scope: PublicZoneSeatScope::Actor,
+                    exclude_source: false,
+                    ..
+                },
+            }
+        ));
+
+        // Non-null battlefield_controller or battlefield_tapped: true must fail closed
+        let sv2_tapped = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 2,
+                "origin": "graveyard",
+                "destination": "hand",
+                "relation_axis": "owner",
+                "seat_relation": "actor",
+                "target_seat": null,
+                "exclude_source": false,
+                "battlefield_controller": null,
+                "battlefield_tapped": true,
+                "query": { "zones": ["graveyard"] },
+            },
+        });
+        assert!(lower_move_public_zone_set(&ctx, as_map(&sv2_tapped), &[], &mut derivs).is_err());
+
+        // sv=17 ("from battlefield this turn" hidden clause) must fail closed
+        let sv17 = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 17,
+                "origin": "graveyard",
+                "destination": "hand",
+                "relation_axis": "owner",
+                "seat_relation": "actor",
+                "target_seat": null,
+                "exclude_source": false,
+                "battlefield_controller": null,
+                "battlefield_tapped": false,
+                "query": { "zones": ["graveyard"], "types_any": ["creature"] },
+            },
+        });
+        assert!(lower_move_public_zone_set(&ctx, as_map(&sv17), &[], &mut derivs).is_err());
+
+        // sv=15 target player exiles all land cards from their graveyard (Mudhole shape)
+        let sv15 = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 15,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_player",
+                "target_seat": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"], "types_all": ["land"] },
+            },
+        });
+        assert!(matches!(
+            lower_move_public_zone_set(
+                &ctx,
+                as_map(&sv15),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MovePublicZoneSet {
+                selection: PublicZoneSelection::Filtered {
+                    origin: Zone::Graveyard,
+                    destination: Zone::Exile,
+                    axis: PublicZoneRelationAxis::Owner,
+                    scope: PublicZoneSeatScope::TargetPlayer { slot: 0 },
+                    exclude_source: false,
+                    ..
+                },
+            }
+        ));
+
+        // destroy_all with source_incarnation_exclusion_version: 1 and exclude_source: true
+        let da_inc = json!({
+            "op": "destroy_all",
+            "source": "$source.zone_object",
+            "source_incarnation_exclusion_version": 1,
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "exclude_source": true,
+                "query": { "zones": ["battlefield"] },
+            },
+        });
+        assert!(matches!(
+            lower_destroy_all(&ctx, as_map(&da_inc), &[], &mut derivs).unwrap(),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield { .. },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        ));
+
+        let da_inc_bad = json!({
+            "op": "destroy_all",
+            "source": "$source.zone_object",
+            "source_incarnation_exclusion_version": 1,
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "exclude_source": false,
+                "query": { "zones": ["battlefield"] },
+            },
+        });
+        assert!(lower_destroy_all(&ctx, as_map(&da_inc_bad), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn wave7o_destroy_accepts_object_alternatives_and_keeps_dynamic_gaps_closed() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Single-slot ObjectAlternatives (Embrace Oblivion / Atraxa's Fall / Stream of Acid shape)
+        let alt_target = TargetRequirement::ObjectAlternatives {
+            predicates: vec![
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            ],
+        };
+        let d_alt = json!({ "op": "destroy", "card": "$target.0" });
+        assert_eq!(
+            lower_destroy(&ctx, as_map(&d_alt), std::slice::from_ref(&alt_target), &mut derivs)
+                .unwrap(),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        );
+
+        // Non-battlefield ObjectAlternatives must still fail closed
+        let gy_alt = TargetRequirement::ObjectAlternatives {
+            predicates: vec![ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            }],
+        };
+        assert!(lower_destroy(&ctx, as_map(&d_alt), &[gy_alt], &mut derivs).is_err());
+
+        // Dynamic scalar mana_value_filter (Ratchet Bomb / Wave of Terror shape) stays closed
+        let dynamic_da = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "exclude_source": false,
+                "mana_value_filter": {
+                    "comparison": "equal",
+                    "schema_version": 1,
+                    "value": {
+                        "kind": "scalar_effect_amount",
+                        "origin": "source_characteristic",
+                        "counter_name": "charge",
+                        "coefficient": 1,
+                        "schema_version": 2,
+                    },
+                },
+                "query": { "zones": ["battlefield"], "excluded_types": ["land"] },
+            },
+        });
+        assert!(lower_destroy_all(&ctx, as_map(&dynamic_da), &[], &mut derivs).is_err());
+
+        // Bounce conditional draw / artifact counter & exile_all Mass Polymorph / airbend stay closed
+        assert!(lower_bounce(
+            &ctx,
+            as_map(&json!({ "op": "bounce", "card": "$target.0", "return_draw_if_controlled_version": 1 })),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .is_err());
+        assert!(lower_bounce(
+            &ctx,
+            as_map(&json!({ "op": "bounce", "card": "$target.0", "return_artifact_counter_version": 1 })),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .is_err());
+        assert!(lower_exile_all(
+            &ctx,
+            as_map(&json!({ "op": "exile_all", "controlled_exile_creature_reveal": 1 })),
+            &[],
+            &mut derivs,
+        )
+        .is_err());
+        assert!(lower_exile_all(
+            &ctx,
+            as_map(&json!({ "op": "exile_all", "cards": "$targets", "airbend_selected_permanents": 4 })),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn wave7r_destroy_all_actor_relation_and_adjacent_rejects() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // ACCEPT: destroy_all with controller_relation: "actor" (Calming Verse shape)
+        let da_actor = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "controller_relation": "actor",
+                "target_controller": null,
+                "exclude_source": false,
+                "query": { "zones": ["battlefield"], "types_all": ["enchantment"] },
+            },
+        });
+        match lower_destroy_all(&ctx, as_map(&da_actor), &[], &mut derivs).unwrap() {
+            Operation::DestructionBatch {
+                batch:
+                    DestructionBatch {
+                        recipients: RecipientRef::Battlefield { predicate },
+                        regeneration: RegenerationPolicy::Allowed,
+                    },
+            } => {
+                assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                assert_eq!(predicate.types_all, vec![CardType::Enchantment]);
+                assert_eq!(predicate.zones, vec![Zone::Battlefield]);
+            }
+            other => panic!("unexpected operation: {other:?}"),
+        }
+
+        // REJECT: destroy_all with target_player / non-null target_controller (Primeval Light / Ajani Vengeant)
+        let da_target_player = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "controller_relation": "target_player",
+                "target_controller": "$target.0",
+                "exclude_source": false,
+                "query": { "zones": ["battlefield"], "types_all": ["enchantment"] },
+            },
+        });
+        assert!(lower_destroy_all(&ctx, as_map(&da_target_player), &[], &mut derivs).is_err());
+
+        // REJECT: destroy_all with kicked_entry_destruction (Desolation Angel / Desolation Giant)
+        let da_kicked = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "kicked_entry_destruction": 1,
+            "set": {
+                "controller_relation": "actor",
+                "target_controller": null,
+                "exclude_source": false,
+                "query": { "zones": ["battlefield"], "types_all": ["land"] },
+            },
+        });
+        assert!(lower_destroy_all(&ctx, as_map(&da_kicked), &[], &mut derivs).is_err());
+
+        // REJECT: exile_all airbend_other_creatures (Avatar's Wrath)
+        assert!(lower_exile_all(
+            &ctx,
+            as_map(&json!({ "op": "exile_all", "airbend_other_creatures": 1 })),
+            &[],
+            &mut derivs,
+        )
+        .is_err());
+
+        // REJECT: move_public_zone_set seat_relation: "target_players" (Stonespeaker Crystal)
+        let mpzs_multi = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "target_players",
+                "target_seat": null,
+                "exclude_source": false,
+                "query": { "zones": ["graveyard"] },
+            },
+        });
+        assert!(lower_move_public_zone_set(&ctx, as_map(&mpzs_multi), &[], &mut derivs).is_err());
+
+        // REJECT: move_public_zone_set with same_name_target (Echoing Return / Echoing Truth / Sever the Bloodline)
+        let mpzs_same_name = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 6,
+                "origin": "graveyard",
+                "destination": "hand",
+                "relation_axis": "owner",
+                "seat_relation": "actor",
+                "target_seat": null,
+                "exclude_source": false,
+                "same_name_target": "$target.0",
+                "query": { "zones": ["graveyard"] },
+            },
+        });
+        assert!(lower_move_public_zone_set(&ctx, as_map(&mpzs_same_name), &[], &mut derivs).is_err());
     }
 }

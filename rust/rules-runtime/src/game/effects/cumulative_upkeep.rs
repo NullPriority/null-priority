@@ -330,6 +330,7 @@ mod tests {
                 discovery: None,
             }),
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: CONTROLLER,
@@ -562,5 +563,34 @@ mod tests {
             ..request
         };
         assert!(validate(&state, &catalog, &entry, &forged_zero, &cost).is_err());
+    }
+
+    #[test]
+    fn resume_rejects_stale_payer_and_resolving_frame() {
+        let catalog = upkeep_catalog();
+        let (mut state, permanent, entry) = setup_state(&catalog, Zone::Battlefield);
+        let cost = ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 0, 0, 0],
+        };
+        let request = extract_request(begin(&mut state, &catalog, &entry, &cost).unwrap());
+
+        let stale_payer = ResolutionManaRequest {
+            payer: SeatId(1),
+            ..request.clone()
+        };
+        assert!(resume(&mut state, &catalog, &entry, stale_payer, &answer("decline")).is_err());
+
+        let stale_frame = ResolutionManaRequest {
+            resolving: StackId(99),
+            ..request
+        };
+        assert!(resume(&mut state, &catalog, &entry, stale_frame, &answer("decline")).is_err());
+
+        assert_eq!(state.object(permanent).unwrap().zone, Zone::Battlefield);
+        assert_eq!(
+            state.counter_kind_count(permanent, CounterKind::Age).unwrap(),
+            1
+        );
     }
 }

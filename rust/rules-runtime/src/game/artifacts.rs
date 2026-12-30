@@ -11,6 +11,8 @@ pub mod cost;
 pub mod damage_filter;
 pub mod damage_rules;
 mod derivative_address;
+#[cfg(test)]
+pub(crate) use self::derivative_address::derivative_id;
 pub(crate) mod effect_operands;
 pub mod emblem;
 pub mod entry;
@@ -79,7 +81,9 @@ pub use prevention_scope::{
     DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
     ScopeObjectRef, ScopeTargetKind,
 };
-pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
+pub use program::{
+    AbilityDefinition, AbilityKind, HandSizeScope, ModeDefinition, TriggerMultiplierPredicate,
+};
 pub use quantity::{
     AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, QueryQuantity,
     RoundingMode, TurnMetric, ZoneScope,
@@ -408,6 +412,29 @@ impl CardDefinition {
             .iter()
             .filter_map(|ability| match &ability.kind {
                 AbilityKind::UntapStepRule { rule } => Some(rule),
+                _ => None,
+            })
+    }
+
+    pub fn static_action_permissions(
+        &self,
+    ) -> impl Iterator<Item = &crate::game::effects::w9_static_permissions::StaticActionPermission>
+    {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::StaticActionPermission { permission } => Some(permission),
+                _ => None,
+            })
+    }
+
+    pub fn cast_static_rules(
+        &self,
+    ) -> impl Iterator<Item = &crate::game::effects::w9_cast_rules::StaticCastRuleSpec> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::CastStaticRule { rule } => Some(rule),
                 _ => None,
             })
     }

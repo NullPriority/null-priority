@@ -6,6 +6,9 @@ use super::{
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, CastPermission, Catalog, TopOfLibraryFilter,
 };
+use crate::game::effects::w9_static_permissions::{
+    StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
+};
 use crate::game::events::{EventKind, ZoneContinuation, ZoneDraft, ZoneProgress, ZoneProposal};
 use crate::game::layers::{CharacteristicRead, active_source_abilities};
 use crate::game::state::{Card, ObjectRef, PlayPermissionId, Player, SeatId, State, Zone};
@@ -146,6 +149,38 @@ fn has_battlefield_top_library_land_permission(
     Ok(false)
 }
 
+fn collect_own_graveyard_land_permissions(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<Vec<StaticPermissionSource>, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut sources = Vec::new();
+    for card in state.battlefield() {
+        if card.controller != actor || card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card.reference())? else {
+            continue;
+        };
+        for program in active.programs {
+            if matches!(
+                &program.kind,
+                AbilityKind::StaticActionPermission {
+                    permission: StaticActionPermission::LandPlayOwnGraveyard
+                }
+            ) {
+                sources.push(StaticPermissionSource {
+                    source: card.reference(),
+                    controller: card.controller,
+                    permission: StaticActionPermission::LandPlayOwnGraveyard,
+                });
+            }
+        }
+    }
+    Ok(sources)
+}
+
 fn basic_land_play_gate(
     player: &Player,
     context: PriorityContext,
@@ -197,11 +232,7 @@ pub(super) fn eligible_land_play(
     })
 }
 
-/// Catalog-aware land play eligibility supporting ordinary hand plays,
-/// exile play permissions, own-graveyard printed public-zone lands, and
-/// top-of-library land plays enabled by battlefield `PlayFromTopOfLibrary`
-/// permissions (strictly for the top card of the actor's own library).
-pub(super) fn eligible_land_play_with_catalog(
+fn eligible_land_play_with_base_catalog(
     state: &State,
     catalog: &Catalog,
     player: &Player,
@@ -231,6 +262,82 @@ pub(super) fn eligible_land_play_with_catalog(
     Ok(None)
 }
 
+/// Catalog-aware land play eligibility supporting ordinary hand plays,
+/// exile play permissions, own-graveyard printed public-zone lands,
+/// top-of-library land plays enabled by battlefield `PlayFromTopOfLibrary`
+/// permissions (strictly for the top card of the actor's own library), and
+/// own-graveyard land plays enabled by live battlefield
+/// `StaticActionPermission::LandPlayOwnGraveyard` sources (e.g. Crucible of
+/// Worlds).
+pub(super) fn eligible_land_play_with_catalog(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &CardDefinition,
+) -> Result<Option<LandAnnouncement>, Error> {
+    if let Some(announcement) =
+        eligible_land_play_with_base_catalog(state, catalog, player, context, card, printed)?
+    {
+        return Ok(Some(announcement));
+    }
+    if !basic_land_play_gate(player, context, card, printed) {
+        return Ok(None);
+    }
+    let actor = player.id;
+    let source = card.reference();
+    if card.zone == Zone::Graveyard && card.owner == actor {
+        let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
+        if can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions) {
+            return Ok(Some(LandAnnouncement {
+                actor,
+                source,
+                permission: None,
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// Optional static-permission-aware land play eligibility that layers an
+/// explicit `StaticPermissionSource` slice (e.g.
+/// `StaticActionPermission::LandPlayOwnGraveyard`) on top of the non-static
+/// catalog rules without re-scanning the battlefield.
+///
+/// Live callers use [`eligible_land_play_with_catalog`], which extracts
+/// active battlefield `StaticActionPermission::LandPlayOwnGraveyard` sources
+/// via `active_source_abilities`.
+#[allow(dead_code)]
+pub(super) fn eligible_land_play_with_static_permissions(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &CardDefinition,
+    static_permissions: &[StaticPermissionSource],
+) -> Result<Option<LandAnnouncement>, Error> {
+    if let Some(announcement) =
+        eligible_land_play_with_base_catalog(state, catalog, player, context, card, printed)?
+    {
+        return Ok(Some(announcement));
+    }
+    if !basic_land_play_gate(player, context, card, printed) {
+        return Ok(None);
+    }
+    let actor = player.id;
+    let source = card.reference();
+    if can_play_land_from_own_graveyard(state, catalog, actor, source, static_permissions) {
+        return Ok(Some(LandAnnouncement {
+            actor,
+            source,
+            permission: None,
+        }));
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +352,7 @@ mod tests {
     const GY_LAND: &str = "40000000-0000-0000-0000-000000000002";
     const TOP_LANDS: &str = "40000000-0000-0000-0000-000000000003";
     const TOP_NONLAND: &str = "40000000-0000-0000-0000-000000000004";
+    const CRUCIBLE: &str = "40000000-0000-0000-0000-000000000005";
 
     fn mana_ability(id: &str) -> AbilityDefinition {
         fixture_ability(
@@ -488,5 +596,323 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn static_own_graveyard_land_play_respects_quota_timing_and_ownership() {
+        let catalog = fixture_catalog_v6(vec![
+            card_def(LAND, "Plain Land", vec![CardType::Land], vec![mana_ability(LAND)]),
+            card_def(
+                TOP_LANDS,
+                "Crucible Enabler",
+                vec![CardType::Enchantment],
+                vec![fixture_ability(
+                    format!("{TOP_LANDS}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            ),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "land-entry-gy-static".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(TOP_LANDS, SeatId(0), Zone::Battlefield),
+                    make(TOP_LANDS, SeatId(0), Zone::Hand),
+                    make(LAND, SeatId(0), Zone::Graveyard),
+                    make(LAND, SeatId(1), Zone::Graveyard),
+                ],
+            },
+        )
+        .unwrap();
+
+        let plain_def = catalog.card(LAND).unwrap();
+        let ctx = sorcery_ctx();
+        let bf_enabler = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let hand_enabler = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let p0_gy_land = state.card(state.objects_in(SeatId(0), Zone::Graveyard)[0]).unwrap();
+        let p1_gy_land = state.card(state.objects_in(SeatId(1), Zone::Graveyard)[0]).unwrap();
+
+        let active_sources = [StaticPermissionSource {
+            source: bf_enabler,
+            controller: SeatId(0),
+            permission: StaticActionPermission::LandPlayOwnGraveyard,
+        }];
+        let inactive_sources = [StaticPermissionSource {
+            source: hand_enabler,
+            controller: SeatId(0),
+            permission: StaticActionPermission::LandPlayOwnGraveyard,
+        }];
+
+        // Allowed for own graveyard land with active enabler, sorcery timing, and quota > 0.
+        let p0 = state.player(SeatId(0)).unwrap();
+        let p1 = state.player(SeatId(1)).unwrap();
+        let allowed = eligible_land_play_with_static_permissions(
+            &state,
+            &catalog,
+            p0,
+            ctx,
+            p0_gy_land,
+            plain_def,
+            &active_sources,
+        )
+        .unwrap();
+        assert_eq!(
+            allowed,
+            Some(LandAnnouncement {
+                actor: SeatId(0),
+                source: p0_gy_land.reference(),
+                permission: None,
+            })
+        );
+
+        // Fails closed for inactive enabler, non-sorcery timing, opponent land, and opponent actor.
+        assert!(
+            eligible_land_play_with_static_permissions(
+                &state,
+                &catalog,
+                p0,
+                ctx,
+                p0_gy_land,
+                plain_def,
+                &inactive_sources,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            eligible_land_play_with_static_permissions(
+                &state,
+                &catalog,
+                p0,
+                PriorityContext {
+                    stack_is_empty: false,
+                    ..ctx
+                },
+                p0_gy_land,
+                plain_def,
+                &active_sources,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            eligible_land_play_with_static_permissions(
+                &state,
+                &catalog,
+                p0,
+                ctx,
+                p1_gy_land,
+                plain_def,
+                &active_sources,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            eligible_land_play_with_static_permissions(
+                &state,
+                &catalog,
+                p1,
+                ctx,
+                p1_gy_land,
+                plain_def,
+                &active_sources,
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Fails closed when land_plays_remaining reaches 0.
+        state.spend_land_play(SeatId(0)).unwrap();
+        let p0_spent = state.player(SeatId(0)).unwrap();
+        let p0_gy_after = state.card(state.objects_in(SeatId(0), Zone::Graveyard)[0]).unwrap();
+        assert!(
+            eligible_land_play_with_static_permissions(
+                &state,
+                &catalog,
+                p0_spent,
+                ctx,
+                p0_gy_after,
+                plain_def,
+                &active_sources,
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn crucible_static_permission_wires_through_catalog_prepare_and_commit() {
+        let catalog = fixture_catalog_v6(vec![
+            card_def(LAND, "Plain Land", vec![CardType::Land], vec![mana_ability(LAND)]),
+            card_def(
+                CRUCIBLE,
+                "Crucible of Worlds",
+                vec![CardType::Artifact],
+                vec![
+                    fixture_ability(
+                        format!("{CRUCIBLE}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    fixture_ability(
+                        format!("{CRUCIBLE}:gy-lands"),
+                        AbilityKind::StaticActionPermission {
+                            permission: StaticActionPermission::LandPlayOwnGraveyard,
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+            ),
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "land-entry-crucible-live".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CRUCIBLE, SeatId(0), Zone::Battlefield),
+                    make(LAND, SeatId(0), Zone::Graveyard),
+                    make(LAND, SeatId(0), Zone::Graveyard),
+                    make(LAND, SeatId(1), Zone::Graveyard),
+                ],
+            },
+        )
+        .unwrap();
+
+        let plain_def = catalog.card(LAND).unwrap();
+        let ctx = sorcery_ctx();
+        let crucible_ref = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let p0_gy_ids = state.objects_in(SeatId(0), Zone::Graveyard).to_vec();
+        let first_gy_ref = state.card(p0_gy_ids[0]).unwrap().reference();
+        let second_gy_ref = state.card(p0_gy_ids[1]).unwrap().reference();
+        let p1_gy_ref = state
+            .card(state.objects_in(SeatId(1), Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+
+        // Live Crucible grants own graveyard land play, not opponent graveyard.
+        {
+            let p0 = state.player(SeatId(0)).unwrap();
+            let p1 = state.player(SeatId(1)).unwrap();
+            let first_gy = state.object(first_gy_ref).unwrap();
+            let p1_gy = state.object(p1_gy_ref).unwrap();
+            assert_eq!(
+                eligible_land_play_with_catalog(&state, &catalog, p0, ctx, first_gy, plain_def)
+                    .unwrap(),
+                Some(LandAnnouncement {
+                    actor: SeatId(0),
+                    source: first_gy_ref,
+                    permission: None,
+                })
+            );
+            assert!(
+                eligible_land_play_with_catalog(&state, &catalog, p0, ctx, p1_gy, plain_def)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                eligible_land_play_with_catalog(&state, &catalog, p1, ctx, p1_gy, plain_def)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert!(prepare_land_play(&state, &catalog, SeatId(0), ctx, p1_gy_ref).is_err());
+
+        // Phased-out Crucible grants no graveyard land play.
+        state.object_mut(crucible_ref).unwrap().phased_out = true;
+        {
+            let p0 = state.player(SeatId(0)).unwrap();
+            let first_gy = state.object(first_gy_ref).unwrap();
+            assert!(
+                eligible_land_play_with_catalog(&state, &catalog, p0, ctx, first_gy, plain_def)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert!(prepare_land_play(&state, &catalog, SeatId(0), ctx, first_gy_ref).is_err());
+
+        // Phasing back in restores prepare + commit and moves the card from graveyard.
+        state.object_mut(crucible_ref).unwrap().phased_out = false;
+        let (announcement, progress) =
+            prepare_land_play(&state, &catalog, SeatId(0), ctx, first_gy_ref).unwrap();
+        let ZoneProgress::Complete(ready) = progress else {
+            panic!("plain graveyard land play should not await an entry choice");
+        };
+        let event = commit_land_play(&mut state, &catalog, ctx, announcement, ready).unwrap();
+        let EventKind::LandPlayed { seat, land } = event else {
+            panic!("expected EventKind::LandPlayed, got {event:?}");
+        };
+        assert_eq!(seat, SeatId(0));
+        assert_eq!(land.id, first_gy_ref.id);
+        assert_eq!(state.object(land).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.player(SeatId(0)).unwrap().land_plays_remaining, 0);
+
+        // Land-play limit honored: second graveyard land is now rejected.
+        let p0_spent = state.player(SeatId(0)).unwrap();
+        let second_gy = state.object(second_gy_ref).unwrap();
+        assert!(
+            eligible_land_play_with_catalog(&state, &catalog, p0_spent, ctx, second_gy, plain_def)
+                .unwrap()
+                .is_none()
+        );
+        assert!(prepare_land_play(&state, &catalog, SeatId(0), ctx, second_gy_ref).is_err());
     }
 }

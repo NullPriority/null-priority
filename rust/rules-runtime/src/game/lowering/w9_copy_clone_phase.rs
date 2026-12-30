@@ -14,22 +14,31 @@
 //! ```
 //!
 //! ## Representable on existing `Operation::*` variants
-//! - `prohibit_next_untap` -> [`Operation::ProhibitNextUntap`] (**NEW**: not yet
-//!   in `OPCODE_TABLE`; lowers 39 plain `$target.0` rows + 1 `controller_untap_step_count`
-//!   *Telekinesis* row out of 66 corpus occurrences).
+//! - `prohibit_next_untap` -> [`Operation::ProhibitNextUntap`] (registered in
+//!   `OPCODE_TABLE`; lowers 39 plain `$target.0` rows + 1 `controller_untap_step_count`
+//!   *Telekinesis* row out of 66 corpus occurrences; 26 event/source/target-group/
+//!   player-scope/attacking-set rows fail closed).
 //! - `transform` -> [`Operation::Transform`] (173 plain `$source.zone_object` rows
 //!   + target `$target.0`; 3 threshold/subtype rows fail closed).
-//! - `attach` -> [`Operation::AttachSource`] (94 fixed-source equipment rows;
-//!   legacy equip, entry attachment, targeted equipment, aura, and fortification
+//! - `attach` -> [`Operation::AttachSource`] (94 fixed-source equipment rows out
+//!   of 153 corpus occurrences; 6 aura, 18 legacy equip, 17 entry attachment,
+//!   16 targeted equipment, 1 kicked entry artifact attachment, and 1 fortification
 //!   fail closed).
 //! - `unattach` -> [`Operation::UnattachSource`] (20 battlefield non-resolve
 //!   `$source.zone_object` rows).
 //!
 //! ## Fail-closed runtime/variant gaps
-//! The following requested opcodes have zero exact corpus occurrences and no
-//! canonical `Operation::*` variant (corpus equivalents noted in error strings):
-//! `become_copy`, `copy_spell`, `copy_ability`, `phase_out`, `phase_in`,
-//! `blink`, `flip`, `prohibit_untap`, `does_not_untap`.
+//! The following requested opcodes have zero exact corpus occurrences:
+//! - `copy_spell`, `copy_ability`: [`Operation::CopyStackItem`] now exists and
+//!   is handled under opcode `copy_stack_item` in `w9_exact_copy_phase_ops`.
+//! - `phase_out`: [`Operation::PhaseOutPermanent`] now exists and is handled
+//!   under opcode `phase_out_permanent` in `w9_exact_copy_phase_ops`.
+//! - `become_copy`: no `Operation::CopyUntilEndOfTurn` / `BecomeCopy` variant
+//!   exists (corpus uses `copy_until_end_of_turn` [46], e.g. *Shifting Woodland*
+//!   `temporary_self_copy_version: 3`, `choose_temporary_copy_subject` [6],
+//!   `offer_temporary_occurrence_copy` [4]).
+//! - `phase_in`, `blink`, `flip`, `prohibit_untap`, `does_not_untap`: no
+//!   canonical `Operation::*` variant.
 
 use serde_json::{Map, Value};
 
@@ -268,6 +277,11 @@ pub fn lower_attach(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "attach")?;
 
+    if map.contains_key("kicked_entry_artifact_attachment") {
+        return Err(err(
+            "kicked entry artifact attachment (`kicked_entry_artifact_attachment`) requires a dedicated Operation variant",
+        ));
+    }
     if map.contains_key("targeted_equipment_version") {
         return Err(err(
             "targeted equipment attachment (`targeted_equipment_version`) requires a dedicated Operation variant",
@@ -351,7 +365,8 @@ pub fn lower_unattach(
 // ============================================================================
 
 /// Fail-closed handler for `become_copy` (0 exact corpus rows; corpus uses
-/// `copy_until_end_of_turn` [46], `choose_temporary_copy_subject` [6],
+/// `copy_until_end_of_turn` [46] e.g. *Shifting Woodland*
+/// `temporary_self_copy_version: 3`, `choose_temporary_copy_subject` [6],
 /// `offer_temporary_occurrence_copy` [4]).
 pub fn lower_become_copy(
     _ctx: &LoweringContext<'_>,
@@ -360,7 +375,7 @@ pub fn lower_become_copy(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     Err(err(
-        "opcode `become_copy` requires a new Operation::BecomeCopy variant (corpus uses `copy_until_end_of_turn` / `choose_temporary_copy_subject`)",
+        "opcode `become_copy` requires a new Operation::CopyUntilEndOfTurn/BecomeCopy variant (corpus uses `copy_until_end_of_turn`, e.g. receiver/model/duration/exception — CreateTokenCopy creates a new token instead)",
     ))
 }
 
@@ -373,7 +388,7 @@ pub fn lower_copy_spell(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     Err(err(
-        "opcode `copy_spell` requires a new Operation::CopyStackItem/CopySpell variant (corpus uses `copy_stack_item`)",
+        "opcode `copy_spell` is not supported; use `copy_stack_item` for Operation::CopyStackItem",
     ))
 }
 
@@ -386,7 +401,7 @@ pub fn lower_copy_ability(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     Err(err(
-        "opcode `copy_ability` requires a new Operation::CopyStackItem/CopyAbility variant (corpus uses `copy_stack_item`)",
+        "opcode `copy_ability` is not supported; use `copy_stack_item` for Operation::CopyStackItem",
     ))
 }
 
@@ -399,7 +414,7 @@ pub fn lower_phase_out(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     Err(err(
-        "opcode `phase_out` requires a new Operation::PhaseOut variant (corpus uses `phase_out_permanent`)",
+        "opcode `phase_out` is not supported; use `phase_out_permanent` for Operation::PhaseOutPermanent",
     ))
 }
 
@@ -551,6 +566,8 @@ mod tests {
         let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
         assert!(lower_prohibit_next_untap(&ctx_v5, as_map(&plain), &targets, &mut derivs).is_err());
         assert!(lower_prohibit_next_untap(&ctx, as_map(&plain), &[], &mut derivs).is_err());
+        let two_targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+        assert!(lower_prohibit_next_untap(&ctx, as_map(&plain), &two_targets, &mut derivs).is_err());
     }
 
     #[test]
@@ -570,6 +587,7 @@ mod tests {
             json!({ "op": "prohibit_next_untap", "player": "$target.0", "schema_version": 2, "scope": "lands" }),
             json!({ "op": "prohibit_next_untap", "attacking_creatures_next_untap_version": 1 }),
             json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 0, "schema_version": 2 }),
+            json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 256, "schema_version": 2 }),
             json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 2, "schema_version": 1 }),
         ] {
             assert!(
@@ -600,6 +618,17 @@ mod tests {
             lower_transform(&ctx, as_map(&tgt), &[TargetRequirement::Creature], &mut derivs)
                 .unwrap(),
             Operation::Transform { target: Some(0) }
+        );
+
+        assert!(lower_transform(&ctx, as_map(&src), &[TargetRequirement::Creature], &mut derivs).is_err());
+        let bad_tgt = json!({
+            "op": "transform",
+            "card": "$target.0",
+            "expected_transform_count": "$source.transform_count",
+        });
+        assert!(
+            lower_transform(&ctx, as_map(&bad_tgt), &[TargetRequirement::Creature], &mut derivs)
+                .is_err()
         );
 
         for bad in [
@@ -657,11 +686,24 @@ mod tests {
             json!({ "op": "attach", "creature": "$target.0", "equipment": "$source.zone_object", "reason": "Equip" }),
             json!({ "op": "attach", "attachment_kind": "equipment", "entry_attachment_version": 1, "source": "$source.zone_object", "target": "$event.entry_object" }),
             json!({ "op": "attach", "attachment_kind": "equipment", "targeted_equipment_version": 1, "source": "$target_group.target_0", "target": "$target_group.target_1" }),
+            json!({ "op": "attach", "attachment_kind": "equipment", "kicked_entry_artifact_attachment": 1, "source": "$target_group.target_0", "target": "$source.zone_object", "targeted_equipment_version": 1 }),
             json!({ "op": "attach", "attachment_kind": "fortification", "fortify_version": 1, "reason": "Fortify", "source": "$source.zone_object", "target": "$target.0" }),
             json!({ "op": "attach", "attachment_kind": "aura", "source": "$source.zone_object", "target": "$target.0" }),
+            json!({ "op": "attach", "attachment_kind": "aura", "source": "$source.zone_object", "target": "$context.player" }),
         ] {
             assert!(lower_attach(&ctx, as_map(&bad), &targets, &mut derivs).is_err());
         }
+
+        // Adjacent rejects: missing capability on attach, resolve/non-battlefield context on unattach.
+        let (no_cap_rec, no_cap_prog) =
+            make_ctx_data("resolve", "stack", vec![], attach_ok.clone());
+        let no_cap_base = LoweringContext::new(&no_cap_rec, &no_cap_prog, 6);
+        let no_cap_ctx = no_cap_base
+            .for_ability(&no_cap_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_attach(&no_cap_ctx, as_map(&attach_ok), &targets, &mut derivs).is_err());
+        assert!(lower_unattach(&no_cap_ctx, as_map(&unattach_ok), &[], &mut derivs).is_err());
     }
 
     #[test]

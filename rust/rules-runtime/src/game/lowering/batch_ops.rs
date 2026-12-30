@@ -29,7 +29,7 @@ use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::instruction::{Operation, OptionalPaymentCost, RecipientRef};
-use crate::game::artifacts::instruction_path::MAX_CHILD_DEPTH;
+use crate::game::artifacts::instruction_path::{InstructionBranch, MAX_CHILD_DEPTH};
 use crate::game::artifacts::object_predicate::ControllerRelation;
 use crate::game::artifacts::{ManaCost, TokenDefinition};
 use crate::game::state::Zone;
@@ -126,7 +126,14 @@ pub fn lower_offer_optional_payment(
             ));
         }
     };
-    let then_body = lower_child_ops(ctx, then_items, targets, derivatives, 1)?;
+    let then_body = lower_child_ops(
+        ctx,
+        InstructionBranch::Then,
+        then_items,
+        targets,
+        derivatives,
+        1,
+    )?;
 
     let else_body = match (
         map.get("else_body"),
@@ -141,7 +148,7 @@ pub fn lower_offer_optional_payment(
             if items.is_empty() {
                 Vec::new()
             } else {
-                lower_child_ops(ctx, items, targets, derivatives, 1)?
+                lower_child_ops(ctx, InstructionBranch::Else, items, targets, derivatives, 1)?
             }
         }
         _ => {
@@ -218,19 +225,56 @@ fn parse_optional_payment_cost(
     const OPTIONAL_COST_KEYS: &[&str] = &["requirements", "schema_version"];
 
     match kind {
-        "sacrifice_source" => {
-            require_keys_with_optional(map, &["kind"], OPTIONAL_COST_KEYS)?;
+        "sacrifice_source" | "source_sacrifice" => {
+            require_keys_with_optional(
+                map,
+                &["kind"],
+                &["requirements", "schema_version", "predicate", "amount", "source_ref"],
+            )?;
+            require_null_if_present(map, "predicate", "offer_optional_payment")?;
+            if let Some(amt) = map.get("amount") {
+                if as_u16(amt) != Some(1) {
+                    return Err(err(
+                        "offer_optional_payment source sacrifice `amount` must be 1",
+                    ));
+                }
+            }
+            require_source_ref_if_present(map, "offer_optional_payment")?;
             Ok(OptionalPaymentCost::SacrificeSource)
         }
-        "pay_life" => {
-            require_keys_with_optional(map, &["kind", "amount"], OPTIONAL_COST_KEYS)?;
+        "pay_life" | "life" => {
+            require_keys_with_optional(
+                map,
+                &["kind", "amount"],
+                &["requirements", "schema_version", "predicate"],
+            )?;
+            require_null_if_present(map, "predicate", "offer_optional_payment")?;
             let amount = req_positive_u16(map, "amount")?;
             Ok(OptionalPaymentCost::PayLife { amount })
         }
         "remove_source_counter" => {
-            require_keys_with_optional(map, &["kind", "counter", "amount"], OPTIONAL_COST_KEYS)?;
-            let counter_name = str_field(map, "counter")
-                .ok_or_else(|| err("remove_source_counter requires a string `counter`"))?;
+            let counter_name = match (map.get("counter"), map.get("counter_name")) {
+                (Some(v), None) | (None, Some(v)) => v
+                    .as_str()
+                    .ok_or_else(|| err("remove_source_counter requires a string `counter`"))?,
+                _ => {
+                    return Err(err(
+                        "remove_source_counter requires exactly one of `counter` or `counter_name`",
+                    ));
+                }
+            };
+            let counter_key = if map.contains_key("counter") {
+                "counter"
+            } else {
+                "counter_name"
+            };
+            require_keys_with_optional(
+                map,
+                &["kind", counter_key, "amount"],
+                &["requirements", "schema_version", "predicate", "source_ref"],
+            )?;
+            require_null_if_present(map, "predicate", "offer_optional_payment")?;
+            require_source_ref_if_present(map, "offer_optional_payment")?;
             let counter = lower_counter_kind(counter_name, schema_version)?;
             let amount = req_positive_u16(map, "amount")?;
             Ok(OptionalPaymentCost::RemoveSourceCounter { counter, amount })
@@ -238,9 +282,11 @@ fn parse_optional_payment_cost(
         "discard"
         | "sacrifice"
         | "exile_from_graveyard"
+        | "exile"
         | "tap"
         | "blight"
-        | "return_to_owner_hand" => {
+        | "return_to_owner_hand"
+        | "return_owner_hand" => {
             require_keys_with_optional(
                 map,
                 &["kind", "predicate", "amount"],
@@ -248,9 +294,23 @@ fn parse_optional_payment_cost(
             )?;
             let amount = req_positive_u16(map, "amount")?;
             let raw_pred = req_field(map, "predicate")?;
+            if kind == "exile" {
+                let zones = raw_pred
+                    .as_object()
+                    .and_then(|p| p.get("zones"))
+                    .and_then(Value::as_array);
+                let is_graveyard_only = zones
+                    .map(|z| z.len() == 1 && z[0].as_str() == Some("graveyard"))
+                    .unwrap_or(false);
+                if !is_graveyard_only {
+                    return Err(err(
+                        "offer_optional_payment `kind: \"exile\"` requires predicate.zones == [\"graveyard\"]",
+                    ));
+                }
+            }
             let default_zone = match kind {
                 "discard" => Zone::Hand,
-                "exile_from_graveyard" => Zone::Graveyard,
+                "exile_from_graveyard" | "exile" => Zone::Graveyard,
                 _ => Zone::Battlefield,
             };
             let predicate = lower_object_predicate(
@@ -265,12 +325,12 @@ fn parse_optional_payment_cost(
             Ok(match kind {
                 "discard" => OptionalPaymentCost::Discard { predicate, amount },
                 "sacrifice" => OptionalPaymentCost::Sacrifice { predicate, amount },
-                "exile_from_graveyard" => {
+                "exile_from_graveyard" | "exile" => {
                     OptionalPaymentCost::ExileFromGraveyard { predicate, amount }
                 }
                 "tap" => OptionalPaymentCost::Tap { predicate, amount },
                 "blight" => OptionalPaymentCost::Blight { predicate, amount },
-                "return_to_owner_hand" => {
+                "return_to_owner_hand" | "return_owner_hand" => {
                     OptionalPaymentCost::ReturnToOwnerHand { predicate, amount }
                 }
                 _ => unreachable!(),
@@ -458,6 +518,7 @@ pub fn lower_counter_stack_followup(
     }
 
     let op = str_field(map, "op").unwrap_or("counter_stack_followup");
+    let destination = parse_counter_destination(ctx, map)?;
     let (target, raw_body) = match op {
         "resolve_stack_counter_followup" => {
             let ver = map
@@ -469,7 +530,11 @@ pub fn lower_counter_stack_followup(
                     "resolve_stack_counter_followup schema_version {ver} is not supported yet (Phase A supports only schema_version 1)"
                 )));
             }
-            require_exact_keys(map, &["op", "schema_version", "stack", "followups"])?;
+            require_keys_with_optional(
+                map,
+                &["op", "schema_version", "stack", "followups"],
+                &["counter_destination"],
+            )?;
             let target = parse_stack_target_slot(req_field(map, "stack")?)?;
             let items = map
                 .get("followups")
@@ -492,7 +557,11 @@ pub fn lower_counter_stack_followup(
                         "counter_stack_followup schema_version {ver} is not supported"
                     )));
                 }
-                require_exact_keys(map, &["op", "schema_version", "stack", "followups"])?;
+                require_keys_with_optional(
+                    map,
+                    &["op", "schema_version", "stack", "followups"],
+                    &["counter_destination"],
+                )?;
                 let target = parse_stack_target_slot(req_field(map, "stack")?)?;
                 let items = map
                     .get("followups")
@@ -503,7 +572,11 @@ pub fn lower_counter_stack_followup(
                 }
                 (target, items)
             } else if map.contains_key("body") {
-                require_exact_keys(map, &["op", "target", "body"])?;
+                require_keys_with_optional(
+                    map,
+                    &["op", "target", "body"],
+                    &["counter_destination"],
+                )?;
                 let target = parse_stack_target_slot(req_field(map, "target")?)?;
                 let items = map
                     .get("body")
@@ -514,7 +587,11 @@ pub fn lower_counter_stack_followup(
                 }
                 (target, items)
             } else {
-                require_exact_keys(map, &["op", "stack", "followups"])?;
+                require_keys_with_optional(
+                    map,
+                    &["op", "stack", "followups"],
+                    &["counter_destination"],
+                )?;
                 let target = parse_stack_target_slot(req_field(map, "stack")?)?;
                 let items = map
                     .get("followups")
@@ -535,8 +612,36 @@ pub fn lower_counter_stack_followup(
         }
     };
 
-    let body = lower_child_ops(ctx, raw_body, targets, derivatives, 1)?;
-    Ok(Operation::CounterStackFollowup { target, body })
+    let body = lower_child_ops(ctx, InstructionBranch::Then, raw_body, targets, derivatives, 1)?;
+    Ok(Operation::CounterStackFollowup {
+        target,
+        body,
+        destination,
+    })
+}
+
+fn parse_counter_destination(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<crate::game::artifacts::instruction::CounterTargetDestination> {
+    use crate::game::artifacts::instruction::CounterTargetDestination;
+    let Some(raw_dest) = map.get("counter_destination") else {
+        return Ok(CounterTargetDestination::Graveyard);
+    };
+    if ctx.schema_version < 6 {
+        return Err(err("counter_destination requires schema version 6+"));
+    }
+    match raw_dest.as_str() {
+        Some("graveyard") => Ok(CounterTargetDestination::Graveyard),
+        Some("exile") => Ok(CounterTargetDestination::Exile),
+        Some("owner_hand") => Ok(CounterTargetDestination::OwnerHand),
+        Some("library_top") => Ok(CounterTargetDestination::OwnerLibraryTop),
+        Some("library_bottom") => Ok(CounterTargetDestination::OwnerLibraryBottom),
+        other => Err(err(format!(
+            "unsupported counter_destination `{}`",
+            other.unwrap_or("<non-string>")
+        ))),
+    }
 }
 
 fn parse_stack_target_slot(val: &Value) -> LoweringResult<u8> {
@@ -568,8 +673,9 @@ fn parse_stack_target_slot(val: &Value) -> LoweringResult<u8> {
 ///   `selection ∈ {"one_color", "combination"}`, `amount ∈ 1..=10`,
 ///   `colors = [true; 5]`.
 /// - `schema_version == 5`: same plus exact `colors` field which must be a
-///   canonical sorted 2-element subset of `["W", "U", "B", "R", "G"]`,
-///   `selection == "one_color"`, and `amount == 1`.
+///   2-element set of distinct colors from `["W", "U", "B", "R", "G"]` (accepts
+///   both WUBRG and alphabetical ordering), `selection == "one_color"`, and
+///   `amount == 1`.
 ///
 /// Schema versions `3 | 4 | 6 | 7` (dynamic amounts, `spend_restriction`,
 /// `retain_until`) fail closed explicitly.
@@ -675,9 +781,9 @@ fn parse_v5_color_pair(val: &Value) -> LoweringResult<[bool; 5]> {
             .ok_or_else(|| err(format!("choose_mana has invalid color `{code}`")))?;
         indices[slot] = idx;
     }
-    if indices[0] >= indices[1] {
+    if indices[0] == indices[1] {
         return Err(err(
-            "choose_mana schema_version 5 `colors` must be strictly sorted in WUBRG order",
+            "choose_mana schema_version 5 `colors` must contain 2 distinct colors",
         ));
     }
     let mut mask = [false; 5];
@@ -747,6 +853,33 @@ fn str_field<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     map.get(key).and_then(Value::as_str)
 }
 
+fn require_null_if_present(
+    map: &Map<String, Value>,
+    key: &str,
+    op: &str,
+) -> LoweringResult<()> {
+    if let Some(val) = map.get(key) {
+        if !val.is_null() {
+            return Err(err(format!("{op} `{key}` must be null")));
+        }
+    }
+    Ok(())
+}
+
+fn require_source_ref_if_present(map: &Map<String, Value>, op: &str) -> LoweringResult<()> {
+    if let Some(val) = map.get("source_ref") {
+        match val.as_str() {
+            Some("$source" | "$source.zone_object") => {}
+            other => {
+                return Err(err(format!(
+                    "{op} has unsupported `source_ref` {other:?}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn as_u16(val: &Value) -> Option<u16> {
     val.as_u64().and_then(|n| u16::try_from(n).ok())
 }
@@ -778,6 +911,7 @@ fn parse_mana_cost_map(map: &Map<String, Value>) -> LoweringResult<ManaCost> {
 
 fn lower_child_ops(
     ctx: &LoweringContext<'_>,
+    branch: InstructionBranch,
     items: &[Value],
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
@@ -795,8 +929,9 @@ fn lower_child_ops(
     }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
+        let child_ctx = ctx.with_instruction_child(branch, out.len());
         out.push(lower_instruction_with_derivatives(
-            ctx,
+            &child_ctx,
             item,
             targets,
             derivatives,
@@ -998,6 +1133,135 @@ mod tests {
     }
 
     #[test]
+    fn offer_optional_payment_accepts_wave7_corpus_aliases_and_rejects_bad_variants() {
+        let life_alias = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": { "kind": "life", "amount": 2, "predicate": null, "requirements": null, "schema_version": 2 },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![life_alias.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&life_alias), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                cost: OptionalPaymentCost::PayLife { amount: 2 },
+                ..
+            }
+        ));
+
+        let src_sac = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": {
+                "kind": "source_sacrifice",
+                "amount": 1,
+                "predicate": null,
+                "requirements": null,
+                "schema_version": 7,
+                "source_ref": "$source.zone_object",
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&src_sac), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                cost: OptionalPaymentCost::SacrificeSource,
+                ..
+            }
+        ));
+
+        let mut bad_src_sac = src_sac.clone();
+        bad_src_sac["payment"]["amount"] = json!(2);
+        assert!(lower_offer_optional_payment(&ctx, as_map(&bad_src_sac), &[], &mut derivs).is_err());
+
+        let mut bad_src_ref = src_sac.clone();
+        bad_src_ref["payment"]["source_ref"] = json!("$target.0");
+        assert!(lower_offer_optional_payment(&ctx, as_map(&bad_src_ref), &[], &mut derivs).is_err());
+
+        let counter_name_alias = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": {
+                "kind": "remove_source_counter",
+                "amount": 1,
+                "counter_name": "charge",
+                "predicate": null,
+                "requirements": null,
+                "schema_version": 4,
+                "source_ref": "$source.zone_object",
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&counter_name_alias), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                cost: OptionalPaymentCost::RemoveSourceCounter { amount: 1, .. },
+                ..
+            }
+        ));
+
+        let mut both_counter_keys = counter_name_alias.clone();
+        both_counter_keys["payment"]["counter"] = json!("charge");
+        assert!(
+            lower_offer_optional_payment(&ctx, as_map(&both_counter_keys), &[], &mut derivs)
+                .is_err()
+        );
+
+        let exile_gy = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": {
+                "kind": "exile",
+                "amount": 1,
+                "predicate": { "zones": ["graveyard"], "types_all": ["creature"] },
+                "requirements": null,
+                "schema_version": 3,
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&exile_gy), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                cost: OptionalPaymentCost::ExileFromGraveyard { amount: 1, .. },
+                ..
+            }
+        ));
+
+        let mut exile_bf = exile_gy.clone();
+        exile_bf["payment"]["predicate"]["zones"] = json!(["battlefield"]);
+        assert!(lower_offer_optional_payment(&ctx, as_map(&exile_bf), &[], &mut derivs).is_err());
+
+        let bounce_alias = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": {
+                "kind": "return_owner_hand",
+                "amount": 1,
+                "predicate": { "zones": ["battlefield"], "types_all": ["creature"] },
+                "requirements": null,
+                "schema_version": 11,
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&bounce_alias), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                cost: OptionalPaymentCost::ReturnToOwnerHand { amount: 1, .. },
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn proliferate_accepts_bare_and_order_v1_and_rejects_phase_out() {
         let bare = json!({ "op": "proliferate" });
         let ordered = json!({ "op": "proliferate", "proliferate_order_version": 1 });
@@ -1144,14 +1408,72 @@ mod tests {
 
         assert!(matches!(
             lower_counter_stack_followup(&ctx, as_map(&v1), &targets, &mut derivs).unwrap(),
-            Operation::CounterStackFollowup { target: 0, body } if body.len() == 1
+            Operation::CounterStackFollowup { target: 0, body, .. } if body.len() == 1
         ));
         assert!(matches!(
             lower_counter_stack_followup(&ctx, as_map(&direct), &targets, &mut derivs).unwrap(),
-            Operation::CounterStackFollowup { target: 0, body } if body.len() == 1
+            Operation::CounterStackFollowup { target: 0, body, .. } if body.len() == 1
         ));
         assert!(lower_counter_stack_followup(&ctx, as_map(&v3), &targets, &mut derivs).is_err());
         assert!(lower_counter_stack_followup(&ctx, as_map(&v1), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn counter_stack_followup_maps_v6_counter_destination() {
+        use crate::game::artifacts::instruction::CounterTargetDestination;
+
+        let cases = [
+            ("graveyard", CounterTargetDestination::Graveyard),
+            ("exile", CounterTargetDestination::Exile),
+            ("owner_hand", CounterTargetDestination::OwnerHand),
+            ("library_top", CounterTargetDestination::OwnerLibraryTop),
+            ("library_bottom", CounterTargetDestination::OwnerLibraryBottom),
+        ];
+        let targets = [TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        }];
+        let mut derivs = Vec::new();
+        for (raw, expected) in cases {
+            let payload = json!({
+                "op": "resolve_stack_counter_followup",
+                "schema_version": 1,
+                "stack": "$target.0",
+                "counter_destination": raw,
+                "followups": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+            });
+            let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![payload.clone()]);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(matches!(
+                lower_counter_stack_followup(&ctx, as_map(&payload), &targets, &mut derivs).unwrap(),
+                Operation::CounterStackFollowup { target: 0, destination, .. } if destination == expected
+            ));
+        }
+
+        let bad = json!({
+            "op": "resolve_stack_counter_followup",
+            "schema_version": 1,
+            "stack": "$target.0",
+            "counter_destination": "exile_with_suspend",
+            "followups": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![bad.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_counter_stack_followup(&ctx, as_map(&bad), &targets, &mut derivs).is_err());
+
+        let v5_exile = json!({
+            "op": "resolve_stack_counter_followup",
+            "schema_version": 1,
+            "stack": "$target.0",
+            "counter_destination": "exile",
+            "followups": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        let (rec5, prog5) = make_ctx_data("resolve", "stack", vec![], vec![v5_exile.clone()]);
+        let base5 = LoweringContext::new(&rec5, &prog5, 5);
+        let ctx5 = base5.for_ability(&prog5.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_counter_stack_followup(&ctx5, as_map(&v5_exile), &targets, &mut derivs).is_err());
     }
 
     #[test]
@@ -1173,7 +1495,7 @@ mod tests {
             "amount": 1,
             "colors": ["R", "G"],
         });
-        let v5_unsorted = json!({
+        let v5_alpha_pair = json!({
             "op": "choose_mana",
             "schema_version": 5,
             "player": "$controller",
@@ -1181,6 +1503,15 @@ mod tests {
             "selection": "one_color",
             "amount": 1,
             "colors": ["G", "R"],
+        });
+        let v5_duplicate = json!({
+            "op": "choose_mana",
+            "schema_version": 5,
+            "player": "$controller",
+            "source": "$source",
+            "selection": "one_color",
+            "amount": 1,
+            "colors": ["R", "R"],
         });
         let v6_restricted = json!({
             "op": "choose_mana",
@@ -1213,7 +1544,15 @@ mod tests {
                 colors: [false, false, false, true, true],
             }
         );
-        assert!(lower_choose_mana(&ctx, as_map(&v5_unsorted), &[], &mut derivs).is_err());
+        assert_eq!(
+            lower_choose_mana(&ctx, as_map(&v5_alpha_pair), &[], &mut derivs).unwrap(),
+            Operation::ChooseMana {
+                amount: 1,
+                combination: false,
+                colors: [false, false, false, true, true],
+            }
+        );
+        assert!(lower_choose_mana(&ctx, as_map(&v5_duplicate), &[], &mut derivs).is_err());
         assert!(lower_choose_mana(&ctx, as_map(&v6_restricted), &[], &mut derivs).is_err());
 
         let zero_amt = json!({
@@ -1225,5 +1564,64 @@ mod tests {
             "amount": 0,
         });
         assert!(lower_choose_mana(&ctx, as_map(&zero_amt), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn offer_optional_payment_threads_instruction_child_path_to_derivatives() {
+        let token_op = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Soldier Token",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Soldier",
+                "colors": ["W"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            },
+        });
+        let payload = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "cost": { "kind": "pay_life", "amount": 2 },
+            "then_body": [
+                { "op": "draw", "player": "$controller", "count": 1, "private": true },
+                token_op,
+            ],
+            "else_body": [token_op],
+        });
+        let (record, program) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["token.creation.fixed_definition"],
+            vec![payload.clone()],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        let op = lower_offer_optional_payment(&ctx, as_map(&payload), &[], &mut derivs).unwrap();
+        assert!(matches!(op, Operation::OfferOptionalPayment { .. }));
+        assert_eq!(derivs.len(), 2);
+        let expected_then = ctx
+            .with_instruction_child(InstructionBranch::Then, 1)
+            .instruction_path();
+        let expected_else = ctx
+            .with_instruction_child(InstructionBranch::Else, 0)
+            .instruction_path();
+        assert_eq!(derivs[0].instruction_path, expected_then);
+        assert_eq!(derivs[1].instruction_path, expected_else);
+
+        // Adjacent rejects: empty then_body and schema version < 6.
+        let mut empty_then = payload.clone();
+        empty_then["then_body"] = json!([]);
+        assert!(
+            lower_offer_optional_payment(&ctx, as_map(&empty_then), &[], &mut derivs).is_err()
+        );
+        let base_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v5 = base_v5.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert!(
+            lower_offer_optional_payment(&ctx_v5, as_map(&payload), &[], &mut derivs).is_err()
+        );
     }
 }

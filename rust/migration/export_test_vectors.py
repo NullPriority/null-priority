@@ -187,6 +187,79 @@ def state_hash(state: Any) -> str:
         return canonical_sha256(redact_sensitive(payload))
 
 
+_SLOT_REF_RE = re.compile(r"^[A-F]\d+$")
+
+
+def _card_descriptor(card: Any, *, fallback_id: str | None = None) -> dict[str, Any]:
+    """Extract real printed card name + Oracle ID from a CardInstance or mapping.
+
+    Never places a seat-prefixed slot ref (e.g. ``A01``..``A100``) into ``name``.
+    """
+    if isinstance(card, Mapping):
+        raw_ref = card.get("ref") or card.get("object_id") or fallback_id
+        oracle_id = card.get("oracle_id")
+        printed_name = card.get("printed_name")
+        if not isinstance(printed_name, str) or not printed_name.strip():
+            candidate = card.get("name")
+            if isinstance(candidate, str) and candidate.strip() and not _SLOT_REF_RE.fullmatch(candidate.strip()):
+                printed_name = candidate
+            else:
+                printed_name = None
+    else:
+        raw_ref = getattr(card, "ref", None) or getattr(card, "object_id", None) or fallback_id
+        oracle_id = getattr(card, "oracle_id", None)
+        printed_name = getattr(card, "printed_name", None)
+        if not isinstance(printed_name, str) or not printed_name.strip():
+            candidate = getattr(card, "name", None)
+            if isinstance(candidate, str) and candidate.strip() and not _SLOT_REF_RE.fullmatch(candidate.strip()):
+                printed_name = candidate
+            else:
+                printed_name = None
+
+    entry: dict[str, Any] = {}
+    if isinstance(printed_name, str) and printed_name.strip():
+        entry["name"] = printed_name.strip()
+    if isinstance(oracle_id, str) and oracle_id.strip():
+        entry["oracle_id"] = oracle_id.strip()
+    if isinstance(raw_ref, str) and raw_ref.strip():
+        entry["ref"] = raw_ref.strip()
+    return entry
+
+
+def extract_decks_from_state(state: Any) -> dict[str, dict[str, Any]] | None:
+    """Build ``setup.decks`` mapping with real printed names and Oracle IDs."""
+    players = getattr(state, "players", None) or {}
+    cards = getattr(state, "cards", None) or {}
+    deck_names = getattr(state, "deck_names", None) or {}
+    if not isinstance(players, Mapping) or not isinstance(cards, Mapping) or not cards:
+        return None
+
+    decks: dict[str, dict[str, Any]] = {}
+    for seat in sorted(str(s) for s in players):
+        player = players[seat]
+        zones = getattr(player, "zones", None) or {}
+        command_ids = list(zones.get("command", ()) or ())
+        library_ids = list(zones.get("library", ()) or ())
+        commanders = [
+            _card_descriptor(cards[cid], fallback_id=str(cid))
+            for cid in command_ids
+            if cid in cards
+        ]
+        library = [
+            _card_descriptor(cards[cid], fallback_id=str(cid))
+            for cid in library_ids
+            if cid in cards
+        ]
+        if not commanders and not library:
+            continue
+        decks[seat] = {
+            "label": str(deck_names.get(seat) or seat),
+            "commanders": commanders,
+            "library": library,
+        }
+    return decks or None
+
+
 def _extract_setup(session: Any, *, seed: Any = None, decks: Any = None) -> dict[str, Any]:
     state = getattr(session, "state", None)
     data = _state_dict(state) if state is not None else {}
@@ -212,8 +285,12 @@ def _extract_setup(session: Any, *, seed: Any = None, decks: Any = None) -> dict
     }
     if decks is not None:
         setup["decks"] = redact_sensitive(decks)
-    elif hasattr(session, "deck_provenance") and session.deck_provenance:
-        setup["deck_provenance"] = redact_sensitive(session.deck_provenance)
+    else:
+        extracted = extract_decks_from_state(state) if state is not None else None
+        if extracted is not None:
+            setup["decks"] = redact_sensitive(extracted)
+        elif hasattr(session, "deck_provenance") and session.deck_provenance:
+            setup["deck_provenance"] = redact_sensitive(session.deck_provenance)
     return redact_sensitive(setup)
 
 

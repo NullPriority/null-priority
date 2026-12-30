@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::entry::BasicLandType;
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::protection::ProtectionQuality;
 use super::quantity::{
@@ -146,11 +147,27 @@ pub enum AttachedFormChange {
         base_toughness: i32,
     },
     AllCreatureTypes,
+    AddBasicLandTypes {
+        basic_types: Vec<BasicLandType>,
+    },
 }
 
 impl AttachedFormChange {
     pub fn requires_v6(&self) -> bool {
         true
+    }
+
+    pub fn adds_creature_type(&self) -> bool {
+        match self {
+            Self::CreatureForm { .. } => true,
+            Self::AddCardType { card_type } => *card_type == CardType::Creature,
+            Self::SetCardTypes { card_types } => card_types.contains(&CardType::Creature),
+            _ => false,
+        }
+    }
+
+    pub fn adds_basic_land_types(&self) -> bool {
+        matches!(self, Self::AddBasicLandTypes { .. })
     }
 
     pub fn validate(&self) -> Result<(), Error> {
@@ -187,6 +204,17 @@ impl AttachedFormChange {
                     return Err(invalid("attached keyword removal cannot be empty"));
                 }
                 validate_unique(keywords, "duplicate attached keyword removal")
+            }
+            Self::AddBasicLandTypes { basic_types } => {
+                if basic_types.is_empty() {
+                    return Err(invalid(
+                        "attached basic land type addition cannot be empty",
+                    ));
+                }
+                validate_unique(
+                    basic_types,
+                    "duplicate attached basic land type addition",
+                )
             }
         }
     }
@@ -654,7 +682,7 @@ impl ContinuousModifier {
                 "source recipient requires a qualified continuous modifier",
             ));
         }
-        self.validate_inner(false, false, false, false)
+        self.validate_inner(false, false, false, false, false)
     }
 
     fn validate_inner(
@@ -663,6 +691,7 @@ impl ContinuousModifier {
         protected: bool,
         restricted: bool,
         allow_all_zones: bool,
+        allow_non_creature_receiver: bool,
     ) -> Result<(), Error> {
         self.recipients.validate_structure()?;
         if self.recipients.requires_relationship_index() {
@@ -685,7 +714,11 @@ impl ContinuousModifier {
                 "live continuous recipients cannot depend on completed characteristics",
             ));
         }
-        if (fixed_stats || quantified || restricted) && !allow_all_zones && !is_creature_predicate(predicate) {
+        if (fixed_stats || quantified || restricted)
+            && !allow_all_zones
+            && !allow_non_creature_receiver
+            && !is_creature_predicate(predicate)
+        {
             return Err(unsupported(
                 "continuous stats and declaration rules require a creature receiver",
             ));
@@ -834,6 +867,29 @@ impl QualifiedContinuousModifier {
             ));
         }
         let allow_all_zones = self.all_creature_types;
+        let has_basic_land_type_addition = self
+            .form
+            .as_ref()
+            .is_some_and(AttachedFormChange::adds_basic_land_types)
+            || self
+                .form_changes
+                .iter()
+                .any(AttachedFormChange::adds_basic_land_types);
+        let has_creature_only_payload = self.base.modifier.power != 0
+            || self.base.modifier.toughness != 0
+            || self.quantity.is_some()
+            || self.recipient_quantity.is_some()
+            || !self.declaration_rules.is_empty();
+        let allow_non_creature_receiver = schema_version >= 6
+            && (self
+                .form
+                .as_ref()
+                .is_some_and(AttachedFormChange::adds_creature_type)
+                || self
+                    .form_changes
+                    .iter()
+                    .any(AttachedFormChange::adds_creature_type)
+                || (has_basic_land_type_addition && !has_creature_only_payload));
         self.base.validate_inner(
             self.quantity.is_some() || self.recipient_quantity.is_some(),
             !self.protection.is_empty()
@@ -846,6 +902,7 @@ impl QualifiedContinuousModifier {
                 || self.all_creature_types
                 || self.leveler_bands.is_some(),
             allow_all_zones,
+            allow_non_creature_receiver,
         )?;
         if self.requires_v6() && schema_version < 6 {
             return Err(invalid("qualified effect requires schema-v6"));
@@ -1246,5 +1303,140 @@ mod tests {
         ] {
             assert!(invalid_case.validate().is_err());
         }
+    }
+
+    #[test]
+    fn non_creature_receiver_allowed_on_v6_only_when_form_adds_creature_type() {
+        let artifact_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        };
+        let attached_artifact = ContinuousModifier {
+            recipients: RecipientBinding::AttachedObject {
+                predicate: artifact_predicate.clone(),
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        };
+
+        // AddCardType(Creature) in form_changes unlocks stats/declaration rules on v6 only.
+        let mut add_creature = empty_qualified(attached_artifact.clone());
+        add_creature.form_changes = vec![
+            AttachedFormChange::AddCardType {
+                card_type: CardType::Creature,
+            },
+            AttachedFormChange::SetBasePowerToughness {
+                base_power: 5,
+                base_toughness: 5,
+            },
+        ];
+        assert!(add_creature.validate(6).is_ok());
+        assert!(add_creature.validate(5).is_err());
+
+        // SetCardTypes containing Creature also qualifies.
+        let mut set_creature = empty_qualified(attached_artifact.clone());
+        set_creature.form_changes = vec![AttachedFormChange::SetCardTypes {
+            card_types: vec![CardType::Artifact, CardType::Creature],
+        }];
+        assert!(set_creature.validate(6).is_ok());
+
+        // CreatureForm via `form` also qualifies.
+        let mut creature_form = empty_qualified(attached_artifact.clone());
+        creature_form.form = Some(AttachedFormChange::CreatureForm {
+            subtype: "insect".into(),
+            color: Some(ManaColor::Green),
+            base_power: 1,
+            base_toughness: 1,
+        });
+        assert!(creature_form.validate(6).is_ok());
+
+        // Non-creature form changes that do NOT add CardType::Creature remain rejected.
+        let mut add_color = empty_qualified(attached_artifact);
+        add_color.form_changes = vec![AttachedFormChange::AddColor {
+            color: ManaColor::Red,
+        }];
+        let err = add_color
+            .validate(6)
+            .expect_err("non-creature modifier without Creature type must fail");
+        assert_eq!(
+            err.detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // Standalone unqualified ContinuousModifier remains rejected.
+        let unqualified = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: exact_battlefield_creature_predicate(),
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        });
+        let err = unqualified
+            .validate(6)
+            .expect_err("standalone unqualified modifier must fail");
+        assert_eq!(err.detail, "qualified modifier has no qualifier");
+    }
+
+    #[test]
+    fn add_basic_land_types_validates_and_relaxes_non_creature_receiver_strictly() {
+        assert!(
+            AttachedFormChange::AddBasicLandTypes {
+                basic_types: vec![BasicLandType::Island],
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            AttachedFormChange::AddBasicLandTypes {
+                basic_types: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            AttachedFormChange::AddBasicLandTypes {
+                basic_types: vec![BasicLandType::Forest, BasicLandType::Forest],
+            }
+            .validate()
+            .is_err()
+        );
+
+        let land_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let mut land_mod = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: land_predicate,
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        land_mod.form_changes = vec![AttachedFormChange::AddBasicLandTypes {
+            basic_types: vec![BasicLandType::Island],
+        }];
+        assert!(land_mod.requires_v6());
+        assert!(land_mod.validate(6).is_ok());
+        assert!(land_mod.validate(5).is_err());
+
+        // Combining AddBasicLandTypes with creature-only payload on a non-creature receiver must still fail.
+        let mut land_with_stats = land_mod.clone();
+        land_with_stats.base.modifier.power = 1;
+        assert!(land_with_stats.validate(6).is_err());
+
+        let mut land_with_decl = land_mod;
+        land_with_decl.declaration_rules = vec![DeclarationRestriction::CantBlock];
+        assert!(land_with_decl.validate(6).is_err());
     }
 }

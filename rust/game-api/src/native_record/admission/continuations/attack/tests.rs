@@ -369,6 +369,55 @@ fn attack_taxes_goad_exalted_obligations_and_bands_round_trip() {
 }
 
 #[test]
+fn planeswalker_only_attack_tax_scope_round_trips_and_covers_only_planeswalkers() {
+    let mut state = multiplayer_combat_state();
+    state["combat"]["blocker_cursor"] = json!(0);
+    state["combat"]["attack_taxes"] = json!([
+        {
+            "source": "onakke-1",
+            "defender": "p2",
+            "mana_generic": 1,
+            "scope": "planeswalker_only"
+        }
+    ]);
+
+    let verified = verified_from_value(&state);
+    let input = read_attack_continuation(&verified).expect("planeswalker_only attack tax reads");
+    let tax_scope = input.attack_taxes[0].scope.expect("scope parsed");
+    assert_eq!(tax_scope, AttackTaxScopeWire::PlaneswalkerOnly);
+    assert_eq!(
+        AttackTaxScopeWire::parse_exact("planeswalker_only", "scope").expect("parse_exact"),
+        AttackTaxScopeWire::PlaneswalkerOnly
+    );
+    assert_eq!(
+        tax_scope.to_native_scope(),
+        AttackTaxScope::PlaneswalkerOnly
+    );
+    assert_eq!(
+        AttackTaxScopeWire::from_native_scope(AttackTaxScope::PlaneswalkerOnly),
+        AttackTaxScopeWire::PlaneswalkerOnly
+    );
+    assert_eq!(
+        serde_json::to_value(tax_scope).expect("serialize scope"),
+        json!("planeswalker_only")
+    );
+    assert_eq!(
+        serde_json::from_value::<AttackTaxScopeWire>(json!("planeswalker_only"))
+            .expect("deserialize scope"),
+        AttackTaxScopeWire::PlaneswalkerOnly
+    );
+    assert!(tax_scope.covers_target_kind(AttackTargetKind::Planeswalker));
+    assert!(!tax_scope.covers_target_kind(AttackTargetKind::Player));
+    assert!(!tax_scope.covers_target_kind(AttackTargetKind::Battle));
+
+    let mut draft = verified.draft();
+    apply_to_draft(&input, &mut draft).expect("apply planeswalker_only tax");
+    let encoded = draft.encode().expect("encode planeswalker_only tax");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("reopen planeswalker_only tax");
+    verify_attack_round_trip(&input, &reopened).expect("planeswalker_only tax round-trips");
+}
+
+#[test]
 fn multiplayer_targeting_and_blocker_cursor_round_trip() {
     let verified = verified_from_value(&multiplayer_combat_state());
     let input = read_attack_continuation(&verified).expect("multiplayer combat reads");

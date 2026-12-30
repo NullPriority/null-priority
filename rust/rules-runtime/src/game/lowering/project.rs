@@ -646,7 +646,7 @@ pub fn decode_capture_value_with_metadata(
             .filter(|(name, _)| counts.get(name) == Some(&1))
             .collect()
     };
-    let program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
+    let mut program: CardProgram = serde_json::from_value(program_value).map_err(|error| {
         format!(
             "invalid CardProgram on line {line_number} of {}: {error}",
             path.display()
@@ -690,6 +690,14 @@ pub fn decode_capture_value_with_metadata(
             path.display()
         )
     })?;
+
+    if record.faces.is_empty()
+        && program.faces.len() == 1
+        && program.faces[0].mana_cost.is_none()
+        && record.mana_cost.is_some()
+    {
+        program.faces[0].mana_cost = record.mana_cost.clone();
+    }
 
     Ok((ProjectionInput { record, program }, metadata))
 }

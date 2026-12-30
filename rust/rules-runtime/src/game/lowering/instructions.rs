@@ -98,7 +98,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("exile", lower_exile),
     ("exile_permanent", lower_exile_permanent),
     ("exile_public_graveyard_card", lower_exile_public_graveyard_card),
-    ("exile_public_graveyard_targets", super::w9_gy_exact_ops::lower_exile_public_graveyard_targets),
+    ("exile_public_graveyard_targets", lower_exile_public_graveyard_targets_with_w7),
     ("exile_public_graveyard_card_result", lower_exile_public_graveyard_card_result),
     ("reanimate", lower_reanimate),
     ("reanimate_targets", lower_reanimate_targets),
@@ -121,6 +121,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Tap / untap / regenerate / combat declaration restrictions
     ("tap", lower_tap),
     ("untap", lower_untap),
+    ("untap_targets", super::w9_combat_extra::lower_untap_targets),
     ("regenerate", lower_regenerate),
     ("grant_declaration_restriction_until_end_of_turn", lower_declaration_restriction),
     // Library & hand selection
@@ -164,8 +165,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("create_damage_prevention_shield", super::prevention::lower_create_damage_prevention_shield),
     ("gain_control", super::gain_control::lower_gain_control),
     ("set_public_tap_state", super::tap_state::lower_set_public_tap_state),
-    ("choose_option", super::choose_option::lower_choose_option),
-    ("choose_objects", super::choose_option::lower_controlled_return),
+    ("choose_option", lower_choose_option_with_w7),
+    ("choose_objects", lower_choose_objects_with_w7),
     ("delayed_trigger", super::delayed_trigger::lower_delayed_trigger),
     ("mana", super::mana_op::lower_mana),
     ("move", super::move_ops::lower_move),
@@ -177,7 +178,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("discard_random_cards", super::move_ops::lower_discard_random_cards),
     ("discard_hands", lower_discard_hands_w9_fallback),
     ("search_named_library_or_graveyard", super::move_ops::lower_search_named_library_or_graveyard),
-    ("offer_optional_payment", super::batch_ops::lower_offer_optional_payment),
+    ("offer_optional_payment", lower_offer_optional_payment_with_w7),
     ("proliferate", super::batch_ops::lower_proliferate),
     ("exploit", super::batch_ops::lower_exploit),
     ("tempt_with_the_ring", super::batch_ops::lower_tempt_with_the_ring),
@@ -188,7 +189,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("choose_mana", super::batch_ops::lower_choose_mana),
     // Wave 9 lowered opcodes (new registrations)
     ("become_monarch", super::w9_misc_tail::lower_become_monarch),
-    ("prohibit_next_untap", super::w9_copy_clone_phase::lower_prohibit_next_untap),
+    ("endure", super::w9_misc_tail::lower_endure),
+    ("prohibit_next_untap", lower_prohibit_next_untap_with_w7),
     ("etb_hand_exile_until_ltb_return", super::w9_hand_inspection::lower_etb_hand_exile_until_ltb_return),
     ("exile_all", super::w9_bounce_exile_destroy::lower_exile_all),
     ("return_to_hand", super::w9_bounce_exile_destroy::lower_return_to_hand),
@@ -213,7 +215,149 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("place_counters_on_targets", super::w9_counters_sets::lower_place_counters_on_targets),
     ("create_token_batch", super::w9_tokens_batch::lower_create_token_batch),
     ("create_token_copy", super::w9_tokens_batch::lower_create_token_copy),
+    ("copy_stack_item", super::w9_exact_copy_phase_ops::lower_copy_stack_item),
+    ("phase_out_permanent", lower_phase_out_permanent_with_w7),
+    ("create_distributed_tokens", super::w9_tokens_batch::lower_create_distributed_tokens),
+    ("amass", super::w9_counters_sets::lower_amass),
+    ("death_return_with_counter", lower_death_return_with_counter),
+    ("populate", lower_populate),
+    ("add_types_until_end_of_turn", lower_add_types_until_end_of_turn_adapter),
+    // Wave 7O: register closed w9_combat_extra lowerers (CR 701.38/701.29/701.60/701.34)
+    ("goad", super::w9_combat_extra::lower_goad),
+    ("detain", super::w9_combat_extra::lower_detain),
+    ("detain_permanents", super::w9_combat_extra::lower_detain),
+    ("suspect", super::w9_combat_extra::lower_suspect),
+    ("suspect_permanent", super::w9_combat_extra::lower_suspect),
+    ("manifest", super::w9_combat_extra::lower_manifest),
+    ("manifest_card", super::w9_combat_extra::lower_manifest),
+    // Wave 7I integrated handlers (new OPCODE_TABLE entries; zero duplicates)
+    ("put_hand_cards_on_library_top", super::w9_misc_tail::lower_put_hand_cards_on_library_top),
+    ("fabricate", super::w7_inst_misc_tail::lower_fabricate),
+    ("move_if_in_zone", super::w7_inst_misc_tail::lower_move_if_in_zone),
+    ("tap_targets", super::w7_inst_combat_tap::lower_tap_targets),
+    ("choose_untap_lands", super::w7_inst_combat_tap::lower_choose_untap_lands),
+    ("opponent_choose_lone_blocker", super::w7_inst_combat_tap::lower_opponent_choose_lone_blocker),
+    ("temporary_protected_attack_payment", super::w7_inst_combat_tap::lower_temporary_protected_attack_payment),
+    ("offer_optional_counter_placement", super::w7_inst_counters::lower_offer_optional_counter_placement),
+    ("counter_all_subtype", super::w7_inst_counters::lower_counter_all_subtype),
+    ("exile_permanent_targets", super::w7_inst_exile_phase::lower_exile_permanent_targets),
+    ("choose_champion_exile", super::w7_inst_exile_phase::lower_choose_champion_exile),
+    ("return_champion_exile", super::w7_inst_exile_phase::lower_return_champion_exile),
+    ("hideaway_linked_play", super::w7_inst_exile_phase::lower_hideaway_linked_play),
+    ("choose_target_player_graveyard_exile", super::w7_inst_exile_phase::lower_choose_target_player_graveyard_exile),
+    ("exile_until_nonland_then_cast", super::w7_inst_exile_phase::lower_exile_until_nonland_then_cast),
+    ("exile_until_instant_or_sorcery", super::w7_inst_exile_phase::lower_exile_until_instant_or_sorcery),
+    ("exile_public_graveyard_card_branch", super::w7_inst_exile_phase::lower_exile_public_graveyard_card_branch),
+    ("linked_borg_assimilation", super::w7_inst_exile_phase::lower_linked_borg_assimilation),
+    ("exile_graveyard_cards_and_cast_copies", super::w7_inst_exile_phase::lower_exile_graveyard_cards_and_cast_copies),
+    ("exile_opponents_graveyards_for_turn_cast", super::w7_inst_exile_phase::lower_exile_opponents_graveyards_for_turn_cast),
+    ("destroy_targets", super::w7_inst_removal_sac::lower_destroy_targets),
+    ("give_control", super::w7_inst_control_attach::lower_give_control),
+    ("exchange_permanent_control", super::w7_inst_control_attach::lower_exchange_permanent_control),
+    ("restore_owner_control", super::w7_inst_control_attach::lower_restore_owner_control),
+    ("control_next_turn", super::w7_inst_control_attach::lower_control_next_turn),
+    ("create_compiled_emblem", super::w7_inst_flow_special::lower_create_compiled_emblem),
+    ("schedule_fixed_object_action", super::w7_inst_flow_special::lower_schedule_fixed_object_action),
+    ("win_game", super::w7_inst_flow_special::lower_win_game),
+    ("grant_next_spell_cost_reduction", super::w7_inst_flow_special::lower_grant_next_spell_cost_reduction),
+    ("time_travel", super::w7_inst_flow_special::lower_time_travel),
+    ("grant_cast_cascade", super::w7_inst_flow_special::lower_grant_cast_cascade),
+    ("grant_next_spell_payment", super::w7_inst_flow_special::lower_grant_next_spell_payment),
+    ("set_life_total", super::w7_inst_life::lower_set_life_total_gap_w7),
+    ("gain_control_set", super::w7_inst_life::lower_gain_control_set_gap_w7),
+    ("exchange_two_life_totals", super::w7_inst_life::lower_exchange_two_life_totals_gap_w7),
+    ("cumulative_upkeep_life", super::w7_inst_life::lower_cumulative_upkeep_life_gap_w7),
+    ("lose_game", super::w7_inst_life::lower_lose_game_gap_w7),
+    ("exchange_life_and_source_characteristic", super::w7_inst_life::lower_exchange_life_and_source_characteristic_gap_w7),
+    ("tap_any_number_creatures_gain_life", super::w7_inst_life::lower_tap_any_number_creatures_gain_life_gap_w7),
+    ("choose_creature_type", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("choose_target_basic_land_type", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("choose_permanents_to_keep_by_type", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("retarget_stack_item", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("all_player_turn_rule", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("public_planar_vote", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("choose_control_recipient", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("choose_card_name", super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode),
+    ("prohibit_casting_until_end_of_turn", super::w7_inst_modifiers_pump::lower_prohibit_casting_until_end_of_turn_fail_closed),
+    ("add_subtype", super::w7_inst_modifiers_pump::lower_add_subtype_fail_closed),
+    ("slaughter_the_strong_keep_power", super::w7_inst_modifiers_pump::lower_slaughter_the_strong_fail_closed),
+    ("exile_death_then_create_linked_copy", super::w7_inst_tokens_transform::lower_exile_death_then_create_linked_copy),
 ];
+
+fn lower_death_return_with_counter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::game::artifacts::instruction::CounterKind;
+
+    if ctx.schema_version < 6 {
+        return Err(err("death_return_with_counter requires schema version 6+"));
+    }
+    if !targets.is_empty() {
+        return Err(err("death_return_with_counter does not accept targets"));
+    }
+    require_exact_keys(
+        map,
+        &[
+            "op",
+            "card",
+            "departure_counters",
+            "entry_counter",
+            "expected_zone_change_counter",
+            "player",
+            "prohibited_counter",
+            "rule_id",
+            "source",
+        ],
+    )?;
+    if str_field(map, "card") != Some("$source")
+        || str_field(map, "departure_counters") != Some("$context.death_return_counter_snapshot")
+        || str_field(map, "expected_zone_change_counter")
+            != Some("$context.card_zone_change_counter")
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "source") != Some("$stack")
+    {
+        return Err(err(
+            "death_return_with_counter requires exact source, snapshot, zone-change counter, player, and stack bindings",
+        ));
+    }
+    let entry_counter_str = str_field(map, "entry_counter")
+        .ok_or_else(|| err("death_return_with_counter `entry_counter` must be a string"))?;
+    let prohibited_counter_str = str_field(map, "prohibited_counter")
+        .ok_or_else(|| err("death_return_with_counter `prohibited_counter` must be a string"))?;
+    if entry_counter_str != prohibited_counter_str {
+        return Err(err(
+            "death_return_with_counter requires `entry_counter` to match `prohibited_counter`",
+        ));
+    }
+    let rule_id = str_field(map, "rule_id")
+        .ok_or_else(|| err("death_return_with_counter `rule_id` must be a string"))?;
+    let entry_counter = match (rule_id, entry_counter_str) {
+        ("702.79a", "-1/-1") => CounterKind::MinusOneMinusOne,
+        ("702.93a", "+1/+1") => CounterKind::PlusOnePlusOne,
+        _ => {
+            return Err(err(format!(
+                "death_return_with_counter unsupported rule_id/counter pair `{rule_id}` / `{entry_counter_str}`"
+            )));
+        }
+    };
+    Ok(Operation::DeathReturnWithCounter { entry_counter })
+}
+
+fn lower_populate(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("populate requires schema version 6+"));
+    }
+    require_exact_keys(map, &["op"])?;
+    Ok(Operation::Populate)
+}
 
 fn lower_discard_whole_hands_w9_fallback(
     ctx: &LoweringContext<'_>,
@@ -249,6 +393,174 @@ fn lower_discard_hands_w9_fallback(
         )
         .map_err(|_| existing_err),
     }
+}
+
+fn lower_exile_public_graveyard_targets_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::w9_gy_exact_ops::lower_exile_public_graveyard_targets(
+        ctx,
+        map,
+        targets,
+        derivatives,
+    ) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_exile_phase::lower_exile_public_graveyard_targets(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_phase_out_permanent_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::w9_exact_copy_phase_ops::lower_phase_out_permanent(ctx, map, targets, derivatives)
+    {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_exile_phase::lower_phase_out_permanent_v6(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_choose_option_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::choose_option::lower_choose_option(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::w7_inst_graveyard_mill::lower_entry_return_payment(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+            .or_else(|_| {
+                super::w7_inst_combat_tap::lower_reselect_attack_batch(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            })
+            .or_else(|_| {
+                super::w7_inst_combat_tap::lower_attacking_card_entry(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            })
+            .or_else(|_| {
+                super::w7_inst_modal_choice::lower_choose_option_w7(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            })
+            .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_choose_objects_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::choose_option::lower_controlled_return(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_tokens_transform::lower_choose_objects_copy_source(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .or_else(|_| {
+            super::w7_inst_modal_choice::lower_choose_objects_w7(ctx, map, targets, derivatives)
+        })
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_offer_optional_payment_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::batch_ops::lower_offer_optional_payment(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_removal_sac::lower_offer_optional_source_sacrifice(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .or_else(|_| {
+            super::w7_inst_modal_choice::lower_offer_optional_payment_w7(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_prohibit_next_untap_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::w9_copy_clone_phase::lower_prohibit_next_untap(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_combat_tap::lower_prohibit_next_untap_player_scope(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_add_types_until_end_of_turn_adapter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let allow_self_entry_object = matches!(
+        ctx.current_ability,
+        Some(ability) if ability.event == "permanent.enter.self"
+    );
+    let effect = Value::Object(map.clone());
+    super::battles_vehicles::lower_add_source_types_until_end_of_turn(
+        &effect,
+        allow_self_entry_object,
+    )
 }
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`.
@@ -311,11 +623,17 @@ const SOURCE_COUNTER_EVENTS: &[(&str, &str)] = &[
     ("creature.attacks", "battlefield"),
     ("creature.blocks", "battlefield"),
     ("combat.damage.received", "battlefield"),
+    ("damage.received", "battlefield"),
+    ("damage.dealt", "battlefield"),
+    ("damage.dealt.self", "battlefield"),
     ("step.begin", "battlefield"),
     ("spell.cast", "battlefield"),
+    ("spell.cast_or_copy", "battlefield"),
     ("card.drawn", "battlefield"),
     ("card.second_draw", "battlefield"),
     ("card.discarded", "battlefield"),
+    ("card.leave_graveyard", "battlefield"),
+    ("permanent.turned_face_up", "battlefield"),
     ("life.gained", "battlefield"),
     ("life.lost", "battlefield"),
     ("life.change", "battlefield"),
@@ -340,11 +658,17 @@ const TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
     ("creature.attacks", "battlefield"),
     ("creature.blocks", "battlefield"),
     ("combat.damage.received", "battlefield"),
+    ("damage.received", "battlefield"),
+    ("damage.dealt", "battlefield"),
+    ("damage.dealt.self", "battlefield"),
     ("step.begin", "battlefield"),
     ("spell.cast", "battlefield"),
+    ("spell.cast_or_copy", "battlefield"),
     ("card.drawn", "battlefield"),
     ("card.second_draw", "battlefield"),
     ("card.discarded", "battlefield"),
+    ("card.leave_graveyard", "battlefield"),
+    ("permanent.turned_face_up", "battlefield"),
     ("life.gained", "battlefield"),
     ("life.lost", "battlefield"),
     ("life.change", "battlefield"),
@@ -413,6 +737,22 @@ fn lower_damage(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_damage_modifiers::lower_damage_w9(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_damage_combat::lower_paid_damage_w7(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
+                .or_else(|_| {
+                    super::w7_inst_damage_combat::lower_targeted_damage_w7(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -577,22 +917,44 @@ fn lower_damage_batch_base(
             require_exact_keys(map, &["op", "source", "amount", "groups"])?;
             let groups = req_array(map, "groups")?;
             match groups.as_slice() {
+                [only] if is_all_players_group(only) => {
+                    if !v6 {
+                        return Err(err(
+                            "damage_fixed_set all-players group requires schema version 6+",
+                        ));
+                    }
+                    vec![RecipientRef::AllPlayers]
+                }
                 [only] => vec![lower_battlefield_group(only, false, ctx.schema_version)?],
                 [first, second] if is_opponents_player_group(first) => vec![
                     RecipientRef::Opponents,
                     lower_battlefield_group(second, false, ctx.schema_version)?,
                 ],
-                [first, second] if is_all_players_group(first) => vec![
-                    RecipientRef::AllPlayers,
-                    lower_battlefield_group(second, false, ctx.schema_version)?,
-                ],
-                [first, second] if is_all_players_group(second) => vec![
-                    lower_battlefield_group(first, false, ctx.schema_version)?,
-                    RecipientRef::AllPlayers,
-                ],
+                [first, second] if is_all_players_group(first) => {
+                    if !v6 {
+                        return Err(err(
+                            "damage_fixed_set all-players group requires schema version 6+",
+                        ));
+                    }
+                    vec![
+                        RecipientRef::AllPlayers,
+                        lower_battlefield_group(second, false, ctx.schema_version)?,
+                    ]
+                }
+                [first, second] if is_all_players_group(second) => {
+                    if !v6 {
+                        return Err(err(
+                            "damage_fixed_set all-players group requires schema version 6+",
+                        ));
+                    }
+                    vec![
+                        lower_battlefield_group(first, false, ctx.schema_version)?,
+                        RecipientRef::AllPlayers,
+                    ]
+                }
                 _ => {
                     return Err(err(
-                        "damage_fixed_set requires one permanent set or opponents/all players plus one permanent set",
+                        "damage_fixed_set requires one permanent set, all players, or opponents/all players plus one permanent set",
                     ));
                 }
             }
@@ -621,6 +983,20 @@ fn lower_allocated_damage(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<Operation> {
+    match lower_allocated_damage_base(ctx, map) {
+        Ok(op) => Ok(op),
+        Err(existing_err) if map.contains_key("announced_allocation") => {
+            super::w7_inst_damage_combat::lower_allocated_damage_w7(ctx, map)
+                .map_err(|_| existing_err)
+        }
+        Err(existing_err) => Err(existing_err),
+    }
+}
+
+fn lower_allocated_damage_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("allocated damage requires schema version 6+"));
     }
@@ -636,9 +1012,6 @@ fn lower_allocated_damage(
             return Err(err("divided damage lacks its source or capability"));
         }
         let total = req_positive_u32(map, "amount")?;
-        if !matches!(total, 2 | 3) {
-            return Err(err("divided damage total must be 2 or 3"));
-        }
         let schema = ability
             .target_schema
             .as_ref()
@@ -853,6 +1226,40 @@ fn lower_life_base(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    // Retained target-owner fixed life gain following destroy on $target.0 (V6+, e.g., Misfortune's Gain / Path of Peace).
+    if let Some(player_obj) = map.get("player").and_then(Value::as_object)
+        && ctx.schema_version >= 6
+        && is_spell_source(ctx)
+        && is_creature_target_list(targets)
+        && ctx.current_instruction_index == Some(1)
+        && is_target_info_ref(player_obj, "target_owner_information")
+        && has_all_caps(
+            ctx,
+            &[
+                "permanent.destroy.effect",
+                "life.change.effect",
+                "resolution.target_owner_information",
+                "target.revalidate_resolution",
+            ],
+        )
+        && require_ability(ctx).is_ok_and(|ab| {
+            ab.effects.len() == 2
+                && ab.effects[0].as_object().is_some_and(|e0| {
+                    e0.len() == 2
+                        && str_field(e0, "op") == Some("destroy")
+                        && str_field(e0, "card") == Some("$target.0")
+                })
+        })
+        && let Some(delta) = map.get("delta").and_then(Value::as_u64)
+        && let Ok(amount) = i32::try_from(delta)
+        && amount > 0
+        && map.len() == 3
+    {
+        return Ok(Operation::GainLifeAmount {
+            amount: AmountExpr::Fixed(amount),
+            recipient: RecipientRef::TargetOwner { slot: 0 },
+        });
+    }
     // Retained target-controller life gain following exile (V4+).
     if let Some(player_obj) = map.get("player").and_then(Value::as_object) {
         if ctx.schema_version < 4
@@ -932,6 +1339,9 @@ fn lower_lose_life(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_life_discard_draw::lower_lose_life_w9(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_life::lower_lose_life_w7(ctx, map, targets, derivatives)
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -1013,9 +1423,13 @@ fn lower_life_batch(
                 targets,
                 derivatives,
             )
+            .or_else(|_| super::w7_inst_life::lower_life_batch_w7(ctx, map, targets, derivatives))
             .map_err(|_| existing_err)
         }
-        Err(existing_err) => Err(existing_err),
+        Err(existing_err) => {
+            super::w7_inst_life::lower_life_batch_w7(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
     }
 }
 
@@ -1078,6 +1492,10 @@ fn lower_drain_opponent(
     match lower_drain_opponent_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
+            if !map.get("amount").is_some_and(Value::is_object) {
+                return Err(existing_err);
+            }
+            require_resolving_source(ctx, true, true)?;
             super::w9_life_discard_draw::lower_drain_opponent_w9(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
@@ -1317,7 +1735,7 @@ fn lower_destroy_base(
             .and_then(Value::as_bool)
             == Some(true)
         && ctx.has_capability("activation.source_zone_change.fixed")
-        && is_permanent_target_list(targets);
+        && is_permanent_or_alternatives_target_list(targets, ctx.schema_version);
     if !selected_source_sacrifice {
         require_resolving_source(ctx, true, ctx.schema_version >= 6)?;
     }
@@ -1326,7 +1744,7 @@ fn lower_destroy_base(
     let expected_len = if map.contains_key("regeneration_prohibited") { 3 } else { 2 };
     if map.len() != expected_len
         || str_field(map, "card") != Some("$target.0")
-        || !is_permanent_target_list(targets)
+        || !is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
     {
         return Err(err("targeted destruction requires the exact announced permanent"));
     }
@@ -1348,6 +1766,14 @@ fn lower_destroy_all(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_bounce_exile_destroy::lower_destroy_all(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_removal_sac::lower_destroy_all_source_incarnation(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -1475,6 +1901,14 @@ fn lower_bounce(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_bounce_exile_destroy::lower_bounce(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_removal_sac::lower_bounce_extended(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -1512,7 +1946,13 @@ fn lower_return_graveyard_to_hand(
             targets,
             derivatives,
         )
-        .map_err(|_| existing_err),
+        .map_err(|w9_err| LoweringError {
+            message: format!(
+                "{}; W9 fallback: {}",
+                existing_err.message, w9_err.message
+            ),
+            upstream: existing_err.upstream || w9_err.upstream,
+        }),
     }
 }
 
@@ -1564,22 +2004,51 @@ fn lower_exile_permanent(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_exile_permanent_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_exile_phase::lower_exile_permanent_v6(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_exile_permanent_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "card"])?;
-    if !is_spell_source(ctx)
-        || str_field(map, "card") != Some("$target.0")
+    if str_field(map, "card") != Some("$target.0")
         || targets.len() != 1
         || ctx.current_instruction_index != Some(0)
     {
         return Err(err("exile_permanent requires a resolving spell targeting `$target.0` at index 0"));
     }
-    let ability = require_ability(ctx)?;
-    match ability.effects.len() {
-        1 if ctx.has_capability("permanent.exile.effect") => Ok(Operation::Exile { target: 0 }),
-        2 if is_permanent_target_list(targets) => Ok(Operation::Exile { target: 0 }),
-        _ => Err(err("exile_permanent lacks its admitted spell body or capability")),
+    if is_spell_source(ctx) {
+        let ability = require_ability(ctx)?;
+        return match ability.effects.len() {
+            1 if ctx.has_capability("permanent.exile.effect") => Ok(Operation::Exile { target: 0 }),
+            2 if is_permanent_or_alternatives_target_list(targets, ctx.schema_version) => {
+                Ok(Operation::Exile { target: 0 })
+            }
+            _ => Err(err("exile_permanent lacks its admitted spell body or capability")),
+        };
     }
+    if ctx.schema_version >= 6
+        && is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
+        && ctx.has_capability("permanent.exile.effect")
+    {
+        require_resolving_source(ctx, true, true)?;
+        return Ok(Operation::Exile { target: 0 });
+    }
+    Err(err("exile_permanent requires a resolving spell targeting `$target.0` at index 0"))
 }
 
 fn lower_exile_public_graveyard_card(
@@ -1596,6 +2065,14 @@ fn lower_exile_public_graveyard_card(
             targets,
             derivatives,
         )
+        .or_else(|_| {
+            super::w7_inst_exile_phase::lower_exile_public_graveyard_card_v6(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
         .map_err(|_| existing_err),
     }
 }
@@ -1706,8 +2183,17 @@ fn lower_reanimate(
     match lower_reanimate_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::w9_reanimate_gy::lower_reanimate(ctx, map, targets, derivatives)
-                .map_err(|_| existing_err)
+            match super::w7_inst_graveyard_mill::lower_reanimate_w7(ctx, map, targets, derivatives) {
+                Ok(op) => Ok(op),
+                Err(_) => super::w9_reanimate_gy::lower_reanimate(ctx, map, targets, derivatives)
+                    .map_err(|w9_err| LoweringError {
+                        message: format!(
+                            "{}; W9 fallback: {}",
+                            existing_err.message, w9_err.message
+                        ),
+                        upstream: existing_err.upstream || w9_err.upstream,
+                    }),
+            }
         }
     }
 }
@@ -1824,6 +2310,23 @@ fn lower_shuffle_into_library(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "card"])?;
+    // Standalone v6+ `shuffle_into_library` on a battlefield permanent target (e.g., Deglamer).
+    if ctx.schema_version >= 6
+        && is_spell_source(ctx)
+        && str_field(map, "card") == Some("$target.0")
+        && is_battlefield_object_target(targets)
+        && ctx.current_instruction_index == Some(0)
+        && require_ability(ctx).is_ok_and(|ab| ab.effects.len() == 1)
+        && has_all_caps(
+            ctx,
+            &[
+                "target.revalidate_resolution",
+                "zone.single_owner_move.fixed_destination",
+            ],
+        )
+    {
+        return Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: 0 });
+    }
     if ctx.schema_version < 5
         || !is_spell_source(ctx)
         || str_field(map, "card") != Some("$target.0")
@@ -1940,16 +2443,21 @@ fn lower_place_counters(
     let ab = require_ability(ctx)?;
     let kind = lower_counter_kind(counter_name, ctx.schema_version)?;
     let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
+    let is_saga_chapter =
+        ab.active_zone == "battlefield" && ab.event.starts_with("saga.chapter.");
     if (card == "$source.zone_object" || card == "$source")
         && targets.is_empty()
-        && SOURCE_COUNTER_EVENTS.contains(&event_zone)
+        && (SOURCE_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter)
     {
         return Ok(Operation::AddSourceCounters { kind, count });
     }
     if card == "$target.0"
         && (is_permanent_target_list(targets)
+            || targets
+                .first()
+                .is_some_and(|first| is_permanent_target_list(std::slice::from_ref(first)))
             || matches!(targets, [TargetRequirement::MentorAttackingCreature]))
-        && TARGET_COUNTER_EVENTS.contains(&event_zone)
+        && (TARGET_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter)
     {
         return Ok(Operation::AddCounters {
             target: 0,
@@ -1961,6 +2469,24 @@ fn lower_place_counters(
 }
 
 fn lower_place_counters_on_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_place_counters_on_set_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w9_counters_sets::lower_place_counters_on_set(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_place_counters_on_set_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
@@ -2327,6 +2853,60 @@ fn lower_create_token(
             let _ = parse_regeneration(prefix)?;
         }
         Some(RecipientRef::TargetController { slot: 0 })
+    } else if ctx.schema_version >= 6
+        && str_field(map, "controller") == Some("$target.current_controller.0")
+    {
+        if targets.len() != 1 {
+            return Err(err(
+                "target-controller token requires exactly one target",
+            ));
+        }
+        let ability = require_ability(ctx)?;
+        let idx = ctx
+            .current_instruction_index
+            .ok_or_else(|| err("target-controller token requires an instruction index"))?;
+        if idx >= ability.effects.len() {
+            return Err(err(
+                "target-controller token instruction index out of bounds",
+            ));
+        }
+        // Inside `resolve_stack_counter_followup` / `counter_stack_followup` child body:
+        // the enclosing effect at `idx` is the stack-counter op on `$target.0`.
+        let inside_counter_followup = ctx.instruction_child_depth > 0
+            && ability.effects[idx].as_object().is_some_and(|parent| {
+                matches!(
+                    str_field(parent, "op"),
+                    Some(
+                        "resolve_stack_counter_followup"
+                            | "counter_stack_followup"
+                            | "counter_spell"
+                    )
+                ) && (str_field(parent, "stack") == Some("$target.0")
+                    || str_field(parent, "target") == Some("$target.0"))
+            });
+        // Or flat sequence immediately following a stack-counter or permanent-removal op on `$target.0`.
+        let after_removal_or_counter = idx > 0
+            && ability.effects[idx - 1].as_object().is_some_and(|prefix| {
+                let is_counter = str_field(prefix, "op") == Some("counter_stack_target")
+                    && str_field(prefix, "stack") == Some("$target.0");
+                let is_destroy = str_field(prefix, "op") == Some("destroy")
+                    && str_field(prefix, "card") == Some("$target.0");
+                let is_exile = is_exile_permanent_target0(&ability.effects[idx - 1]);
+                is_counter || is_destroy || is_exile
+            });
+        if !inside_counter_followup && !after_removal_or_counter {
+            return Err(err(
+                "target-controller token `$target.current_controller.0` lacks stack-counter or permanent-removal op on `$target.0`",
+            ));
+        }
+        if !inside_counter_followup {
+            if let Some(prefix) = ability.effects[idx - 1].as_object() {
+                if str_field(prefix, "op") == Some("destroy") {
+                    let _ = parse_regeneration(prefix)?;
+                }
+            }
+        }
+        Some(RecipientRef::TargetController { slot: 0 })
     } else {
         if !targets.is_empty() {
             let multi_independent = ctx.schema_version >= 6
@@ -2426,6 +3006,21 @@ fn lower_create_token(
     })
 }
 
+fn is_attachable_equipment_face(ctx: &LoweringContext<'_>) -> bool {
+    let Some(face) = ctx.face else {
+        return false;
+    };
+    let (_, types, subtypes) = super::input::parse_type_line(&face.type_line);
+    let has_equip_subtype = subtypes.iter().any(|s| s == "equipment")
+        && !subtypes.iter().any(|s| s == "aura" || s == "fortification");
+    let is_equipment = types.len() == 1 && types[0] == "artifact" && has_equip_subtype;
+    let is_reconfigure = ctx.schema_version >= 6
+        && types.iter().any(|t| t == "artifact")
+        && types.iter().any(|t| t == "creature")
+        && has_equip_subtype;
+    is_equipment || is_reconfigure
+}
+
 fn lower_living_weapon(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -2447,6 +3042,11 @@ fn lower_living_weapon(
     let has_attach_keyword = ATTACH_TOKEN_CAPABILITIES
         .iter()
         .any(|cap| ctx.has_capability(cap));
+    let is_plain_equipment_etb_token = !has_attach_keyword
+        && ctx.schema_version >= 6
+        && is_attachable_equipment_face(ctx)
+        && ctx.has_capability("trigger.event.normalized_zone_change")
+        && ctx.has_capability("trigger.placement.apnap");
     if as_u16(&map["schema_version"]) != Some(1)
         || str_field(map, "source") != Some("$source.zone_object")
         || str_field(map, "controller") != Some("$controller")
@@ -2457,12 +3057,42 @@ fn lower_living_weapon(
                 "token.creation.fixed_definition",
             ],
         )
-        || !has_attach_keyword
+        || !(has_attach_keyword || is_plain_equipment_etb_token)
     {
         return Err(err(
             "Living Weapon / For Mirrodin! / Job Select lacks its exact source or capabilities",
         ));
     }
+    let extra_mechanics: Vec<&str> = if has_attach_keyword {
+        if !is_single_str_array(&map["token_mechanics"], "cr-111-tokens") {
+            return Err(err(
+                "Living Weapon / For Mirrodin! / Job Select needs its checked entry, fixed source and created recipient",
+            ));
+        }
+        Vec::new()
+    } else {
+        let mechanics = map["token_mechanics"]
+            .as_array()
+            .ok_or_else(|| err("Equipment token-entry trigger requires an array of token_mechanics"))?;
+        let mut names = Vec::with_capacity(mechanics.len());
+        let mut has_cr_111 = false;
+        for entry in mechanics {
+            let name = entry
+                .as_str()
+                .ok_or_else(|| err("Equipment token_mechanics entry must be a string"))?;
+            if name == "cr-111-tokens" {
+                has_cr_111 = true;
+            } else {
+                names.push(name);
+            }
+        }
+        if !has_cr_111 {
+            return Err(err(
+                "Equipment token-entry trigger requires cr-111-tokens in token_mechanics",
+            ));
+        }
+        names
+    };
     let token_obj = map["token"]
         .as_object()
         .ok_or_else(|| err("Living Weapon token must be an object"))?;
@@ -2471,7 +3101,23 @@ fn lower_living_weapon(
     {
         return Err(err("Living Weapon requires one controller-owned token"));
     }
-    let token_def = lower_fixed_token(ctx, &map["token"])?;
+    let token_ctx = match ctx.current_instruction_index {
+        Some(_) => *ctx,
+        None => ctx.for_instruction(0),
+    };
+    let token_def = lower_fixed_token(&token_ctx, &map["token"])?;
+    for mechanic in extra_mechanics {
+        let covered = token_def.keywords.iter().any(|kw| {
+            let label = kw.label();
+            label.eq_ignore_ascii_case(mechanic)
+                || label.to_ascii_lowercase().replace(' ', "-") == mechanic
+        });
+        if !covered {
+            return Err(err(format!(
+                "Equipment token-entry trigger token_mechanics entry {mechanic:?} is not represented on the lowered token"
+            )));
+        }
+    }
     let token = register_token(derivatives, token_def);
     Ok(Operation::CreateTokenThenAttachSource { token })
 }
@@ -2659,6 +3305,14 @@ fn lower_source_modifier(
             targets,
             derivatives,
         )
+        .or_else(|_| {
+            super::w7_inst_modifiers_pump::lower_source_or_target_modifier_w7(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
         .map_err(|_| existing_err),
     }
 }
@@ -2678,7 +3332,80 @@ fn lower_source_modifier_base(
     if !source_zone_ok || ab.event == "resolve" {
         return Err(err("source characteristics modifier requires a battlefield non-resolve ability or V6 activation"));
     }
-    let card_ok = str_field(map, "card") == Some("$source.zone_object")
+    // Lossless V6 target keyword grant encoded on `apply_source_characteristics_until_end_of_turn`
+    // (e.g. Witch's Clinic: empty `ability_fragments`, `exclude_source: false`, `printed_only: false`).
+    if ctx.schema_version >= 6
+        && str_field(map, "card") == Some("$target.0")
+        && targets.len() == 1
+        && map.contains_key("ability_fragments")
+    {
+        const ALLOWED_TARGET_KW_KEYS: &[&str] = &[
+            "op",
+            "card",
+            "keywords",
+            "ability_fragments",
+            "exclude_source",
+            "printed_only",
+            "schema_version",
+            "power",
+            "toughness",
+        ];
+        if map
+            .keys()
+            .all(|k| ALLOWED_TARGET_KW_KEYS.contains(&k.as_str()))
+            && map.get("ability_fragments").and_then(Value::as_array).is_some_and(Vec::is_empty)
+        {
+            let exclude_source = map.get("exclude_source").and_then(Value::as_bool);
+            let printed_only = map.get("printed_only").and_then(Value::as_bool);
+            let is_plain_target_grant = exclude_source == Some(false)
+                && printed_only == Some(false)
+                && (ctx.has_capability(
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                ) || ctx.has_capability(
+                    "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+                ));
+            let is_backup_keyword_grant = exclude_source == Some(true)
+                && printed_only == Some(true)
+                && ab.event == "permanent.enter"
+                && ab.active_zone == "battlefield"
+                && ctx.has_capability("trigger.keyword.backup");
+            if is_plain_target_grant || is_backup_keyword_grant {
+                let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
+                let power = match map.get("power") {
+                    None | Some(Value::Null) => 0,
+                    Some(v) => as_i32(v).ok_or_else(|| err("field `power` must be an i32 integer"))?,
+                };
+                let toughness = match map.get("toughness") {
+                    None | Some(Value::Null) => 0,
+                    Some(v) => {
+                        as_i32(v).ok_or_else(|| err("field `toughness` must be an i32 integer"))?
+                    }
+                };
+                let condition = if is_backup_keyword_grant {
+                    Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        exclude_source: true,
+                        ..ObjectPredicate::default()
+                    })
+                } else {
+                    None
+                };
+                return Ok(Operation::ModifyTarget {
+                    target: 0,
+                    modifier: build_modifier(power, toughness, keywords)?,
+                    condition,
+                });
+            }
+        }
+    }
+    let is_bound_attacker = ctx.schema_version >= 6
+        && str_field(map, "card") == Some("$event.permanent_object")
+        && ab.event == "creature.attacks"
+        && ab.active_zone == "battlefield"
+        && targets.is_empty()
+        && ctx.has_capability("resolution.event_object.attack_characteristics");
+    let card_ok = is_bound_attacker
+        || str_field(map, "card") == Some("$source.zone_object")
         || (ctx.schema_version >= 6 && str_field(map, "card") == Some("$source"));
     if !card_ok {
         return Err(err("source modifier requires `$source.zone_object`"));
@@ -2758,9 +3485,12 @@ fn lower_source_modifier_base(
         Some(v) => as_i32(v).ok_or_else(|| err("field `toughness` must be an i32 integer"))?,
         None => return Err(err("missing required field `toughness`")),
     };
-    Ok(Operation::ModifySource {
-        modifier: build_modifier(power, toughness, keywords)?,
-    })
+    let modifier = build_modifier(power, toughness, keywords)?;
+    if is_bound_attacker {
+        Ok(Operation::ModifyBoundAttacker { modifier })
+    } else {
+        Ok(Operation::ModifySource { modifier })
+    }
 }
 
 fn source_modifier_follows_human_return(
@@ -2803,6 +3533,14 @@ fn lower_selection_modifier(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_damage_modifiers::lower_selection_modifier_w9(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_modifiers_pump::lower_selection_modifier_w7(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -2913,6 +3651,21 @@ fn lower_selection_modifier_base(
 // ============================================================================
 
 fn lower_tap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_tap_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::w7_inst_combat_tap::lower_tap_ext(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_tap_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -3855,6 +4608,21 @@ fn lower_choose_cards_apnap(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    match lower_choose_cards_apnap_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::w7_inst_modal_choice::lower_choose_cards_apnap_w7(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_choose_cards_apnap_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
     // Ezuri's Predation: created_token_fights payload is encoded on choose_cards_apnap.
     if map.contains_key("created_token_fights") {
         return lower_created_token_fights(ctx, map, targets, derivatives);
@@ -3902,7 +4670,9 @@ fn lower_choose_cards_apnap(
     }
 
     // Preserve the V5 closed private one-player controller hand discard fast path.
-    if targets.is_empty()
+    // On schema v6+, this closed target-independent controller discard may also
+    // follow a targeted instruction in the same ability (e.g. Statute of Denial).
+    if (targets.is_empty() || ctx.schema_version >= 6)
         && exact_keys(
             map,
             &["actor", "count", "hidden", "op", "players", "predicate", "prompt", "then", "zone"],
@@ -4072,6 +4842,27 @@ fn lower_discard_all(
 }
 
 fn lower_put_card_from_hand(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_put_card_from_hand_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) if !targets.is_empty() => {
+            super::w7_inst_draw_hand::lower_put_card_from_hand_targeted(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+            .map_err(|_| existing_err)
+        }
+        Err(existing_err) => Err(existing_err),
+    }
+}
+
+fn lower_put_card_from_hand_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -4436,6 +5227,34 @@ fn lower_conditional(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    match lower_conditional_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::w7_inst_draw_hand::lower_kicked_conditional_general(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+            .or_else(|_| {
+                super::w7_inst_removal_sac::lower_kicked_branch_general(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            })
+            .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_conditional_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
     if ctx.schema_version < 4 {
         return Err(err("conditional branch requires schema version 4+"));
     }
@@ -4455,12 +5274,20 @@ fn lower_conditional(
             "mechanic_ids",
             "prefix_mechanic_ids",
             "otherwise_mechanic_ids",
+            "resolution_ordinal",
         ];
         for key in map.keys() {
             if !ALLOWED_KEYS.contains(&key.as_str()) {
                 return Err(err(format!(
                     "apply_if_public_condition has unsupported field `{key}`"
                 )));
+            }
+        }
+        if let Some(val) = map.get("resolution_ordinal") {
+            if !val.is_null() {
+                return Err(err(
+                    "apply_if_public_condition `resolution_ordinal` must be null",
+                ));
             }
         }
         if str_field(map, "player") != Some("$controller") {
@@ -4499,6 +5326,86 @@ fn lower_conditional(
         }
         return Ok(Operation::Conditional {
             condition: EffectCondition::PublicCondition(condition),
+            then_body,
+            else_body,
+        });
+    }
+    if cond_kind == Some("kicked_cast")
+        && ctx.schema_version >= 6
+        && matches!(as_u16(&map["schema_version"]), Some(4 | 5))
+    {
+        if !is_spell_source(ctx) {
+            return Err(err("conditional branch requires a V4+ resolving spell"));
+        }
+        const KICKED_V6_KEYS: &[&str] = &[
+            "op",
+            "schema_version",
+            "player",
+            "cast_fact",
+            "condition",
+            "effects",
+            "otherwise_effects",
+            "mechanic_ids",
+            "prefix_mechanic_ids",
+            "otherwise_mechanic_ids",
+        ];
+        for key in map.keys() {
+            if !KICKED_V6_KEYS.contains(&key.as_str()) {
+                return Err(err(format!(
+                    "apply_if_public_condition has unsupported field `{key}`"
+                )));
+            }
+        }
+        if str_field(map, "player") != Some("$controller")
+            || str_field(map, "cast_fact") != Some("$context.kicked")
+        {
+            return Err(err("conditional branch has invalid kicked-cast envelope"));
+        }
+        let cond = map["condition"]
+            .as_object()
+            .ok_or_else(|| err("conditional `condition` must be an object"))?;
+        if str_field(cond, "kind") != Some("kicked_cast")
+            || as_u16(&cond["schema_version"]) != Some(1)
+        {
+            return Err(err("only kicked_cast condition v1 is supported"));
+        }
+        let ability = require_ability(ctx)?;
+        let has_kicker = super::costs::lower_spell_cost(ctx, ability)?
+            .is_some_and(|cost| cost.kicker.is_some());
+        if !has_kicker {
+            return Err(err("conditional branch references an undeclared kicker payment"));
+        }
+        let then_items = req_array(map, "effects")?;
+        let then_body = if then_items.is_empty() {
+            Vec::new()
+        } else {
+            lower_child_ops(ctx, InstructionBranch::Then, then_items, targets, derivatives, 1)?
+        };
+        let else_body = match map.get("otherwise_effects") {
+            None => Vec::new(),
+            Some(val) => {
+                let items = val.as_array().ok_or_else(|| {
+                    err("apply_if_public_condition `otherwise_effects` must be an array")
+                })?;
+                if items.is_empty() {
+                    Vec::new()
+                } else {
+                    lower_child_ops(ctx, InstructionBranch::Else, items, targets, derivatives, 1)?
+                }
+            }
+        };
+        if then_body.is_empty()
+            || then_body
+                .iter()
+                .chain(else_body.iter())
+                .any(|child| matches!(child, Operation::Conditional { .. }))
+        {
+            return Err(err(
+                "kicked conditional branch requires a non-empty then branch and no nested conditional",
+            ));
+        }
+        return Ok(Operation::Conditional {
+            condition: EffectCondition::PaidKicker,
             then_body,
             else_body,
         });
@@ -4689,14 +5596,46 @@ fn lower_counter_stack_target(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(map, &["op", "stack"])?;
+    let destination = if let Some(raw_dest) = map.get("counter_destination") {
+        if ctx.schema_version < 6 {
+            return Err(err("counter_destination requires schema version 6+"));
+        }
+        require_exact_keys(map, &["op", "stack", "counter_destination"])?;
+        match raw_dest.as_str() {
+            Some("graveyard") => {
+                crate::game::artifacts::instruction::CounterTargetDestination::Graveyard
+            }
+            Some("exile") => crate::game::artifacts::instruction::CounterTargetDestination::Exile,
+            Some("owner_hand") => {
+                crate::game::artifacts::instruction::CounterTargetDestination::OwnerHand
+            }
+            Some("library_top") => {
+                crate::game::artifacts::instruction::CounterTargetDestination::OwnerLibraryTop
+            }
+            Some("library_bottom") => {
+                crate::game::artifacts::instruction::CounterTargetDestination::OwnerLibraryBottom
+            }
+            other => {
+                return Err(err(format!(
+                    "unsupported counter_destination `{}`",
+                    other.unwrap_or("<non-string>")
+                )));
+            }
+        }
+    } else {
+        require_exact_keys(map, &["op", "stack"])?;
+        crate::game::artifacts::instruction::CounterTargetDestination::Graveyard
+    };
     if !is_spell_source(ctx)
         || str_field(map, "stack") != Some("$target.0")
         || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
     {
         return Err(err("counter_stack_target requires a resolving spell and non-self stack target"));
     }
-    Ok(Operation::CounterStackTarget { target: 0 })
+    Ok(Operation::CounterStackTarget {
+        target: 0,
+        destination,
+    })
 }
 
 fn lower_counter_unless_pay(
@@ -4799,6 +5738,24 @@ fn lower_skip_next_turn(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_skip_next_turn_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_control_attach::lower_schedule_turn_skip(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_skip_next_turn_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 5
@@ -4827,6 +5784,32 @@ fn lower_skip_next_turn(
 }
 
 fn lower_grant_cast_permission(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_grant_cast_permission_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_control_attach::lower_additional_land_play(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .or_else(|_| {
+            super::w7_inst_flow_special::lower_grant_cast_permission_extended(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_grant_cast_permission_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -4872,6 +5855,24 @@ fn fail_missing_variant(opcode: impl std::fmt::Display, variant: &str) -> Loweri
 }
 
 fn lower_reanimate_targets(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_reanimate_targets_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_graveyard_mill::lower_reanimate_targets_w7(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_reanimate_targets_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -4962,6 +5963,24 @@ fn lower_linked_exile_return(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    match lower_linked_exile_return_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_exile_phase::lower_linked_exile_return_companion(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_linked_exile_return_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
     let op = map
         .get("op")
         .and_then(Value::as_str)
@@ -5015,7 +6034,10 @@ fn lower_linked_exile_return(
             }
         }
     }
-    if !targets.is_empty() {
+    // Companion `phase: "return"` nodes in targeted blink abilities coexist
+    // with the ability's targets; `Operation::ReturnLinkedExiled` has no
+    // target slot of its own and ignores sibling target slots.
+    if !targets.is_empty() && op != "linked_exile_return" {
         return Err(err(format!("{op} return does not accept targets")));
     }
     let lifetime = match str_field(spec, "timing") {
@@ -5176,6 +6198,37 @@ fn lower_madness_cast_choice(
 }
 
 fn lower_optional_mana_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if let Some(res) =
+        super::w7_inst_mana::try_lower_unconditional_source_sacrifice(ctx, map, targets)
+    {
+        return res;
+    }
+    match lower_optional_mana_payment_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::w7_inst_removal_sac::lower_offer_optional_source_sacrifice(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .or_else(|_| {
+            super::w7_inst_modal_choice::lower_offer_optional_payment_w7(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_optional_mana_payment_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -5553,6 +6606,20 @@ fn is_single_str_array(val: &Value, expected: &str) -> bool {
     single_str_array(val) == Some(expected)
 }
 
+fn is_permanent_or_alternatives_target_list(
+    targets: &[TargetRequirement],
+    schema_version: u16,
+) -> bool {
+    is_permanent_target_list(targets)
+        || (schema_version >= 6
+            && matches!(
+                targets,
+                [TargetRequirement::ObjectAlternatives { predicates }]
+                    if !predicates.is_empty()
+                        && predicates.iter().all(|p| p.zones == [Zone::Battlefield])
+            ))
+}
+
 fn is_battlefield_object_target(targets: &[TargetRequirement]) -> bool {
     matches!(
         targets,
@@ -5575,8 +6642,18 @@ fn lower_battlefield_group(
     let group = raw
         .as_object()
         .ok_or_else(|| err("scoped permanent set must be an object"))?;
+    let has_v6_exclude_source =
+        !destruction && schema_version >= 6 && group.contains_key("exclude_source");
     let expected = if destruction {
         &["controller_relation", "target_controller", "query", "exclude_source"][..]
+    } else if has_v6_exclude_source {
+        &[
+            "controller_relation",
+            "target_controller",
+            "query",
+            "kind",
+            "exclude_source",
+        ][..]
     } else {
         &["controller_relation", "target_controller", "query", "kind"][..]
     };
@@ -5584,23 +6661,34 @@ fn lower_battlefield_group(
     if !group["target_controller"].is_null() {
         return Err(err("scoped permanent set requires null target_controller"));
     }
-    let relation = parse_controller_relation(req_str(group, "controller_relation")?)?;
+    let raw_relation = req_str(group, "controller_relation")?;
+    let relation = if !destruction && schema_version >= 6 && raw_relation == "actor" {
+        ControllerRelation::ContextController
+    } else {
+        parse_controller_relation(raw_relation)?
+    };
     let exclude_source = if destruction {
         req_bool(group, "exclude_source")?
     } else {
         if str_field(group, "kind") != Some("permanents") {
             return Err(err("scoped permanent set requires `kind: \"permanents\"`"));
         }
-        false
+        if has_v6_exclude_source {
+            req_bool(group, "exclude_source")?
+        } else {
+            false
+        }
     };
-    let predicate = lower_object_predicate(
+    let allow_v6 = !destruction && schema_version >= 6;
+    let predicate = lower_object_predicate_ext(
         &group["query"],
-        &[Zone::Battlefield],
-        relation,
-        exclude_source,
+        Some(&[Zone::Battlefield]),
+        Some(relation),
+        Some(exclude_source),
         schema_version,
-        false,
-        false,
+        allow_v6,
+        allow_v6,
+        allow_v6,
     )?;
     Ok(RecipientRef::Battlefield { predicate })
 }
@@ -5753,19 +6841,31 @@ fn require_resolving_source(
         "artifact.enter",
         "permanent.leave",
         "permanent.leave.self",
+        "permanent.graveyard.self",
+        "permanent.turned_face_up",
         "creature.attacks",
+        "creature.blocks",
+        "damage.dealt",
+        "damage.dealt.self",
         "step.begin",
         "card.drawn",
         "card.second_draw",
+        "card.discarded",
+        "card.leave_graveyard",
+        "life.gained",
     ];
     let ab = require_ability(ctx)?;
     if ab.event == "resolve" && ab.active_zone == "stack" {
         return Ok(());
     }
+    let has_occurrence_coverage = ab.has_coverage("current_ability_fragment_required")
+        || (ctx.schema_version >= 6 && ab.has_coverage("granted_triggered_ability"));
     if ab.active_zone == "battlefield"
-        && ab.has_coverage("current_ability_fragment_required")
+        && has_occurrence_coverage
         && (ENTRY_OR_CAST.contains(&ab.event.as_str())
-            || (ctx.schema_version >= 6 && V6_OCCURRENCE_EVENTS.contains(&ab.event.as_str())))
+            || (ctx.schema_version >= 6
+                && (V6_OCCURRENCE_EVENTS.contains(&ab.event.as_str())
+                    || ab.event.starts_with("saga.chapter."))))
     {
         return Ok(());
     }
@@ -5776,6 +6876,15 @@ fn require_resolving_source(
         && (ctx.has_capability("trigger.event.normalized_zone_change")
             || (ctx.schema_version >= 6
                 && ab.has_coverage("current_ability_fragment_required")))
+    {
+        return Ok(());
+    }
+    if allow_self_entry
+        && ctx.schema_version >= 6
+        && matches!(ab.event.as_str(), "spell.cast.self" | "spell.cast")
+        && ab.active_zone == "stack"
+        && (ab.has_coverage("trigger-event-normalized-spell-cast")
+            || ab.has_coverage("current_ability_fragment_required"))
     {
         return Ok(());
     }
@@ -6400,6 +7509,171 @@ mod tests {
     }
 
     #[test]
+    fn wave7_counter_events_multi_target_and_occurrence_frames() {
+        use crate::game::artifacts::instruction::CounterKind;
+        let place_self = json!({
+            "op": "place_counters",
+            "card": "$source.zone_object",
+            "counter": "+1/+1",
+            "amount": 1,
+            "source": "$source",
+        });
+        for event in [
+            "damage.dealt.self",
+            "damage.dealt",
+            "damage.received",
+            "card.leave_graveyard",
+            "permanent.turned_face_up",
+            "spell.cast_or_copy",
+            "saga.chapter.1",
+        ] {
+            let (rec, prog) = make_ctx_data(event, "battlefield", Some("{2}{G}"), vec![], vec![place_self.clone()]);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(
+                lower_instruction(&ctx, &place_self, &[]).unwrap(),
+                Operation::AddSourceCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                },
+                "{event}"
+            );
+        }
+
+        // V6 multi-target spell (Savage Stomp / Hunter's Edge): place_counters targets slot 0.
+        let place_t0 = json!({
+            "op": "place_counters",
+            "card": "$target.0",
+            "counter": "+1/+1",
+            "amount": 1,
+            "source": "$source",
+        });
+        let (sp_rec, sp_prog) = make_ctx_data("resolve", "stack", Some("{1}{G}"), vec![], vec![place_t0.clone()]);
+        let sp_base = LoweringContext::new(&sp_rec, &sp_prog, 6);
+        let sp_ctx = sp_base.for_ability(&sp_prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(
+                &sp_ctx,
+                &place_t0,
+                &[TargetRequirement::Creature, TargetRequirement::Creature],
+            )
+            .unwrap(),
+            Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }
+        );
+
+        // Granted triggered ability + newly widened V6 battlefield occurrence events.
+        for event in [
+            "damage.dealt",
+            "damage.dealt.self",
+            "permanent.graveyard.self",
+            "life.gained",
+            "creature.blocks",
+            "permanent.turned_face_up",
+            "card.leave_graveyard",
+            "card.discarded",
+            "saga.chapter.3",
+        ] {
+            let (rec, mut prog) = make_ctx_data(event, "battlefield", Some("{2}{B}"), vec![], vec![]);
+            prog.abilities[0]
+                .coverage
+                .push("granted_triggered_ability".to_string());
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(require_resolving_source(&ctx, true, false).is_ok(), "{event}");
+        }
+        // Without occurrence coverage, battlefield trigger stays rejected.
+        let (no_cov_rec, no_cov_prog) = make_ctx_data("damage.dealt", "battlefield", Some("{2}{B}"), vec![], vec![]);
+        let no_cov_base = LoweringContext::new(&no_cov_rec, &no_cov_prog, 6);
+        let no_cov_ctx = no_cov_base.for_ability(&no_cov_prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(require_resolving_source(&no_cov_ctx, true, false).is_err());
+    }
+
+    #[test]
+    fn wave7_battlefield_group_exclude_source_and_pure_target_keyword_grant() {
+        // V6 damage_fixed_set group with kind: "permanents", exclude_source: true, controller_relation: "actor".
+        let group = json!({
+            "kind": "permanents",
+            "controller_relation": "actor",
+            "target_controller": null,
+            "exclude_source": true,
+            "query": {
+                "zones": ["battlefield"],
+                "types_all": ["creature"],
+                "types_any": [],
+                "excluded_types": [],
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "colors_all": [],
+                "colors_any": [],
+                "keywords_all": [],
+                "keywords_none": ["flying"],
+                "controller": null,
+                "owner": null,
+                "tapped": null,
+                "token": null,
+                "exclude_ref": null,
+                "include_phased_out": false,
+                "known_to_actor": null,
+            },
+        });
+        let recipient = lower_battlefield_group(&group, false, 6).unwrap();
+        match recipient {
+            RecipientRef::Battlefield { predicate } => {
+                assert!(predicate.exclude_source);
+                assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                assert_eq!(predicate.keywords_none, vec![Keyword::Flying]);
+            }
+            other => panic!("expected Battlefield recipient, got {other:?}"),
+        }
+        // Pre-V6 still rejects exclude_source on non-destruction group.
+        assert!(lower_battlefield_group(&group, false, 5).is_err());
+
+        // Witch's Clinic: empty ability_fragments, exclude_source: false, printed_only: false.
+        let clinic = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "keywords": ["Lifelink"],
+            "ability_fragments": [],
+            "exclude_source": false,
+            "printed_only": false,
+            "schema_version": 7,
+        });
+        let (rec, prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            None,
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            vec![clinic.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(&ctx, &clinic, &[TargetRequirement::Creature]).unwrap(),
+            Operation::ModifyTarget {
+                target: 0,
+                modifier: Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords: vec![Keyword::Lifelink],
+                },
+                condition: None,
+            }
+        );
+
+        // Non-empty ability_fragments or exclude_source: true stay rejected.
+        let mut with_ex = clinic.clone();
+        with_ex["exclude_source"] = json!(true);
+        assert!(lower_instruction(&ctx, &with_ex, &[TargetRequirement::Creature]).is_err());
+        let mut with_frag = clinic;
+        with_frag["ability_fragments"] = json!([{ "kind": "granted_triggered" }]);
+        assert!(lower_instruction(&ctx, &with_frag, &[TargetRequirement::Creature]).is_err());
+    }
+
+    #[test]
     fn wave4_optional_mana_payment_and_madness_corpus_shapes() {
         // Optional mana payment with payment.kind == "mana" + matching cost + declined_effects
         let omp = json!({
@@ -6613,6 +7887,109 @@ mod tests {
     }
 
     #[test]
+    fn wave7e_damage_fixed_set_all_players_v6_and_v5_gate() {
+        // Flame Rift (resolving spell, players:all only).
+        let flame_rift = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 4,
+            "groups": [{ "kind": "players", "relation": "all" }],
+        });
+        let (sp_rec, sp_prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{1}{R}"),
+            vec!["damage.source.stack_current_or_lki"],
+            vec![flame_rift.clone()],
+        );
+        let sp_v6_base = LoweringContext::new(&sp_rec, &sp_prog, 6);
+        let sp_v6_ctx = sp_v6_base.for_ability(&sp_prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(&sp_v6_ctx, &flame_rift, &[]).unwrap(),
+            Operation::DamageBatch {
+                batch: DamageBatch {
+                    amount: AmountExpr::Fixed(4),
+                    recipients: vec![RecipientRef::AllPlayers],
+                },
+            }
+        );
+
+        // V5 strictly rejects players:all (both standalone and paired with permanents).
+        let sp_v5_base = LoweringContext::new(&sp_rec, &sp_prog, 5);
+        let sp_v5_ctx = sp_v5_base.for_ability(&sp_prog.abilities[0]).unwrap().for_instruction(0);
+        let v5_err = lower_instruction(&sp_v5_ctx, &flame_rift, &[]).unwrap_err();
+        assert!(v5_err.message.contains("schema version 6+"), "got: {}", v5_err.message);
+        let quake = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 2,
+            "groups": [
+                { "kind": "players", "relation": "all" },
+                {
+                    "kind": "permanents",
+                    "controller_relation": "any",
+                    "target_controller": null,
+                    "query": { "zones": ["battlefield"], "types_all": ["creature"] },
+                },
+            ],
+        });
+        let quake_v5_err = lower_instruction(&sp_v5_ctx, &quake, &[]).unwrap_err();
+        assert!(
+            quake_v5_err.message.contains("schema version 6+"),
+            "got: {}",
+            quake_v5_err.message
+        );
+
+        // Reject exclude_source on player-only sets (group-level and top-level).
+        let player_ex_true = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 4,
+            "groups": [{ "kind": "players", "relation": "all", "exclude_source": true }],
+        });
+        assert!(lower_instruction(&sp_v6_ctx, &player_ex_true, &[]).is_err());
+        let player_ex_false = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 4,
+            "groups": [{ "kind": "players", "relation": "all", "exclude_source": false }],
+        });
+        assert!(lower_instruction(&sp_v6_ctx, &player_ex_false, &[]).is_err());
+        let mut top_ex = flame_rift;
+        top_ex["exclude_source"] = json!(true);
+        assert!(lower_instruction(&sp_v6_ctx, &top_ex, &[]).is_err());
+
+        // Spear Spewer (activated battlefield ability, players:all only).
+        let spear_spewer = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 1,
+            "groups": [{ "kind": "players", "relation": "all" }],
+        });
+        let (act_rec, act_prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            None,
+            vec!["damage.source.stack_current_or_lki"],
+            vec![spear_spewer.clone()],
+        );
+        let act_v6_base = LoweringContext::new(&act_rec, &act_prog, 6);
+        let act_v6_ctx = act_v6_base.for_ability(&act_prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(&act_v6_ctx, &spear_spewer, &[]).unwrap(),
+            Operation::DamageBatch {
+                batch: DamageBatch {
+                    amount: AmountExpr::Fixed(1),
+                    recipients: vec![RecipientRef::AllPlayers],
+                },
+            }
+        );
+        let act_v5_base = LoweringContext::new(&act_rec, &act_prog, 5);
+        let act_v5_ctx = act_v5_base.for_ability(&act_prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_instruction(&act_v5_ctx, &spear_spewer, &[]).is_err());
+    }
+
+    #[test]
     fn wave4_mill_impulse_library_selection_copy_spec_and_reanimate() {
         // Mill: $target.0, all_active_players, controller_opponents
         let (rec, prog) = make_ctx_data(
@@ -6787,6 +8164,373 @@ mod tests {
                 tapped: true,
                 entry_counter: None,
             }
+        );
+    }
+
+    #[test]
+    fn wave7g_death_return_with_counter_and_populate() {
+        use crate::game::artifacts::instruction::CounterKind;
+
+        let persist = json!({
+            "op": "death_return_with_counter",
+            "card": "$source",
+            "departure_counters": "$context.death_return_counter_snapshot",
+            "entry_counter": "-1/-1",
+            "expected_zone_change_counter": "$context.card_zone_change_counter",
+            "player": "$controller",
+            "prohibited_counter": "-1/-1",
+            "rule_id": "702.79a",
+            "source": "$stack",
+        });
+        let undying = json!({
+            "op": "death_return_with_counter",
+            "card": "$source",
+            "departure_counters": "$context.death_return_counter_snapshot",
+            "entry_counter": "+1/+1",
+            "expected_zone_change_counter": "$context.card_zone_change_counter",
+            "player": "$controller",
+            "prohibited_counter": "+1/+1",
+            "rule_id": "702.93a",
+            "source": "$stack",
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", Some("{1}{G}"), vec![], vec![]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+
+        assert_eq!(
+            lower_instruction(&ctx_v6, &persist, &[]).unwrap(),
+            Operation::DeathReturnWithCounter {
+                entry_counter: CounterKind::MinusOneMinusOne,
+            }
+        );
+        assert_eq!(
+            lower_instruction(&ctx_v6, &undying, &[]).unwrap(),
+            Operation::DeathReturnWithCounter {
+                entry_counter: CounterKind::PlusOnePlusOne,
+            }
+        );
+
+        // Targets rejected.
+        assert!(lower_instruction(&ctx_v6, &persist, &[TargetRequirement::Creature]).is_err());
+
+        // Mismatched rule_id / counter pair rejected.
+        let mut bad_pair = persist.clone();
+        bad_pair["entry_counter"] = json!("+1/+1");
+        bad_pair["prohibited_counter"] = json!("+1/+1");
+        assert!(lower_instruction(&ctx_v6, &bad_pair, &[]).is_err());
+
+        // Mismatched entry_counter / prohibited_counter rejected.
+        let mut bad_prohibited = undying.clone();
+        bad_prohibited["prohibited_counter"] = json!("-1/-1");
+        assert!(lower_instruction(&ctx_v6, &bad_prohibited, &[]).is_err());
+
+        // v5 rejected for both opcodes.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_instruction(&ctx_v5, &persist, &[]).is_err());
+        assert!(lower_instruction(&ctx_v5, &json!({ "op": "populate" }), &[]).is_err());
+
+        // Populate: bare {"op": "populate"} accepted; extra keys fail closed.
+        assert_eq!(
+            lower_instruction(&ctx_v6, &json!({ "op": "populate" }), &[]).unwrap(),
+            Operation::Populate
+        );
+        assert!(
+            lower_instruction(&ctx_v6, &json!({ "op": "populate", "attacking": true }), &[])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn wave7l_resolution_ordinal_null_and_rejects_non_null() {
+        let base_effect = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 1,
+            "player": "$controller",
+            "condition": {
+                "kind": "source_counter_at_least",
+                "schema_version": 1,
+                "counter_name": "+1/+1",
+                "amount": 1
+            },
+            "effects": [
+                {
+                    "op": "draw",
+                    "player": "$controller",
+                    "count": 1,
+                    "private": true
+                }
+            ],
+            "mechanic_ids": [],
+            "prefix_mechanic_ids": []
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", Some("{1}{G}"), vec![], vec![]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+
+        // Omitted resolution_ordinal succeeds.
+        assert!(lower_instruction(&ctx_v6, &base_effect, &[]).is_ok());
+
+        // resolution_ordinal: null succeeds.
+        let mut with_null = base_effect.clone();
+        with_null["resolution_ordinal"] = Value::Null;
+        assert!(lower_instruction(&ctx_v6, &with_null, &[]).is_ok());
+
+        // resolution_ordinal: 1 is rejected fail-closed.
+        let mut with_one = base_effect.clone();
+        with_one["resolution_ordinal"] = json!(1);
+        assert!(lower_instruction(&ctx_v6, &with_one, &[]).is_err());
+
+        // Non-integer non-null resolution_ordinal is also rejected.
+        let mut with_str = base_effect;
+        with_str["resolution_ordinal"] = json!("first");
+        assert!(lower_instruction(&ctx_v6, &with_str, &[]).is_err());
+    }
+
+    #[test]
+    fn wave7o_registers_goad_detain_suspect_manifest_opcodes() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", Some("{2}{W}"), vec![], vec![]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+
+        assert_eq!(
+            lower_instruction(
+                &ctx_v6,
+                &json!({ "op": "goad", "card": "$target.0" }),
+                &[TargetRequirement::Creature],
+            )
+            .unwrap(),
+            Operation::Goad {
+                target: 0,
+                rest_of_game: false,
+            }
+        );
+        assert_eq!(
+            lower_instruction(
+                &ctx_v6,
+                &json!({ "op": "goad", "card": "$target.0", "rest_of_game": true }),
+                &[TargetRequirement::Creature],
+            )
+            .unwrap(),
+            Operation::Goad {
+                target: 0,
+                rest_of_game: true,
+            }
+        );
+        assert!(
+            lower_instruction(
+                &ctx_v6,
+                &json!({ "op": "goad", "card": "$target.0", "following_declaration_rule": 1 }),
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+
+        for op_name in ["detain", "detain_permanents"] {
+            assert_eq!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "card": "$target.0" }),
+                    &[TargetRequirement::Creature],
+                )
+                .unwrap(),
+                Operation::Detain { target: 0 }
+            );
+            assert!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "card": "$target.0", "maximum_mana_value": 2 }),
+                    &[TargetRequirement::Creature],
+                )
+                .is_err()
+            );
+        }
+
+        for op_name in ["suspect", "suspect_permanent"] {
+            assert_eq!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "card": "$target.0" }),
+                    &[TargetRequirement::Creature],
+                )
+                .unwrap(),
+                Operation::Suspect { target: 0 }
+            );
+            assert!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "card": "$target.0", "clear": true }),
+                    &[TargetRequirement::Creature],
+                )
+                .is_err()
+            );
+        }
+
+        for op_name in ["manifest", "manifest_card"] {
+            assert_eq!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "mode": "top", "player": "$controller" }),
+                    &[],
+                )
+                .unwrap(),
+                Operation::ManifestTop
+            );
+            assert!(
+                lower_instruction(
+                    &ctx_v6,
+                    &json!({ "op": op_name, "mode": "dread", "player": "$controller" }),
+                    &[],
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn wave7o_statute_of_denial_conditional_and_targeted_hand_discard() {
+        let discard_effect = json!({
+            "actor": "$controller",
+            "count": 1,
+            "hidden": true,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": {
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": [],
+                "types_any": [],
+                "zones": ["hand"]
+            },
+            "prompt": "Choose the required card(s) to discard.",
+            "then": "discard",
+            "zone": "hand"
+        });
+        let conditional_effect = json!({
+            "condition": {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": ["U"],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            },
+            "effects": [
+                { "count": 1, "op": "draw", "player": "$controller", "private": true },
+                discard_effect.clone()
+            ],
+            "mechanic_ids": [
+                "fixed-controller-effect-sequence",
+                "cr-121-drawing-a-card",
+                "fixed-affected-player-discard",
+                "cr-402-hand",
+                "fixed-controller-card-discard"
+            ],
+            "op": "apply_if_public_condition",
+            "player": "$controller",
+            "prefix_mechanic_ids": ["counter", "cr-115-targets"]
+        });
+        let stack_target = vec![TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        }];
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{2}{U}{U}"),
+            vec![],
+            vec![
+                json!({ "op": "counter_stack_target", "stack": "$target.0" }),
+                conditional_effect.clone(),
+            ],
+        );
+
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(1);
+        let lowered = lower_instruction(&ctx_v6, &conditional_effect, &stack_target)
+            .expect("Statute of Denial conditional branch should lower on schema v6");
+        match lowered {
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(_),
+                then_body,
+                else_body,
+            } => {
+                assert!(else_body.is_empty());
+                assert_eq!(
+                    then_body,
+                    vec![
+                        Operation::Draw { amount: 1 },
+                        Operation::SelectFromHand {
+                            instruction: HandSelection::Discard { count: 1 },
+                        },
+                    ]
+                );
+            }
+            other => panic!("expected PublicCondition conditional, got {other:?}"),
+        }
+
+        // Direct fast path accepts parent targets on schema v6+.
+        assert_eq!(
+            lower_instruction(&ctx_v6, &discard_effect, &stack_target).unwrap(),
+            Operation::SelectFromHand {
+                instruction: HandSelection::Discard { count: 1 },
+            }
+        );
+
+        // Schema v5 keeps strict targets.is_empty() rejection.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(1);
+        assert!(lower_instruction(&ctx_v5, &discard_effect, &stack_target).is_err());
+
+        // Non-hand controller sacrifice with parent targets still fails closed.
+        let sacrifice_effect = json!({
+            "actor": "$controller",
+            "count": 2,
+            "op": "choose_cards_apnap",
+            "players": ["$controller"],
+            "predicate": { "zones": ["battlefield"], "types_all": ["creature"] },
+            "prompt": "Choose the required permanent(s) to sacrifice.",
+            "then": "sacrifice",
+            "zone": "battlefield"
+        });
+        assert!(
+            lower_instruction(&ctx_v6, &sacrifice_effect, &[TargetRequirement::OpponentPlayer])
+                .is_err()
         );
     }
 }

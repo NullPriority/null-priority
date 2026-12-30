@@ -441,8 +441,10 @@ impl State {
             transformed_timestamp: None,
             saga_final_chapter: None,
             copied_token_form: None,
+            synthetic_token_form: None,
             phased_out: false,
             goad_designations: Vec::new(),
+            suspected: false,
             permanent_statuses: Default::default(),
             world_supertype_timestamp: None,
             phasing_record: None,
@@ -949,6 +951,7 @@ impl State {
         };
         card.phased_out = false;
         card.goad_designations.clear();
+        card.suspected = false;
         card.permanent_statuses = Default::default();
         card.world_supertype_timestamp = None;
         card.phasing_record = None;
@@ -1595,25 +1598,38 @@ impl State {
                 .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
             self.validate_entry_designation(card, definition)?;
             let valid_kind = match card.kind {
-                ObjectKind::Card => !definition.token && card.copied_token_form.is_none(),
-                ObjectKind::Token => {
-                    self.valid_synthetic_form(
-                        catalog,
-                        &card.definition,
-                        card.copied_token_form.as_ref(),
-                    ) && card
-                        .copied_token_form
-                        .as_ref()
-                        .is_none_or(|form| form.source.id != card.id)
+                ObjectKind::Card => {
+                    !definition.token
+                        && card.copied_token_form.is_none()
+                        && card.synthetic_token_form.is_none()
                 }
+                ObjectKind::Token => match &card.synthetic_token_form {
+                    Some(syn) => {
+                        card.copied_token_form.is_none()
+                            && self.valid_synthetic_token_form(catalog, &card.definition, syn)
+                            && syn.source().id != card.id
+                    }
+                    None => {
+                        self.valid_synthetic_form(
+                            catalog,
+                            &card.definition,
+                            card.copied_token_form.as_ref(),
+                        ) && card
+                            .copied_token_form
+                            .as_ref()
+                            .is_none_or(|form| form.source.id != card.id)
+                    }
+                },
                 ObjectKind::Copy => {
                     !definition.token
                         && card.commander.is_none()
                         && card.physical.is_none()
+                        && card.synthetic_token_form.is_none()
                         && card.copied_token_form.as_ref().is_none_or(|form| {
                             catalog.schema_version() >= 6
                                 && form.definition == card.definition
                                 && form.source.id != card.id
+                                && form.exception.is_none()
                                 && self.recognized_incarnation(form.source)
                                 && matches!(
                                     form.additional_type,
@@ -1900,5 +1916,59 @@ mod tests {
         assert_ne!(multi, Card::PACKED_EXHAUST_USED);
         assert_eq!(decode_activation_use(single), Some((5, 1)));
         assert_eq!(decode_activation_use(multi), Some((5, 2)));
+    }
+
+    #[test]
+    fn citys_blessing_and_suspected_default_skip_serialization_and_roundtrip() {
+        let mut state = State::empty(
+            "designation-flags-test".into(),
+            1,
+            SeatId(0),
+            super::super::GameConfig::default(),
+            [("p0".into(), 40), ("p1".into(), 40)],
+        )
+        .expect("empty state");
+        let permanent = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-definition".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert card");
+
+        assert!(!state.has_citys_blessing(SeatId(0)));
+        assert!(!state.object(permanent).expect("card").is_suspected());
+        assert!(state.detain_designations().is_empty());
+
+        let default_json = serde_json::to_string(&state).expect("serialize default");
+        assert!(!default_json.contains("\"citys_blessing\""));
+        assert!(!default_json.contains("\"suspected\""));
+        assert!(!default_json.contains("\"detain_designations\""));
+
+        assert_eq!(state.grant_citys_blessing(SeatId(0)).expect("grant"), true);
+        assert_eq!(state.grant_citys_blessing(SeatId(0)).expect("idempotent"), false);
+        assert!(state.has_citys_blessing(SeatId(0)));
+        assert!(!state.has_citys_blessing(SeatId(1)));
+
+        state.object_mut(permanent).expect("card mut").set_suspected(true);
+        assert!(state.object(permanent).expect("card").is_suspected());
+
+        let active_json = serde_json::to_string(&state).expect("serialize active");
+        assert!(active_json.contains("\"citys_blessing\":true"));
+        assert!(active_json.contains("\"suspected\":true"));
+        let decoded: State = serde_json::from_str(&active_json).expect("deserialize");
+        assert!(decoded.has_citys_blessing(SeatId(0)));
+        assert!(!decoded.has_citys_blessing(SeatId(1)));
+        assert!(decoded.object(permanent).expect("decoded card").is_suspected());
+
+        let player = state.player_mut(SeatId(1)).expect("player 1");
+        player.set_citys_blessing(true);
+        assert!(player.has_citys_blessing());
     }
 }

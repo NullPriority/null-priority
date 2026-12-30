@@ -58,7 +58,25 @@ pub(super) fn departure_demands(
     let Some(current) = super::current_instruction(catalog, entry)? else {
         return Ok(BTreeMap::new());
     };
-    let (target, quantities) = match current.body.get(path.root()..).unwrap_or_default() {
+    let Some((target, quantities)) =
+        departure_demands_for_body(current.body.get(path.root()..).unwrap_or_default())
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(Target::Object { object }) = entry.object.targets.get(usize::from(target)) else {
+        return Err(invalid_state("zone result demand has no announced object"));
+    };
+    Ok(BTreeMap::from([(
+        *object,
+        DepartureDemand {
+            quantities,
+            ..DepartureDemand::default()
+        },
+    )]))
+}
+
+fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDemand>)> {
+    let (target, quantities) = match body {
         [
             Operation::Exile { target },
             Operation::GainLifeAmount {
@@ -77,6 +95,14 @@ pub(super) fn departure_demands(
             Operation::Exile { target },
             Operation::DrawFor {
                 recipient: RecipientRef::TargetController { slot },
+                ..
+            },
+            ..,
+        ] if target == slot => (*target, Vec::new()),
+        [
+            Operation::Destroy { target } | Operation::Exile { target },
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::TargetOwner { slot },
                 ..
             },
             ..,
@@ -128,18 +154,23 @@ pub(super) fn departure_demands(
             },
             ..,
         ] if target == slot => (*target, Vec::new()),
-        _ => return Ok(BTreeMap::new()),
+        [Operation::ShuffleTargetIntoOwnerLibrary { target }, rest @ ..]
+            if !matches!(
+                rest.first(),
+                Some(
+                    Operation::RevealLibraryTopFor { .. }
+                        | Operation::Conditional {
+                            condition: EffectCondition::PriorZonePermanentCard { .. },
+                            ..
+                        }
+                )
+            ) =>
+        {
+            (*target, Vec::new())
+        }
+        _ => return None,
     };
-    let Some(Target::Object { object }) = entry.object.targets.get(usize::from(target)) else {
-        return Err(invalid_state("zone result demand has no announced object"));
-    };
-    Ok(BTreeMap::from([(
-        *object,
-        DepartureDemand {
-            quantities,
-            ..DepartureDemand::default()
-        },
-    )]))
+    Some((target, quantities))
 }
 
 pub(super) fn is_retained_draw_body(
@@ -1193,6 +1224,7 @@ mod tests {
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller,
@@ -1439,5 +1471,130 @@ mod tests {
             predicate: ObjectPredicate::default(),
         };
         assert!(public_moves(&state, &catalog, &entry, &bad_exclude).is_err());
+    }
+
+    #[test]
+    fn departure_demands_standalone_shuffle_into_owner_library() {
+        let standalone = [Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }];
+        assert_eq!(departure_demands_for_body(&standalone), Some((0, Vec::new())));
+
+        let with_unrelated_followup = [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::GainLife { amount: 1 },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&with_unrelated_followup),
+            Some((0, Vec::new()))
+        );
+
+        let matching_reveal = [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::RevealLibraryTopFor {
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&matching_reveal),
+            Some((0, Vec::new()))
+        );
+
+        let matching_prior_permanent = [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZonePermanentCard {
+                    slot: 0,
+                    origin: Zone::Battlefield,
+                },
+                then_body: Vec::new(),
+                else_body: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&matching_prior_permanent),
+            Some((0, Vec::new()))
+        );
+
+        // Adjacent reject: mismatched reveal slot must not fall through to standalone arm.
+        let mismatched_reveal = [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::RevealLibraryTopFor {
+                recipient: RecipientRef::TargetOwner { slot: 1 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&mismatched_reveal), None);
+
+        // Adjacent reject: mismatched prior-zone permanent slot must not fall through.
+        let mismatched_prior_permanent = [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZonePermanentCard {
+                    slot: 1,
+                    origin: Zone::Battlefield,
+                },
+                then_body: Vec::new(),
+                else_body: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&mismatched_prior_permanent),
+            None
+        );
+    }
+
+    #[test]
+    fn departure_demands_destroy_or_exile_then_target_owner_life_gain() {
+        let destroy_owner_life = [
+            Operation::Destroy { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&destroy_owner_life),
+            Some((0, Vec::new()))
+        );
+
+        let exile_owner_life = [
+            Operation::Exile { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(
+            departure_demands_for_body(&exile_owner_life),
+            Some((0, Vec::new()))
+        );
+
+        // Adjacent reject: mismatched target slot.
+        let mismatched_slot = [
+            Operation::Destroy { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 1 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&mismatched_slot), None);
+
+        // Adjacent reject: TargetController (fixed amount) does not match TargetOwner arm.
+        let wrong_recipient = [
+            Operation::Destroy { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetController { slot: 0 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&wrong_recipient), None);
+
+        // Adjacent reject: non-destroy/exile move does not match Destroy|Exile arm.
+        let wrong_move = [
+            Operation::ReturnToHand { target: 0 },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&wrong_move), None);
     }
 }

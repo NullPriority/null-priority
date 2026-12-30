@@ -30,6 +30,13 @@ const ALLOWED_KEYS: &[&str] = &[
     "amount",
     "application_group_id",
     "scope",
+    "recipient_kind",
+    "excluded_source_target",
+    "excluded_source_target_version",
+    "source_combat_direction",
+    "source_subject_version",
+    "chosen_source",
+    "source_predicate",
 ];
 
 const ALLOWED_SCOPE_KEYS: &[&str] = &[
@@ -53,20 +60,13 @@ const ALLOWED_SCOPE_KEYS: &[&str] = &[
 ];
 
 const TIER3_REJECTED_KEYS: &[&str] = &[
-    "chosen_source",
-    "source_predicate",
     "aftermath",
-    "source_subject_version",
-    "source_combat_direction",
-    "recipient_kind",
     "selector",
     "subject_binding_version",
     "source_controller_target",
     "source_controller_target_version",
     "source_next_instance_batch_version",
     "target_source_next_damage_version",
-    "excluded_source_target",
-    "excluded_source_target_version",
     "triggered_ability",
     "base_amount",
     "kicked_amount",
@@ -95,7 +95,7 @@ fn validate_keys(map: &Map<String, Value>) -> LoweringResult<()> {
 
 fn parse_damage_kind(map: &Map<String, Value>) -> LoweringResult<DamagePreventionKind> {
     match map.get("damage_kind") {
-        None => Ok(DamagePreventionKind::Any),
+        None | Some(Value::Null) => Ok(DamagePreventionKind::Any),
         Some(value) => match value.as_str() {
             Some("any") => Ok(DamagePreventionKind::Any),
             Some("combat") => Ok(DamagePreventionKind::Combat),
@@ -121,6 +121,36 @@ fn parse_subject(
         "*" => Ok(DamagePreventionSubject::Any),
         "$controller" => Ok(DamagePreventionSubject::Controller),
         "$source" => Ok(DamagePreventionSubject::Source),
+        "$source.zone_object" => match map.get("source_subject_version").and_then(Value::as_u64) {
+            Some(1) | Some(2) => {
+                if map.contains_key("source_combat_direction") {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention field `source_combat_direction`",
+                    ));
+                }
+                Ok(DamagePreventionSubject::Source)
+            }
+            Some(3) => {
+                if !map.contains_key("source_combat_direction") {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention field `source_subject_version`",
+                    ));
+                }
+                match map.get("source_combat_direction").and_then(Value::as_str) {
+                    Some("to") => Ok(DamagePreventionSubject::Source),
+                    Some("from") => Ok(DamagePreventionSubject::Any),
+                    Some(other) => Err(err(format!(
+                        "unsupported damage prevention `source_combat_direction` value `{other}`"
+                    ))),
+                    None => Err(err(
+                        "damage prevention `source_combat_direction` must be a string",
+                    )),
+                }
+            }
+            _ => Err(err(
+                "unsupported Tier-3 damage prevention field `source_subject_version`",
+            )),
+        },
         "$target.0" => {
             if targets.is_empty() {
                 return Err(err(
@@ -196,7 +226,7 @@ fn parse_mode(
 
 fn parse_application_group(map: &Map<String, Value>) -> LoweringResult<Option<String>> {
     match map.get("application_group_id") {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(value) => match value.as_str() {
             Some("$stack") => Ok(Some("$stack".to_string())),
             Some(other) => Err(err(format!(
@@ -413,27 +443,33 @@ fn parse_scope(
     if let Some(value) = scope_map.get("target_colors_any") {
         scope.target_colors_any = parse_scope_colors(value, "target_colors_any")?;
     }
-    if let Some(value) = scope_map.get("source_ref") {
+    if let Some(value) = scope_map.get("source_ref").filter(|v| !v.is_null()) {
         scope.source_ref = Some(parse_scope_object_ref(value, "source_ref", targets)?);
     }
-    if let Some(value) = scope_map.get("target_ref") {
+    if let Some(value) = scope_map.get("target_ref").filter(|v| !v.is_null()) {
         scope.target_ref = Some(parse_scope_object_ref(value, "target_ref", targets)?);
     }
-    if let Some(value) = scope_map.get("excluded_source_ref") {
+    if let Some(value) = scope_map
+        .get("excluded_source_ref")
+        .filter(|v| !v.is_null())
+    {
         scope.excluded_source_ref = Some(parse_scope_object_ref(
             value,
             "excluded_source_ref",
             targets,
         )?);
     }
-    if let Some(value) = scope_map.get("excluded_target_ref") {
+    if let Some(value) = scope_map
+        .get("excluded_target_ref")
+        .filter(|v| !v.is_null())
+    {
         scope.excluded_target_ref = Some(parse_scope_object_ref(
             value,
             "excluded_target_ref",
             targets,
         )?);
     }
-    if let Some(value) = scope_map.get("source_power_max") {
+    if let Some(value) = scope_map.get("source_power_max").filter(|v| !v.is_null()) {
         scope.source_power_max = Some(parse_source_power_max(value)?);
     }
 
@@ -475,7 +511,172 @@ pub(super) fn lower_create_damage_prevention_shield(
     let subject = parse_subject(map, targets)?;
     let mode = parse_mode(map, subject)?;
     let application_group = parse_application_group(map)?;
-    let scope = parse_scope(map, targets)?;
+    let mut scope = parse_scope(map, targets)?;
+
+    let has_source_combat_dir = map.contains_key("source_combat_direction");
+    let has_source_subject_ver = map.contains_key("source_subject_version");
+    if has_source_combat_dir || has_source_subject_ver {
+        if map.get("subject").and_then(Value::as_str) != Some("$source.zone_object")
+            || !matches!(mode, DamagePreventionMode::All)
+        {
+            return Err(err(
+                "unsupported Tier-3 damage prevention field `source_subject_version`",
+            ));
+        }
+        match map.get("source_subject_version").and_then(Value::as_u64) {
+            Some(1) => {
+                if has_source_combat_dir || damage_kind != DamagePreventionKind::Any {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention field `source_subject_version`",
+                    ));
+                }
+            }
+            Some(2) => {
+                if has_source_combat_dir || damage_kind != DamagePreventionKind::Combat {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention field `source_subject_version`",
+                    ));
+                }
+            }
+            Some(3) => {
+                if damage_kind != DamagePreventionKind::Combat {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention field `source_combat_direction`",
+                    ));
+                }
+                match map.get("source_combat_direction").and_then(Value::as_str) {
+                    Some("to") => {}
+                    Some("from") => {
+                        let s = scope.get_or_insert_with(DamagePreventionScope::default);
+                        if s.source_ref.is_some_and(|r| r != ScopeObjectRef::Source)
+                            || s.excluded_source_ref.is_some()
+                        {
+                            return Err(err(
+                                "damage prevention `source_combat_direction` conflicts with scope source ref",
+                            ));
+                        }
+                        s.source_ref = Some(ScopeObjectRef::Source);
+                        s.validate().map_err(|error| {
+                            err(format!("invalid damage prevention scope: {error}"))
+                        })?;
+                    }
+                    Some(other) => {
+                        return Err(err(format!(
+                            "unsupported damage prevention `source_combat_direction` value `{other}`"
+                        )));
+                    }
+                    None => {
+                        return Err(err(
+                            "damage prevention `source_combat_direction` must be a string",
+                        ));
+                    }
+                }
+            }
+            _ => {
+                return Err(err(
+                    "unsupported Tier-3 damage prevention field `source_subject_version`",
+                ));
+            }
+        }
+    }
+
+    if let Some(raw_recipient_kind) = map.get("recipient_kind") {
+        match raw_recipient_kind.as_str() {
+            Some("player") => {
+                if subject != DamagePreventionSubject::Any {
+                    return Err(err(
+                        "damage prevention `recipient_kind` requires wildcard subject `*`",
+                    ));
+                }
+                let s = scope.get_or_insert_with(DamagePreventionScope::default);
+                if !s.target_kinds.is_empty() && s.target_kinds != [ScopeTargetKind::Player] {
+                    return Err(err(
+                        "damage prevention `recipient_kind` conflicts with scope `target_kinds`",
+                    ));
+                }
+                s.target_kinds = vec![ScopeTargetKind::Player];
+                s.validate()
+                    .map_err(|error| err(format!("invalid damage prevention scope: {error}")))?;
+            }
+            Some(other) => {
+                return Err(err(format!(
+                    "unsupported Tier-3 damage prevention field `recipient_kind` value `{other}`"
+                )));
+            }
+            None => {
+                return Err(err(
+                    "damage prevention `recipient_kind` must be a string",
+                ));
+            }
+        }
+    }
+
+    let has_excluded_src_target = map.contains_key("excluded_source_target");
+    let has_excluded_src_ver = map.contains_key("excluded_source_target_version");
+    if has_excluded_src_target || has_excluded_src_ver {
+        if map.get("excluded_source_target").and_then(Value::as_str) != Some("$target.0")
+            || map
+                .get("excluded_source_target_version")
+                .and_then(Value::as_u64)
+                != Some(1)
+            || damage_kind != DamagePreventionKind::Combat
+            || !matches!(mode, DamagePreventionMode::All)
+        {
+            return Err(err(
+                "unsupported Tier-3 damage prevention field `excluded_source_target`",
+            ));
+        }
+        if targets.is_empty() {
+            return Err(err(
+                "damage prevention `excluded_source_target` `$target.0` requires at least one target slot",
+            ));
+        }
+        let s = scope.get_or_insert_with(DamagePreventionScope::default);
+        if s.source_ref.is_some()
+            || s.excluded_source_ref
+                .is_some_and(|r| r != ScopeObjectRef::Target { slot: 0 })
+        {
+            return Err(err(
+                "damage prevention `excluded_source_target` conflicts with scope source ref",
+            ));
+        }
+        s.excluded_source_ref = Some(ScopeObjectRef::Target { slot: 0 });
+        if !s
+            .source_characteristics_all
+            .iter()
+            .any(|token| token == "creature")
+        {
+            s.source_characteristics_all.push("creature".to_string());
+            s.source_characteristics_all.sort();
+            s.source_characteristics_all.dedup();
+        }
+        s.validate()
+            .map_err(|error| err(format!("invalid damage prevention scope: {error}")))?;
+    }
+
+    if map.contains_key("chosen_source") || map.contains_key("source_predicate") {
+        let (chosen_ref, require_creature_source) =
+            parse_chosen_source_combat_filter(map, subject, &mode, damage_kind, targets)?;
+        let s = scope.get_or_insert_with(DamagePreventionScope::default);
+        if s.source_ref.is_some_and(|r| r != chosen_ref) || s.excluded_source_ref.is_some() {
+            return Err(err(
+                "damage prevention `chosen_source` conflicts with scope source ref",
+            ));
+        }
+        s.source_ref = Some(chosen_ref);
+        if require_creature_source
+            && !s
+                .source_characteristics_all
+                .iter()
+                .any(|token| token == "creature")
+        {
+            s.source_characteristics_all.push("creature".to_string());
+            s.source_characteristics_all.sort();
+            s.source_characteristics_all.dedup();
+        }
+        s.validate()
+            .map_err(|error| err(format!("invalid damage prevention scope: {error}")))?;
+    }
 
     Ok(Operation::CreateDamagePreventionShield {
         subject,
@@ -484,6 +685,146 @@ pub(super) fn lower_create_damage_prevention_shield(
         application_group,
         scope,
     })
+}
+
+fn parse_chosen_source_combat_filter(
+    map: &Map<String, Value>,
+    subject: DamagePreventionSubject,
+    mode: &DamagePreventionMode,
+    damage_kind: DamagePreventionKind,
+    targets: &[TargetRequirement],
+) -> LoweringResult<(ScopeObjectRef, bool)> {
+    const ALLOWED_PREDICATE_KEYS: &[&str] = &[
+        "colors_all",
+        "colors_any",
+        "controller",
+        "exclude_ref",
+        "excluded_types",
+        "include_phased_out",
+        "keywords_all",
+        "known_to_actor",
+        "owner",
+        "subtypes_all",
+        "supertypes_all",
+        "tapped",
+        "token",
+        "types_all",
+        "types_any",
+        "zones",
+    ];
+    const EMPTY_ARRAY_KEYS: &[&str] = &[
+        "colors_all",
+        "colors_any",
+        "excluded_types",
+        "keywords_all",
+        "subtypes_all",
+        "supertypes_all",
+        "types_any",
+    ];
+    const NULL_KEYS: &[&str] = &["controller", "exclude_ref", "owner", "tapped", "token"];
+
+    if subject != DamagePreventionSubject::Any
+        || !matches!(mode, DamagePreventionMode::All)
+        || damage_kind != DamagePreventionKind::Combat
+    {
+        return Err(err(
+            "unsupported Tier-3 damage prevention field `chosen_source`",
+        ));
+    }
+    let chosen_raw = map
+        .get("chosen_source")
+        .ok_or_else(|| err("unsupported Tier-3 damage prevention field `source_predicate`"))?;
+    let chosen_ref = parse_scope_object_ref(chosen_raw, "chosen_source", targets)?;
+
+    let mut require_creature = false;
+    if let Some(raw_pred) = map.get("source_predicate") {
+        let pred = raw_pred
+            .as_object()
+            .ok_or_else(|| err("damage prevention `source_predicate` must be an object"))?;
+        for key in pred.keys() {
+            if !ALLOWED_PREDICATE_KEYS.contains(&key.as_str()) {
+                return Err(err(format!(
+                    "unsupported Tier-3 damage prevention `source_predicate` field `{key}`"
+                )));
+            }
+        }
+        for key in EMPTY_ARRAY_KEYS {
+            if let Some(v) = pred.get(*key) {
+                if !v.as_array().is_some_and(Vec::is_empty) {
+                    return Err(err(format!(
+                        "unsupported Tier-3 damage prevention `source_predicate` filter `{key}`"
+                    )));
+                }
+            }
+        }
+        for key in NULL_KEYS {
+            if let Some(v) = pred.get(*key) {
+                if !v.is_null() {
+                    return Err(err(format!(
+                        "unsupported Tier-3 damage prevention `source_predicate` filter `{key}`"
+                    )));
+                }
+            }
+        }
+        if let Some(v) = pred.get("include_phased_out") {
+            if v.as_bool() != Some(false) {
+                return Err(err(
+                    "unsupported Tier-3 damage prevention `source_predicate` filter `include_phased_out`",
+                ));
+            }
+        }
+        if let Some(v) = pred.get("known_to_actor") {
+            if v.as_bool() != Some(true) {
+                return Err(err(
+                    "unsupported Tier-3 damage prevention `source_predicate` filter `known_to_actor`",
+                ));
+            }
+        }
+        if let Some(v) = pred.get("zones") {
+            let zones: Vec<&str> = v
+                .as_array()
+                .ok_or_else(|| err("damage prevention `source_predicate.zones` must be an array"))?
+                .iter()
+                .map(|item| {
+                    item.as_str().ok_or_else(|| {
+                        err("damage prevention `source_predicate.zones` entries must be strings")
+                    })
+                })
+                .collect::<LoweringResult<_>>()?;
+            if zones != ["battlefield"]
+                && zones != ["battlefield", "command", "exile", "graveyard", "stack"]
+            {
+                return Err(err(
+                    "unsupported Tier-3 damage prevention `source_predicate` filter `zones`",
+                ));
+            }
+        }
+        if let Some(v) = pred.get("types_all") {
+            let types: Vec<&str> = v
+                .as_array()
+                .ok_or_else(|| {
+                    err("damage prevention `source_predicate.types_all` must be an array")
+                })?
+                .iter()
+                .map(|item| {
+                    item.as_str().ok_or_else(|| {
+                        err("damage prevention `source_predicate.types_all` entries must be strings")
+                    })
+                })
+                .collect::<LoweringResult<_>>()?;
+            match types.as_slice() {
+                [] => {}
+                ["creature"] => require_creature = true,
+                _ => {
+                    return Err(err(
+                        "unsupported Tier-3 damage prevention `source_predicate` filter `types_all`",
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok((chosen_ref, require_creature))
 }
 
 #[cfg(test)]
@@ -916,6 +1257,479 @@ mod tests {
     }
 
     #[test]
+    fn lowers_null_optional_scope_refs_and_application_group_id() {
+        let op = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "mode": "all",
+                "damage_kind": "combat",
+                "application_group_id": null,
+                "duration": "until_end_of_turn",
+                "scope": {
+                    "source_controller_relation": "any",
+                    "target_controller_relation": "any",
+                    "target_kinds": [],
+                    "source_characteristics_all": ["creature"],
+                    "source_characteristics_any": [],
+                    "source_characteristics_none": [],
+                    "source_colors_any": [],
+                    "source_colors_none": [],
+                    "target_characteristics_all": [],
+                    "target_characteristics_any": [],
+                    "target_characteristics_none": [],
+                    "target_colors_any": [],
+                    "source_ref": null,
+                    "target_ref": null,
+                    "excluded_source_ref": null,
+                    "excluded_target_ref": null,
+                    "source_power_max": null
+                }
+            }),
+            &[],
+        )
+        .expect("null optional scope refs should lower");
+
+        assert_eq!(
+            op,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    source_characteristics_all: vec!["creature".into()],
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_recipient_kind_player_excluded_source_target_and_goblin_snowman() {
+        let defend = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "mode": "all",
+                "damage_kind": "combat",
+                "recipient_kind": "player",
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .expect("Defend the Hearth should lower");
+        assert_eq!(
+            defend,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    target_kinds: vec![ScopeTargetKind::Player],
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+
+        let terrifying = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "mode": "all",
+                "damage_kind": "combat",
+                "excluded_source_target": "$target.0",
+                "excluded_source_target_version": 1,
+                "duration": "until_end_of_turn"
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .expect("Terrifying Presence should lower");
+        assert_eq!(
+            terrifying,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    source_characteristics_all: vec!["creature".into()],
+                    excluded_source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+
+        let snowman_to = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 3,
+                "source_combat_direction": "to",
+                "mode": "all",
+                "damage_kind": "combat",
+                "application_group_id": "$stack",
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .expect("Goblin Snowman to-shield should lower");
+        assert_eq!(
+            snowman_to,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Source,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: Some("$stack".to_string()),
+                scope: None,
+            }
+        );
+
+        let snowman_from = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 3,
+                "source_combat_direction": "from",
+                "mode": "all",
+                "damage_kind": "combat",
+                "application_group_id": "$stack",
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .expect("Goblin Snowman from-shield should lower");
+        assert_eq!(
+            snowman_from,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: Some("$stack".to_string()),
+                scope: Some(DamagePreventionScope {
+                    source_ref: Some(ScopeObjectRef::Source),
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_chosen_source_combat_shields() {
+        let from_self = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$source",
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn",
+                "source_predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": true,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": ["battlefield", "command", "exile", "graveyard", "stack"]
+                }
+            }),
+            &[],
+        )
+        .expect("Moonlight Geist / Urborg Phantom from-self shield should lower");
+        assert_eq!(
+            from_self,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    source_ref: Some(ScopeObjectRef::Source),
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+
+        let by_target_creature = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$target.0",
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn",
+                "source_predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": true,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "zones": ["battlefield", "command", "exile", "graveyard", "stack"]
+                }
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .expect("Horn of Deafening / Lady Evangela shield should lower");
+        assert_eq!(
+            by_target_creature,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
+                    source_characteristics_all: vec!["creature".into()],
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+
+        let by_target_battlefield = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$target.0",
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn",
+                "source_predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": true,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": ["battlefield"]
+                }
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .expect("Telekinesis / Subdue combat prevention shield should lower");
+        assert_eq!(
+            by_target_battlefield,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(DamagePreventionScope {
+                    source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
+                    ..DamagePreventionScope::default()
+                }),
+            }
+        );
+
+        // Fail closed on non-empty predicate filter or non-combat damage
+        assert!(lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$target.0",
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn",
+                "source_predicate": {
+                    "colors_any": ["R"]
+                }
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .is_err());
+
+        assert!(lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$target.0",
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+            &[TargetRequirement::AnyTarget],
+        )
+        .is_err());
+
+        assert!(lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "*",
+                "chosen_source": "$source",
+                "mode": "amount",
+                "amount": 1,
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn lowers_source_subject_version_1_and_2() {
+        let gideon = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 1,
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .expect("Gideon source_subject_version 1 should lower");
+        assert_eq!(
+            gideon,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Source,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Any,
+                application_group: None,
+                scope: None,
+            }
+        );
+
+        let avenger = lower_json(
+            6,
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 2,
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn"
+            }),
+            &[],
+        )
+        .expect("Oketra's Avenger source_subject_version 2 should lower");
+        assert_eq!(
+            avenger,
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Source,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: None,
+            }
+        );
+
+        // Adjacent rejects: v1 with combat, v2 without combat, v1/v2 with direction,
+        // non-all mode, mismatched subject, or unknown version.
+        for bad in [
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 1,
+                "mode": "all",
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn"
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 2,
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 1,
+                "source_combat_direction": "to",
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 2,
+                "mode": "amount",
+                "amount": 2,
+                "damage_kind": "combat",
+                "duration": "until_end_of_turn"
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source",
+                "source_subject_version": 1,
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+            json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "subject": "$source.zone_object",
+                "source_subject_version": 4,
+                "mode": "all",
+                "duration": "until_end_of_turn"
+            }),
+        ] {
+            assert!(
+                lower_json(6, bad.clone(), &[]).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_tier3_and_unsupported_shapes() {
         let cases = vec![
             // chosen_source / source_predicate (Dazzling Reflection)
@@ -936,14 +1750,15 @@ mod tests {
                 "duration": "until_end_of_turn",
                 "aftermath": { "op": "create_tokens" }
             }),
-            // source_subject_version (Gideon / Goblin Snowman)
+            // source_subject_version without combat direction for v3
             json!({
                 "op": "create_damage_prevention_shield",
                 "source": "$source",
                 "subject": "$source.zone_object",
                 "mode": "all",
+                "damage_kind": "combat",
                 "duration": "until_end_of_turn",
-                "source_subject_version": 1
+                "source_subject_version": 3
             }),
             // selector (Wojek Apothecary)
             json!({

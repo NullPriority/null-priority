@@ -27,8 +27,10 @@ pub const SAGA_LORE_COUNTER: &str = "lore";
 pub const SAGA_LORE_RULE_ID: &str = "714.3a";
 pub const SAGA_LORE_CAPABILITY: &str = "counter.producer.saga_lore";
 pub const SAGA_FINAL_CHAPTER_CAPABILITY: &str = "state_based.saga_final_chapter";
+pub const SAGA_FINAL_CHAPTER_RESOLVED_EVENT: &str = "saga.final_chapter.resolved";
 
 pub const READ_AHEAD_HANDLER_ID: &str = "replacement.entry.read-ahead.v1";
+pub const READ_AHEAD_RULE_ID: &str = "714.3b";
 pub const READ_AHEAD_KEYWORD: &str = "read ahead";
 pub const READ_AHEAD_COVERAGE: &str = "read_ahead_chapter_choice";
 
@@ -122,6 +124,110 @@ pub fn reject_read_ahead(record: &CardRecord, program: &CardProgram) -> Lowering
     Ok(())
 }
 
+/// Strictly parse and validate a `replacement.entry.read-ahead.v1` handler envelope
+/// into its sorted, unique chapter list for Slice B integration.
+///
+/// Expected exact object keys:
+/// `chapter_numbers`, `counter_name`, `event`, `handler_id`, `rule_id`, `schema_version`.
+pub fn parse_read_ahead_handler(handler: &Value) -> LoweringResult<Vec<u8>> {
+    let Some(obj) = handler.as_object() else {
+        return Err(LoweringError::native(
+            "Read Ahead handler must be a JSON object",
+        ));
+    };
+    const EXPECTED_KEYS: [&str; 6] = [
+        "chapter_numbers",
+        "counter_name",
+        "event",
+        "handler_id",
+        "rule_id",
+        "schema_version",
+    ];
+    if obj.len() != EXPECTED_KEYS.len() || !EXPECTED_KEYS.iter().all(|k| obj.contains_key(*k)) {
+        return Err(LoweringError::native(
+            "Read Ahead handler has unexpected or missing envelope keys",
+        ));
+    }
+    if obj.get("handler_id").and_then(Value::as_str) != Some(READ_AHEAD_HANDLER_ID) {
+        return Err(LoweringError::native(
+            "Read Ahead handler_id must equal replacement.entry.read-ahead.v1",
+        ));
+    }
+    if obj.get("rule_id").and_then(Value::as_str) != Some(READ_AHEAD_RULE_ID) {
+        return Err(LoweringError::native(
+            "Read Ahead rule_id must equal 714.3b",
+        ));
+    }
+    if obj.get("event").and_then(Value::as_str) != Some("zone.change") {
+        return Err(LoweringError::native(
+            "Read Ahead handler event must equal zone.change",
+        ));
+    }
+    if obj.get("counter_name").and_then(Value::as_str) != Some(SAGA_LORE_COUNTER) {
+        return Err(LoweringError::native(
+            "Read Ahead handler counter_name must equal lore",
+        ));
+    }
+    if obj.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err(LoweringError::native(
+            "Read Ahead handler schema_version must equal 1",
+        ));
+    }
+    let Some(raw_chapters) = obj.get("chapter_numbers").and_then(Value::as_array) else {
+        return Err(LoweringError::native(
+            "Read Ahead handler chapter_numbers must be an array",
+        ));
+    };
+    let mut chapters = Vec::with_capacity(raw_chapters.len());
+    for entry in raw_chapters {
+        let Some(value) = entry.as_u64() else {
+            return Err(LoweringError::native(
+                "Read Ahead handler chapter_numbers entries must be positive integers",
+            ));
+        };
+        let chapter = u8::try_from(value).map_err(|_| {
+            LoweringError::native("Read Ahead handler chapter number out of u8 range")
+        })?;
+        chapters.push(chapter);
+    }
+    validate_chapter_numbers(&chapters)?;
+    Ok(chapters)
+}
+
+/// Return true when an event string is `saga.final_chapter.resolved`.
+pub fn is_saga_final_chapter_resolved_event(event: &str) -> bool {
+    event == SAGA_FINAL_CHAPTER_RESOLVED_EVENT
+}
+
+/// Fail closed with an explicit diagnostic for `saga.final_chapter.resolved`
+/// (e.g. *Narci, Fable Singer*, *Tom Bombadil*), which requires a dedicated
+/// `TriggerEvent::SagaFinalChapterResolved` variant not yet present in `artifacts/trigger.rs`.
+pub fn lower_saga_final_chapter_resolved(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    if !is_saga_final_chapter_resolved_event(&ability.event) {
+        return Err(LoweringError::native(format!(
+            "expected {SAGA_FINAL_CHAPTER_RESOLVED_EVENT:?} event, got {:?}",
+            ability.event
+        )));
+    }
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "saga.final_chapter.resolved requires schema-v6",
+        ));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(format!(
+            "saga.final_chapter.resolved requires active_zone \"battlefield\", got {:?}",
+            ability.active_zone
+        )));
+    }
+    Err(LoweringError::native(
+        "saga.final_chapter.resolved requires missing TriggerEvent::SagaFinalChapterResolved variant",
+    ))
+}
+
 /// Validate a single-faced `layout == "saga"` header under schema-v6.
 ///
 /// Double-faced Sagas (`layout == "transform"`) remain owned by the transform layout track
@@ -179,6 +285,31 @@ pub fn parse_saga_chapter_event(event: &str) -> LoweringResult<u8> {
         LoweringError::native(format!("expected {SAGA_CHAPTER_PREFIX}<N> event, got {event:?}"))
     })?;
     parse_chapter_suffix(chapter_raw, event)
+}
+
+/// Strictly parse a single (`saga.chapter.1`) or underscore-combined
+/// (`saga.chapter.1_2`) chapter event into unique, positive, strictly ascending `u8`
+/// chapter numbers.
+///
+/// Kept separate from [`parse_saga_chapter_event`] because [`lower_saga_chapter`]
+/// lowers to a single `TriggerEvent::SagaChapter`.
+pub fn parse_combined_saga_chapter_event(event: &str) -> LoweringResult<Vec<u8>> {
+    let chapter_raw = event.strip_prefix(SAGA_CHAPTER_PREFIX).ok_or_else(|| {
+        LoweringError::native(format!(
+            "expected {SAGA_CHAPTER_PREFIX}<N> event, got {event:?}"
+        ))
+    })?;
+    if chapter_raw.is_empty() {
+        return Err(LoweringError::native(format!(
+            "malformed Saga chapter event {event:?}"
+        )));
+    }
+    let mut chapters = Vec::new();
+    for segment in chapter_raw.split('_') {
+        chapters.push(parse_chapter_suffix(segment, event)?);
+    }
+    validate_chapter_numbers(&chapters)?;
+    Ok(chapters)
 }
 
 fn parse_chapter_suffix(chapter_raw: &str, event: &str) -> LoweringResult<u8> {
@@ -828,5 +959,160 @@ mod tests {
         assert!(
             validate_saga_definition(true, &[lore_entry_def(), chapter_def("c0", 0)], 6).is_err()
         );
+    }
+
+    #[test]
+    fn parse_read_ahead_handler_validates_exact_corpus_envelope() {
+        let valid = json!({
+            "chapter_numbers": [1, 2, 3],
+            "counter_name": "lore",
+            "event": "zone.change",
+            "handler_id": READ_AHEAD_HANDLER_ID,
+            "rule_id": "714.3b",
+            "schema_version": 1
+        });
+        assert_eq!(parse_read_ahead_handler(&valid).unwrap(), vec![1, 2, 3]);
+
+        // Non-object rejected.
+        assert!(parse_read_ahead_handler(&json!("bad")).is_err());
+
+        // Missing or extra key rejected.
+        let mut missing_rule = valid.clone();
+        missing_rule.as_object_mut().unwrap().remove("rule_id");
+        assert!(parse_read_ahead_handler(&missing_rule).is_err());
+
+        let mut extra_key = valid.clone();
+        extra_key
+            .as_object_mut()
+            .unwrap()
+            .insert("extra".into(), json!(true));
+        assert!(parse_read_ahead_handler(&extra_key).is_err());
+
+        // Wrong field values rejected.
+        for (key, bad_val) in [
+            ("handler_id", json!("replacement.entry.other.v1")),
+            ("rule_id", json!("714.3a")),
+            ("event", json!("permanent.enter")),
+            ("counter_name", json!("+1/+1")),
+            ("schema_version", json!(2)),
+            ("chapter_numbers", json!([])),
+            ("chapter_numbers", json!([0, 1])),
+            ("chapter_numbers", json!([2, 1])),
+            ("chapter_numbers", json!([1, 1])),
+            ("chapter_numbers", json!([1, 256])),
+            ("chapter_numbers", json!(["1"])),
+        ] {
+            let mut bad = valid.clone();
+            bad.as_object_mut().unwrap().insert(key.into(), bad_val);
+            assert!(
+                parse_read_ahead_handler(&bad).is_err(),
+                "expected error for invalid {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_combined_saga_chapter_event_handles_single_and_combined() {
+        assert_eq!(
+            parse_combined_saga_chapter_event("saga.chapter.1").unwrap(),
+            vec![1]
+        );
+        assert_eq!(
+            parse_combined_saga_chapter_event("saga.chapter.1_2").unwrap(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            parse_combined_saga_chapter_event("saga.chapter.1_2_3").unwrap(),
+            vec![1, 2, 3]
+        );
+        assert!(parse_combined_saga_chapter_event("saga.chapter.").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter.1_").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter._1").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter.0_1").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter.01_2").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter.2_1").is_err());
+        assert!(parse_combined_saga_chapter_event("saga.chapter.1_1").is_err());
+        assert!(parse_combined_saga_chapter_event("permanent.enter").is_err());
+    }
+
+    #[test]
+    fn saga_final_chapter_resolved_fails_closed_with_missing_variant() {
+        assert!(is_saga_final_chapter_resolved_event(
+            SAGA_FINAL_CHAPTER_RESOLVED_EVENT
+        ));
+        assert!(!is_saga_final_chapter_resolved_event("saga.chapter.3"));
+
+        let ir = chapter_ir("trigger:front:n3", SAGA_FINAL_CHAPTER_RESOLVED_EVENT, None);
+        let err = lower_saga_final_chapter_resolved(6, &ir).unwrap_err();
+        assert!(
+            err.message
+                .contains("TriggerEvent::SagaFinalChapterResolved"),
+            "unexpected error: {}",
+            err.message
+        );
+        assert!(lower_saga_final_chapter_resolved(5, &ir).is_err());
+
+        let mut wrong_zone = ir.clone();
+        wrong_zone.active_zone = "graveyard".into();
+        assert!(lower_saga_final_chapter_resolved(6, &wrong_zone).is_err());
+
+        let wrong_event = chapter_ir("trigger:front:n1", "saga.chapter.1", None);
+        assert!(lower_saga_final_chapter_resolved(6, &wrong_event).is_err());
+
+        // Exact corpus shape for Narci, Fable Singer and Tom Bombadil carries
+        // controller == $source.controller event_condition and still fails closed
+        // on the missing TriggerEvent::SagaFinalChapterResolved variant.
+        let corpus_ir = chapter_ir(
+            "trigger:front:n3",
+            SAGA_FINAL_CHAPTER_RESOLVED_EVENT,
+            Some(json!({"field": "controller", "op": "eq", "value": "$source.controller"})),
+        );
+        let corpus_err = lower_saga_final_chapter_resolved(6, &corpus_ir).unwrap_err();
+        assert!(
+            corpus_err
+                .message
+                .contains("TriggerEvent::SagaFinalChapterResolved"),
+            "unexpected error: {}",
+            corpus_err.message
+        );
+    }
+
+    #[test]
+    fn high_chapter_sagas_up_to_six_lower_and_reject_adjacent_invalid() {
+        let mut abilities = vec![lore_entry_def()];
+        for ch in 1u8..=6u8 {
+            let ev = format!("saga.chapter.{ch}");
+            let ir = chapter_ir(&format!("trigger:front:n{}", ch + 1), &ev, None);
+            let kind = lower_saga_chapter(6, &ch.to_string(), &ir, true).unwrap();
+            assert_eq!(
+                kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SagaChapter { chapter: ch }
+                }
+            );
+            abilities.push(AbilityDefinition {
+                id: ir.ability_id,
+                kind,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            });
+        }
+        assert_eq!(saga_final_chapter(&abilities).unwrap(), Some(6));
+        assert_eq!(validate_saga_definition(true, &abilities, 6).unwrap(), Some(6));
+
+        // Adjacent rejects on chapter 6 boundary / schema / zone / non-Saga.
+        let ch6 = chapter_ir("trigger:front:n7", "saga.chapter.6", None);
+        assert!(lower_saga_chapter(5, "6", &ch6, true).is_err());
+        assert!(lower_saga_chapter(6, "6", &ch6, false).is_err());
+        let mut bad_zone = ch6.clone();
+        bad_zone.active_zone = "stack".into();
+        assert!(lower_saga_chapter(6, "6", &bad_zone, true).is_err());
+        assert!(parse_saga_chapter_event("saga.chapter.06").is_err());
+        assert!(parse_saga_chapter_event("saga.chapter.256").is_err());
+        assert!(validate_saga_definition(true, &abilities, 5).is_err());
     }
 }

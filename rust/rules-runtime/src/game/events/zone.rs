@@ -1306,6 +1306,13 @@ pub(crate) fn validate_permitted_zone_arrival(
     Ok(())
 }
 
+fn departure_requests(demands: BTreeMap<ObjectRef, DepartureDemand>) -> DepartureRequests {
+    demands
+        .into_iter()
+        .map(|(object, demand)| (object, (DepartureCause::Move, demand)))
+        .collect()
+}
+
 /// Capture the exact demanded prior operands of the same ordinary ZoneDraft
 /// immediately before its resolved batch mutates the active state.
 pub fn commit_zone_change_with_demands(
@@ -1314,10 +1321,7 @@ pub fn commit_zone_change_with_demands(
     draft: ZoneDraft,
     demands: BTreeMap<ObjectRef, DepartureDemand>,
 ) -> Result<Vec<ZoneArrival>, EventError> {
-    let requests = demands
-        .into_iter()
-        .map(|(object, demand)| (object, (DepartureCause::Move, demand)))
-        .collect();
+    let requests = departure_requests(demands);
     commit_zone_change_inner(
         state,
         catalog,
@@ -1347,17 +1351,35 @@ fn commit_zone_change_inner(
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn commit_zone_change_before_publication(
     state: &mut State,
     catalog: &Catalog,
     draft: ZoneDraft,
     together: impl FnOnce(&mut State) -> Result<(), EventError>,
 ) -> Result<Vec<ZoneArrival>, EventError> {
-    commit_zone_transaction(
+    commit_zone_change_before_publication_with_demands(
         state,
         catalog,
         draft,
         BTreeMap::new(),
+        together,
+    )
+}
+
+pub(super) fn commit_zone_change_before_publication_with_demands(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    demands: BTreeMap<ObjectRef, DepartureDemand>,
+    together: impl FnOnce(&mut State) -> Result<(), EventError>,
+) -> Result<Vec<ZoneArrival>, EventError> {
+    let requests = departure_requests(demands);
+    commit_zone_transaction(
+        state,
+        catalog,
+        draft,
+        requests,
         None,
         super::EntryRequirement::Normal,
         together,
@@ -1388,6 +1410,55 @@ fn build_entry_counter_updates(
         });
     }
     Ok(updates)
+}
+
+fn has_counter_filtered_dies_observer(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    for seat in state.live_seats() {
+        for zone in [Zone::Battlefield, Zone::Graveyard] {
+            for &id in state.objects_in(seat, zone) {
+                let card = state
+                    .card(id)
+                    .ok_or(EventError::Invalid("dies observer roster is stale"))?;
+                if !state.player(card.controller)?.in_game || card.face_down || card.phased_out {
+                    continue;
+                }
+                let Some((_definition, programs)) = (if zone == Zone::Graveyard {
+                    if state.synthetic_token_form(card.reference()).is_some() {
+                        None
+                    } else {
+                        catalog
+                            .card(&card.definition)
+                            .map(|def| (def, def.abilities.as_slice()))
+                    }
+                } else {
+                    super::occurrences::source_programs(&read, catalog, card)?
+                }) else {
+                    continue;
+                };
+                if programs.iter().any(|ability| {
+                    matches!(
+                        &ability.kind,
+                        crate::game::artifacts::AbilityKind::Triggered {
+                            event: crate::game::artifacts::TriggerEvent::DiesObserverFiltered {
+                                source: roster,
+                                filter,
+                            },
+                        } if roster.zone() == zone && filter.required_counter.is_some()
+                    )
+                }) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn commit_zone_transaction(
@@ -1521,6 +1592,52 @@ fn commit_zone_transaction(
     }
     reserve_publications(state, &publications)?;
     let mut observations = capture_zone_before(state, catalog, &draft.basis.prior)?;
+    if catalog.schema_version() >= 6
+        && draft
+            .resolved
+            .movements()
+            .iter()
+            .zip(&draft.basis.prior)
+            .any(|(movement, before)| {
+                before.origin == Zone::Battlefield && movement.destination() == Zone::Graveyard
+            })
+    {
+        let observer_needs_counters = has_counter_filtered_dies_observer(state, catalog)?;
+        let read = if observer_needs_counters {
+            None
+        } else {
+            Some(crate::game::layers::CharacteristicRead::new(state, catalog))
+        };
+        for (movement, before) in draft.resolved.movements().iter().zip(&draft.basis.prior) {
+            if before.origin != Zone::Battlefield || movement.destination() != Zone::Graveyard {
+                continue;
+            }
+            let self_needs_counters = if observer_needs_counters {
+                true
+            } else if let (Some(read), Some(card)) = (read.as_ref(), state.object(before.object).ok()) {
+                super::occurrences::source_programs(read, catalog, card)?
+                    .is_some_and(|(_def, programs)| {
+                        programs.iter().any(|ability| {
+                            ability.instructions.iter().any(|op| {
+                                matches!(
+                                    op,
+                                    crate::game::artifacts::instruction::Operation::DeathReturnWithCounter { .. }
+                                )
+                            })
+                        })
+                    })
+            } else {
+                false
+            };
+            if self_needs_counters {
+                requests
+                    .entry(before.object)
+                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
+                    .1
+                    .counters = true;
+            }
+        }
+    }
     let mut captures = capture_batch(state, catalog, &draft.basis.prior, requests)?;
     let mut paid = Vec::with_capacity(entries.len());
     for (controller, result, _) in &entries {
@@ -2520,5 +2637,22 @@ mod tests {
         assert!(is_sac(&selected_sac));
         assert!(!is_sac(&paid_discard));
         assert!(!is_sac(&DepartureCause::Move));
+    }
+
+    #[test]
+    fn departure_requests_wraps_demands_as_move_cause() {
+        let obj = ObjectRef {
+            id: crate::game::state::ObjectId(11),
+            incarnation: 3,
+        };
+        let demand = DepartureDemand {
+            effective: true,
+            counters: true,
+            ..DepartureDemand::default()
+        };
+        let requests = departure_requests(BTreeMap::from([(obj, demand.clone())]));
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests.get(&obj), Some(&(DepartureCause::Move, demand)));
+        assert!(departure_requests(BTreeMap::new()).is_empty());
     }
 }

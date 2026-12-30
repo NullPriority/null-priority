@@ -1698,6 +1698,7 @@ impl ApnapMove {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::ManaCost;
     use crate::game::state::ObjectId;
 
     #[test]
@@ -1838,6 +1839,7 @@ mod tests {
             public_announcement: None,
             paid_cost: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             previous_effect_result: None,
             action_announcement: None,
@@ -2219,7 +2221,10 @@ mod tests {
             keywords: vec![],
             colors: vec![],
             color_identity: vec![],
-            mana_cost: None,
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
             aura_enchant: None,
             abilities: vec![AbilityDefinition {
                 id: format!("{creature_id}:spell"),
@@ -2293,6 +2298,7 @@ mod tests {
             public_announcement: None,
             paid_cost: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             previous_effect_result: None,
             action_announcement: None,

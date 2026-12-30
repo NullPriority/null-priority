@@ -396,7 +396,8 @@ impl HandSelection {
         match self {
             Self::Discard { count } => matches!(count, 1 | 2),
             Self::PutLand | Self::PutLandTapped => true,
-            Self::DiscardAll | Self::PutCardToLibraryTop { .. } => false,
+            Self::PutCardToLibraryTop { count } => count > 0,
+            Self::DiscardAll => false,
         }
     }
 
@@ -690,6 +691,22 @@ mod tests {
         assert!(HandSelection::PutCardToLibraryTop { count: 0 }
             .validate()
             .is_err());
+        assert!(!HandSelection::PutCardToLibraryTop { count: 0 }.is_closed());
+        for count in [1u16, 2, 3] {
+            let put_top = HandSelection::PutCardToLibraryTop { count };
+            assert!(put_top.is_closed());
+            assert!(put_top.requires_v6());
+            assert!(put_top.validate().is_ok());
+            let json = serde_json::to_value(put_top).unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "kind": "put_card_to_library_top",
+                    "count": count
+                })
+            );
+            assert_eq!(serde_json::from_value::<HandSelection>(json).unwrap(), put_top);
+        }
     }
 
     #[test]
@@ -878,6 +895,35 @@ mod tests {
         assert_eq!(
             HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(2),
             (2, 2, true)
+        );
+        assert_eq!(
+            HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(0),
+            (0, 0, false)
+        );
+        assert_eq!(
+            HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(1),
+            (1, 1, false)
+        );
+        assert_eq!(
+            HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(5),
+            (2, 2, true)
+        );
+        assert_eq!(
+            HandSelection::PutCardToLibraryTop { count: 1 }.selection_bounds(5),
+            (1, 1, false)
+        );
+        // Short hand clamps per CR 101.3; wrong count, duplicates, and foreign cards fail closed.
+        assert_eq!(plan_put_to_library_top(&[], &[], 2).unwrap(), Vec::<ObjectRef>::new());
+        assert_eq!(
+            plan_put_to_library_top(&[obj(1)], &[obj(1)], 2).unwrap(),
+            vec![obj(1)]
+        );
+        assert!(plan_put_to_library_top(&[obj(1)], &[], 2).is_err());
+        assert!(plan_put_to_library_top(&[obj(1), obj(2), obj(3)], &[obj(1), obj(1)], 2).is_err());
+        assert!(plan_put_to_library_top(&[obj(1), obj(2), obj(3)], &[obj(1), obj(99)], 2).is_err());
+        assert!(
+            plan_put_to_library_top(&[obj(1), obj(2), obj(3)], &[obj(1), obj(2), obj(3)], 2)
+                .is_err()
         );
     }
 

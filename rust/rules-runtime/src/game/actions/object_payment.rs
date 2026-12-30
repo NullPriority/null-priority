@@ -8,10 +8,12 @@ use crate::game::artifacts::cost::{
 };
 use crate::game::artifacts::quantity::EffectiveStat;
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
-use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, ManaColor, ObjectPredicate};
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate,
+};
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidDepartureKind, QuantityDemand, ZoneProposal,
-    can_pay_life, move_zones_for_cost, pay_activation_life, pay_selected_tap,
+    can_pay_life, move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, matches};
 use crate::game::state::{Card, ObjectId, ObjectRef, SeatId, State, Zone};
@@ -48,7 +50,7 @@ fn origin(cost: &ObjectCost) -> Zone {
         ObjectCost::Discard | ObjectCost::DiscardMultiple { .. } => Zone::Hand,
         ObjectCost::ExileFromGraveyard { .. } => Zone::Graveyard,
         ObjectCost::Selected { term } => term.access.zone(),
-        ObjectCost::LifePayment { .. } => Zone::Battlefield,
+        ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => Zone::Battlefield,
     }
 }
 
@@ -131,7 +133,7 @@ fn available(
                 None => Ok(true),
             }
         }
-        ObjectCost::LifePayment { .. } => Ok(false),
+        ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => Ok(false),
     }
 }
 
@@ -250,14 +252,18 @@ pub(super) fn offer_slots(
     }
     let mut slots = Vec::with_capacity(spec.objects.len());
     for (position, cost) in spec.objects.iter().enumerate() {
-        if let ObjectCost::LifePayment { amount } = cost {
-            if *amount == 0 || *amount > i32::MAX as u32 {
-                return Err(Error::new(
-                    ErrorCode::InvalidArtifact,
-                    "LifePayment cost requires a positive bounded life amount",
-                ));
+        match cost {
+            ObjectCost::LifePayment { amount } => {
+                if *amount == 0 || *amount > i32::MAX as u32 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "LifePayment cost requires a positive bounded life amount",
+                    ));
+                }
+                continue;
             }
-            continue;
+            ObjectCost::AnnouncedXLife => continue,
+            _ => {}
         }
         let id = index(position)?;
         let mut options = Vec::new();
@@ -305,23 +311,65 @@ pub(super) fn declare(
         if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
             return Err(reject("Insufficient life to pay the additional cost"));
         }
+        let mut total_life = life_total;
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;
             let values = choice_values(selection, &slot_name(slot));
-            if let ObjectCost::LifePayment { amount } = cost {
-                if *amount == 0 || *amount > i32::MAX as u32 {
-                    return Err(Error::new(
-                        ErrorCode::InvalidArtifact,
-                        "LifePayment cost requires a positive bounded life amount",
-                    ));
+            match cost {
+                ObjectCost::LifePayment { amount } => {
+                    if *amount == 0 || *amount > i32::MAX as u32 {
+                        return Err(Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "LifePayment cost requires a positive bounded life amount",
+                        ));
+                    }
+                    if !values.is_empty() {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Life payment additional cost does not accept object choices",
+                        ));
+                    }
+                    continue;
                 }
-                if !values.is_empty() {
-                    return Err(Error::new(
-                        ErrorCode::InvalidSelection,
-                        "Life payment additional cost does not accept object choices",
-                    ));
+                ObjectCost::AnnouncedXLife => {
+                    if frame.catalog().schema_version() < 6 {
+                        return Err(reject(
+                            "Announced X life payment requires schema version 6",
+                        ));
+                    }
+                    if !values.is_empty() {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Life payment additional cost does not accept object choices",
+                        ));
+                    }
+                    let x = declaration.announced_x.ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Announced X life payment requires a declared X value",
+                        )
+                    })?;
+                    if x > i32::MAX as u32 {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Announced X life payment exceeds i32 range",
+                        ));
+                    }
+                    total_life = total_life.checked_add(x).ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Cost life payment total overflow",
+                        )
+                    })?;
+                    if total_life > i32::MAX as u32 {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Cost life payment total exceeds i32 range",
+                        ));
+                    }
+                    continue;
                 }
-                continue;
+                _ => {}
             }
             if values.len() != usize::from(cost.count()) {
                 return Err(Error::new(
@@ -348,6 +396,11 @@ pub(super) fn declare(
                 });
             }
         }
+        if total_life > life_total
+            && !can_pay_life(frame.state(), actor, total_life).map_err(Error::from)?
+        {
+            return Err(reject("Insufficient life to pay the additional cost"));
+        }
     }
     declaration.validate_for(spec)?;
     Ok(declaration)
@@ -359,12 +412,75 @@ pub(super) fn commit_life_payments(
     actor: SeatId,
     source: ObjectRef,
     ability: &AbilityDefinition,
+    declaration: &CostDeclaration,
 ) -> Result<Vec<EventId>, Error> {
     let Some(spec) = ability.costs.as_ref() else {
         return Ok(Vec::new());
     };
-    let total = spec.checked_life_payment_total()?;
+    let fixed_total = spec.checked_life_payment_total()?;
+    let has_fixed_life = spec
+        .objects
+        .iter()
+        .any(|cost| matches!(cost, ObjectCost::LifePayment { .. }));
+    let announced_x_life_count = spec
+        .objects
+        .iter()
+        .filter(|cost| matches!(cost, ObjectCost::AnnouncedXLife))
+        .count();
+    let x_life_total = if announced_x_life_count > 0 {
+        let announced_x = declaration
+            .announced_x
+            .ok_or_else(|| reject("Announced X life payment requires the declared X value"))?;
+        if announced_x > i32::MAX as u32 {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Announced X life payment exceeds i32 range",
+            ));
+        }
+        let count = u32::try_from(announced_x_life_count).map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "AnnouncedXLife cost count overflow",
+            )
+        })?;
+        announced_x.checked_mul(count).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "AnnouncedXLife life payment total overflow",
+            )
+        })?
+    } else {
+        0
+    };
+    let total = fixed_total.checked_add(x_life_total).ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidState,
+            "Cost life payment total overflow",
+        )
+    })?;
+    if total > i32::MAX as u32 {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Cost life payment total exceeds i32 range",
+        ));
+    }
+    let is_activated = matches!(ability.kind, AbilityKind::Activated { .. });
+    if !is_activated && has_fixed_life {
+        return Err(reject(
+            "Fixed life payment additional costs for spells are not yet wired",
+        ));
+    }
     if total == 0 {
+        if announced_x_life_count > 0 {
+            if catalog.schema_version() < 6 {
+                return Err(reject(
+                    "Life payment additional cost requires schema version 6",
+                ));
+            }
+            if !can_pay_life(state, actor, 0).map_err(Error::from)? {
+                return Err(reject("Insufficient life to pay the additional cost"));
+            }
+        }
         return Ok(Vec::new());
     }
     if catalog.schema_version() < 6 {
@@ -375,27 +491,66 @@ pub(super) fn commit_life_payments(
     let card = state
         .object(source)
         .map_err(|_| reject("Life payment source is stale"))?;
-    if card.zone != Zone::Battlefield || card.controller != actor {
-        return Err(reject(
-            "Life payment additional cost requires a live battlefield source controlled by the payer",
-        ));
+    let expected_zone = if is_activated {
+        Zone::Battlefield
+    } else {
+        Zone::Stack
+    };
+    if card.zone != expected_zone || card.controller != actor {
+        return Err(reject(if is_activated {
+            "Life payment additional cost requires a live battlefield source controlled by the payer"
+        } else {
+            "Spell life payment additional cost requires the live stack object controlled by the payer"
+        }));
     }
     if !can_pay_life(state, actor, total).map_err(Error::from)? {
         return Err(reject("Insufficient life to pay the additional cost"));
     }
+    if !is_activated {
+        let event = pay_life_with_event(state, catalog, actor, total, None, None)
+            .map_err(Error::from)?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "Positive spell life payment did not emit a committed event",
+                )
+            })?;
+        return Ok(vec![event]);
+    }
     let mut events = Vec::new();
     for cost in &spec.objects {
-        if let ObjectCost::LifePayment { amount } = cost {
-            if *amount == 0 || *amount > i32::MAX as u32 {
-                return Err(Error::new(
-                    ErrorCode::InvalidArtifact,
-                    "LifePayment cost requires a positive bounded life amount",
-                ));
+        match cost {
+            ObjectCost::LifePayment { amount } => {
+                if *amount == 0 || *amount > i32::MAX as u32 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "LifePayment cost requires a positive bounded life amount",
+                    ));
+                }
+                events.push(
+                    pay_activation_life(state, catalog, actor, source, &ability.id, *amount)
+                        .map_err(Error::from)?,
+                );
             }
-            events.push(
-                pay_activation_life(state, catalog, actor, source, &ability.id, *amount)
-                    .map_err(Error::from)?,
-            );
+            ObjectCost::AnnouncedXLife => {
+                let announced_x = declaration.announced_x.ok_or_else(|| {
+                    reject("Announced X life payment requires the declared X value")
+                })?;
+                if announced_x > 0 {
+                    events.push(
+                        pay_activation_life(
+                            state,
+                            catalog,
+                            actor,
+                            source,
+                            &ability.id,
+                            announced_x,
+                        )
+                        .map_err(Error::from)?,
+                    );
+                }
+            }
+            _ => {}
         }
     }
     Ok(events)
@@ -479,7 +634,7 @@ pub(super) fn commit(
                     }
                 }
             }
-            ObjectCost::LifePayment { .. } => {
+            ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => {
                 return Err(reject(
                     "Life payment additional costs are not executed here",
                 ));
@@ -873,6 +1028,96 @@ pub(super) fn commit_modifier_payments(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
+    use crate::game::artifacts::cost::PaidCostReceipt;
+    use crate::game::artifacts::{CardDefinition, CardProvenance, ManaCost, fixture_catalog_v6};
+    use crate::game::events::{EventKind, event_at, events_after, move_zone, tail};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    fn deluge_fixture(life: i32, zone: Zone) -> (Catalog, State, CostSpec, ObjectRef) {
+        let pin = "1".repeat(64);
+        let card_id = "00000000-0000-0000-0000-000000000102";
+        let spec = CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        let card_def = CardDefinition {
+            id: card_id.into(),
+            name: "Toxic Deluge Fixture".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{card_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![crate::game::artifacts::instruction::Operation::Draw {
+                    amount: 1,
+                }],
+                costs: Some(spec.clone()),
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![card_def]).expect("v6 catalog");
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "announced-x-life-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: card_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .expect("fixture state");
+        let id = state.objects_in(SeatId(0), zone)[0];
+        let reference = state.card(id).expect("spell card").reference();
+        (catalog, state, spec, reference)
+    }
 
     #[test]
     fn return_to_owner_hand_maps_to_hand_destination() {
@@ -890,5 +1135,126 @@ mod tests {
         };
         assert_eq!(operation, PaidDepartureKind::ReturnToOwnerHand);
         assert_eq!(destination, Zone::Hand);
+    }
+
+    #[test]
+    fn announced_x_life_commit_pays_exact_x_allows_zero_and_rejects_unpayable_atomically() {
+        // Legal X = 3: deducts 3 life, emits LifeChanged(-3), and seals valid receipt.
+        let (catalog, mut state, spec, hand_ref) = deluge_fixture(20, Zone::Hand);
+        let ability = catalog
+            .card("00000000-0000-0000-0000-000000000102")
+            .unwrap()
+            .abilities[0]
+            .clone();
+        let proposal = ZoneProposal::for_object(&state, hand_ref, Zone::Stack, Some(SeatId(0)))
+            .expect("stack proposal");
+        let arrival = move_zone(&mut state, &catalog, proposal).expect("move to stack");
+        let decl_3 = CostDeclaration {
+            announced_x: Some(3),
+            ..CostDeclaration::default()
+        };
+        let events_3 = commit_life_payments(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            arrival.object,
+            &ability,
+            &decl_3,
+        )
+        .expect("pay X = 3 life");
+        assert_eq!(events_3.len(), 1);
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert!(matches!(
+            event_at(&state, events_3[0]).map(|row| &row.kind),
+            Some(EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: -3,
+            })
+        ));
+        let receipt = PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: hand_ref,
+            ability: ability.id.clone(),
+            declaration: decl_3,
+            mana_spent: [0, 0, 3, 0, 0, 0],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: Some(PaidActivationPrice {
+                option: PriceOptionId(0),
+                life_payment: Some(events_3[0]),
+            }),
+            granted_play: None,
+        };
+        assert!(receipt.validate_for(Some(&spec)).is_ok());
+        assert_eq!(receipt.validate_life_payment_receipt(Some(&spec)).unwrap(), 3);
+
+        // X > life: fails closed with no life mutation and no event emitted.
+        let cursor = tail(&state);
+        let decl_too_high = CostDeclaration {
+            announced_x: Some(18),
+            ..CostDeclaration::default()
+        };
+        assert!(
+            commit_life_payments(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                arrival.object,
+                &ability,
+                &decl_too_high,
+            )
+            .is_err()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Missing announced_x: fails closed with no life mutation and no event emitted.
+        assert!(
+            commit_life_payments(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                arrival.object,
+                &ability,
+                &CostDeclaration::default(),
+            )
+            .is_err()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // X = 0: legal, no life deducted, no event emitted, receipt validates as 0.
+        let decl_0 = CostDeclaration {
+            announced_x: Some(0),
+            ..CostDeclaration::default()
+        };
+        let events_0 = commit_life_payments(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            arrival.object,
+            &ability,
+            &decl_0,
+        )
+        .expect("pay X = 0 life");
+        assert!(events_0.is_empty());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert!(events_after(&state, cursor).is_empty());
+        let zero_receipt = PaidCostReceipt {
+            declaration: decl_0,
+            activation_price: None,
+            ..receipt
+        };
+        assert_eq!(
+            zero_receipt
+                .validate_life_payment_receipt(Some(&spec))
+                .unwrap(),
+            0
+        );
     }
 }

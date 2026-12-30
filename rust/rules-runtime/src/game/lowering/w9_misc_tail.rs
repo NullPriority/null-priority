@@ -17,10 +17,28 @@
 //!
 //! ## Closed helpers provided here (matching `OPCODE_TABLE` handler signature)
 //! - [`lower_become_monarch`]: `become_monarch` (51 corpus cards; P2 `d=33, s=6`)
-//!   -> [`Operation::AcquireMonarch`] (already executed in `effects.rs`).
-//! - [`lower_extra_turn_tail`]: `extra_turn` (34/39 3-key corpus cards; P2 `d=16, s=10`)
+//!   -> [`Operation::AcquireMonarch`] (already executed in `effects.rs`) for
+//!   `$controller` (50 cards) and `$target.0` with `Player` or `OpponentPlayer`
+//!   (1 card: M'Baku, Jabari Chieftain).
+//! - [`lower_extra_turn_tail`]: `extra_turn` (33/39 3-key corpus cards; P2 `d=16, s=10`)
 //!   -> [`Operation::ExtraTurn`] supporting both `$controller` (27 cards) and
-//!   `$target.0` (6 cards).
+//!   `$target.0` with `Player` or `OpponentPlayer` (6 cards).
+//! - [`lower_endure`]: `endure` (8/9 static-int corpus cards; P3 `d=9, s=9`)
+//!   -> [`Operation::ChooseOption`] offering `AddSourceCounters(+1/+1, N)` or
+//!   `CreateToken(N/N white Spirit)` with exact nested `InstructionPath`
+//!   derivative addressing (CR 701.63a). Dynamic `original_source_counter_total`
+//!   (1 card: Warden of the Grove) fails closed.
+//! - [`lower_suspect_permanent`]: `suspect_permanent` (Wave 6: `10` blocked_op;
+//!   `11` corpus cards) delegates to `w9_combat_extra::lower_suspect` ->
+//!   [`Operation::Suspect`] for plain `card: "$target.0"` (2 cards: Caught
+//!   Red-Handed, It Doesn't Add Up); attachment/self/batch/`clear` shapes fail closed.
+//! - [`lower_put_hand_cards_on_library_top`]: `put_hand_cards_on_library_top`
+//!   (12/12 corpus cards: Brainstorm, Brainsurge, Jace the Mind Sculptor, etc.)
+//!   -> [`Operation::SelectFromHand`] with
+//!   [`HandSelection::PutCardToLibraryTop`] (schema v6+, exact keys
+//!   `["op", "player", "count"]`, `player: "$controller"`, positive `u16` `count`).
+//!   Awaits `OPCODE_TABLE` wiring and `HandSelection::is_closed` admission for
+//!   `PutCardToLibraryTop` in `artifacts/private_selection.rs`.
 //! - [`lower_misc_tail_fail_closed`]: descriptive fail-closed diagnostics for
 //!   all unrepresented misc-tail opcodes so nothing silently drops semantics.
 //!
@@ -39,11 +57,15 @@
 //! See [`MISC_TAIL_GAP_REPORT`] for the full structured table ordered by
 //! `(distinct DESC, solo DESC)`.
 
+use ring::digest::{SHA256, digest};
 use serde_json::{Map, Value};
+use std::fmt::Write as _;
 
 use crate::game::artifacts::action_targets::TargetRequirement;
-use crate::game::artifacts::instruction::{Operation, RecipientRef};
-use crate::game::artifacts::TokenDefinition;
+use crate::game::artifacts::instruction::{CounterKind, Operation, RecipientRef};
+use crate::game::artifacts::instruction_path::InstructionBranch;
+use crate::game::artifacts::private_selection::HandSelection;
+use crate::game::artifacts::{CardType, ManaColor, TokenDefinition};
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 
@@ -96,7 +118,7 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 6,
         corpus_cards: 51,
         owner: "lowering/w9_misc_tail.rs",
-        blocker: "CLOSED HERE via lower_become_monarch -> Operation::AcquireMonarch",
+        blocker: "CLOSED HERE via lower_become_monarch -> Operation::AcquireMonarch ($controller, $target.0 Player/OpponentPlayer)",
     },
     MiscTailGap {
         opcode: "choose_creature_type",
@@ -113,8 +135,8 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         distinct: 32,
         solo: 20,
         corpus_cards: 46,
-        owner: "lowering/instructions.rs",
-        blocker: "requires face-down manifest Operation + turn-face-up special action (CR 701.34)",
+        owner: "lowering/w9_combat_extra.rs",
+        blocker: "PARTIAL: w9_combat_extra::lower_manifest (wired in instructions.rs:232) lowers plain mode=\"top\" player=\"$controller\" to Operation::ManifestTop (32 corpus occs); dread/death_counter_count/attachment/aura/counter riders fail closed (CR 701.34/701.58)",
     },
     MiscTailGap {
         opcode: "move_if_in_zone",
@@ -195,7 +217,7 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 10,
         corpus_cards: 39,
         owner: "lowering/w9_misc_tail.rs",
-        blocker: "PARTIALLY CLOSED HERE (33/39 3-key $controller/$target.0); 5 cards need end-step-loss or spell-color-history extensions",
+        blocker: "PARTIALLY CLOSED HERE (33/39 3-key $controller/$target.0 Player/OpponentPlayer); 5 cards need end-step-loss or spell-color-history extensions, 1 needs $target_group.clause_0.0",
     },
     MiscTailGap {
         opcode: "look_top_shared_type_reveal",
@@ -275,8 +297,8 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         distinct: 9,
         solo: 9,
         corpus_cards: 9,
-        owner: "lowering/instructions.rs",
-        blocker: "requires endure choice (N +1/+1 counters vs N/N Spirit token)",
+        owner: "lowering/w9_misc_tail.rs",
+        blocker: "PARTIALLY CLOSED HERE (8/9 static-int endure N via lower_endure -> Operation::ChooseOption); 1 card (Warden of the Grove) needs original_source_counter_total",
     },
     MiscTailGap {
         opcode: "reveal_each_library_top",
@@ -303,16 +325,16 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 6,
         corpus_cards: 11,
         owner: "lowering/instructions.rs",
-        blocker: "requires temporary player-scoped cast-prohibition Operation",
+        blocker: "no Operation variant (only ProhibitNextUntap exists); needs Operation::ProhibitCastingUntilEndOfTurn covering actor, player (null|$target.0|$context.defending_player|$target.current_controller.0), restriction.{player_scope: opponents|target|all, spell_kind: any|noncreature|creature|creature_or_planeswalker, schema_version: 1..=3}",
     },
     MiscTailGap {
         opcode: "put_hand_cards_on_library_top",
         tier: "P3_2_9",
         distinct: 8,
         solo: 6,
-        corpus_cards: 8,
-        owner: "lowering/instructions.rs",
-        blocker: "requires private hand-to-library-top ordering Operation",
+        corpus_cards: 12,
+        owner: "lowering/w9_misc_tail.rs",
+        blocker: "CLOSED HERE via lower_put_hand_cards_on_library_top -> Operation::SelectFromHand(HandSelection::PutCardToLibraryTop { count }) (12/12 corpus cards: Brainstorm, Brainsurge, Jace the Mind Sculptor, etc.); awaits OPCODE_TABLE wiring and HandSelection::is_closed returning true for PutCardToLibraryTop",
     },
     MiscTailGap {
         opcode: "suspect_permanent",
@@ -320,26 +342,26 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         distinct: 8,
         solo: 4,
         corpus_cards: 11,
-        owner: "lowering/instructions.rs",
-        blocker: "requires suspected designation state flag (menace + can't block, CR 701.60)",
+        owner: "lowering/w9_combat_extra.rs",
+        blocker: "PARTIAL: Operation::Suspect { target: u8 } landed in instruction.rs; w9_combat_extra::lower_suspect (wired in instructions.rs:230, delegated via lower_suspect_permanent) covers plain card:\"$target.0\" (2 cards: Caught Red-Handed, It Doesn't Add Up). Non-target shapes remain fail-closed: $source.zone_object (3), source_attachment enchanted_object (2: Convenient Target, Incriminating Impetus), $targets (3), $target_group.clause_1 (1), clear:\"suspected_creatures\" (1)",
     },
     MiscTailGap {
         opcode: "choose_permanents_to_keep_by_type",
         tier: "P3_2_9",
         distinct: 7,
         solo: 6,
-        corpus_cards: 7,
+        corpus_cards: 8,
         owner: "lowering/instructions.rs",
-        blocker: "requires per-type keep-one sacrifice sweep Operation",
+        blocker: "no Operation variant; 8 corpus cards all use {op, player:\"$controller\", mode, schema_version: 1..=4} (plus paid_br_keep_chooser_v1 on Mythos of Snapdax) across 7 modes incl. controller_creature_choice (The Eternal Wanderer); needs Operation::ChoosePermanentsToKeepByType + effects.rs per-type sacrifice sweep",
     },
     MiscTailGap {
         opcode: "add_types_until_end_of_turn",
         tier: "P3_2_9",
         distinct: 7,
         solo: 4,
-        corpus_cards: 7,
-        owner: "lowering/instructions.rs",
-        blocker: "requires temporary card-type addition Modifier variant",
+        corpus_cards: 206,
+        owner: "lowering/battles_vehicles.rs",
+        blocker: "ALREADY LOWERED for card:\"$source.zone_object\" via battles_vehicles.rs (wired in instructions.rs:224) -> Operation::AddSourceTypesUntilEndOfTurn (207/214 corpus occs); card:\"$target.0\" (4) and card:\"$event.entry_object\" (3) need a non-source Operation variant",
     },
     MiscTailGap {
         opcode: "win_game",
@@ -348,7 +370,7 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 3,
         corpus_cards: 22,
         owner: "lowering/instructions.rs",
-        blocker: "requires Operation::WinGame { recipient: RecipientRef } + SBE/loss-check guard",
+        blocker: "no Operation::WinGame variant (Wave 6: 8 blocked_op, 10 other); 20/22 corpus cards use {op:\"win_game\", player:\"$controller\"}, plus Mechanized Production (shared_artifact_name_win_threshold: 8) and Coalition Victory (controlled_basic_land_and_creature_color_coverage_version: 1); minimal delta: Operation::WinGame { recipient: RecipientRef } + effects.rs can't-win guard",
     },
     MiscTailGap {
         opcode: "retarget_stack_item",
@@ -411,7 +433,7 @@ pub const MISC_TAIL_GAP_REPORT: &[MiscTailGap] = &[
         solo: 4,
         corpus_cards: 5,
         owner: "lowering/instructions.rs",
-        blocker: "requires city's blessing designation flag + 10-permanent check (CR 702.131)",
+        blocker: "Player.citys_blessing + grant_citys_blessing + PublicCondition::ControllerHasCitysBlessing exist; awaits Operation::GrantCitysBlessing + effects.rs 10-permanent check (CR 702.131)",
     },
     MiscTailGap {
         opcode: "grant_cast_cascade",
@@ -538,13 +560,64 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str], op: &str) -> 
     Ok(())
 }
 
+fn canonical_write(value: &Value, bytes: &mut Vec<u8>) -> serde_json::Result<()> {
+    match value {
+        Value::Object(map) => {
+            bytes.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, val)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                serde_json::to_writer(&mut *bytes, key)?;
+                bytes.push(b':');
+                canonical_write(val, bytes)?;
+            }
+            bytes.push(b'}');
+            Ok(())
+        }
+        Value::Array(values) => {
+            bytes.push(b'[');
+            for (index, val) in values.iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                canonical_write(val, bytes)?;
+            }
+            bytes.push(b']');
+            Ok(())
+        }
+        _ => serde_json::to_writer(bytes, value),
+    }
+}
+
+fn compute_sha256_canonical(payload: &Value) -> LoweringResult<String> {
+    let mut canonical = Vec::new();
+    canonical_write(payload, &mut canonical)
+        .map_err(|e| err(format!("cannot canonicalize token payload: {e}")))?;
+    let hash = digest(&SHA256, &canonical);
+    let mut hex = String::with_capacity(64);
+    for byte in hash.as_ref() {
+        write!(hex, "{byte:02x}").expect("writing to String succeeds");
+    }
+    Ok(hex)
+}
+
+fn is_sole_player_target(targets: &[TargetRequirement]) -> bool {
+    matches!(
+        targets,
+        [TargetRequirement::Player | TargetRequirement::OpponentPlayer]
+    )
+}
+
 /// Lower `become_monarch` (51 corpus cards: 50 `$controller`, 1 `$target.0`)
 /// into [`Operation::AcquireMonarch`].
 ///
 /// Closed schema (v6+):
 /// - Exact keys: `["op", "player"]`
 /// - `player`: `"$controller"` (no target requirement) or `"$target.0"`
-///   (requires `targets == [TargetRequirement::Player]`).
+///   (requires sole `Player` or `OpponentPlayer` target; e.g. M'Baku, Jabari Chieftain).
 pub fn lower_become_monarch(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -562,9 +635,9 @@ pub fn lower_become_monarch(
     let recipient = match str_field(map, "player") {
         Some("$controller") => RecipientRef::Controller,
         Some("$target.0") => {
-            if targets != [TargetRequirement::Player] {
+            if !is_sole_player_target(targets) {
                 return Err(err(
-                    "become_monarch with `player: \"$target.0\"` requires sole Player target",
+                    "become_monarch with `player: \"$target.0\"` requires sole Player or OpponentPlayer target",
                 ));
             }
             RecipientRef::AnnouncedTarget { slot: 0 }
@@ -624,12 +697,17 @@ pub fn lower_extra_turn_tail(
             RecipientRef::Controller
         }
         Some("$target.0") => {
-            if targets != [TargetRequirement::Player] {
+            if !is_sole_player_target(targets) {
                 return Err(err(
-                    "extra_turn for `$target.0` requires sole announced Player target",
+                    "extra_turn for `$target.0` requires sole announced Player or OpponentPlayer target",
                 ));
             }
             RecipientRef::AnnouncedTarget { slot: 0 }
+        }
+        Some(other) if other.starts_with("$target_group.") => {
+            return Err(err(format!(
+                "extra_turn with `{other}` awaits multi-group target slot resolution"
+            )));
         }
         Some(other) => {
             return Err(err(format!("extra_turn has unsupported player `{other}`")));
@@ -638,6 +716,213 @@ pub fn lower_extra_turn_tail(
     };
 
     Ok(Operation::ExtraTurn { recipient })
+}
+
+/// Lower closed `endure N` instructions (8/9 corpus cards; CR 701.63a) into
+/// [`Operation::ChooseOption`] with:
+/// - Option 0: [`Operation::AddSourceCounters`] (`+1/+1`, `N`)
+/// - Option 1: [`Operation::CreateToken`] (`1` N/N white Spirit creature token)
+///
+/// Closed schema (v6+):
+/// - Exact keys: `["op", "amount", "schema_version"]`
+/// - `schema_version`: `1` (version `2` dynamic `"original_source_counter_total"`
+///   fails closed with an explicit diagnostic)
+/// - `amount`: positive integer fitting in `i32` / `u32`
+/// - `targets`: empty
+///
+/// Matches `artifacts::derivative_address::derivative_id` byte-for-byte for the
+/// nested token at `OptionBranch { index: 1 }, slot: 0`.
+pub fn lower_endure(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("endure requires schema version 6+ (ChooseOption)"));
+    }
+    if ctx.current_mode.is_some() {
+        return Err(err(
+            "endure derivative identity requires non-modal instruction scope",
+        ));
+    }
+    if str_field(map, "op") != Some("endure") {
+        return Err(err("expected opcode `endure`"));
+    }
+    if !targets.is_empty() {
+        return Err(err("endure does not accept announced targets"));
+    }
+    require_exact_keys(map, &["op", "amount", "schema_version"], "endure")?;
+
+    let schema_ver = map.get("schema_version").and_then(Value::as_u64);
+    if schema_ver == Some(2) {
+        return Err(err(
+            "endure schema_version 2 (`original_source_counter_total`) awaits dynamic source counter amount",
+        ));
+    }
+    if schema_ver != Some(1) {
+        return Err(err("endure requires `schema_version: 1`"));
+    }
+
+    let amount_u64 = map
+        .get("amount")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("endure `amount` must be a positive integer"))?;
+    if amount_u64 == 0 || amount_u64 > i32::MAX as u64 {
+        return Err(err(
+            "endure `amount` must be in 1..=i32::MAX for Spirit token P/T",
+        ));
+    }
+    let amount = amount_u64 as u32;
+    let pt = amount_u64 as i32;
+
+    let ability = ctx
+        .current_ability
+        .ok_or_else(|| err("endure requires an active parent ability"))?;
+    let parent_ability = ability.key.clone();
+    let parent_path = ctx
+        .instruction_path()
+        .ok_or_else(|| err("endure instruction path exceeds supported bounds"))?;
+    let token_path = parent_path
+        .child(InstructionBranch::OptionBranch { index: 1 }, 0)
+        .ok_or_else(|| err("endure nested Spirit token path exceeds supported bounds"))?;
+
+    // Matches `artifacts::derivative_address::derivative_id` byte-for-byte.
+    let address = serde_json::json!({
+        "kind": "native-nested-token-v4",
+        "ability": parent_ability.as_str(),
+        "path": &token_path,
+    });
+    let digest = compute_sha256_canonical(&address)?;
+    let token_id = format!("token:v4:{digest}");
+
+    let mut token = TokenDefinition {
+        id: token_id.clone(),
+        parent_card: ctx.record.oracle_id.clone(),
+        parent_ability,
+        instruction_path: Some(token_path),
+        definition_sha256: String::new(),
+        name: "Spirit".to_string(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        subtypes: vec!["Spirit".to_string()],
+        colors: vec![ManaColor::White],
+        power: Some(pt),
+        toughness: Some(pt),
+        keywords: Vec::new(),
+        abilities: Vec::new(),
+    };
+    if !token.validate_for_pack(ctx.schema_version) {
+        return Err(err(
+            "endure Spirit token failed artifacts::token::validate_for_pack",
+        ));
+    }
+    let mut payload = serde_json::to_value(&token)
+        .map_err(|e| err(format!("cannot serialize endure Spirit token: {e}")))?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.remove("definition_sha256");
+    }
+    token.definition_sha256 = compute_sha256_canonical(&payload)?;
+    derivatives.push(token);
+
+    Ok(Operation::ChooseOption {
+        player: RecipientRef::Controller,
+        options: vec![
+            vec![Operation::AddSourceCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                count: amount,
+            }],
+            vec![Operation::CreateToken {
+                token: token_id,
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        ],
+        target: None,
+    })
+}
+
+/// Delegate `suspect_permanent` (CR 701.60) to [`super::w9_combat_extra::lower_suspect`]
+/// so [`Operation::Suspect`] lowering is never duplicated across modules.
+///
+/// Admits schema v6+ with exact keys `["op", "card"]`, `card: "$target.0"`, and
+/// a single creature target (Caught Red-Handed, It Doesn't Add Up). Attachment
+/// (`source_attachment`), self (`$source.zone_object`), batch (`$targets` /
+/// `$target_group.clause_1`), and `clear` shapes fail closed.
+pub fn lower_suspect_permanent(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("suspect_permanent") {
+        return Err(err("expected opcode `suspect_permanent`"));
+    }
+    super::w9_combat_extra::lower_suspect(ctx, map, targets, derivatives)
+}
+
+/// Lower closed `put_hand_cards_on_library_top` instructions (12/12 corpus
+/// cards: Brainstorm, Brainsurge, Jace the Mind Sculptor, Aminatou, Cavalier of
+/// Gales, Hidetsugu and Kairi, Riverwise Augur, Brainstone, Conch Horn,
+/// Survivor of the Unseen, Gustha Ebbasdotter, Harmonized Trio // Brainstorm)
+/// into [`Operation::SelectFromHand`] with
+/// [`HandSelection::PutCardToLibraryTop`].
+///
+/// Closed schema (v6+):
+/// - Exact keys: `["op", "player", "count"]`
+/// - `player`: `"$controller"`
+/// - `count`: positive integer fitting in `u16`
+/// - `targets`: empty
+///
+/// Note: matches `instructions.rs` (`put_card_from_hand` with
+/// `destination: "library_top"`). Admission requires `HandSelection::is_closed`
+/// in `artifacts/private_selection.rs` to admit `PutCardToLibraryTop`.
+pub fn lower_put_hand_cards_on_library_top(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "put_hand_cards_on_library_top requires schema version 6+",
+        ));
+    }
+    if str_field(map, "op") != Some("put_hand_cards_on_library_top") {
+        return Err(err("expected opcode `put_hand_cards_on_library_top`"));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "put_hand_cards_on_library_top does not accept announced targets",
+        ));
+    }
+    require_exact_keys(
+        map,
+        &["op", "player", "count"],
+        "put_hand_cards_on_library_top",
+    )?;
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err(
+            "put_hand_cards_on_library_top requires `player: \"$controller\"`",
+        ));
+    }
+    let count_u64 = map
+        .get("count")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("put_hand_cards_on_library_top `count` must be a positive integer"))?;
+    if count_u64 == 0 || count_u64 > u16::MAX as u64 {
+        return Err(err(
+            "put_hand_cards_on_library_top `count` must be in 1..=u16::MAX",
+        ));
+    }
+    let count = count_u64 as u16;
+
+    Ok(Operation::SelectFromHand {
+        instruction: HandSelection::PutCardToLibraryTop { count },
+    })
 }
 
 /// Fail closed with an explicit ranked-gap diagnostic for any unrepresented
@@ -742,6 +1027,19 @@ mod tests {
             }
         );
 
+        assert_eq!(
+            lower_become_monarch(
+                &ctx,
+                as_map(&target_payload),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::AcquireMonarch {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+        );
+
         // Missing player target must fail.
         assert!(lower_become_monarch(&ctx, as_map(&target_payload), &[], &mut derivs).is_err());
 
@@ -795,6 +1093,34 @@ mod tests {
                 recipient: RecipientRef::AnnouncedTarget { slot: 0 }
             }
         );
+
+        assert_eq!(
+            lower_extra_turn_tail(
+                &ctx,
+                as_map(&targeted),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ExtraTurn {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 }
+            }
+        );
+
+        let target_group = json!({
+            "op": "extra_turn",
+            "player": "$target_group.clause_0.0",
+            "source": "$source"
+        });
+        assert!(lower_extra_turn_tail(
+            &ctx,
+            as_map(&target_group),
+            &[TargetRequirement::Player],
+            &mut derivs
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("$target_group.clause_0.0"));
 
         // Controller extra turn with stray target fails.
         assert!(lower_extra_turn_tail(
@@ -880,5 +1206,260 @@ mod tests {
         assert!(is_already_lowered_elsewhere("tempt_with_the_ring"));
         assert!(is_already_lowered_elsewhere("search_named_library_or_graveyard"));
         assert!(!is_already_lowered_elsewhere("choose_creature_type"));
+    }
+
+    #[test]
+    fn endure_lowers_static_int_to_choose_option_and_spirit_derivative() {
+        let payload = json!({
+            "op": "endure",
+            "amount": 3,
+            "schema_version": 1
+        });
+        let (rec, prog) = make_ctx_data(vec![payload.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let op = lower_endure(&ctx, as_map(&payload), &[], &mut derivs).unwrap();
+        assert_eq!(derivs.len(), 1);
+        let tok = &derivs[0];
+        assert!(tok.id.starts_with("token:v4:"));
+        assert_eq!(tok.definition_sha256.len(), 64);
+        assert_eq!(tok.name, "Spirit");
+        assert_eq!(tok.card_types, vec![CardType::Creature]);
+        assert_eq!(tok.subtypes, vec!["Spirit".to_string()]);
+        assert_eq!(tok.colors, vec![ManaColor::White]);
+        assert_eq!(tok.power, Some(3));
+        assert_eq!(tok.toughness, Some(3));
+        assert!(tok.validate_for_pack(6));
+        let path = tok.instruction_path.as_ref().expect("nested token path");
+        assert_eq!(path.root(), 0);
+        assert_eq!(path.children().len(), 1);
+        assert_eq!(
+            path.children()[0].branch,
+            InstructionBranch::OptionBranch { index: 1 }
+        );
+        assert_eq!(path.children()[0].slot, 0);
+
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::Controller,
+                options: vec![
+                    vec![Operation::AddSourceCounters {
+                        kind: CounterKind::PlusOnePlusOne,
+                        count: 3,
+                    }],
+                    vec![Operation::CreateToken {
+                        token: tok.id.clone(),
+                        count: 1,
+                        recipient: None,
+                        tapped: false,
+                        attacking: false,
+                        cleanup: None,
+                    }],
+                ],
+                target: None,
+            }
+        );
+
+        // Dynamic v2 shape (Warden of the Grove) fails closed.
+        let dynamic = json!({
+            "op": "endure",
+            "amount": "original_source_counter_total",
+            "schema_version": 2
+        });
+        assert!(lower_endure(&ctx, as_map(&dynamic), &[], &mut derivs)
+            .unwrap_err()
+            .to_string()
+            .contains("original_source_counter_total"));
+
+        // Zero amount fails closed.
+        let zero = json!({ "op": "endure", "amount": 0, "schema_version": 1 });
+        assert!(lower_endure(&ctx, as_map(&zero), &[], &mut derivs).is_err());
+
+        // Stray target fails closed.
+        assert!(
+            lower_endure(&ctx, as_map(&payload), &[TargetRequirement::Player], &mut derivs)
+                .is_err()
+        );
+
+        // Unknown field fails closed.
+        let extra = json!({ "op": "endure", "amount": 1, "schema_version": 1, "extra": true });
+        assert!(lower_endure(&ctx, as_map(&extra), &[], &mut derivs).is_err());
+
+        // Schema < 6 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_endure(&ctx_v5, as_map(&payload), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn suspect_permanent_delegates_to_w9_combat_extra_and_fails_closed() {
+        let plain = json!({ "op": "suspect_permanent", "card": "$target.0" });
+        let (rec, prog) = make_ctx_data(vec![plain.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_suspect_permanent(
+                &ctx,
+                as_map(&plain),
+                &[TargetRequirement::Creature],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Suspect { target: 0 }
+        );
+
+        // Convenient Target shape (source_attachment enchanted_object) fails closed.
+        let attachment = json!({
+            "op": "suspect_permanent",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "creature",
+                "schema_version": 1
+            }
+        });
+        assert!(lower_suspect_permanent(
+            &ctx,
+            as_map(&attachment),
+            &[TargetRequirement::Creature],
+            &mut derivs
+        )
+        .is_err());
+
+        // Absolving Lammasu clear shape fails closed.
+        let clear = json!({ "op": "suspect_permanent", "clear": "suspected_creatures" });
+        assert!(lower_suspect_permanent(&ctx, as_map(&clear), &[], &mut derivs).is_err());
+
+        // Batch shape delegates to w9_combat_extra and lowers cleanly.
+        let batch = json!({ "op": "suspect_permanent", "cards": "$targets" });
+        assert_eq!(
+            lower_suspect_permanent(
+                &ctx,
+                as_map(&batch),
+                &[TargetRequirement::Creature],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Suspect { target: 0 }
+        );
+
+        // Wrong opcode fails closed.
+        let wrong_op = json!({ "op": "suspect", "card": "$target.0" });
+        assert!(lower_suspect_permanent(
+            &ctx,
+            as_map(&wrong_op),
+            &[TargetRequirement::Creature],
+            &mut derivs
+        )
+        .is_err());
+
+        // Schema < 6 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_suspect_permanent(
+            &ctx_v5,
+            as_map(&plain),
+            &[TargetRequirement::Creature],
+            &mut derivs
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn put_hand_cards_on_library_top_lowers_and_fails_closed() {
+        let two = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$controller",
+            "count": 2
+        });
+        let (rec, prog) = make_ctx_data(vec![two.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_put_hand_cards_on_library_top(&ctx, as_map(&two), &[], &mut derivs).unwrap(),
+            Operation::SelectFromHand {
+                instruction: HandSelection::PutCardToLibraryTop { count: 2 },
+            }
+        );
+
+        let one = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$controller",
+            "count": 1
+        });
+        assert_eq!(
+            lower_put_hand_cards_on_library_top(&ctx, as_map(&one), &[], &mut derivs).unwrap(),
+            Operation::SelectFromHand {
+                instruction: HandSelection::PutCardToLibraryTop { count: 1 },
+            }
+        );
+
+        // Zero count fails closed.
+        let zero = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$controller",
+            "count": 0
+        });
+        assert!(lower_put_hand_cards_on_library_top(&ctx, as_map(&zero), &[], &mut derivs).is_err());
+
+        // Overflow count fails closed.
+        let overflow = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$controller",
+            "count": 65536
+        });
+        assert!(
+            lower_put_hand_cards_on_library_top(&ctx, as_map(&overflow), &[], &mut derivs).is_err()
+        );
+
+        // Non-controller player fails closed.
+        let opponent = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$target.0",
+            "count": 2
+        });
+        assert!(
+            lower_put_hand_cards_on_library_top(&ctx, as_map(&opponent), &[], &mut derivs).is_err()
+        );
+
+        // Stray target fails closed.
+        assert!(lower_put_hand_cards_on_library_top(
+            &ctx,
+            as_map(&two),
+            &[TargetRequirement::Player],
+            &mut derivs
+        )
+        .is_err());
+
+        // Extra key fails closed.
+        let extra = json!({
+            "op": "put_hand_cards_on_library_top",
+            "player": "$controller",
+            "count": 2,
+            "extra": true
+        });
+        assert!(lower_put_hand_cards_on_library_top(&ctx, as_map(&extra), &[], &mut derivs).is_err());
+
+        // Wrong opcode fails closed.
+        let wrong_op = json!({
+            "op": "put_card_from_hand",
+            "player": "$controller",
+            "count": 2
+        });
+        assert!(
+            lower_put_hand_cards_on_library_top(&ctx, as_map(&wrong_op), &[], &mut derivs).is_err()
+        );
+
+        // Schema < 6 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_put_hand_cards_on_library_top(&ctx_v5, as_map(&two), &[], &mut derivs).is_err());
     }
 }

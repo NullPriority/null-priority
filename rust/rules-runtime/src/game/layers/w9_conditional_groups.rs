@@ -22,6 +22,29 @@
 //!     `protection`, `hexproof_from`, `all_creature_types`, and `base.modifier`.
 //!   - Add `#[serde(default)]` fields only if persistent artifact serialization of
 //!     `GoadPolicy` / `UntapPolicy` is required.
+//! - Validation & the 6 strict wave-6 `qualified modifier has no qualifier` cards
+//!   (`artifacts/continuous.rs:824`):
+//!   - *Wall Crawl* (`static-query-anthem-bound-rules-v1`),
+//!   - *Frost Fair Lure Fish* (`static-query-keywords-bound-rules-v1`),
+//!   - *Hold the Gates* (`continuous-public-query-anthem-v1`),
+//!   - *Akroma's Memorial* (`continuous-fixed-query-keywords-and-color-protection-v1`),
+//!   - *Coppercoat Vanguard* (`continuous-fixed-query-anthem-and-ward-v1`),
+//!   - *Tenza, Godo's Maul* (`attached-base-with-conditionals-v1`).
+//!   All six emit a multi-handler `qualified_continuous_group` that pairs an unqualified
+//!   base modifier (fixed anthem, keyword grant, or attached base stats) with qualified
+//!   siblings (bound declaration rules, live quantity, color protection, ward, or
+//!   public-state conditionals). Use [`validate_conditional_group`] /
+//!   [`validate_group_member`] to admit unqualified base members only when paired with a
+//!   qualified sibling in the same group (or carrying an explicit member condition / mixed
+//!   payload).
+//! - Remaining wave-6 conditional-recipient gaps:
+//!   - *Angelic Field Marshal* / *Sylvan Advocate*: `unsupported conditional modifier
+//!     recipient role` (`lowering/continuous.rs:4173`).
+//!   - *Homicidal Seclusion*: unexpected extra fields on `continuous-conditional-recipients-v1`.
+//!   - *Skyhunter Strike Force*: `continuous.characteristics.public-state-keywords.v1` v7
+//!     missing required key `"condition"`.
+//!   - *Demon of Wailing Agonies* / *Tyrant's Familiar* / *Stormsurge Kraken*:
+//!     `unsupported fixed-query public-state target` on `continuous-public-conditional-typed-grant-v1`.
 //! - Layer evaluation (`rust/rules-runtime/src/game/layers/modifiers.rs`):
 //!   - Call [`evaluate_conditional_group_for_recipient`] to fold active conditional group
 //!     members for a given `(source, recipient)` pair using live `public_condition_holds`.
@@ -39,7 +62,9 @@ use serde::{Deserialize, Serialize};
 
 use super::predicates::MatchContext;
 use super::quantities::public_condition_holds;
-use crate::game::artifacts::continuous::QualifiedContinuousModifier;
+use crate::game::artifacts::continuous::{
+    GrantedAbility, HexproofQuality, QualifiedContinuousModifier,
+};
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::quantity::PublicCondition;
 use crate::game::artifacts::{Catalog, Keyword, ManaColor};
@@ -174,6 +199,14 @@ impl ConditionalGroupMember {
     pub fn effective_condition(&self) -> Option<&PublicCondition> {
         self.condition.as_ref().or(self.modifier.condition.as_ref())
     }
+
+    /// True if this member carries any qualifier on itself, its underlying
+    /// [`QualifiedContinuousModifier`], or its mixed ability payload.
+    pub fn has_effective_qualifier(&self) -> bool {
+        self.condition.is_some()
+            || self.modifier.has_qualifier()
+            || self.has_mixed_ability_payload()
+    }
 }
 
 /// Aggregated effects of all active branches for one `(source, recipient)` pair.
@@ -184,6 +217,8 @@ pub struct EvaluatedGroupEffects {
     pub keywords: Vec<Keyword>,
     pub protection: Vec<ProtectionQuality>,
     pub hexproof_from: Vec<ManaColor>,
+    pub hexproof_from_qualities: Vec<HexproofQuality>,
+    pub granted_abilities: Vec<GrantedAbility>,
     pub declaration_rules: Vec<DeclarationRestriction>,
     pub goad_active: bool,
     pub goad_controller: Option<SeatId>,
@@ -251,6 +286,61 @@ pub fn has_mixed_group_components(members: &[ConditionalGroupMember]) -> bool {
         .any(ConditionalGroupMember::has_mixed_ability_payload)
 }
 
+/// True if at least one member in the group is an unqualified base continuous modifier.
+pub fn has_unqualified_base_member(members: &[ConditionalGroupMember]) -> bool {
+    members
+        .iter()
+        .any(|member| !member.has_effective_qualifier())
+}
+
+/// Validate one member of a conditional or multi-handler continuous group.
+///
+/// Mirrors `QualifiedContinuousModifier::validate` while allowing an unqualified base
+/// modifier when `allow_unqualified_base` is true (as in the six wave-6
+/// `qualified_continuous_group` cards that pair a plain anthem, keyword grant, or
+/// attached base modifier with qualified sibling handlers).
+pub fn validate_group_member(
+    member: &ConditionalGroupMember,
+    schema_version: u16,
+    allow_unqualified_base: bool,
+) -> Result<(), Error> {
+    if member.modifier.has_qualifier() {
+        member.modifier.validate(schema_version)?;
+    } else if !allow_unqualified_base
+        && member.condition.is_none()
+        && !member.has_mixed_ability_payload()
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "qualified modifier has no qualifier",
+        ));
+    }
+    if let Some(condition) = &member.condition {
+        condition.validate()?;
+    }
+    for rule in &member.declaration_rules {
+        rule.validate(schema_version)?;
+    }
+    Ok(())
+}
+
+/// Validate all members of a multi-handler continuous group.
+///
+/// Unqualified base members are permitted only in multi-member groups where at least
+/// one sibling carries an effective qualifier. Standalone unqualified modifiers are
+/// still rejected with `"qualified modifier has no qualifier"`.
+pub fn validate_conditional_group(
+    members: &[ConditionalGroupMember],
+    schema_version: u16,
+) -> Result<(), Error> {
+    let has_qualified_sibling =
+        members.len() >= 2 && members.iter().any(ConditionalGroupMember::has_effective_qualifier);
+    for member in members {
+        validate_group_member(member, schema_version, has_qualified_sibling)?;
+    }
+    Ok(())
+}
+
 /// Context identifying the source and recipient of a conditional group evaluation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GroupRecipientContext {
@@ -284,6 +374,23 @@ fn fold_member(
     for color in &member.modifier.hexproof_from {
         if !out.hexproof_from.contains(color) {
             out.hexproof_from.push(*color);
+        }
+    }
+    for quality in &member.modifier.hexproof_from_qualities {
+        if !out.hexproof_from_qualities.contains(quality) {
+            out.hexproof_from_qualities.push(*quality);
+        }
+    }
+    for ability in &member.modifier.granted_abilities {
+        // CR 702.21a: Ward instances stack; other granted abilities deduplicate.
+        let is_ward = matches!(
+            ability,
+            GrantedAbility::WardGeneric { .. }
+                | GrantedAbility::WardLife { .. }
+                | GrantedAbility::WardSacrificePermanent
+        );
+        if is_ward || !out.granted_abilities.contains(ability) {
+            out.granted_abilities.push(ability.clone());
         }
     }
     for rule in member
@@ -693,5 +800,164 @@ mod tests {
         assert_eq!(ally_effects.toughness_delta, 0);
         assert_eq!(ally_effects.keywords, vec![Keyword::Haste, Keyword::Vigilance]);
         assert_eq!(ally_effects.untap_policy, UntapPolicy::UntapDuringEachUntapStep);
+    }
+
+    #[test]
+    fn unqualified_base_member_allowed_only_with_qualified_sibling() {
+        let base_anthem = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::ControlledCreatures,
+            qualified(1, 1, vec![], None),
+        );
+        assert!(!base_anthem.has_effective_qualifier());
+
+        // Standalone unqualified modifier is still rejected.
+        let err = validate_conditional_group(std::slice::from_ref(&base_anthem), 6).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidArtifact);
+        assert_eq!(err.detail, "qualified modifier has no qualifier");
+
+        // Wall Crawl shape: unqualified anthem + qualified bound declaration rules.
+        let mut bound_rules = qualified(0, 0, vec![], None);
+        bound_rules
+            .declaration_rules
+            .push(DeclarationRestriction::CantBeBlocked);
+        let wall_crawl_group = vec![
+            base_anthem.clone(),
+            ConditionalGroupMember::from_qualified(
+                ConditionalRecipientRole::ControlledCreatures,
+                bound_rules,
+            ),
+        ];
+        assert!(has_unqualified_base_member(&wall_crawl_group));
+        assert!(validate_conditional_group(&wall_crawl_group, 6).is_ok());
+
+        // Two unqualified members together are still rejected.
+        let two_plain = vec![base_anthem.clone(), base_anthem];
+        assert!(validate_conditional_group(&two_plain, 6).is_err());
+    }
+
+    #[test]
+    fn folds_coppercoat_ward_stacking_and_hexproof_qualities() {
+        let source = obj(1);
+        let ally = obj(2);
+        let p0 = SeatId(0);
+
+        let base_anthem = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::OtherCreatures,
+            qualified(1, 1, vec![], None),
+        );
+        let mut ward_and_hexproof = qualified(0, 0, vec![], None);
+        ward_and_hexproof
+            .granted_abilities
+            .push(GrantedAbility::WardGeneric { mana_cost: 1 });
+        ward_and_hexproof
+            .granted_abilities
+            .push(GrantedAbility::Flash);
+        ward_and_hexproof
+            .hexproof_from_qualities
+            .push(HexproofQuality::Color {
+                color: ManaColor::Black,
+            });
+        let mut second_ward_and_flash = qualified(0, 0, vec![], None);
+        second_ward_and_flash
+            .granted_abilities
+            .push(GrantedAbility::WardGeneric { mana_cost: 1 });
+        second_ward_and_flash
+            .granted_abilities
+            .push(GrantedAbility::Flash);
+        second_ward_and_flash
+            .hexproof_from_qualities
+            .push(HexproofQuality::Color {
+                color: ManaColor::Black,
+            });
+
+        let group = vec![
+            base_anthem,
+            ConditionalGroupMember::from_qualified(
+                ConditionalRecipientRole::OtherCreatures,
+                ward_and_hexproof,
+            ),
+            ConditionalGroupMember::from_qualified(
+                ConditionalRecipientRole::OtherCreatures,
+                second_ward_and_flash,
+            ),
+        ];
+        assert!(validate_conditional_group(&group, 6).is_ok());
+
+        let effects = evaluate_conditional_group_with_predicate(
+            &group,
+            GroupRecipientContext {
+                source,
+                recipient: ally,
+                source_controller: p0,
+                recipient_controller: p0,
+                attached_to: None,
+            },
+            |_| false,
+        );
+        assert_eq!(effects.power_delta, 1);
+        assert_eq!(effects.toughness_delta, 1);
+        assert_eq!(
+            effects.granted_abilities,
+            vec![
+                GrantedAbility::WardGeneric { mana_cost: 1 },
+                GrantedAbility::Flash,
+                GrantedAbility::WardGeneric { mana_cost: 1 },
+            ]
+        );
+        assert_eq!(
+            effects.hexproof_from_qualities,
+            vec![HexproofQuality::Color {
+                color: ManaColor::Black
+            }]
+        );
+    }
+
+    #[test]
+    fn tenza_attached_base_with_two_conditionals_evaluates_incrementally() {
+        let eq = obj(5);
+        let bearer = obj(6);
+        let p0 = SeatId(0);
+
+        let base = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::AttachedObject,
+            qualified(1, 1, vec![], None),
+        );
+        let cond_a = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::AttachedObject,
+            qualified(
+                2,
+                2,
+                vec![],
+                Some(PublicCondition::ControllerControlsOwnCommander),
+            ),
+        );
+        let cond_b = ConditionalGroupMember::from_qualified(
+            ConditionalRecipientRole::AttachedObject,
+            qualified(
+                0,
+                0,
+                vec![Keyword::Trample],
+                Some(PublicCondition::ControllerCreatedTokenThisTurn),
+            ),
+        );
+        let group = vec![base, cond_a, cond_b];
+        assert!(validate_conditional_group(&group, 6).is_ok());
+
+        let ctx = GroupRecipientContext {
+            source: eq,
+            recipient: bearer,
+            source_controller: p0,
+            recipient_controller: p0,
+            attached_to: Some(bearer),
+        };
+        let base_only = evaluate_conditional_group_with_predicate(&group, ctx, |_| false);
+        assert_eq!(base_only.power_delta, 1);
+        assert_eq!(base_only.toughness_delta, 1);
+        assert!(base_only.keywords.is_empty());
+
+        let all_on = evaluate_conditional_group_with_predicate(&group, ctx, |_| true);
+        assert_eq!(all_on.power_delta, 3);
+        assert_eq!(all_on.toughness_delta, 3);
+        assert_eq!(all_on.keywords, vec![Keyword::Trample]);
     }
 }

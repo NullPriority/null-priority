@@ -169,6 +169,7 @@ impl LegacyStackRegion {
                 targets_checked: false,
                 trigger_context: TriggerContext::None,
                 counter_target_snapshot: None,
+                is_copy: false,
                 ward_payment: None,
                 trigger_source_damage: None,
                 trigger_occurrence: None,

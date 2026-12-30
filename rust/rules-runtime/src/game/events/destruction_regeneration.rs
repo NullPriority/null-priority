@@ -6,10 +6,10 @@ use super::replacement_order::{
     require_nonzero_event,
 };
 use super::tap::{CommittedTapCause, TapPlan, append_committed_tap, publish_tap_observers};
-use super::zone::commit_zone_change_before_publication;
+use super::zone::commit_zone_change_before_publication_with_demands;
 use super::{
-    CounterAmountUpdate, Event, EventError, EventId, EventKind, ZoneArrival, ZoneDraft,
-    ZoneOptions, ZoneProgress, ZoneProposal, emit_caused, event_at,
+    CounterAmountUpdate, DepartureDemand, Event, EventError, EventId, EventKind, ZoneArrival,
+    ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal, emit_caused, event_at,
     prepare_zone_with_options, tail,
 };
 use crate::game::artifacts::recipient::RegenerationPolicy;
@@ -755,10 +755,49 @@ fn plan_destruction(
     }))
 }
 
+impl DestructionDraft {
+    /// Commit this prepared destruction draft while retaining exact
+    /// pre-departure facts for the demanded objects that actually depart.
+    pub fn commit_with_demands(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        demands: BTreeMap<ObjectRef, DepartureDemand>,
+    ) -> Result<DestructionOutcome, EventError> {
+        commit_destructions_with_demands(state, catalog, self, demands)
+    }
+}
+
+fn filter_demands_for_zone(
+    demands: BTreeMap<ObjectRef, DepartureDemand>,
+    proposals: &[ZoneProposal],
+) -> BTreeMap<ObjectRef, DepartureDemand> {
+    if demands.is_empty() {
+        return BTreeMap::new();
+    }
+    let moving: BTreeSet<ObjectRef> = proposals
+        .iter()
+        .map(|proposal| proposal.object)
+        .collect();
+    demands
+        .into_iter()
+        .filter(|(object, _)| moving.contains(object))
+        .collect()
+}
+
 pub fn commit_destructions(
     state: &mut State,
     catalog: &Catalog,
     draft: DestructionDraft,
+) -> Result<DestructionOutcome, EventError> {
+    commit_destructions_with_demands(state, catalog, draft, BTreeMap::new())
+}
+
+pub fn commit_destructions_with_demands(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: DestructionDraft,
+    demands: BTreeMap<ObjectRef, DepartureDemand>,
 ) -> Result<DestructionOutcome, EventError> {
     let expected = plan_destruction(
         state,
@@ -833,7 +872,14 @@ pub fn commit_destructions(
         Ok(())
     };
     let arrivals = if let Some(zone) = draft.zone {
-        commit_zone_change_before_publication(state, catalog, zone, apply_replacements)?
+        let zone_demands = filter_demands_for_zone(demands, zone.proposals());
+        commit_zone_change_before_publication_with_demands(
+            state,
+            catalog,
+            zone,
+            zone_demands,
+            apply_replacements,
+        )?
     } else {
         apply_replacements(state)?;
         Vec::new()
@@ -927,5 +973,39 @@ mod tests {
             let decoded: DestructionReplacement = serde_json::from_slice(&encoded).unwrap();
             assert_eq!(decoded, variant);
         }
+    }
+
+    #[test]
+    fn filter_demands_for_zone_keeps_only_departing_objects() {
+        let departing = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 1,
+        };
+        let protected = ObjectRef {
+            id: crate::game::state::ObjectId(2),
+            incarnation: 1,
+        };
+        let expected_demand = DepartureDemand {
+            effective: true,
+            counters: true,
+            ..DepartureDemand::default()
+        };
+        let demands = BTreeMap::from([
+            (departing, expected_demand.clone()),
+            (protected, DepartureDemand::default()),
+        ]);
+        let proposals = [ZoneProposal {
+            object: departing,
+            origin: Zone::Battlefield,
+            owner: SeatId(1),
+            destination: Zone::Graveyard,
+            controller: None,
+            discard_actor: None,
+        }];
+        let filtered = filter_demands_for_zone(demands, &proposals);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered.get(&departing), Some(&expected_demand));
+        assert!(!filtered.contains_key(&protected));
+        assert!(filter_demands_for_zone(BTreeMap::new(), &proposals).is_empty());
     }
 }

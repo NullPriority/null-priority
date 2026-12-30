@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 
 use super::super::artifacts::CardType;
 use super::super::artifacts::library::LibraryInstruction;
-use super::super::artifacts::private_selection::{HandSelection, LandPlacement, LibrarySelection};
+use super::super::artifacts::private_selection::{
+    HandSelection, LandPlacement, LibrarySearchDestination, LibrarySelection,
+};
 use super::super::effects::PrivateOperand;
 use super::super::state::{ObjectRef, SeatId};
 use super::super::view::{LibraryCandidateView, Observation, PlayerView};
@@ -176,6 +178,15 @@ pub(super) fn private_selection(
                     } else {
                         return None;
                     }
+                }
+                PrivateOperand::Library(LibrarySelection::SearchLibrary {
+                    filter,
+                    destination:
+                        LibrarySearchDestination::Battlefield
+                        | LibrarySearchDestination::BattlefieldTapped,
+                    ..
+                }) if filter.types_all == [CardType::Land] && land => {
+                    12 - board_lands_named(row).min(10) as i32
                 }
                 PrivateOperand::Library(
                     LibrarySelection::OrderTop { .. }

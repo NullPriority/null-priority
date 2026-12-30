@@ -60,13 +60,15 @@ pub enum QuantityDemand {
 
 /// These flags come from already-bound and supported source/observer
 /// instructions. No full card or State copy is part of a departure.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DepartureDemand {
     pub effective: bool,
     pub damage: bool,
     pub attachments: bool,
     pub attack_declaration: Option<EventId>,
     pub quantities: Vec<QuantityDemand>,
+    #[serde(default)]
+    pub counters: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -107,6 +109,8 @@ pub struct DepartureFacts {
     attack: Option<AttackFacts>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     quantities: Vec<QuantitySeal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counters_before: Option<BTreeMap<String, u32>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -226,6 +230,10 @@ impl DepartureReceipt {
 
     pub fn attachments(&self) -> Option<&AttachmentFacts> {
         self.facts.attachments.as_ref()
+    }
+
+    pub fn counters_before(&self) -> Option<&BTreeMap<String, u32>> {
+        self.facts.counters_before.as_ref()
     }
 
     pub fn was_attached_to(&self, target: AttachmentTarget) -> bool {
@@ -529,6 +537,7 @@ impl CapturedDeparture {
                     .map_err(EventError::Dependency)
             })
             .transpose()?;
+        let counters_before = demand.counters.then(|| card.counters.clone());
         Ok(Self {
             before,
             cause,
@@ -538,6 +547,7 @@ impl CapturedDeparture {
                 attachments,
                 attack,
                 quantities,
+                counters_before,
             },
         })
     }

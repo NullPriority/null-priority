@@ -168,7 +168,11 @@ pub(super) fn score_factorized_effect(
                 view,
                 seat,
                 offer,
-                &Operation::CounterStackTarget { target: *index },
+                &Operation::CounterStackTarget {
+                    target: *index,
+                    destination:
+                        crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+                },
                 target,
             )?;
             Some(baseline - if floating >= units { 8 } else { 0 })
@@ -275,6 +279,7 @@ pub(super) fn score_extended_effect(
                     | DeclarationRestriction::BlockOnly { .. }
                     | DeclarationRestriction::RequiresAnotherAttacker
                     | DeclarationRestriction::CantAttackOrBlockUnless { .. }
+                    | DeclarationRestriction::AttackEachCombatIfAble
             );
             if hostile {
                 let card = opposing_object(view, seat, target)?;

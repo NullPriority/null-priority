@@ -5,10 +5,10 @@
 //!
 //! | Opcode | Corpus occ | Wave 5 blocked | Current mapping / status |
 //! |---|---:|---:|---|
-//! | `return_graveyard_card_to_owner_hand` | 322 | 80 cards (81 occ) | `Operation::ReturnToHand { target: 0 }` on V3+ `OwnGraveyard`; fails closed on `AnyGraveyard`, `$context.card`/LKI, `$target_group.*`, and subtype followups |
-//! | `return_graveyard_targets_to_owner_hand` | 65 | 56 cards (57 occ) | `Operation::ReturnToHand { target: 0 }` when `targets.len() == 1` (`OwnGraveyard`, V3+); fails closed on multi-slot (`Operation::ReturnToHandTargets` / `validate_ordered_leaf` gap), `AnyGraveyard`, `$target_group.*`, and `cast_x_effect_amount` |
-//! | `exile_public_graveyard_card` | 76 | 52 cards (56 occ) | `Operation::Exile { target: 0 }` on `Object { zones: [Graveyard] }` across spell (V4+) and full `effects/admission.rs::graveyard_exile_allowed` non-spell sources (V6+: `activate`, `permanent.enter.self`, `creature.attacks`, `permanent.tap`, self-death, `permanent.leave.self`); fails closed on linked-exile/clue/spell pairs and non-object GY targets |
-//! | `exile_public_graveyard_targets` | 50 | 46 occ | `Operation::Exile { target: 0 }` (single admitted `Object` GY target) or `Operation::ExileTargets { targets }` (multi-slot GY targets); fails closed on `followup`, linked-exile mana/activation bindings, `owner_seat`, `$target_group.*`, and variable `maximum_targets` |
+//! | `return_graveyard_card_to_owner_hand` | 322 | 80 cards (81 occ) | `Operation::ReturnToHand { target: 0 }` on V3+ `OwnGraveyard`, and V6+ `AnyGraveyard` / `Object { zones: [Graveyard] }` (matching `effects/admission.rs`); fails closed on `$context.card`/LKI, `$target_group.*`, and subtype followups |
+//! | `return_graveyard_targets_to_owner_hand` | 65 | 56 cards (57 occ) | `Operation::ReturnToHand { target: 0 }` when `targets.len() == 1` (V3+ `OwnGraveyard`, V6+ `AnyGraveyard` / `Object { zones: [Graveyard] }`); fails closed on multi-slot (`Operation::ReturnToHandTargets` / `validate_ordered_leaf` gap), `$target_group.*`, and `cast_x_effect_amount` |
+//! | `exile_public_graveyard_card` | 76 | 52 cards (56 occ) | `Operation::Exile { target: 0 }` on `Object { zones: [Graveyard] }` (V4+ spell, V6+ admitted battlefield) and V6+ `AnyGraveyard`/`OwnGraveyard` (matching `effects/admission.rs`); fails closed on linked-exile/clue/spell pairs and pre-V6 non-object GY targets |
+//! | `exile_public_graveyard_targets` | 50 | 46 occ | `Operation::Exile { target: 0 }` (single slot) or `Operation::ExileTargets { targets }` (multi-slot) on `Object { zones: [Graveyard] }` or V6+ `AnyGraveyard`/`OwnGraveyard` with admitted spell (V4+) / battlefield (V6+) sources; fails closed on `followup`, linked-exile mana/activation bindings, `owner_seat`, `$target_group.*`, and variable `maximum_targets` |
 //! | `choose_own_graveyard_return` | 27 | 21 cards (22 occ) | Fail-closed with exact per-shape gap messages (untargeted own-GY choice return, MV/total-MV budget, excluded/alternate subtype, committed count, opponent/defender GY choice) |
 //! | `recycle_graveyards_into_libraries` | 32 | 29 occ | Fail-closed with exact per-shape gap messages (`PublicZoneSelection::Filtered` rejects `Zone::Library`; covers `include_hand`, `include_source`, `random_bottom`, `nonland_and_gain_life`, `return_owned_commanders`, and plain scope variants) |
 //! | `return_random_graveyard_cards` | 11 | 10 occ | Fail-closed with exact per-shape gap messages (no RNG-seeded random graveyard selection `Operation` variant; validates `actor`, `count`, `selection`) |
@@ -37,13 +37,14 @@
 //!
 //! ## Follow-on `effects/admission.rs` notes (not edited here)
 //!
-//! - `operation_target_is_supported` currently accepts `TargetRequirement::Object { zones: [Graveyard] }`
-//!   for `Operation::Exile { .. }`, and does **not** yet have an arm for `Operation::ExileTargets { .. }`
-//!   (runtime execution already exists in `effects.rs`). Add an `Operation::ExileTargets { .. }` arm
-//!   matching graveyard (and battlefield) targets when wiring `lower_exile_public_graveyard_targets`.
-//! - `operation_target_is_supported` accepts only `TargetRequirement::OwnGraveyard { .. }` for
-//!   `Operation::ReturnToHand { .. }`, not `TargetRequirement::AnyGraveyard { .. }`, and
-//!   `validate_ordered_leaf` rejects `Operation::ReturnToHand` inside `Operation::Sequence`.
+//! - `effects/admission.rs::operation_target_is_supported` already accepts
+//!   `TargetRequirement::Object { zones: [Graveyard] }` (and battlefield permanents), plus at
+//!   `schema_version >= 6` `TargetRequirement::AnyGraveyard { .. } | TargetRequirement::OwnGraveyard { .. }`,
+//!   for both `Operation::Exile { .. }` and `Operation::ExileTargets { .. }`.
+//! - `operation_target_is_supported` already accepts `TargetRequirement::OwnGraveyard { .. }`,
+//!   plus at `schema_version >= 6` `TargetRequirement::AnyGraveyard { .. }` and
+//!   `TargetRequirement::Object { zones: [Graveyard] }`, for `Operation::ReturnToHand { .. }`.
+//!   `validate_ordered_leaf` still rejects `Operation::ReturnToHand` inside `Operation::Sequence`.
 //! - Unlocking multi-slot `return_graveyard_targets_to_owner_hand` requires adding
 //!   `Operation::ReturnToHandTargets { targets: Vec<u8> }` (or widening `validate_ordered_leaf`).
 //! - Note on `exile_public_graveyard_card`: `lower_exile_public_graveyard_card` here replaces the
@@ -152,11 +153,24 @@ fn is_graveyard_object_target(target: &TargetRequirement) -> bool {
     )
 }
 
-fn is_any_graveyard_target(target: &TargetRequirement) -> bool {
-    matches!(
-        target,
-        TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
-    ) || is_graveyard_object_target(target)
+/// Matches `effects/admission.rs::operation_target_is_supported` for `Operation::Exile` /
+/// `Operation::ExileTargets` graveyard targets.
+fn is_admitted_gy_exile_target(ctx: &LoweringContext<'_>, target: &TargetRequirement) -> bool {
+    is_graveyard_object_target(target)
+        || (ctx.schema_version >= 6
+            && matches!(
+                target,
+                TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
+            ))
+}
+
+/// Matches `effects/admission.rs::operation_target_is_supported` for `Operation::ReturnToHand`
+/// graveyard targets.
+fn is_admitted_gy_return_target(ctx: &LoweringContext<'_>, target: &TargetRequirement) -> bool {
+    matches!(target, TargetRequirement::OwnGraveyard { .. })
+        || (ctx.schema_version >= 6
+            && (matches!(target, TargetRequirement::AnyGraveyard { .. })
+                || is_graveyard_object_target(target)))
 }
 
 fn is_player_target(target: &TargetRequirement) -> bool {
@@ -178,13 +192,14 @@ fn is_cast_x_amount_descriptor(value: &Value) -> bool {
 /// Closed lowerer for `"return_graveyard_card_to_owner_hand"` (322 corpus occ, 80 blocked cards).
 ///
 /// Admits:
-/// - `{"op", "card": "$target.0"}` on V3+ with `[TargetRequirement::OwnGraveyard { .. }]`
-///   -> `Operation::ReturnToHand { target: 0 }`.
-/// - `{"op", "card": "$target.0", "schema_version": 3}` on V3+ with `[TargetRequirement::OwnGraveyard { .. }]`
-///   -> `Operation::ReturnToHand { target: 0 }`.
+/// - `{"op", "card": "$target.0"}` and `{"op", "card": "$target.0", "schema_version": 3}` on:
+///   - V3+ with `[TargetRequirement::OwnGraveyard { .. }]`, or
+///   - V6+ with `[TargetRequirement::AnyGraveyard { .. }]` /
+///     `[TargetRequirement::Object { predicate }]` where `predicate.zones == [Zone::Graveyard]`
+///   -> `Operation::ReturnToHand { target: 0 }` (matching `effects/admission.rs`).
 ///
 /// Fails closed with exact gap messages on:
-/// - `AnyGraveyard` targets (`effects/admission.rs` only permits `OwnGraveyard` for `ReturnToHand`),
+/// - pre-V6 `AnyGraveyard` / `Object { zones: [Graveyard] }` targets,
 /// - `{"op", "card": "$context.card", "expected_zone_change_counter", "schema_version": 2}` (36 occ, LKI binding gap),
 /// - `$target_group.*` bindings (4 occ),
 /// - `graveyard_return_subtype_draw` (1 occ) and `subtype_gy_return_power_life` (1 occ).
@@ -250,12 +265,19 @@ pub fn lower_return_graveyard_card_to_owner_hand(
         )));
     }
     match targets {
-        [TargetRequirement::OwnGraveyard { .. }] => Ok(Operation::ReturnToHand { target: 0 }),
-        [TargetRequirement::AnyGraveyard { .. }] => Err(err(
-            "`return_graveyard_card_to_owner_hand` with `AnyGraveyard` requires widening `effects/admission.rs::operation_target_is_supported` for `Operation::ReturnToHand` (currently `OwnGraveyard` only)",
-        )),
+        [target] if is_admitted_gy_return_target(ctx, target) => {
+            Ok(Operation::ReturnToHand { target: 0 })
+        }
+        [TargetRequirement::AnyGraveyard { .. }] => Err(err(format!(
+            "`{OP}` with `AnyGraveyard` requires schema-v6+ (got v{})",
+            ctx.schema_version
+        ))),
+        [target] if is_graveyard_object_target(target) => Err(err(format!(
+            "`{OP}` with `Object {{ zones: [Graveyard] }}` requires schema-v6+ (got v{})",
+            ctx.schema_version
+        ))),
         _ => Err(err(
-            "`return_graveyard_card_to_owner_hand` requires exactly one `OwnGraveyard` target slot",
+            "`return_graveyard_card_to_owner_hand` requires exactly one admitted graveyard target slot",
         )),
     }
 }
@@ -263,16 +285,16 @@ pub fn lower_return_graveyard_card_to_owner_hand(
 /// Closed lowerer for `"return_graveyard_targets_to_owner_hand"` (65 corpus occ, 57 blocked).
 ///
 /// Admits:
-/// - `{"op", "cards": "$targets", "maximum_targets": N}` (integer `N >= 1`) on V3+ when
-///   `targets` has exactly one `TargetRequirement::OwnGraveyard { .. }` slot
-///   -> `Operation::ReturnToHand { target: 0 }`.
+/// - `{"op", "cards": "$targets", "maximum_targets": N}` (integer `N >= 1`) when `targets` has
+///   exactly one admitted graveyard slot (V3+ `OwnGraveyard`, or V6+ `AnyGraveyard` /
+///   `Object { zones: [Graveyard] }`) -> `Operation::ReturnToHand { target: 0 }`.
 ///
 /// Fails closed with exact gap messages on:
 /// - `announced_target_count` / `cast_x_effect_amount` variable target count (7 occ),
 /// - `$target_group.*` group bindings (1 occ),
 /// - multi-slot targets (`targets.len() >= 2`): `Operation` lacks `ReturnToHandTargets { targets: Vec<u8> }`
 ///   and `effects/admission.rs::validate_ordered_leaf` rejects `Operation::ReturnToHand` inside `Operation::Sequence`,
-/// - `AnyGraveyard` targets (`effects/admission.rs` only permits `OwnGraveyard` on `Operation::ReturnToHand`),
+/// - pre-V6 `AnyGraveyard` / `Object { zones: [Graveyard] }` targets,
 /// - empty `targets` (unlowered `up_to` / `count` group target set) or `targets.len() > maximum_targets`.
 pub fn lower_return_graveyard_targets_to_owner_hand(
     ctx: &LoweringContext<'_>,
@@ -321,20 +343,17 @@ pub fn lower_return_graveyard_targets_to_owner_hand(
             "`{OP}` target count {count} exceeds `maximum_targets` {max_targets}"
         )));
     }
-    if !targets
-        .iter()
-        .all(|t| matches!(t, TargetRequirement::OwnGraveyard { .. }))
-    {
-        if targets
-            .iter()
-            .any(|t| matches!(t, TargetRequirement::AnyGraveyard { .. }))
-        {
-            return Err(err(
-                "`return_graveyard_targets_to_owner_hand` with `AnyGraveyard` requires widening `effects/admission.rs::operation_target_is_supported` for `Operation::ReturnToHand`",
-            ));
+    if !targets.iter().all(|t| is_admitted_gy_return_target(ctx, t)) {
+        if targets.iter().any(|t| {
+            matches!(t, TargetRequirement::AnyGraveyard { .. }) || is_graveyard_object_target(t)
+        }) {
+            return Err(err(format!(
+                "`{OP}` with `AnyGraveyard` or `Object {{ zones: [Graveyard] }}` requires schema-v6+ (got v{})",
+                ctx.schema_version
+            )));
         }
         return Err(err(format!(
-            "`{OP}` requires exclusively `OwnGraveyard` target slots"
+            "`{OP}` requires exclusively admitted graveyard target slots"
         )));
     }
     if count == 1 {
@@ -347,20 +366,21 @@ pub fn lower_return_graveyard_targets_to_owner_hand(
 
 /// Closed lowerer for `"exile_public_graveyard_card"` (76 corpus occ, 56 blocked / 12 lowered).
 ///
-/// Admits `{"op", "card": "$target.0"}` with one `TargetRequirement::Object { predicate }` where
-/// `predicate.zones == [Zone::Graveyard]` -> `Operation::Exile { target: 0 }` when:
-/// - `ctx.schema_version >= 4` on a resolving spell (`resolve @ stack`), OR
-/// - `ctx.schema_version >= 6` on any battlefield ability matching
-///   `effects/admission.rs::graveyard_exile_allowed` (`activate`, `permanent.enter.self`,
-///   `creature.attacks`, `permanent.tap`, `creature.dies.self`, `permanent.graveyard.self`,
-///   `permanent.leave.self`).
+/// Admits `{"op", "card": "$target.0"}` with one admitted graveyard target ->
+/// `Operation::Exile { target: 0 }` when:
+/// - `TargetRequirement::Object { predicate }` (`predicate.zones == [Zone::Graveyard]`) on a
+///   resolving spell (`resolve @ stack`, V4+) or admitted battlefield source (V6+), OR
+/// - `TargetRequirement::OwnGraveyard` / `TargetRequirement::AnyGraveyard` at V6+ on a resolving
+///   spell or admitted battlefield source matching `effects/admission.rs::graveyard_exile_allowed`
+///   (`activate`, `permanent.enter.self`, `creature.attacks`, `permanent.tap`, `creature.dies.self`,
+///   `permanent.graveyard.self`, `permanent.leave.self`).
 ///
 /// Fails closed with exact gap messages on:
 /// - `linked_clue_copy_version` / `ability_pair` (1 occ, Lazav clue-copy linked exile),
 /// - `linked_self_activation_binding` (1 occ, Patchwork Crawler linked activation exile),
 /// - `spell_pair` (1 occ, Izzet Chemister linked free-cast exile),
 /// - non-`$target.0` card bindings (e.g. `$source.graveyard_object`),
-/// - `OwnGraveyard`/`AnyGraveyard` targets (`effects/admission.rs` checks `Object { zones: [Graveyard] }` only),
+/// - pre-V6 `OwnGraveyard`/`AnyGraveyard` targets,
 /// - unadmitted source event/zone or pre-V6 non-spell sources.
 pub fn lower_exile_public_graveyard_card(
     ctx: &LoweringContext<'_>,
@@ -394,15 +414,16 @@ pub fn lower_exile_public_graveyard_card(
         )));
     }
     match targets {
-        [target] if is_graveyard_object_target(target) => {}
+        [target] if is_admitted_gy_exile_target(ctx, target) => {}
         [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }] => {
             return Err(err(format!(
-                "`{OP}` requires `TargetRequirement::Object {{ zones: [Graveyard] }}` (`effects/admission.rs::operation_target_is_supported` rejects `OwnGraveyard`/`AnyGraveyard` for `Operation::Exile`)"
+                "`{OP}` with `OwnGraveyard`/`AnyGraveyard` requires schema-v6+ (got v{})",
+                ctx.schema_version
             )));
         }
         _ => {
             return Err(err(format!(
-                "`{OP}` requires one graveyard card target (`Object {{ zones: [Graveyard] }}`)"
+                "`{OP}` requires one graveyard card target (`Object {{ zones: [Graveyard] }}`, or v6+ `OwnGraveyard`/`AnyGraveyard`)"
             )));
         }
     }
@@ -424,14 +445,17 @@ pub fn lower_exile_public_graveyard_card(
 /// Closed lowerer for `"exile_public_graveyard_targets"` (50 corpus occ, 46 blocked).
 ///
 /// Admits `{"op", "cards": "$targets", "maximum_targets": N}` (integer `N >= 1`) when
-/// `1 <= targets.len() <= N` and all target slots are graveyard card targets:
-/// - Single `Object { zones: [Graveyard] }` slot on an admitted spell (V4+) or battlefield source (V6+)
-///   -> `Operation::Exile { target: 0 }`.
-/// - Multiple graveyard slots (`2..=N`) or `OwnGraveyard`/`AnyGraveyard` slots (1..=N) on V4+
-///   -> `Operation::ExileTargets { targets }` (executed in `effects.rs`; see module doc note on
-///   adding the matching arm to `effects/admission.rs::operation_target_is_supported`).
+/// `1 <= targets.len() <= N`, all target slots are admitted graveyard targets (`Object { zones:
+/// [Graveyard] }`, or V6+ `OwnGraveyard`/`AnyGraveyard`), and the source is an admitted spell
+/// (V4+) or battlefield ability (V6+, matching `effects/admission.rs::graveyard_exile_allowed`):
+/// - Single slot -> `Operation::Exile { target: 0 }`.
+/// - Multiple slots (`2..=4`) at V6+ -> `Operation::ExileTargets { targets }` (enforces
+///   `Operation::requires_v6()` and `effects/admission.rs`'s 4-slot `multi_target_limit` cap).
 ///
 /// Fails closed with exact gap messages on:
+/// - pre-V6 `OwnGraveyard`/`AnyGraveyard` target slots,
+/// - pre-V6 multi-slot `ExileTargets` or `targets.len() > 4`,
+/// - unadmitted source event/zone or pre-V6 non-spell sources,
 /// - `followup` descriptors (7 occ: `gain_one_per_creature`, `create_source_copy`, `create_one_food`,
 ///   `create_one_clue`, `drain_two_once`, `counters_and_life_from_partition`),
 /// - `linked_graveyard_mana_pair` / `linked_graveyard_mana_source` (2 occ, Pit of Offerings),
@@ -517,21 +541,43 @@ pub fn lower_exile_public_graveyard_targets(
             targets.len()
         )));
     }
-    if !targets.iter().all(is_any_graveyard_target) {
+    if !targets.iter().all(|t| is_admitted_gy_exile_target(ctx, t)) {
+        if targets
+            .iter()
+            .any(|t| matches!(t, TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }))
+        {
+            return Err(err(format!(
+                "`{OP}` with `OwnGraveyard`/`AnyGraveyard` requires schema-v6+ (got v{})",
+                ctx.schema_version
+            )));
+        }
         return Err(err(format!(
-            "`{OP}` requires exclusively graveyard card target slots"
+            "`{OP}` requires exclusively graveyard card target slots (`Object {{ zones: [Graveyard] }}`, or v6+ `OwnGraveyard`/`AnyGraveyard`)"
         )));
     }
-    if targets.len() == 1 && is_graveyard_object_target(&targets[0]) {
-        if is_spell_source(ctx) || (ctx.schema_version >= 6 && is_admitted_gy_exile_nonspell_source(ctx)) {
-            return Ok(Operation::Exile { target: 0 });
-        }
+    if !(is_spell_source(ctx) || (ctx.schema_version >= 6 && is_admitted_gy_exile_nonspell_source(ctx))) {
         let (ev, zone) = ctx
             .current_ability
             .map_or(("<none>", "<none>"), |ab| (ab.event.as_str(), ab.active_zone.as_str()));
         return Err(err(format!(
-            "`{OP}` single-target `Operation::Exile` lacks an admitted spell (v4+) or battlefield source (v6+); got ({ev}, {zone}) at schema v{}",
+            "`{OP}` lacks an admitted spell (v4+) or battlefield source (v6+: activate/ETB-self/attacks/tap/dies-self/leave-self); got ({ev}, {zone}) at schema v{}",
             ctx.schema_version
+        )));
+    }
+    if targets.len() == 1 {
+        return Ok(Operation::Exile { target: 0 });
+    }
+    if ctx.schema_version < 6 {
+        return Err(err(format!(
+            "`{OP}` with {} target slots requires schema-v6+ (`Operation::ExileTargets` requires v6; got v{})",
+            targets.len(),
+            ctx.schema_version
+        )));
+    }
+    if targets.len() > 4 {
+        return Err(err(format!(
+            "`{OP}` with {} target slots exceeds `effects/admission.rs` 4-slot `Operation::ExileTargets` limit",
+            targets.len()
         )));
     }
 
@@ -960,15 +1006,49 @@ mod tests {
             Operation::ReturnToHand { target: 0 }
         );
 
-        // Disturbing Plot: schema_version 3 with AnyGraveyard fails closed
-        let err_any = lower_return_graveyard_card_to_owner_hand(
-            &ctx,
+        // Disturbing Plot / Endbringer's Revel / Mine Excavation: schema_version 3 with
+        // AnyGraveyard or Object { zones: [Graveyard] } lowers at schema-v6+ (matches admission.rs).
+        assert_eq!(
+            lower_return_graveyard_card_to_owner_hand(
+                &ctx,
+                as_map(&v3_own),
+                &[any_gy_creature()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+        assert_eq!(
+            lower_return_graveyard_card_to_owner_hand(
+                &ctx,
+                as_map(&v3_own),
+                &[gy_object()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+
+        // Pre-V6 AnyGraveyard / Object { zones: [Graveyard] } still fails closed.
+        let (rec5, prog5) = make_ctx("resolve", "stack", 5);
+        let base5 = LoweringContext::new(&rec5, &prog5, 5);
+        let ctx5 = base5.for_ability(&prog5.abilities[0]).unwrap().for_instruction(0);
+        let err_any_v5 = lower_return_graveyard_card_to_owner_hand(
+            &ctx5,
             as_map(&v3_own),
             &[any_gy_creature()],
             &mut derivs,
         )
         .unwrap_err();
-        assert!(err_any.message.contains("AnyGraveyard"));
+        assert!(err_any_v5.message.contains("schema-v6+"));
+        let err_obj_v5 = lower_return_graveyard_card_to_owner_hand(
+            &ctx5,
+            as_map(&v3_own),
+            &[gy_object()],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(err_obj_v5.message.contains("schema-v6+"));
 
         // Demonic Vigor: $context.card + expected_zone_change_counter fails closed
         let lki = json!({
@@ -1114,7 +1194,30 @@ mod tests {
             );
         }
 
-        // Pre-V6 activated ability fails closed
+        // Disposal Mummy / Leonin of the Lost Pride / Disruptor Wanderglyph:
+        // V6+ AnyGraveyard/OwnGraveyard exile targets lower to Operation::Exile { target: 0 }.
+        for (ev, zone) in [
+            ("permanent.enter.self", "battlefield"),
+            ("creature.dies.self", "battlefield"),
+            ("creature.attacks", "battlefield"),
+        ] {
+            let (rec, prog) = make_ctx(ev, zone, 6);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(
+                lower_exile_public_graveyard_card(
+                    &ctx,
+                    as_map(&plain),
+                    &[any_gy_creature()],
+                    &mut derivs
+                )
+                .unwrap(),
+                Operation::Exile { target: 0 },
+                "expected ({ev}, {zone}) with AnyGraveyard to lower at v6"
+            );
+        }
+
+        // Pre-V6 activated ability and pre-V6 AnyGraveyard fail closed
         let (rec, prog) = make_ctx("activate", "battlefield", 5);
         let base = LoweringContext::new(&rec, &prog, 5);
         let ctx_v5 = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
@@ -1125,6 +1228,15 @@ mod tests {
             &mut derivs
         )
         .is_err());
+        assert!(lower_exile_public_graveyard_card(
+            &ctx_v5,
+            as_map(&plain),
+            &[any_gy_creature()],
+            &mut derivs
+        )
+        .unwrap_err()
+        .message
+        .contains("schema-v6+"));
 
         // Linked-exile variants fail closed with exact gap messages
         let (rec, prog) = make_ctx("activate", "battlefield", 6);
@@ -1260,6 +1372,137 @@ mod tests {
             .unwrap_err()
             .message
             .contains("maximum_targets"));
+
+        // V6+ OwnGraveyard / AnyGraveyard lower for ExileTargets (matches admission.rs)
+        assert_eq!(
+            lower_exile_public_graveyard_targets(
+                &ctx,
+                as_map(&three),
+                &[any_gy_creature(), own_gy_creature()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ExileTargets {
+                targets: vec![0, 1],
+            }
+        );
+
+        // Pre-V6 OwnGraveyard / AnyGraveyard fail closed for ExileTargets
+        let (v5rec, v5prog) = make_ctx("resolve", "stack", 5);
+        let v5base = LoweringContext::new(&v5rec, &v5prog, 5);
+        let v5ctx = v5base.for_ability(&v5prog.abilities[0]).unwrap().for_instruction(0);
+        let err_any = lower_exile_public_graveyard_targets(
+            &v5ctx,
+            as_map(&three),
+            &[any_gy_creature(), any_gy_creature()],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(err_any.message.contains("schema-v6+"));
+
+        // Unadmitted battlefield event (step.begin) fails closed even for multi-slot Object GY
+        let (srec, sprog) = make_ctx("step.begin", "battlefield", 6);
+        let sbase = LoweringContext::new(&srec, &sprog, 6);
+        let sctx = sbase.for_ability(&sprog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_exile_public_graveyard_targets(
+            &sctx,
+            as_map(&three),
+            &[gy_object(), gy_object()],
+            &mut derivs
+        )
+        .unwrap_err()
+        .message
+        .contains("step.begin"));
+
+        // Spell source (v4+) single Object GY target -> Exile { target: 0 }, while multi-slot
+        // ExileTargets requires schema-v6+ (matches Operation::requires_v6 and admission.rs).
+        let (sprec, spprog) = make_ctx("resolve", "stack", 4);
+        let spbase = LoweringContext::new(&sprec, &spprog, 4);
+        let spctx = spbase.for_ability(&spprog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_exile_public_graveyard_targets(
+                &spctx,
+                as_map(&one),
+                &[gy_object()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Exile { target: 0 }
+        );
+        assert!(lower_exile_public_graveyard_targets(
+            &spctx,
+            as_map(&three),
+            &[gy_object(), gy_object()],
+            &mut derivs
+        )
+        .unwrap_err()
+        .message
+        .contains("schema-v6+"));
+
+        // Spell source (v6+) with 2 Object GY targets -> ExileTargets { targets: [0, 1] },
+        // while 5 slots fails closed (admission.rs 4-slot cap).
+        let (sp6rec, sp6prog) = make_ctx("resolve", "stack", 6);
+        let sp6base = LoweringContext::new(&sp6rec, &sp6prog, 6);
+        let sp6ctx = sp6base.for_ability(&sp6prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_exile_public_graveyard_targets(
+                &sp6ctx,
+                as_map(&three),
+                &[gy_object(), gy_object()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ExileTargets {
+                targets: vec![0, 1],
+            }
+        );
+        let five = json!({
+            "op": "exile_public_graveyard_targets",
+            "cards": "$targets",
+            "maximum_targets": 5,
+        });
+        assert!(lower_exile_public_graveyard_targets(
+            &sp6ctx,
+            as_map(&five),
+            &[gy_object(), gy_object(), gy_object(), gy_object(), gy_object()],
+            &mut derivs
+        )
+        .unwrap_err()
+        .message
+        .contains("4-slot"));
+
+        // owner_seat, linked_activation_binding, and $target_group.* fail closed
+        let frog = json!({
+            "op": "exile_public_graveyard_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "owner_seat": "$context.target",
+        });
+        assert!(lower_exile_public_graveyard_targets(&ctx, as_map(&frog), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("owner_seat"));
+
+        let hazel = json!({
+            "op": "exile_public_graveyard_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "linked_activation_binding": "ability-exile:test",
+        });
+        assert!(lower_exile_public_graveyard_targets(&ctx, as_map(&hazel), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("linked_activation_binding"));
+
+        let rise = json!({
+            "op": "exile_public_graveyard_targets",
+            "cards": "$target_group.clause_1",
+            "maximum_targets": 1,
+        });
+        assert!(lower_exile_public_graveyard_targets(&ctx, as_map(&rise), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("$target_group."));
     }
 
     #[test]

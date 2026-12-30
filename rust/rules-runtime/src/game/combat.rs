@@ -301,6 +301,9 @@ pub fn install_battlefield_attack_taxes(
         let mut enchantment_counts = BTreeMap::<SeatId, u32>::new();
         let mut taxes = Vec::new();
         for card in state.battlefield().filter(|card| !card.phased_out) {
+            if state.synthetic_token_form(card.reference()).is_some() {
+                continue;
+            }
             let Some(facts) = read.current(card.reference())? else {
                 continue;
             };

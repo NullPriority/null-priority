@@ -8,9 +8,13 @@ use crate::game::artifacts::{
     AbilityKind, ActivationResult, CardType, Catalog, LibraryInstruction, ManaOutput, Operation,
     private_selection::LibrarySelection,
 };
+use crate::game::effects::w9_static_permissions::{
+    StaticActionPermission, StaticPermissionSource, is_opening_hand_battlefield_eligible,
+    visible_opening_hand_candidates_for_viewer,
+};
 use crate::game::events::{self, EventKind};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Viewer};
 
 pub(super) const BOTTOM: &str = "bottom";
 
@@ -568,6 +572,90 @@ pub(crate) fn validate_opening_hand_reply(
                     ));
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Derives `OpeningHandBattlefield` permission sources from `seat`'s current
+/// physical, face-up, phased-in opening hand cards when `seat` has not yet
+/// begun any turn. Callers must keep these records private to `seat` until
+/// reveal.
+pub(crate) fn opening_hand_battlefield_sources_for_seat(
+    catalog: &Catalog,
+    state: &State,
+    seat: SeatId,
+) -> Result<Vec<StaticPermissionSource>, Error> {
+    let player = state.player(seat)?;
+    if !player.in_game || !player.kept_hand || player.turns_begun != 0 {
+        return Ok(Vec::new());
+    }
+    let mut sources = Vec::new();
+    for &id in state.objects_in(seat, Zone::Hand) {
+        let card = state
+            .card(id)
+            .ok_or_else(|| invalid_state("Opening hand contains an unknown object"))?;
+        if card.owner != seat || card.physical.is_none() || card.face_down || card.phased_out {
+            continue;
+        }
+        let definition = catalog
+            .card(&card.definition)
+            .ok_or_else(|| invalid_state("Opening card definition is absent"))?;
+        for &permission in definition.static_action_permissions() {
+            if matches!(
+                permission,
+                StaticActionPermission::OpeningHandBattlefield {
+                    requires_complete_card_program: true,
+                }
+            ) {
+                sources.push(StaticPermissionSource {
+                    source: card.reference(),
+                    controller: seat,
+                    permission,
+                });
+            }
+        }
+    }
+    Ok(sources)
+}
+
+/// Hidden-info-safe pregame query for opening-hand battlefield candidates
+/// (e.g. the Leyline cycle under CR 103.6). Only `Viewer::Seat(seat)` may see
+/// its eligible cards before reveal, and only during the post-mulligan
+/// pregame opening-hand window (`turns_begun == 0`, `kept_hand`).
+pub(crate) fn opening_hand_battlefield_candidates_for_viewer(
+    state: &State,
+    viewer: Viewer,
+    seat: SeatId,
+    sources: &[StaticPermissionSource],
+) -> Vec<ObjectRef> {
+    if ensure_pregame_opening_hand_window(state).is_err()
+        || !state
+            .player(seat)
+            .is_ok_and(|player| player.in_game && player.kept_hand && player.turns_begun == 0)
+    {
+        return Vec::new();
+    }
+    visible_opening_hand_candidates_for_viewer(state, viewer, seat, sources)
+}
+
+/// Validates an opening-hand reply against both hand-membership invariants and
+/// the `OpeningHandBattlefield` permission contract (`turns_begun == 0`,
+/// `Zone::Hand`, physical, face-up, phased-in).
+pub(crate) fn validate_opening_hand_reply_with_permissions(
+    state: &State,
+    actor: SeatId,
+    reply: &OpeningHandReply,
+    sources: &[StaticPermissionSource],
+) -> Result<(), Error> {
+    validate_opening_hand_reply(state, actor, reply)?;
+    for action in &reply.actions {
+        if action.kind == OpeningHandActionKind::BeginOnBattlefield
+            && !is_opening_hand_battlefield_eligible(state, actor, action.card, sources)
+        {
+            return Err(invalid_state(
+                "Opening hand battlefield action requires an eligible OpeningHandBattlefield card",
+            ));
         }
     }
     Ok(())

@@ -342,6 +342,7 @@ mod tests {
             public_announcement: None,
             paid_cost: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             previous_effect_result: None,
             action_announcement: None,

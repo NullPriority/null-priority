@@ -10,14 +10,14 @@ use std::collections::BTreeSet;
 
 use super::context::{
     LoweringContext, LoweringError, LoweringResult, allow_keys, card_type_from_name, exact_bool,
-    exact_str, is_version_one, keyword_from_name, mana_color_from_symbol, require_keys,
+    exact_str, exact_u32, is_version_one, keyword_from_name, mana_color_from_symbol, require_keys,
 };
 use super::input::{AbilityIR, parse_type_line};
-use super::predicates::lower_object_predicate;
+use super::predicates::{lower_object_predicate, lower_object_predicate_ext, lower_power_bound};
 use super::tokens::{lower_fixed_token, register_token};
 use crate::game::artifacts::attachment::{AuraEnchant, PlayerEnchant};
 use crate::game::artifacts::object_predicate::{
-    ControllerRelation, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+    ControllerRelation, MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate,
 };
 use crate::game::artifacts::{
     AbilityKind, CardType, Keyword, ManaColor, Operation, TargetRequirement, TokenDefinition,
@@ -642,19 +642,20 @@ fn lower_typed_enchant(
         Some(v) => parse_enchant_keywords(v, "typed Enchant keywords_none")?,
         None => (Vec::new(), Vec::new()),
     };
-    if spec.get("mana_value_max").is_some_and(|v| !v.is_null()) {
-        return Err(LoweringError::native(
-            "typed Enchant mana_value_max requires AuraEnchant mana_value admission",
-        ));
-    }
-    if spec
-        .get("numeric_characteristic")
-        .is_some_and(|v| !v.is_null())
-    {
-        return Err(LoweringError::native(
-            "typed Enchant numeric_characteristic requires AuraEnchant power admission",
-        ));
-    }
+    let (mana_value_max_raw, mana_value) = match spec.get("mana_value_max") {
+        Some(v) if !v.is_null() => {
+            let max = exact_u32(v, "typed Enchant mana_value_max")?;
+            (Some(max), Some(ManaValueFilter::AtMost(max)))
+        }
+        _ => (None, None),
+    };
+    let (numeric_characteristic_raw, power) = match spec.get("numeric_characteristic") {
+        Some(v) if !v.is_null() => {
+            let bound = lower_power_bound(v)?;
+            (Some(v), Some(bound))
+        }
+        _ => (None, None),
+    };
 
     // Enchant player / Enchant opponent.
     if spec["subject"].as_str() == Some("player") {
@@ -690,6 +691,8 @@ fn lower_typed_enchant(
             || !is_empty_array(&spec["colors_any"])
             || !is_empty_array(&spec["colors_none"])
             || !keywords_none_raw.is_empty()
+            || mana_value_max_raw.is_some()
+            || numeric_characteristic_raw.is_some()
             || !spec["commander"].is_null()
             || !is_empty_array(&spec["characteristic_forms_any"])
             || ability.target_schema.as_ref() != Some(&expected_target)
@@ -792,18 +795,13 @@ fn lower_typed_enchant(
         && colors_any_parsed.is_empty()
         && colors_none_parsed.is_empty()
         && keywords_none_parsed.is_empty()
+        && mana_value.is_none()
+        && power.is_none()
         && commander.is_none()
         && any_of.is_empty()
     {
         return Err(LoweringError::native(
             "typed Enchant permanent descriptor requires a card type, subtype, or filter",
-        ));
-    }
-    if controller == ControllerRelation::Opponent
-        && (!types_any_parsed.is_empty() || !any_of.is_empty())
-    {
-        return Err(LoweringError::native(
-            "typed Enchant opponent controller relation is not admitted with types_any or any_of",
         ));
     }
 
@@ -840,6 +838,12 @@ fn lower_typed_enchant(
     if !keywords_none_raw.is_empty() {
         expected_target.insert("keywords_none".to_string(), json!(keywords_none_raw));
     }
+    if let Some(max) = mana_value_max_raw {
+        expected_target.insert("mana_value_max".to_string(), json!(max));
+    }
+    if let Some(raw_nc) = numeric_characteristic_raw {
+        expected_target.insert("numeric_characteristic".to_string(), raw_nc.clone());
+    }
     if let Some(flag) = commander {
         expected_target.insert("commander".to_string(), json!(flag));
     }
@@ -875,6 +879,8 @@ fn lower_typed_enchant(
         colors_any: colors_any_parsed,
         colors_none: colors_none_parsed,
         keywords_none: keywords_none_parsed,
+        mana_value,
+        power,
         any_of,
         exclude_source: true,
         ..ObjectPredicate::default()
@@ -1530,9 +1536,14 @@ pub fn lower_attachment_trigger_with_derivatives(
                 ops.push(Operation::UntapTarget { target: 0 });
             }
             Some("grant_keyword_until_end_of_turn") => {
-                let map = has_exact_keys(
+                require_keys(
                     effect,
                     &["op", "card", "keyword"],
+                    "Equipment entry keyword grant",
+                )?;
+                let map = allow_keys(
+                    effect,
+                    &["op", "card", "keyword", "target_condition"],
                     "Equipment entry keyword grant",
                 )?;
                 if map["card"].as_str() != Some("$target.0") {
@@ -1552,6 +1563,14 @@ pub fn lower_attachment_trigger_with_derivatives(
                         "combat.damage.participation.strike_steps",
                         "double-strike",
                     ),
+                    Some(Keyword::Deathtouch) => {
+                        expected_caps.insert("damage.result.deathtouch");
+                        (
+                            Keyword::Deathtouch,
+                            "combat.damage.assignment.deathtouch",
+                            "deathtouch",
+                        )
+                    }
                     Some(Keyword::Wither) => (Keyword::Wither, "damage.result.wither", "wither"),
                     Some(Keyword::Indestructible) => (
                         Keyword::Indestructible,
@@ -1574,6 +1593,43 @@ pub fn lower_attachment_trigger_with_derivatives(
                         )));
                     }
                 };
+                let condition = if let Some(raw_cond) = map.get("target_condition") {
+                    let cond_map = has_exact_keys(
+                        raw_cond,
+                        &["has_any_counter", "queries_any"],
+                        "Equipment entry target_condition",
+                    )?;
+                    if cond_map["has_any_counter"].as_bool() != Some(false) {
+                        return Err(LoweringError::native(
+                            "Equipment entry target_condition requires has_any_counter: false",
+                        ));
+                    }
+                    let queries = cond_map["queries_any"].as_array().ok_or_else(|| {
+                        LoweringError::native(
+                            "Equipment entry target_condition queries_any must be an array",
+                        )
+                    })?;
+                    if queries.len() != 1 {
+                        return Err(LoweringError::native(
+                            "Equipment entry target_condition requires exactly one query",
+                        ));
+                    }
+                    let predicate = lower_object_predicate_ext(
+                        &queries[0],
+                        None,
+                        None,
+                        None,
+                        ctx.schema_version,
+                        ctx.schema_version >= 6,
+                        ctx.schema_version >= 6,
+                        false,
+                    )?;
+                    expected_caps.insert("continuous.resolution.temporary_target_interactions");
+                    expected_cov.insert("temporary-target-interaction");
+                    Some(predicate)
+                } else {
+                    None
+                };
                 expected_caps.insert("continuous.resolution.fixed_characteristics_until_end_of_turn");
                 expected_caps.insert(kw_cap);
                 expected_cov.insert("cr-611-continuous-effects");
@@ -1585,7 +1641,7 @@ pub fn lower_attachment_trigger_with_derivatives(
                         toughness: 0,
                         keywords: vec![kw],
                     },
-                    condition: None,
+                    condition,
                 });
             }
             _ => {
@@ -2164,7 +2220,8 @@ mod tests {
         assert_eq!(pred.any_of[1].subtypes_none, vec!["aura".to_string()]);
 
         // Rejected: characteristic_forms_any len == 1, supertypes_any len == 2,
-        // opponent with types_any, and bare basic land subtype branch.
+        // and bare basic land subtype branch.
+        // (Opponent with types_any is admitted in Wave 7 — see Seatower Imprisonment test below.)
         let one_form = json!([{ "types_all": ["creature"], "subtypes_any": [], "supertypes_any": [] }]);
         let ab = typed_enchant_ability_full(
             vec![("characteristic_forms_any", one_form.clone())],
@@ -2189,22 +2246,6 @@ mod tests {
                 "controller": "any", "count": 1, "source_exclusion": true,
                 "types_all": ["land"],
                 "supertypes_any": ["basic", "snow"],
-            }),
-        );
-        let (record, program) = aura_record_program(ab);
-        let base = LoweringContext::new(&record, &program, 6);
-        let ctx = base.for_ability(&program.abilities[0]).unwrap();
-        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
-
-        let ab = typed_enchant_ability_full(
-            vec![
-                ("controller_relation", json!("opponent")),
-                ("types_any", json!(["creature", "planeswalker"])),
-            ],
-            json!({
-                "zones": ["battlefield"], "categories": ["permanent"],
-                "controller": "opponent", "count": 1, "source_exclusion": true,
-                "types_any": ["creature", "planeswalker"],
             }),
         );
         let (record, program) = aura_record_program(ab);
@@ -2686,7 +2727,7 @@ mod tests {
         assert_eq!(pred.types_all, vec![CardType::Creature]);
         assert_eq!(pred.keywords_none, vec![Keyword::Flying]);
 
-        // Rejected: non-null mana_value_max and numeric_characteristic.
+        // Admitted: schema_version 3 mana_value_max and numeric_characteristic (power).
         let threads = typed_enchant_ability_full(
             vec![
                 ("schema_version", json!(3)),
@@ -2708,7 +2749,12 @@ mod tests {
         let (record, program) = aura_record_program(threads);
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
-        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+        let aura = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        let pred = aura.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(pred.mana_value, Some(ManaValueFilter::AtMost(2)));
 
         let runners = typed_enchant_ability_full(
             vec![
@@ -2734,7 +2780,40 @@ mod tests {
         let (record, program) = aura_record_program(runners);
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
-        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+        let aura = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        let pred = aura.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(
+            pred.power,
+            Some(crate::game::artifacts::object_predicate::PowerBound::AtMost(3))
+        );
+
+        // Admitted: opponent controller relation with types_any (Seatower Imprisonment).
+        let seatower = typed_enchant_ability_full(
+            vec![
+                ("controller_relation", json!("opponent")),
+                ("types_any", json!(["creature", "planeswalker"])),
+            ],
+            json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller": "opponent",
+                "count": 1,
+                "source_exclusion": true,
+                "types_any": ["creature", "planeswalker"],
+            }),
+        );
+        let (record, program) = aura_record_program(seatower);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let aura = lower_enchant(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        let pred = aura.predicate.unwrap();
+        assert_eq!(pred.controller, ControllerRelation::Opponent);
+        assert_eq!(pred.types_any, vec![CardType::Creature, CardType::Planeswalker]);
 
         // Rejected: mixed basic + nonbasic land subtype without explicit CardType::Land.
         let mixed = typed_enchant_ability_full(
@@ -2913,7 +2992,136 @@ mod tests {
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
         assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
 
-        // Rejected: Hidden Blade shape with target_condition.
+        // Hidden Blade shape: attach + conditional Deathtouch if Assassin.
+        let assassin_query = json!({
+            "colorless": null,
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_subtypes": [],
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "state_predicate": null,
+            "subtypes_all": [],
+            "subtypes_any": ["assassin"],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": ["battlefield"],
+        });
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Deathtouch",
+                    "target_condition": {
+                        "has_any_counter": false,
+                        "queries_any": [assassin_query.clone()],
+                    },
+                }),
+            ],
+            &[
+                "combat.damage.assignment.deathtouch",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.temporary_target_interactions",
+                "damage.result.deathtouch",
+            ],
+            &[
+                "cr-611-continuous-effects",
+                "deathtouch",
+                "temporary-target-interaction",
+            ],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let (_, ops) = lower_attachment_trigger(&ctx, &program.abilities[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ops.len(), 2);
+        assert_eq!(ops[0], Operation::AttachSource { target: 0 });
+        match &ops[1] {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: Some(pred),
+            } => {
+                assert_eq!(modifier.power, 0);
+                assert_eq!(modifier.toughness, 0);
+                assert_eq!(modifier.keywords, vec![Keyword::Deathtouch]);
+                assert_eq!(pred.zones, vec![Zone::Battlefield]);
+                assert_eq!(pred.subtypes_any, vec!["assassin".to_string()]);
+            }
+            other => panic!("expected conditional ModifyTarget, got {other:?}"),
+        }
+
+        // Rejected: target_condition with has_any_counter: true.
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Deathtouch",
+                    "target_condition": {
+                        "has_any_counter": true,
+                        "queries_any": [assassin_query.clone()],
+                    },
+                }),
+            ],
+            &[
+                "combat.damage.assignment.deathtouch",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.temporary_target_interactions",
+                "damage.result.deathtouch",
+            ],
+            &[
+                "cr-611-continuous-effects",
+                "deathtouch",
+                "temporary-target-interaction",
+            ],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
+
+        // Rejected: target_condition missing temporary_target_interactions capability.
+        let (record, program) = equipment_record_program(make(
+            vec![
+                attach.clone(),
+                json!({
+                    "op": "grant_keyword_until_end_of_turn",
+                    "card": "$target.0",
+                    "keyword": "Deathtouch",
+                    "target_condition": {
+                        "has_any_counter": false,
+                        "queries_any": [assassin_query.clone()],
+                    },
+                }),
+            ],
+            &[
+                "combat.damage.assignment.deathtouch",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "damage.result.deathtouch",
+            ],
+            &[
+                "cr-611-continuous-effects",
+                "deathtouch",
+                "temporary-target-interaction",
+            ],
+        ));
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
+
+        // Rejected: target_condition with multiple queries_any entries.
         let (record, program) = equipment_record_program(make(
             vec![
                 attach,
@@ -2921,14 +3129,23 @@ mod tests {
                     "op": "grant_keyword_until_end_of_turn",
                     "card": "$target.0",
                     "keyword": "Deathtouch",
-                    "target_condition": { "has_any_counter": false, "queries_any": [] },
+                    "target_condition": {
+                        "has_any_counter": false,
+                        "queries_any": [assassin_query.clone(), assassin_query],
+                    },
                 }),
             ],
             &[
-                "continuous.resolution.fixed_characteristics_until_end_of_turn",
                 "combat.damage.assignment.deathtouch",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.temporary_target_interactions",
+                "damage.result.deathtouch",
             ],
-            &["cr-611-continuous-effects", "deathtouch"],
+            &[
+                "cr-611-continuous-effects",
+                "deathtouch",
+                "temporary-target-interaction",
+            ],
         ));
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();

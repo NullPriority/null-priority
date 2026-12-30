@@ -21,6 +21,7 @@ pub enum RecipientRef {
     TargetController { slot: u8 },
     TargetOwner { slot: u8 },
     DeclaredAttack,
+    ContextPlayer,
     Opponents,
     AllPlayers,
     AnnouncedPlayerSet { group: u16 },
@@ -60,7 +61,10 @@ impl RecipientRef {
     }
 
     pub fn is_closed_damage_primary(&self) -> bool {
-        matches!(self, Self::Opponents | Self::Battlefield { .. })
+        matches!(
+            self,
+            Self::Opponents | Self::AllPlayers | Self::Battlefield { .. }
+        )
     }
 
     pub fn is_closed_destruction_target(&self) -> bool {
@@ -106,6 +110,7 @@ impl RecipientRef {
                 | Self::TargetControllers { .. }
                 | Self::HandOfTarget { .. }
                 | Self::SharedTargetSet { .. }
+                | Self::ContextPlayer
         )
     }
 
@@ -166,14 +171,20 @@ pub struct LifeBatch {
 }
 
 impl LifeBatch {
-    /// Admits opponent-group loss in all versions; `Controller` and
-    /// `AnnouncedTarget` losers require schema-v6 (enforced by
-    /// `Operation::requires_v6()` and `effects/admission.rs`).
+    /// Admits opponent-group loss in all versions, plus `DeclaredAttack`
+    /// (verified against the attack occurrence binding by `effects/admission.rs`);
+    /// `Controller`, `AllPlayers`, `AnnouncedTarget`, and `TargetController`
+    /// losers require schema-v6 (enforced by `Operation::requires_v6()` and
+    /// `effects/admission.rs`).
     pub fn has_closed_recipients(&self) -> bool {
         (self.losers.is_opponent_group()
             || matches!(
                 self.losers,
-                RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+                RecipientRef::Controller
+                    | RecipientRef::AllPlayers
+                    | RecipientRef::AnnouncedTarget { .. }
+                    | RecipientRef::TargetController { .. }
+                    | RecipientRef::DeclaredAttack
             ))
             && match &self.gain {
                 CompanionGain::None => true,
@@ -214,8 +225,8 @@ pub struct OptionalControlled {
 
 impl OptionalControlled {
     pub fn has_closed_body(&self) -> bool {
-        use super::library::LibraryInstruction;
-        use super::private_selection::HandSelection;
+        use super::library::{LibraryInstruction, MillPlayer};
+        use super::private_selection::{ApnapAction, HandSelection};
         self.has_legacy_closed_body()
             || matches!(
                 (&self.actor, self.body.as_slice()),
@@ -229,7 +240,12 @@ impl OptionalControlled {
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
-                    [Operation::AddSourceCounters { count, .. }] if *count > 0
+                    [Operation::AddSourceCounters { count, .. }]
+                        | [Operation::AddCounters {
+                            target: 0,
+                            count,
+                            ..
+                        }] if *count > 0
                 )
             || self.actor == RecipientRef::Controller
                 && matches!(
@@ -238,12 +254,32 @@ impl OptionalControlled {
                         instruction: LibraryInstruction::SearchBasicLand { .. }
                             | LibraryInstruction::Selection { .. }
                             | LibraryInstruction::Shuffle
-                    }] | [Operation::ReturnToHand { target: 0 }]
+                    }]
+                )
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
+                    [Operation::Library {
+                        instruction: LibraryInstruction::Scry { count }
+                            | LibraryInstruction::Mill {
+                                count,
+                                player: MillPlayer::Controller,
+                            }
+                    }] if *count > 0
+                )
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
+                    [Operation::ReturnToHand { target: 0 }]
+                        | [Operation::ReturnSourceToHand]
                         | [Operation::Reanimate { .. }]
-                        | [Operation::Damage {
-                            amount: 1,
-                            target: 0
-                        }]
+                        | [Operation::UntapSource]
+                        | [Operation::UntapTarget { target: 0 }]
+                        | [Operation::TapTarget { target: 0 }]
+                        | [Operation::ModifyTarget { target: 0, .. }]
+                        | [Operation::MoveToOwnerLibrary { target: 0, .. }]
+                        | [Operation::GainControl { target: 0, .. }]
+                        | [Operation::DamageAmount { target: 0, .. }]
                         | [
                             Operation::Draw { amount: 2 },
                             Operation::SelectFromHand {
@@ -251,6 +287,47 @@ impl OptionalControlled {
                             }
                         ]
                 )
+            || self.actor == RecipientRef::Controller
+                && match self.body.as_slice() {
+                    [Operation::Damage { amount, target: 0 }] => *amount > 0,
+                    [Operation::ReanimateTargets { targets, .. }] => {
+                        !targets.is_empty()
+                            && targets
+                                .iter()
+                                .enumerate()
+                                .all(|(index, slot)| !targets[..index].contains(slot))
+                    }
+                    [Operation::DrawFor {
+                        amount,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    }] => *amount > 0,
+                    [Operation::LifeBatch { batch }] => batch.has_closed_recipients(),
+                    [Operation::CreateToken {
+                        count, recipient, ..
+                    }] => {
+                        *count > 0
+                            && recipient
+                                .as_ref()
+                                .is_none_or(|value| *value == RecipientRef::Controller)
+                    }
+                    [Operation::AddMana { recipient, .. }] => recipient
+                        .as_ref()
+                        .is_none_or(|value| *value == RecipientRef::Controller),
+                    [Operation::ChooseCardsApnap { selection }] => {
+                        selection.count > 0
+                            && selection.players == RecipientRef::AnnouncedTarget { slot: 0 }
+                    }
+                    [
+                        Operation::Draw { amount },
+                        Operation::ChooseCardsApnap { selection },
+                    ] => {
+                        *amount > 0
+                            && selection.count > 0
+                            && selection.players == RecipientRef::Controller
+                            && selection.action == ApnapAction::Discard
+                    }
+                    _ => false,
+                }
     }
 
     pub(crate) fn has_legacy_closed_body(&self) -> bool {
@@ -301,6 +378,91 @@ mod tests {
             },
         };
         assert!(!bad_gain.has_closed_recipients());
+    }
+
+    #[test]
+    fn life_batch_has_closed_recipients_admits_declared_attack() {
+        for gain in [
+            CompanionGain::None,
+            CompanionGain::Simultaneous {
+                amount: AmountExpr::Fixed(1),
+                recipient: RecipientRef::Controller,
+            },
+            CompanionGain::CommittedLoss {
+                recipient: RecipientRef::Controller,
+            },
+        ] {
+            let batch = LifeBatch {
+                amount: AmountExpr::Fixed(1),
+                losers: RecipientRef::DeclaredAttack,
+                gain,
+            };
+            assert!(batch.has_closed_recipients());
+        }
+
+        for bad_gain in [
+            CompanionGain::Simultaneous {
+                amount: AmountExpr::Fixed(1),
+                recipient: RecipientRef::DeclaredAttack,
+            },
+            CompanionGain::CommittedLoss {
+                recipient: RecipientRef::Opponents,
+            },
+        ] {
+            let batch = LifeBatch {
+                amount: AmountExpr::Fixed(1),
+                losers: RecipientRef::DeclaredAttack,
+                gain: bad_gain,
+            };
+            assert!(!batch.has_closed_recipients());
+        }
+    }
+
+    #[test]
+    fn life_batch_has_closed_recipients_admits_target_controller() {
+        for (slot, gain) in [
+            (0, CompanionGain::None),
+            (
+                0,
+                CompanionGain::Simultaneous {
+                    amount: AmountExpr::Fixed(2),
+                    recipient: RecipientRef::Controller,
+                },
+            ),
+            (
+                1,
+                CompanionGain::CommittedLoss {
+                    recipient: RecipientRef::Controller,
+                },
+            ),
+        ] {
+            let batch = LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers: RecipientRef::TargetController { slot },
+                gain,
+            };
+            assert!(batch.has_closed_recipients());
+        }
+
+        for bad_gain in [
+            CompanionGain::Simultaneous {
+                amount: AmountExpr::Fixed(2),
+                recipient: RecipientRef::TargetController { slot: 0 },
+            },
+            CompanionGain::CommittedLoss {
+                recipient: RecipientRef::TargetController { slot: 0 },
+            },
+            CompanionGain::CommittedLoss {
+                recipient: RecipientRef::Opponents,
+            },
+        ] {
+            let batch = LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers: RecipientRef::TargetController { slot: 0 },
+                gain: bad_gain,
+            };
+            assert!(!batch.has_closed_recipients());
+        }
     }
 
     #[test]
@@ -406,6 +568,46 @@ mod tests {
             }],
         };
         assert!(!opponent_reanimate.has_closed_body());
+
+        let controller_reanimate_targets = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: false,
+                entry_counter: None,
+            }],
+        };
+        assert!(controller_reanimate_targets.has_closed_body());
+
+        let empty_reanimate_targets = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::ReanimateTargets {
+                targets: vec![],
+                tapped: false,
+                entry_counter: None,
+            }],
+        };
+        assert!(!empty_reanimate_targets.has_closed_body());
+
+        let duplicate_reanimate_targets = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::ReanimateTargets {
+                targets: vec![0, 0],
+                tapped: false,
+                entry_counter: None,
+            }],
+        };
+        assert!(!duplicate_reanimate_targets.has_closed_body());
+
+        let opponent_reanimate_targets = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: false,
+                entry_counter: None,
+            }],
+        };
+        assert!(!opponent_reanimate_targets.has_closed_body());
     }
 
     #[test]
@@ -434,6 +636,217 @@ mod tests {
                 kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
                 count: 1,
             }],
+        };
+        assert!(!non_controller.has_closed_body());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_allows_safe_existing_operations() {
+        use crate::game::artifacts::CounterKind;
+        use crate::game::artifacts::instruction::ManaRetention;
+        use crate::game::artifacts::library::{LibraryInstruction, MillPlayer};
+        use crate::game::artifacts::private_selection::{ApnapAction, ApnapSelection, ApnapZone};
+        use crate::game::artifacts::ManaColor;
+        use crate::game::layers::{Duration, Modifier};
+        use crate::game::state::LibraryPosition;
+
+        let hand_predicate = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+        let controller_discard = ApnapSelection {
+            players: RecipientRef::Controller,
+            zone: ApnapZone::Hand,
+            predicate: hand_predicate.clone(),
+            count: 1,
+            minimum: None,
+            hidden: true,
+            action: ApnapAction::Discard,
+        };
+        let target_discard = ApnapSelection {
+            players: RecipientRef::AnnouncedTarget { slot: 0 },
+            zone: ApnapZone::Hand,
+            predicate: hand_predicate,
+            count: 1,
+            minimum: None,
+            hidden: true,
+            action: ApnapAction::Discard,
+        };
+
+        let accepted = [
+            vec![Operation::CreateToken {
+                token: String::from("token:rat"),
+                count: 1,
+                recipient: Some(RecipientRef::Controller),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+            vec![Operation::CreateToken {
+                token: String::from("token:rat"),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+            vec![Operation::UntapSource],
+            vec![Operation::UntapTarget { target: 0 }],
+            vec![Operation::TapTarget { target: 0 }],
+            vec![Operation::ReturnSourceToHand],
+            vec![Operation::ModifyTarget {
+                target: 0,
+                modifier: Modifier {
+                    power: 2,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                },
+                condition: None,
+            }],
+            vec![Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Top,
+            }],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 2,
+                    player: MillPlayer::Controller,
+                },
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Scry { count: 2 },
+            }],
+            vec![Operation::Damage {
+                amount: 4,
+                target: 0,
+            }],
+            vec![Operation::DamageAmount {
+                amount: AmountExpr::Fixed(3),
+                target: 0,
+            }],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }],
+            vec![Operation::DrawFor {
+                amount: 1,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }],
+            vec![Operation::GainControl {
+                target: 0,
+                duration: Duration::UntilSourceControlChanges,
+                source_bound: true,
+            }],
+            vec![Operation::AddMana {
+                color: ManaColor::Red,
+                amount: AmountExpr::Fixed(2),
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: Some(RecipientRef::Controller),
+            }],
+            vec![Operation::ChooseCardsApnap {
+                selection: target_discard,
+            }],
+            vec![
+                Operation::Draw { amount: 1 },
+                Operation::ChooseCardsApnap {
+                    selection: controller_discard.clone(),
+                },
+            ],
+        ];
+        for body in accepted {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(opt.has_closed_body(), "expected closed body: {:?}", opt.body);
+        }
+
+        let rejected = [
+            vec![Operation::CreateToken {
+                token: String::from("token:rat"),
+                count: 0,
+                recipient: Some(RecipientRef::Controller),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+            vec![Operation::CreateToken {
+                token: String::from("token:rat"),
+                count: 1,
+                recipient: Some(RecipientRef::Opponents),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 0,
+            }],
+            vec![Operation::AddCounters {
+                target: 1,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 1,
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Scry { count: 0 },
+            }],
+            vec![Operation::Damage {
+                amount: 0,
+                target: 0,
+            }],
+            vec![Operation::DrawFor {
+                amount: 0,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::Opponents,
+                    gain: CompanionGain::CommittedLoss {
+                        recipient: RecipientRef::Opponents,
+                    },
+                },
+            }],
+            vec![Operation::AddMana {
+                color: ManaColor::Red,
+                amount: AmountExpr::Fixed(1),
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: Some(RecipientRef::Opponents),
+            }],
+            vec![Operation::ChooseCardsApnap {
+                selection: controller_discard,
+            }],
+            vec![Operation::UntapTarget { target: 1 }],
+            vec![Operation::TapTarget { target: 1 }],
+        ];
+        for body in rejected {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(!opt.has_closed_body(), "expected rejected body: {:?}", opt.body);
+        }
+
+        let non_controller = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![Operation::UntapSource],
         };
         assert!(!non_controller.has_closed_body());
     }

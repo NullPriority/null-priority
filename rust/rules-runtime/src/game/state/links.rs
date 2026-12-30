@@ -27,6 +27,8 @@ pub struct ObjectLki {
     pub face_down: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_token_form: Option<super::CopiedTokenForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synthetic_token_form: Option<super::SyntheticTokenForm>,
     pub phased_out: bool,
 }
 
@@ -46,6 +48,7 @@ impl From<&Card> for ObjectLki {
             tapped: card.tapped,
             face_down: card.face_down,
             copied_token_form: card.copied_token_form.clone(),
+            synthetic_token_form: card.synthetic_token_form.clone(),
             phased_out: card.phased_out,
         }
     }
@@ -371,24 +374,33 @@ impl State {
             self.player(last.controller)?;
             let valid_kind = match last.kind {
                 ObjectKind::Card => false,
-                ObjectKind::Token => {
-                    self.valid_synthetic_form(
-                        catalog,
-                        &last.definition,
-                        last.copied_token_form.as_ref(),
-                    ) && last
-                        .copied_token_form
-                        .as_ref()
-                        .is_none_or(|form| form.source.id != *id)
-                }
+                ObjectKind::Token => match &last.synthetic_token_form {
+                    Some(syn) => {
+                        last.copied_token_form.is_none()
+                            && self.valid_synthetic_token_form(catalog, &last.definition, syn)
+                            && syn.source().id != *id
+                    }
+                    None => {
+                        self.valid_synthetic_form(
+                            catalog,
+                            &last.definition,
+                            last.copied_token_form.as_ref(),
+                        ) && last
+                            .copied_token_form
+                            .as_ref()
+                            .is_none_or(|form| form.source.id != *id)
+                    }
+                },
                 ObjectKind::Copy => {
                     catalog
                         .card(&last.definition)
                         .is_some_and(|definition| !definition.token)
+                        && last.synthetic_token_form.is_none()
                         && last.copied_token_form.as_ref().is_none_or(|form| {
                             catalog.schema_version() >= 6
                                 && form.definition == last.definition
                                 && form.source.id != *id
+                                && form.exception.is_none()
                                 && self.recognized_incarnation(form.source)
                                 && matches!(
                                     form.additional_type,

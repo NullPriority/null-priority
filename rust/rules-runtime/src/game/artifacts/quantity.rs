@@ -202,6 +202,7 @@ pub enum QueryReduction {
     DistinctTypes,
     DistinctSubtypes,
     DistinctColors,
+    MaximumManaValue,
 }
 
 impl QueryReduction {
@@ -427,6 +428,7 @@ impl QueryQuantity {
                     | QueryReduction::DistinctTypes
                     | QueryReduction::DistinctSubtypes
                     | QueryReduction::DistinctColors
+                    | QueryReduction::MaximumManaValue
             )
             || self.predicate.requires_v6()
     }
@@ -1770,5 +1772,118 @@ mod tests {
                 cond
             );
         }
+    }
+
+    #[test]
+    fn maximum_mana_value_validates_without_creature_predicate_and_requires_v6() {
+        let bf_any = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::MaximumManaValue,
+        };
+        assert!(bf_any.validate().is_ok());
+        assert!(bf_any.validate_stable().is_ok());
+        assert!(!bf_any.needs_completed_stats());
+        assert!(!bf_any.requires_v4());
+        assert!(!bf_any.requires_v5());
+        assert!(bf_any.requires_v6());
+        let json = serde_json::to_string(&bf_any).unwrap();
+        assert!(json.contains("\"reduction\":\"maximum_mana_value\""));
+        assert_eq!(serde_json::from_str::<QueryQuantity>(&json).unwrap(), bf_any);
+
+        let gy_non_token = QueryQuantity {
+            domain: QueryDomain::Graveyard {
+                scope: ZoneScope::Controller,
+            },
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                token: Some(false),
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::MaximumManaValue,
+        };
+        assert!(gy_non_token.validate_stable().is_ok());
+        assert!(gy_non_token.requires_v6());
+
+        // Adjacent rejects: domains requiring Count and stat-only eval_stats.
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::AttachedToSource,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::SourceCounter {
+                    counter: CounterKind::Storage,
+                },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::ControllerDevotion(ManaColor::Red),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::BasicLandTypes {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::Library {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::MaximumManaValue,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(QueryReduction::MaximumManaValue.eval_stats([1, 2]).is_err());
     }
 }

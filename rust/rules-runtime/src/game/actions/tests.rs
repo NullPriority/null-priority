@@ -650,7 +650,10 @@ fn action_cards() -> Vec<CardDefinition> {
         exclude_self: true,
         predicate: None,
     }];
-    counterspell.abilities[0].instructions = vec![Operation::CounterStackTarget { target: 0 }];
+    counterspell.abilities[0].instructions = vec![Operation::CounterStackTarget {
+        target: 0,
+        destination: crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+    }];
     let mut commander = card(
         COMMANDER,
         "Jedit Ojanen",

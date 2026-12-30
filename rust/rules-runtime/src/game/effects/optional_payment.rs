@@ -79,8 +79,8 @@ pub(crate) struct OptionalPaymentRequest {
 impl OptionalPaymentRequest {
     /// Prepare a suspendable prompt for `Operation::OfferOptionalPayment`.
     /// Returns `Ok(None)` when the bound payer departed or no longer exists.
-    /// Rejects invalid operands, empty `then_body`, mismatched root paths, and
-    /// multi-payer recipient sets without mutating state.
+    /// Rejects invalid operands, both empty `then_body` and `else_body`,
+    /// mismatched root paths, and multi-payer recipient sets without mutating state.
     #[allow(dead_code)]
     pub(crate) fn prepare(
         state: &State,
@@ -99,10 +99,10 @@ impl OptionalPaymentRequest {
         }
         payer_ref.validate()?;
         cost.validate()?;
-        if then_body.is_empty() {
+        if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "optional payment requires a non-empty then body",
+                "optional payment requires a non-empty then or else body",
             ));
         }
         for op in then_body.iter().chain(else_body) {
@@ -179,17 +179,17 @@ impl OptionalPaymentRequest {
             payer,
             cost,
             then_body,
-            ..
+            else_body,
         } = path::operation_at(catalog, entry, &self.path)?
         else {
             return Err(invalid_state(
                 "optional payment continuation lost its authored parent",
             ));
         };
-        if then_body.is_empty() {
+        if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "optional payment requires a non-empty then body",
+                "optional payment requires a non-empty then or else body",
             ));
         }
         self.validate(state, entry, payer, cost)
@@ -378,8 +378,9 @@ impl OptionalPaymentRequest {
 
     /// Resume `Operation::OfferOptionalPayment` after the payer replies.
     /// Executes `then_body` (`InstructionBranch::Then`) on payment, `else_body`
-    /// (`InstructionBranch::Else`) on decline, or advances past the parent
-    /// when declined with an empty `else_body`.
+    /// (`InstructionBranch::Else`) on decline, advances to the next sibling if
+    /// the selected branch is empty, or completes with `Applied` (when paid) /
+    /// `Skipped` (when declined).
     #[allow(dead_code)]
     pub(crate) fn resume(
         self,
@@ -401,6 +402,12 @@ impl OptionalPaymentRequest {
                 "optional payment reply lost its authored parent",
             ));
         };
+        if then_body.is_empty() && else_body.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "optional payment requires a non-empty then or else body",
+            ));
+        }
         let outcome = self.commit_payment(state, catalog, entry, payer, cost, actor, selection)?;
         let selected_body = match outcome {
             OptionalPaymentOutcome::Paid => then_body.as_slice(),
@@ -414,7 +421,7 @@ impl OptionalPaymentRequest {
         if let Some(next) = path::after_child_commit(catalog, entry, &self.path)? {
             return execute_v4_path(state, catalog, entry, next);
         }
-        Ok(completed(false))
+        Ok(completed(matches!(outcome, OptionalPaymentOutcome::Paid)))
     }
 }
 
@@ -1071,6 +1078,7 @@ mod tests {
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: CONTROLLER,
@@ -1451,7 +1459,7 @@ mod tests {
                 )
                 .unwrap_err()
                 .code,
-            ErrorCode::InvalidSelection
+            ErrorCode::IllegalAction
         );
         assert_eq!(serde_json::to_vec(&mana_state).unwrap(), before_mana);
     }
@@ -1592,6 +1600,7 @@ mod tests {
         // Tap cost rejects ineligible object without mutating.
         let tap_cost = OptionalPaymentCost::Tap {
             predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 types_any: vec![CardType::Creature],
                 ..ObjectPredicate::default()
             },
@@ -1639,6 +1648,7 @@ mod tests {
         // Blight puts N -1/-1 counters on one chosen creature.
         let blight_cost = OptionalPaymentCost::Blight {
             predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 types_any: vec![CardType::Creature],
                 ..ObjectPredicate::default()
             },
@@ -1658,7 +1668,10 @@ mod tests {
 
         // Discard moves chosen hand card to graveyard.
         let discard_cost = OptionalPaymentCost::Discard {
-            predicate: ObjectPredicate::default(),
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
             amount: 1,
         };
         req.commit_payment(
@@ -1675,7 +1688,10 @@ mod tests {
 
         // ExileFromGraveyard moves chosen graveyard card to exile.
         let exile_gy_cost = OptionalPaymentCost::ExileFromGraveyard {
-            predicate: ObjectPredicate::default(),
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
             amount: 1,
         };
         req.commit_payment(
@@ -1693,6 +1709,7 @@ mod tests {
         // ReturnToOwnerHand bounces the chosen permanent.
         let bounce_cost = OptionalPaymentCost::ReturnToOwnerHand {
             predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 types_any: vec![CardType::Creature],
                 ..ObjectPredicate::default()
             },
@@ -1720,6 +1737,7 @@ mod tests {
             .unwrap();
         let sacrifice_cost = OptionalPaymentCost::Sacrifice {
             predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
                 types_any: vec![CardType::Creature],
                 ..ObjectPredicate::default()
             },
@@ -1767,5 +1785,119 @@ mod tests {
         )
         .unwrap();
         assert!(state.object(source).is_err());
+    }
+
+    #[test]
+    fn empty_then_pays_declines_and_rejects_both_empty() {
+        use crate::game::effects::{EffectProgress, InstructionOutcome};
+
+        let payer_ref = RecipientRef::Controller;
+        let cost = OptionalPaymentCost::PayLife { amount: 2 };
+        let else_body = vec![Operation::SacrificeSource];
+        let op = Operation::OfferOptionalPayment {
+            payer: payer_ref.clone(),
+            cost: cost.clone(),
+            then_body: Vec::new(),
+            else_body: else_body.clone(),
+        };
+        let catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID,
+            "Life Maintenance",
+            vec![CardType::Enchantment],
+            Some((Vec::new(), vec![op])),
+        )])
+        .unwrap();
+        let root = InstructionPath::flat(0).unwrap();
+
+        // Both empty branches must remain strictly rejected.
+        let (state_both_empty, source_both_empty) = setup_state(&catalog, 40, 40, Vec::new());
+        let entry_both_empty = sample_entry(source_both_empty, Vec::new());
+        assert_eq!(
+            OptionalPaymentRequest::prepare(
+                &state_both_empty,
+                &entry_both_empty,
+                root.clone(),
+                &payer_ref,
+                &cost,
+                &[],
+                &[],
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidArtifact
+        );
+
+        // Paying with empty then_body commits cost, keeps source, and completes Applied.
+        let (mut paid_state, paid_source) = setup_state(&catalog, 40, 40, Vec::new());
+        let paid_entry = sample_entry(paid_source, Vec::new());
+        paid_state.scheduler.stack.push(paid_entry.clone());
+        let paid_req = OptionalPaymentRequest::prepare(
+            &paid_state,
+            &paid_entry,
+            root.clone(),
+            &payer_ref,
+            &cost,
+            &[],
+            &else_body,
+        )
+        .unwrap()
+        .unwrap();
+        paid_req
+            .validate_operation(&paid_state, &catalog, &paid_entry)
+            .unwrap();
+        let encoded = serde_json::to_value(&paid_req).unwrap();
+        assert_eq!(
+            serde_json::from_value::<OptionalPaymentRequest>(encoded).unwrap(),
+            paid_req
+        );
+        let paid_progress = paid_req
+            .resume(
+                &mut paid_state,
+                &catalog,
+                &paid_entry,
+                CONTROLLER,
+                &answer_selection(PAY),
+            )
+            .unwrap();
+        assert!(matches!(
+            paid_progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(paid_state.player(CONTROLLER).unwrap().life, 38);
+        assert!(paid_state.object(paid_source).is_ok());
+
+        // Declining with empty then_body keeps life unchanged and executes else_body.
+        let (mut declined_state, declined_source) = setup_state(&catalog, 40, 40, Vec::new());
+        let declined_entry = sample_entry(declined_source, Vec::new());
+        declined_state.scheduler.stack.push(declined_entry.clone());
+        let declined_req = OptionalPaymentRequest::prepare(
+            &declined_state,
+            &declined_entry,
+            root,
+            &payer_ref,
+            &cost,
+            &[],
+            &else_body,
+        )
+        .unwrap()
+        .unwrap();
+        declined_req
+            .validate_operation(&declined_state, &catalog, &declined_entry)
+            .unwrap();
+        let declined_progress = declined_req
+            .resume(
+                &mut declined_state,
+                &catalog,
+                &declined_entry,
+                CONTROLLER,
+                &answer_selection(DECLINE),
+            )
+            .unwrap();
+        assert!(matches!(
+            declined_progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(declined_state.player(CONTROLLER).unwrap().life, 40);
+        assert!(declined_state.object(declined_source).is_err());
     }
 }

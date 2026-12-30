@@ -111,6 +111,7 @@ const ZONE_EVENTS: &[(&str, ZoneTiming, Option<SubjectRelation>, Option<CardType
         Some(SubjectRelation::Source),
         None,
     ),
+    ("permanent.graveyard", ZoneTiming::PutIntoGraveyard, None, None),
 ];
 
 const STEP_NAMES: &[(&str, Step)] = &[
@@ -237,7 +238,7 @@ pub fn lower_trigger(
         if let Some(kind) = lower_entry_trigger_extension(schema_version, ability)? {
             return Ok(Some(kind));
         }
-        if let Some(kind) = lower_v6_event_subscription(ctx, schema_version, ability)? {
+        if let Some(kind) = lower_v6_event_subscription(schema_version, ability)? {
             return Ok(Some(kind));
         }
     }
@@ -247,7 +248,15 @@ pub fn lower_trigger(
         if let Some(kind) = lower_combat_trigger_extension(schema_version, ability)? {
             return Ok(Some(kind));
         }
-        if let Some(kind) = lower_v5_timing(ability)? {
+        let type_line = ctx
+            .face
+            .map(|face| face.type_line.as_str())
+            .filter(|line| !line.trim().is_empty())
+            .unwrap_or(ctx.record.type_line.as_str());
+        let (_, types, subtypes) = crate::game::lowering::input::parse_type_line(type_line);
+        let is_equipment = types.iter().any(|ty| ty == "artifact")
+            && subtypes.iter().any(|sub| sub == "equipment");
+        if let Some(kind) = lower_v5_timing(schema_version, is_equipment, ability)? {
             return Ok(Some(kind));
         }
     }
@@ -265,8 +274,174 @@ pub fn lower_trigger(
         }
     }
 
+    // V6 filtered damage.dealt / damage.received fallback after exact legacy / V5 / V6 combat timings.
+    if schema_version >= 6
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && eligible_shell(
+            ability,
+            &["battlefield"],
+            !allow_modal,
+            true,
+            true,
+            true,
+            true,
+            false,
+        )
+    {
+        if ability.event == "damage.dealt"
+            && let Ok(Some(filter)) =
+                super::w9_damage_filter::lower_damage_dealt_filter(ctx, ability)
+        {
+            let event = TriggerEvent::DamageDealtFiltered { filter };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+        if ability.event == "damage.received"
+            && !ability.has_coverage(COVERAGE_BATCH)
+            && let Ok(Some(filter)) =
+                super::w9_damage_filter::lower_damage_received_filter(ctx, ability)
+        {
+            let event = TriggerEvent::DamageDealtFiltered { filter };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+        if ability.event == "combat.damage.received"
+            && !ability.has_coverage(COVERAGE_BATCH)
+            && let Some(condition) = condition_opt(ability)
+            && let Ok(mut filter) =
+                super::w9_damage_filter::lower_damage_dealt_condition(condition)
+            && filter.combat_only != Some(false)
+        {
+            filter.combat_only = Some(true);
+            let event = TriggerEvent::DamageDealtFiltered { filter };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+    }
+
+    // V6 self-entry tapped/untapped fallback (e.g. Mystic Sanctuary cycle).
+    if schema_version >= 6
+        && let Some(kind) = lower_self_enter_tapped_subscription(ability)?
+    {
+        return Ok(Some(kind));
+    }
+
+    // V6 filtered creature.dies observer fallback after exact V3 / V5 / V6 matchers.
+    if schema_version >= 6
+        && ability.event == "creature.dies"
+        && !ability.has_coverage(COVERAGE_BATCH)
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && let Ok(Some(lowered)) = super::w9_dies_trigger::lower_dies_observer(ability)
+    {
+        let event = TriggerEvent::DiesObserverFiltered {
+            source: lowered.source,
+            filter: lowered.filter,
+        };
+        if event.is_closed() {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+    }
+
     // Legacy / base triggered event shapes.
-    lower_legacy_trigger(schema_version, extended, allow_modal, ability)
+    if let Some(kind) = lower_legacy_trigger(schema_version, extended, allow_modal, ability)? {
+        return Ok(Some(kind));
+    }
+
+    // V6 filtered spell.cast observer fallback after every existing spell.cast matcher.
+    lower_spell_cast_observed(schema_version, ability)
+}
+
+/// V6-only fallback lowering for `spell.cast` observer triggers
+/// (`TriggerEvent::SpellCastObserved`):
+/// - Heroic: `controller == $source.controller` and `targets contains_any [$source.ref]`
+/// - `caster_spell_number`: `caster_spell_number == N` (N >= 1) with optional
+///   `controller eq/ne $source.controller` and optional `active_player ne $source.controller`
+fn lower_spell_cast_observed(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6
+        || ability.event != "spell.cast"
+        || ability.active_zone != "battlefield"
+        || non_null_opt(&ability.trigger_limit).is_some()
+        || ability.has_coverage(COVERAGE_BATCH)
+        || ability.has_coverage(COVERAGE_INTERVENING)
+    {
+        return Ok(None);
+    }
+    let Some(condition) = condition_opt(ability) else {
+        return Ok(None);
+    };
+    let clauses = conjuncts(Some(condition));
+    if clauses.is_empty() {
+        return Ok(None);
+    }
+
+    let source_controller = Value::String("$source.controller".to_string());
+    let source_targets = json!(["$source.ref"]);
+
+    let mut caster: Option<PlayerRelation> = None;
+    let mut targets_source = false;
+    let mut spell_number: Option<u32> = None;
+    let mut off_turn = false;
+
+    for clause in clauses {
+        if let Some(value) = is_atom(clause, "controller", "eq") {
+            if caster.is_some() || !json_exact_eq(value, &source_controller) {
+                return Ok(None);
+            }
+            caster = Some(PlayerRelation::Controller);
+        } else if let Some(value) = is_atom(clause, "controller", "ne") {
+            if caster.is_some() || !json_exact_eq(value, &source_controller) {
+                return Ok(None);
+            }
+            caster = Some(PlayerRelation::Opponent);
+        } else if let Some(value) = is_atom(clause, "targets", "contains_any") {
+            if targets_source || !json_exact_eq(value, &source_targets) {
+                return Ok(None);
+            }
+            targets_source = true;
+        } else if let Some(value) = is_atom(clause, "caster_spell_number", "eq") {
+            let Some(n) = value.as_u64().and_then(|raw| u32::try_from(raw).ok()) else {
+                return Ok(None);
+            };
+            if spell_number.is_some() || n < 1 {
+                return Ok(None);
+            }
+            spell_number = Some(n);
+        } else if let Some(value) = is_atom(clause, "active_player", "ne") {
+            if off_turn || !json_exact_eq(value, &source_controller) {
+                return Ok(None);
+            }
+            off_turn = true;
+        } else {
+            return Ok(None);
+        }
+    }
+
+    let is_heroic = targets_source
+        && caster == Some(PlayerRelation::Controller)
+        && spell_number.is_none()
+        && !off_turn;
+    let is_spell_number = !targets_source && spell_number.is_some_and(|n| n >= 1);
+    let is_off_turn = !targets_source && off_turn;
+    if !is_heroic && !is_spell_number && !is_off_turn {
+        return Ok(None);
+    }
+
+    let event = TriggerEvent::SpellCastObserved {
+        caster: caster.unwrap_or(PlayerRelation::Any),
+        targets_source,
+        spell_number,
+        off_turn,
+    };
+    if !event.is_closed() {
+        return Ok(None);
+    }
+    Ok(Some(AbilityKind::Triggered { event }))
 }
 
 /// Return `Some(false)` for `SoulbondOwnEntry`, `Some(true)` for
@@ -566,7 +741,7 @@ fn fixed_source_counter_condition(node: &Value) -> Option<&Map<String, Value>> {
     let map = node.as_object()?;
     if !has_exact_keys(map, &["field", "op", "value", "condition"])
         || map.get("field")?.as_str()? != "fixed_public_state_condition"
-        || map.get("op")?.as_str()? != "truthy"
+        || !matches!(map.get("op")?.as_str()?, "truthy" | "eq")
         || map.get("value")?.as_bool() != Some(true)
     {
         return None;
@@ -1076,12 +1251,20 @@ fn parse_colorless(node: &Value, field: &str, schema_version: u16) -> Option<boo
         return None;
     }
     let map = node.as_object()?;
-    if map.get("field")?.as_str()? != field || map.get("op")?.as_str()? != "falsy" {
+    if map.get("field")?.as_str()? != field {
         return None;
     }
-    match map.len() {
-        2 => Some(true),
-        3 => (map.get("value")?.as_bool() == Some(true)).then_some(true),
+    match map.get("op")?.as_str()? {
+        "falsy" => match map.len() {
+            2 => Some(true),
+            3 => (map.get("value")?.as_bool() == Some(true)).then_some(true),
+            _ => None,
+        },
+        "eq" if map.len() == 3 => map
+            .get("value")?
+            .as_array()
+            .is_some_and(Vec::is_empty)
+            .then_some(true),
         _ => None,
     }
 }
@@ -1258,6 +1441,7 @@ struct PredicateAccumulator {
     subject: Option<SubjectRelation>,
     token: Option<bool>,
     mana_value_at_most: Option<u32>,
+    is_any_of_branch: bool,
     seen_controller: bool,
     seen_types_any: bool,
     seen_subtypes: bool,
@@ -1278,6 +1462,7 @@ impl PredicateAccumulator {
             subject: initial_subject,
             token: None,
             mana_value_at_most: None,
+            is_any_of_branch: false,
             seen_controller: false,
             seen_types_any: false,
             seen_subtypes: false,
@@ -1287,6 +1472,12 @@ impl PredicateAccumulator {
             seen_legendary: false,
             seen_from: false,
         }
+    }
+
+    fn new_any_of_branch(zones: Vec<Zone>) -> Self {
+        let mut acc = Self::new(zones, None);
+        acc.is_any_of_branch = true;
+        acc
     }
 
     fn apply_clause(
@@ -1309,6 +1500,13 @@ impl PredicateAccumulator {
         }
         if fields.card_subject {
             if json_exact_eq(clause, &source_object_clause()) {
+                if self.is_any_of_branch {
+                    if self.predicate.is_source || self.predicate.exclude_source {
+                        return false;
+                    }
+                    self.predicate.is_source = true;
+                    return true;
+                }
                 if self.subject.is_some() {
                     return false;
                 }
@@ -1318,6 +1516,13 @@ impl PredicateAccumulator {
             if let Some(val) = is_atom(clause, "card", "ne")
                 && val.as_str() == Some("$source.ref")
             {
+                if self.is_any_of_branch {
+                    if self.predicate.is_source || self.predicate.exclude_source {
+                        return false;
+                    }
+                    self.predicate.exclude_source = true;
+                    return true;
+                }
                 if self.subject.is_some() {
                     return false;
                 }
@@ -1567,20 +1772,44 @@ fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -> Option<Ab
         true,
         false,
         false,
-        true,
+        false,
         true,
     ) {
         return None;
     }
     let condition = condition_opt(ability)?;
-    if !json_exact_eq(condition, &source_object_clause()) {
+    let clauses = conjuncts(Some(condition));
+    if clauses.is_empty() {
+        return None;
+    }
+    let fields = PredicateFields {
+        controller_fields: &["controller"],
+        types: "types",
+        subtypes: "subtypes",
+        colors: "colors",
+        keywords: "keywords",
+        supertypes: "supertypes",
+        power: "power",
+        token: "token",
+        mana_value: Some("mana_value"),
+        card_subject: true,
+        from_battlefield_noop: false,
+        zone_mode: None,
+    };
+    let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
+    for clause in clauses {
+        if !acc.apply_clause(clause, &fields, schema_version) {
+            return None;
+        }
+    }
+    if acc.predicate.validate().is_err() {
         return None;
     }
     let subscription = Subscription {
         source: SourceRoster::Battlefield,
         timing: Timing::Tap {
-            subject: SubjectRelation::Source,
-            predicate: battlefield_predicate(),
+            subject: acc.subject.unwrap_or(SubjectRelation::Any),
+            predicate: acc.predicate,
             becomes_tapped,
             mana_scope: TapManaScope::AnyTap,
         },
@@ -1875,7 +2104,7 @@ fn lower_entry_trigger_extension(
         ability,
         &["battlefield"],
         true,
-        false,
+        true,
         false,
         false,
         true,
@@ -1883,13 +2112,20 @@ fn lower_entry_trigger_extension(
     ) {
         return Ok(None);
     }
+    let has_targets = non_null_opt(&ability.target_schema).is_some();
     if !ability.has_coverage(COVERAGE_INTERVENING) {
+        if has_targets {
+            return Ok(None);
+        }
         if let Some(kind) = lower_evolve_trigger(ability)? {
             return Ok(Some(kind));
         }
         return lower_state_qualified_dies(ability);
     }
     if ability.has_coverage(COVERAGE_ENTRANT_ABSENCE) {
+        if has_targets {
+            return Ok(None);
+        }
         let expected = [
             controller_clause(),
             json!({"field": "token", "op": "eq", "value": false}),
@@ -1931,7 +2167,11 @@ fn lower_entry_trigger_extension(
         let guard = if let Some(raw) = fixed_source_counter_condition(condition) {
             parse_source_counter_intervening(raw)
         } else if let Some(raw) = fixed_public_condition(condition, QUERY_CONDITION_KEYS) {
-            lower_creature_power_exists(raw, schema_version, true)?
+            if let Some(guard) = lower_creature_power_exists(raw, schema_version, true)? {
+                Some(guard)
+            } else {
+                parse_battlefield_count_intervening(schema_version, raw)?
+            }
         } else {
             None
         };
@@ -1952,6 +2192,71 @@ fn lower_entry_trigger_extension(
                 Some(guard),
             )
             .map(Some);
+        }
+    }
+    // Graft / other-entry with SourceCounterAtLeast intervening condition.
+    if matches!(ability.event.as_str(), "permanent.enter" | "creature.enter")
+        && let Some(condition) = condition_opt(ability)
+    {
+        let clauses = conjuncts(Some(condition));
+        let counter_indices: Vec<usize> = clauses
+            .iter()
+            .enumerate()
+            .filter_map(|(i, clause)| fixed_source_counter_condition(clause).map(|_| i))
+            .collect();
+        if counter_indices.len() == 1 {
+            let idx = counter_indices[0];
+            let raw = fixed_source_counter_condition(clauses[idx]).expect("checked Some");
+            if let Some(guard @ InterveningCondition::SourceCounterAtLeast { .. }) =
+                parse_source_counter_intervening(raw)
+            {
+                let fields = PredicateFields {
+                    controller_fields: &["controller"],
+                    types: "types",
+                    subtypes: "subtypes",
+                    colors: "colors",
+                    keywords: "keywords",
+                    supertypes: "supertypes",
+                    power: "power",
+                    token: "token",
+                    mana_value: Some("mana_value"),
+                    card_subject: true,
+                    from_battlefield_noop: false,
+                    zone_mode: Some(ZoneTiming::Enter),
+                };
+                let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
+                if ability.event == "creature.enter" {
+                    acc.predicate.types_all.push(CardType::Creature);
+                }
+                let mut ok = true;
+                for (i, clause) in clauses.iter().enumerate() {
+                    if i == idx {
+                        continue;
+                    }
+                    if !acc.apply_clause(clause, &fields, schema_version) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok && acc.subject == Some(SubjectRelation::Other) {
+                    let timing = Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Other,
+                        predicate: acc.predicate,
+                        token: acc.token,
+                        mana_value_at_most: acc.mana_value_at_most,
+                        equipped: None,
+                    };
+                    return build_subscription(
+                        SourceRoster::Battlefield,
+                        timing,
+                        false,
+                        None,
+                        Some(guard),
+                    )
+                    .map(Some);
+                }
+            }
         }
     }
     Ok(None)
@@ -2009,11 +2314,12 @@ fn lower_spell_cast_subscription(
     .map(Some)
 }
 
-fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
-    if ability.event != "creature.attacks"
-        || non_null_opt(&ability.trigger_limit).is_some()
-        || ability.has_coverage(COVERAGE_BATCH)
-    {
+fn lower_v6_attack_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let aggregate = ability.has_coverage(COVERAGE_BATCH);
+    if ability.event != "creature.attacks" || non_null_opt(&ability.trigger_limit).is_some() {
         return Ok(None);
     }
     let Some(condition) = condition_opt(ability) else {
@@ -2036,15 +2342,26 @@ fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ab
         return Ok(None);
     }
     let intervening = if let Some(&idx) = intervening_indices.first() {
-        let Some(raw) = fixed_source_counter_condition(clauses[idx]) else {
+        if let Some(raw) = fixed_source_counter_condition(clauses[idx]) {
+            let Some(guard) = parse_source_counter_intervening(raw) else {
+                return Err(LoweringError::native(
+                    "unsupported source_counter intervening condition on creature.attacks",
+                ));
+            };
+            Some(guard)
+        } else if let Some(raw) = fixed_public_condition(clauses[idx], QUERY_CONDITION_KEYS) {
+            let guard = match parse_battlefield_count_intervening(schema_version, raw) {
+                Ok(Some(guard)) => guard,
+                Ok(None) => match lower_creature_power_exists(raw, schema_version, false) {
+                    Ok(Some(guard)) => guard,
+                    Ok(None) | Err(_) => return Ok(None),
+                },
+                Err(_) => return Ok(None),
+            };
+            Some(guard)
+        } else {
             return Ok(None);
-        };
-        let Some(guard) = parse_source_counter_intervening(raw) else {
-            return Err(LoweringError::native(
-                "unsupported source_counter intervening condition on creature.attacks",
-            ));
-        };
-        Some(guard)
+        }
     } else {
         None
     };
@@ -2064,6 +2381,9 @@ fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ab
         .collect();
 
     if !count_indices.is_empty() {
+        if aggregate {
+            return Ok(None);
+        }
         if !has_src {
             return Err(LoweringError::native(
                 "controlled attack batch with minimum attacker_count has no AttackSubject variant",
@@ -2095,7 +2415,7 @@ fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ab
     }
 
     if intervening.is_some() {
-        if rest.len() == 1 && has_src {
+        if !aggregate && rest.len() == 1 && has_src {
             return build_subscription(
                 SourceRoster::Battlefield,
                 Timing::Attack {
@@ -2116,13 +2436,14 @@ fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ab
             Timing::Attack {
                 subject: AttackSubject::Controlled,
             },
-            false,
+            aggregate,
             None,
             None,
         )
         .map(Some);
     }
-    let alone_ok = rest.len() == 2
+    let alone_ok = !aggregate
+        && rest.len() == 2
         && rest.iter().any(|c| json_exact_eq(c, &ctrl_clause))
         && rest.iter().any(|c| is_truthy_atom(c, "attacking_alone", true));
     if alone_ok {
@@ -2130,6 +2451,24 @@ fn lower_v6_attack_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ab
             SourceRoster::Battlefield,
             Timing::Attack {
                 subject: AttackSubject::ControlledAlone,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let most_life_ok = !aggregate
+        && rest.len() == 2
+        && has_src
+        && rest
+            .iter()
+            .any(|c| is_truthy_atom(c, "source_currently_attacks_player_with_most_life", true));
+    if most_life_ok {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SourceAttackingMostLife,
             },
             false,
             None,
@@ -2334,12 +2673,164 @@ fn lower_life_subscription(ability: &AbilityIR) -> LoweringResult<Option<Ability
     .map(Some)
 }
 
+fn lower_self_enter_tapped_subscription(
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event != "permanent.enter.self"
+        || !eligible_shell(
+            ability,
+            &["battlefield"],
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+        )
+    {
+        return Ok(None);
+    }
+    let Some(condition) = condition_opt(ability) else {
+        return Ok(None);
+    };
+    let Some(tapped) = parse_bool_flag(condition, "tapped") else {
+        return Ok(None);
+    };
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::Zone {
+            transition: ZoneTiming::Enter,
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                tapped: Some(tapped),
+                ..ObjectPredicate::default()
+            },
+            token: None,
+            mana_value_at_most: None,
+            equipped: None,
+        },
+        false,
+        None,
+        None,
+    )
+    .map(Some)
+}
+
+fn lower_counter_removed_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event != "counter.removed" || ability.has_coverage(COVERAGE_BATCH) {
+        return Ok(None);
+    }
+    let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit)) else {
+        return Ok(None);
+    };
+    let condition = condition_opt(ability);
+    let clauses = conjuncts(condition);
+    if condition.is_some() && clauses.is_empty() {
+        return Ok(None);
+    }
+    let fields = PredicateFields {
+        controller_fields: &["controller"],
+        types: "types",
+        subtypes: "subtypes",
+        colors: "colors",
+        keywords: "keywords",
+        supertypes: "supertypes",
+        power: "power",
+        token: "token",
+        mana_value: Some("mana_value"),
+        card_subject: true,
+        from_battlefield_noop: false,
+        zone_mode: None,
+    };
+    let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
+    let mut counter: Option<String> = None;
+    let mut seen_before_gt_zero = false;
+    let mut seen_after_eq_zero = false;
+    let mut seen_amount_pos = false;
+    for clause in clauses {
+        if let Some(val) = is_atom(clause, "counter_before", "gt")
+            && exact_i32_value(val) == Some(0)
+        {
+            if seen_before_gt_zero {
+                return Ok(None);
+            }
+            seen_before_gt_zero = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "counter_after", "eq")
+            && exact_i32_value(val) == Some(0)
+        {
+            if seen_after_eq_zero {
+                return Ok(None);
+            }
+            seen_after_eq_zero = true;
+            continue;
+        }
+        if is_atom(clause, "amount", "gt").and_then(exact_i32_value) == Some(0)
+            || is_atom(clause, "amount", "gte").and_then(exact_i32_value) == Some(1)
+        {
+            if seen_amount_pos {
+                return Ok(None);
+            }
+            seen_amount_pos = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "counter_name", "eq")
+            .or_else(|| is_atom(clause, "counter", "eq"))
+        {
+            if counter.is_some() {
+                return Ok(None);
+            }
+            let Some(name) = val.as_str().and_then(parse_normalized_counter_name) else {
+                return Err(LoweringError::native(
+                    "counter_removed trigger counter name must be normalized lowercase ASCII",
+                ));
+            };
+            counter = Some(name);
+            continue;
+        }
+        if !acc.apply_clause(clause, &fields, schema_version) {
+            return Ok(None);
+        }
+    }
+    if seen_before_gt_zero != seen_after_eq_zero {
+        return Ok(None);
+    }
+    let last_only = seen_before_gt_zero && seen_after_eq_zero;
+    let subject = acc.subject.unwrap_or(SubjectRelation::Any);
+    if subject == SubjectRelation::Other {
+        acc.predicate.exclude_source = false;
+    }
+    if acc.predicate.validate().is_err() {
+        return Ok(None);
+    }
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::CounterRemoved {
+            subject,
+            predicate: acc.predicate,
+            counter,
+            last_only,
+        },
+        false,
+        limit,
+        None,
+    )
+    .map(Some)
+}
+
 fn lower_counter_placed_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if !matches!(ability.event.as_str(), "counter.placed" | "counter.added")
-        || ability.has_coverage(COVERAGE_BATCH)
+    if !matches!(
+        ability.event.as_str(),
+        "counter.placed" | "counter.added" | "counter.put"
+    ) || ability.has_coverage(COVERAGE_BATCH)
     {
         return Ok(None);
     }
@@ -2367,7 +2858,16 @@ fn lower_counter_placed_subscription(
     };
     let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
     let mut counter: Option<String> = None;
+    let mut seen_amount_gte_one = false;
+    let amount_gte_one = json!({"field": "amount", "op": "gte", "value": 1});
     for clause in clauses {
+        if ability.event == "counter.put" && json_exact_eq(clause, &amount_gte_one) {
+            if seen_amount_gte_one {
+                return Ok(None);
+            }
+            seen_amount_gte_one = true;
+            continue;
+        }
         if let Some(val) = is_atom(clause, "counter_name", "eq")
             .or_else(|| is_atom(clause, "counter", "eq"))
         {
@@ -2674,9 +3174,20 @@ fn lower_sacrificed_subscription(
     };
     let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
     for clause in remaining {
-        if !acc.apply_clause(clause, &fields, schema_version) {
-            return Ok(None);
+        if acc.apply_clause(clause, &fields, schema_version) {
+            continue;
         }
+        if acc.subject.is_none()
+            && acc.predicate.any_of.is_empty()
+            && let Some(branches) = lower_zone_any_of_clause(clause, &fields, schema_version)
+        {
+            acc.predicate.any_of = branches;
+            continue;
+        }
+        return Ok(None);
+    }
+    if !acc.predicate.any_of.is_empty() && acc.subject.is_some() {
+        return Ok(None);
     }
     let subject = acc.subject.unwrap_or(SubjectRelation::Any);
     if subject == SubjectRelation::OwnedCommander {
@@ -2770,7 +3281,6 @@ fn lower_leave_graveyard_subscription(
 }
 
 fn lower_v6_event_subscription(
-    ctx: &LoweringContext<'_>,
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
@@ -2788,35 +3298,25 @@ fn lower_v6_event_subscription(
         return Ok(None);
     }
     if ability.has_coverage(COVERAGE_INTERVENING) {
-        return lower_v6_attack_subscription(ability);
+        return lower_v6_attack_subscription(schema_version, ability);
     }
     match ability.event.as_str() {
         "spell.cast" => lower_spell_cast_subscription(schema_version, ability),
         "spell.cast_or_copy" => lower_spell_cast_or_copy_subscription(schema_version, ability),
-        "creature.attacks" => lower_v6_attack_subscription(ability),
+        "creature.attacks" => lower_v6_attack_subscription(schema_version, ability),
         "card.discarded" => lower_discard_subscription(schema_version, ability),
         "life.gained" | "life.lost" | "life.change" | "life.first_gain" => {
             lower_life_subscription(ability)
         }
-        "counter.placed" | "counter.added" => {
+        "counter.placed" | "counter.added" | "counter.put" => {
             lower_counter_placed_subscription(schema_version, ability)
         }
+        "counter.removed" => lower_counter_removed_subscription(schema_version, ability),
         "attachment.changed" | "attachment.attach" | "attachment.unattach"
         | "attachment.unattached" => lower_attachment_subscription(schema_version, ability),
         "permanent.turned_face_up" => lower_turned_face_up_subscription(schema_version, ability),
         "permanent.sacrificed" => lower_sacrificed_subscription(schema_version, ability),
         "card.leave_graveyard" => lower_leave_graveyard_subscription(schema_version, ability),
-        "damage.dealt" => {
-            if let Ok(Some(filter)) =
-                super::w9_damage_filter::lower_damage_dealt_filter(ctx, ability)
-            {
-                Ok(Some(AbilityKind::Triggered {
-                    event: TriggerEvent::DamageDealtFiltered { filter },
-                }))
-            } else {
-                Ok(None)
-            }
-        }
         _ => Ok(None),
     }
 }
@@ -3163,7 +3663,22 @@ fn classify_controlled_combat_damage_to_player(ability: &AbilityIR) -> Option<Ti
     if ability.event != "damage.dealt" || !ability.has_coverage(COVERAGE_BATCH) {
         return None;
     }
-    let terms = conjuncts(condition_opt(ability));
+    let raw_terms = conjuncts(condition_opt(ability));
+    if !(4..=7).contains(&raw_terms.len()) {
+        return None;
+    }
+    let mut terms = Vec::with_capacity(raw_terms.len());
+    let mut seen_amount_gte_one = false;
+    for term in raw_terms {
+        if is_atom(term, "amount", "gte").and_then(exact_i32_value) == Some(1) {
+            if seen_amount_gte_one {
+                return None;
+            }
+            seen_amount_gte_one = true;
+            continue;
+        }
+        terms.push(term);
+    }
     if !(4..=6).contains(&terms.len()) {
         return None;
     }
@@ -3229,6 +3744,16 @@ fn classify_v6_block(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<Timing>> {
+    if ability.event == "creature.becomes_blocked" {
+        if ability.has_coverage(COVERAGE_BATCH) {
+            return Ok(None);
+        }
+        return Ok(condition_opt(ability)
+            .filter(|condition| json_exact_eq(condition, &source_object_clause()))
+            .map(|_| Timing::Block {
+                subject: BlockSubject::SourceBecomesBlocked,
+            }));
+    }
     if ability.event != "creature.blocks" || ability.has_coverage(COVERAGE_BATCH) {
         return Ok(None);
     }
@@ -3524,11 +4049,16 @@ fn lower_combat_trigger_extension(
 // V5 multi-event and fixed timing envelopes
 // ---------------------------------------------------------------------------
 
-fn multi_event_timing(event: &str, condition: &Value) -> Option<(u8, Timing)> {
+fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Option<(u8, Timing)> {
     let source_obj = source_object_clause();
     let owned_cmd_enter = json!({"field": "owned_commander_entered", "op": "truthy", "value": true});
     let owned_cmd_attack =
         json!({"field": "owned_commander_declared_attack", "op": "truthy", "value": true});
+    let attached_card = json!({
+        "field": "source_attachment_target_ref",
+        "op": "eq",
+        "value": "$context.card",
+    });
     match event {
         "permanent.enter" => {
             if json_exact_eq(condition, &source_obj) {
@@ -3581,6 +4111,19 @@ fn multi_event_timing(event: &str, condition: &Value) -> Option<(u8, Timing)> {
                 equipped: None,
             },
         )),
+        "permanent.graveyard" if schema_version >= 6 && json_exact_eq(condition, &source_obj) => {
+            Some((
+                1,
+                Timing::Zone {
+                    transition: ZoneTiming::PutIntoGraveyard,
+                    subject: SubjectRelation::Source,
+                    predicate: battlefield_predicate(),
+                    token: None,
+                    mana_value_at_most: None,
+                    equipped: None,
+                },
+            ))
+        }
         "creature.attacks" => {
             if json_exact_eq(condition, &source_obj) {
                 Some((
@@ -3596,21 +4139,44 @@ fn multi_event_timing(event: &str, condition: &Value) -> Option<(u8, Timing)> {
                         subject: AttackSubject::OwnedCommander,
                     },
                 ))
+            } else if schema_version >= 6 && json_exact_eq(condition, &attached_card) {
+                Some((
+                    2,
+                    Timing::Attack {
+                        subject: AttackSubject::AttachedCreature,
+                    },
+                ))
             } else {
                 None
             }
         }
-        "creature.blocks" if json_exact_eq(condition, &source_obj) => Some((
-            3,
-            Timing::Block {
-                subject: BlockSubject::Source,
-            },
-        )),
+        "creature.blocks" => {
+            if json_exact_eq(condition, &source_obj) {
+                Some((
+                    3,
+                    Timing::Block {
+                        subject: BlockSubject::Source,
+                    },
+                ))
+            } else if schema_version >= 6 && json_exact_eq(condition, &attached_card) {
+                Some((
+                    3,
+                    Timing::Block {
+                        subject: BlockSubject::AttachedCreature,
+                    },
+                ))
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }
 
-fn lower_v5_multi_event(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+fn lower_v5_multi_event(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
     let Some(map) = condition_opt(ability).and_then(Value::as_object) else {
         return Ok(None);
     };
@@ -3639,7 +4205,9 @@ fn lower_v5_multi_event(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
         let Some(event) = entry_map["event"].as_str() else {
             return Ok(None);
         };
-        let Some((stage, timing)) = multi_event_timing(event, &entry_map["condition"]) else {
+        let Some((stage, timing)) =
+            multi_event_timing(schema_version, event, &entry_map["condition"])
+        else {
             return Ok(None);
         };
         if !stages.insert(stage) {
@@ -3666,11 +4234,15 @@ fn lower_v5_multi_event(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
     Ok(Some(AbilityKind::Triggered { event: trigger }))
 }
 
-fn lower_v5_timing(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+fn lower_v5_timing(
+    schema_version: u16,
+    is_equipment: bool,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
     if ability.active_zone != "battlefield" || non_null_opt(&ability.trigger_limit).is_some() {
         return Ok(None);
     }
-    if let Some(multi) = lower_v5_multi_event(ability)? {
+    if let Some(multi) = lower_v5_multi_event(schema_version, ability)? {
         return Ok(Some(multi));
     }
     let has_targets = non_null_opt(&ability.target_schema).is_some();
@@ -3744,6 +4316,9 @@ fn lower_v5_timing(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
             }
         }
         "damage.dealt" => {
+            if !is_equipment {
+                return Ok(None);
+            }
             let expected = [
                 json!({"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"}),
                 json!({"field": "target_kind", "op": "eq", "value": "player"}),
@@ -3797,7 +4372,10 @@ fn parse_zone_limit(transition: ZoneTiming, raw: Option<&Value>) -> Option<Optio
         && json_exact_eq(raw, &json!({"kind": "once_per_turn", "schema_version": 1}))
     {
         Some(Some(UsageLimit::OncePerTurnLiveIncarnation))
-    } else if matches!(transition, ZoneTiming::Dies | ZoneTiming::Leave)
+    } else if matches!(
+        transition,
+        ZoneTiming::Dies | ZoneTiming::Leave | ZoneTiming::PutIntoGraveyard
+    )
         && version == 2
         && json_exact_eq(
             raw,
@@ -3827,13 +4405,19 @@ fn lower_zone_subscription(
     else {
         return Ok(None);
     };
+    if transition == ZoneTiming::PutIntoGraveyard && schema_version < 6 {
+        return Ok(None);
+    }
     let condition = condition_opt(ability);
     let clauses = conjuncts(condition);
     if condition.is_some() && clauses.is_empty() {
         return Ok(None);
     }
 
-    let is_departure = matches!(transition, ZoneTiming::Dies | ZoneTiming::Leave);
+    let is_departure = matches!(
+        transition,
+        ZoneTiming::Dies | ZoneTiming::Leave | ZoneTiming::PutIntoGraveyard
+    );
     let self_identity_clause =
         json!({"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"});
     let mut seen_self_ref = false;
@@ -3894,9 +4478,21 @@ fn lower_zone_subscription(
             seen_self_identity = true;
             continue;
         }
-        if !acc.apply_clause(clause, &fields, schema_version) {
-            return Ok(None);
+        if acc.apply_clause(clause, &fields, schema_version) {
+            continue;
         }
+        if fixed_subject.is_none()
+            && acc.subject.is_none()
+            && acc.predicate.any_of.is_empty()
+            && let Some(branches) = lower_zone_any_of_clause(clause, &fields, schema_version)
+        {
+            acc.predicate.any_of = branches;
+            continue;
+        }
+        return Ok(None);
+    }
+    if !acc.predicate.any_of.is_empty() && acc.subject.is_some() {
+        return Ok(None);
     }
     if seen_self_identity
         && acc.subject != Some(SubjectRelation::Source)
@@ -4211,6 +4807,62 @@ fn lower_step_or_draw_subscription(
 // ---------------------------------------------------------------------------
 // Base / legacy triggered event shapes
 // ---------------------------------------------------------------------------
+
+fn lower_zone_any_of_clause(
+    node: &Value,
+    fields: &PredicateFields<'_>,
+    schema_version: u16,
+) -> Option<Vec<ObjectPredicate>> {
+    if schema_version < 6 {
+        return None;
+    }
+    if lower_union(node, &[fields.types, fields.subtypes], schema_version).is_some() {
+        return None;
+    }
+    let map = node.as_object()?;
+    if map.len() != 1 {
+        return None;
+    }
+    let list = map.get("any")?.as_array()?;
+    if list.is_empty() || list.len() > MAX_ANY_OF_BRANCHES {
+        return None;
+    }
+    let branch_fields = PredicateFields {
+        controller_fields: fields.controller_fields,
+        types: fields.types,
+        subtypes: fields.subtypes,
+        colors: fields.colors,
+        keywords: fields.keywords,
+        supertypes: fields.supertypes,
+        power: fields.power,
+        token: fields.token,
+        // Fail closed on mana_value inside zone any_of branches (no per-branch lookback).
+        mana_value: None,
+        card_subject: fields.card_subject,
+        from_battlefield_noop: fields.from_battlefield_noop,
+        // Branch mode stores `token` on `predicate.token` and `card eq/ne $source.ref`
+        // on `predicate.is_source` / `predicate.exclude_source`.
+        zone_mode: None,
+    };
+    let mut branches = Vec::with_capacity(list.len());
+    for branch_node in list {
+        let mut branch_clauses = Vec::new();
+        if !flatten_conjuncts(branch_node, 8, &mut branch_clauses) || branch_clauses.is_empty() {
+            return None;
+        }
+        let mut acc = PredicateAccumulator::new_any_of_branch(vec![Zone::Battlefield]);
+        for clause in branch_clauses {
+            if !acc.apply_clause(clause, &branch_fields, schema_version) {
+                return None;
+            }
+        }
+        if acc.predicate.validate().is_err() {
+            return None;
+        }
+        branches.push(acc.predicate);
+    }
+    Some(branches)
+}
 
 fn lower_spell_cast_any_of_clause(
     node: &Value,
@@ -5000,7 +5652,7 @@ mod tests {
             })),
             &[],
         );
-        assert!(run_lower(6, &self_or_ench).unwrap().is_none());
+        assert!(run_lower(6, &self_or_ench).unwrap().is_some());
 
         // Mismatched trigger limit version must fail closed.
         let mut bad_limit = make_ability("creature.dies", "battlefield", None, &[]);
@@ -5473,7 +6125,7 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert!(run_lower(6, &player_or_battle).unwrap().is_none());
+        assert!(run_lower(6, &player_or_battle).unwrap().is_some());
     }
 
     #[test]
@@ -5802,8 +6454,14 @@ mod tests {
             &[],
         );
         sword_hit.target_schema = Some(json!({"kind": "card"}));
+        let equip_rec = CardRecord {
+            type_line: "Artifact — Equipment".to_string(),
+            ..CardRecord::default()
+        };
+        let equip_prog = CardProgram::default();
+        let equip_ctx = LoweringContext::new(&equip_rec, &equip_prog, 5);
         assert_eq!(
-            run_lower(5, &sword_hit).unwrap().unwrap(),
+            lower_trigger(&equip_ctx, &sword_hit).unwrap().unwrap(),
             AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(Subscription {
                     source: SourceRoster::Battlefield,
@@ -6923,7 +7581,7 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert!(run_lower(6, &noncombat_source_types).unwrap().is_none());
+        assert!(run_lower(6, &noncombat_source_types).unwrap().is_some());
 
         // 6. SelfCombatDamage with BattlefieldCountAtLeast / BattlefieldCountAtMost intervening
         let self_combat_island_guard = make_ability(
@@ -7141,5 +7799,1686 @@ mod tests {
                 }),
             }
         );
+    }
+
+    #[test]
+    fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
+        // 1. creature.becomes_blocked: self -> SourceBecomesBlocked; controlled/attached/null fail closed
+        let becomes_blocked_self = make_ability(
+            "creature.becomes_blocked",
+            "battlefield",
+            Some(source_object_clause()),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &becomes_blocked_self).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Block {
+                        subject: BlockSubject::SourceBecomesBlocked,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "creature.becomes_blocked",
+                "battlefield",
+                Some(controller_clause()),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "creature.becomes_blocked",
+                "battlefield",
+                Some(json!({"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"})),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+
+        // 2. creature.attacks: OneOrMore Controlled batch lowers; filtered batch fails closed
+        let attack_batch = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(controller_clause()),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert_eq!(
+            run_lower(6, &attack_batch).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::Controlled,
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        let filtered_attack_batch = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    controller_clause(),
+                    {"field": "qualified_attack_match_count", "op": "gte", "value": 1},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert!(run_lower(6, &filtered_attack_batch).unwrap().is_none());
+
+        // 3. permanent.graveyard: PutIntoGraveyard with previous_controller, types_any, event_incarnation limit
+        let mut perm_gy = make_ability(
+            "permanent.graveyard",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature", "artifact"]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        perm_gy.trigger_limit = Some(json!({
+            "kind": "once_per_turn",
+            "schema_version": 2,
+            "source_scope": "event_incarnation",
+        }));
+        assert_eq!(
+            run_lower(6, &perm_gy).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::PutIntoGraveyard,
+                        subject: SubjectRelation::Other,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_any: vec![CardType::Artifact, CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+                    intervening: None,
+                }),
+            }
+        );
+        // Must not lower under schema < 6
+        assert!(run_lower(5, &perm_gy).unwrap().is_none());
+        // Owner or attachment filters fail closed
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "permanent.graveyard",
+                "battlefield",
+                Some(json!({"field": "owner", "op": "ne", "value": "$source.controller"})),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+
+        // 4. permanent.tap: predicate-filtered taps lower; limits / extra state flags fail closed
+        let tap_dwarf = make_ability(
+            "permanent.tap",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["dwarf"]},
+                    controller_clause(),
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &tap_dwarf).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Tap {
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            subtypes_any: vec!["dwarf".to_string()],
+                            ..ObjectPredicate::default()
+                        },
+                        becomes_tapped: true,
+                        mana_scope: TapManaScope::AnyTap,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        let mut tap_limited = make_ability(
+            "permanent.tap",
+            "battlefield",
+            Some(source_object_clause()),
+            &[COVERAGE_FRAGMENT],
+        );
+        tap_limited.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        assert!(run_lower(6, &tap_limited).unwrap().is_none());
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "permanent.tap",
+                "battlefield",
+                Some(json!({
+                    "all": [
+                        source_object_clause(),
+                        {"field": "power_cost_kind", "op": "eq", "value": "crew"},
+                    ]
+                })),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+
+        // 5. counter.put: amount >= 1 accepted cleanly; placing_player / amount >= 2 fail closed
+        let counter_put = make_ability(
+            "counter.put",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "counter", "op": "eq", "value": "+1/+1"},
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        controller_clause(),
+                        {"field": "card", "op": "ne", "value": "$source.ref"},
+                    ]},
+                    {"field": "amount", "op": "gte", "value": 1},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &counter_put).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::CounterPlaced {
+                        subject: SubjectRelation::Other,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        counter: Some("+1/+1".to_string()),
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "counter.put",
+                "battlefield",
+                Some(json!({
+                    "all": [
+                        {"field": "counter", "op": "eq", "value": "+1/+1"},
+                        {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                        {"field": "amount", "op": "gte", "value": 1},
+                    ]
+                })),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+        assert!(run_lower(
+            6,
+            &make_ability(
+                "counter.put",
+                "battlefield",
+                Some(json!({
+                    "all": [
+                        {"field": "counter", "op": "eq", "value": "+1/+1"},
+                        source_object_clause(),
+                        {"field": "amount", "op": "gte", "value": 2},
+                    ]
+                })),
+                &[COVERAGE_FRAGMENT],
+            )
+        )
+        .unwrap()
+        .is_none());
+    }
+
+    #[test]
+    fn dies_observer_filtered_lowers_k1a_and_k5a_as_v6_fallback() {
+        use crate::game::effects::w9_dies_observer::{
+            DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
+        };
+
+        // K1a: Demonic Vigor (battlefield, attached creature dies)
+        let demonic_vigor = make_ability(
+            "creature.dies",
+            "battlefield",
+            Some(json!({
+                "field": "attachments",
+                "op": "contains_any",
+                "value": ["$source.ref"]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &demonic_vigor).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::DiesObserverFiltered {
+                    source: SourceRoster::Battlefield,
+                    filter: DiesObserverFilter {
+                        subject: DiesSubjectFilter::AttachedToSource,
+                        ..DiesObserverFilter::default()
+                    },
+                },
+            }
+        );
+        // Gated to schema_version >= 6.
+        assert!(run_lower(5, &demonic_vigor).unwrap().is_none());
+
+        // K5a: Grim Harvest (graveyard, owner == $source.owner)
+        let grim_harvest = make_ability(
+            "creature.dies",
+            "graveyard",
+            Some(json!({"field": "owner", "op": "eq", "value": "$source.owner"})),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &grim_harvest).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::DiesObserverFiltered {
+                    source: SourceRoster::Graveyard,
+                    filter: DiesObserverFilter {
+                        owner: DiesOwnerRelation::SourceOwner,
+                        ..DiesObserverFilter::default()
+                    },
+                },
+            }
+        );
+
+        // Batch / intervening / unclosed graveyard+attached fail closed.
+        let batched = make_ability(
+            "creature.dies",
+            "battlefield",
+            Some(json!({
+                "field": "attachments",
+                "op": "contains_any",
+                "value": ["$source.ref"]
+            })),
+            &[COVERAGE_BATCH],
+        );
+        assert!(run_lower(6, &batched).unwrap().is_none());
+
+        let intervening = make_ability(
+            "creature.dies",
+            "graveyard",
+            Some(json!({"field": "owner", "op": "eq", "value": "$source.owner"})),
+            &[COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &intervening).unwrap().is_none());
+
+        let unclosed_gy_attached = make_ability(
+            "creature.dies",
+            "graveyard",
+            Some(json!({
+                "field": "attachments",
+                "op": "contains_any",
+                "value": ["$source.ref"]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &unclosed_gy_attached).unwrap().is_none());
+
+        // Existing narrow matcher (self dies) is not shadowed.
+        let self_dies = make_ability(
+            "creature.dies",
+            "battlefield",
+            Some(source_object_clause()),
+            &[],
+        );
+        assert!(matches!(
+            run_lower(6, &self_dies).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(_),
+            }
+        ));
+    }
+
+    #[test]
+    fn wave7b_attack_intervening_and_multi_event_shapes() {
+        // 1a. creature.attacks + battlefield query_count_at_least (Stone Haven Pilgrim)
+        let stone_haven = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "amount": 1,
+                            "counter_name": null,
+                            "kind": "query_count_at_least",
+                            "predicate": null,
+                            "quantity": {
+                                "counter_name": null,
+                                "exclude_attached_object": false,
+                                "exclude_source": false,
+                                "query": {
+                                    "colors_all": [],
+                                    "colors_any": [],
+                                    "controller": null,
+                                    "exclude_ref": null,
+                                    "excluded_types": [],
+                                    "include_phased_out": false,
+                                    "keywords_all": [],
+                                    "known_to_actor": null,
+                                    "owner": null,
+                                    "subtypes_all": [],
+                                    "supertypes_all": [],
+                                    "tapped": null,
+                                    "token": null,
+                                    "types_all": [],
+                                    "types_any": ["artifact", "enchantment"],
+                                    "zones": ["battlefield"],
+                                },
+                                "schema_version": 1,
+                                "scope": "controller_zone",
+                            },
+                            "schema_version": 2,
+                        },
+                    },
+                ]
+            })),
+            &[
+                COVERAGE_FRAGMENT,
+                COVERAGE_INTERVENING,
+                COVERAGE_PUBLIC_STATE_INTERVENING,
+            ],
+        );
+        let lowered = run_lower(6, &stone_haven).unwrap().unwrap();
+        assert!(matches!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::Source,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                        minimum: 1,
+                        ..
+                    }),
+                }),
+            }
+        ));
+        assert!(run_lower(5, &stone_haven).unwrap().is_none());
+
+        // 1b. creature.attacks + battlefield query_count_at_most (Keldon Berserker)
+        let keldon = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "amount": 0,
+                            "counter_name": null,
+                            "kind": "query_count_at_most",
+                            "predicate": null,
+                            "quantity": {
+                                "counter_name": null,
+                                "exclude_attached_object": false,
+                                "exclude_source": false,
+                                "query": {
+                                    "colorless": null,
+                                    "colors_all": [],
+                                    "colors_any": [],
+                                    "controller": null,
+                                    "exclude_ref": null,
+                                    "excluded_subtypes": [],
+                                    "excluded_types": [],
+                                    "include_phased_out": false,
+                                    "keywords_all": [],
+                                    "known_to_actor": null,
+                                    "owner": null,
+                                    "state_predicate": {
+                                        "counter_name": null,
+                                        "entered_this_turn": false,
+                                        "minimum_counter_count": null,
+                                        "tapped": false,
+                                    },
+                                    "subtypes_all": [],
+                                    "subtypes_any": [],
+                                    "supertypes_all": [],
+                                    "tapped": null,
+                                    "token": null,
+                                    "types_all": ["land"],
+                                    "types_any": [],
+                                    "zones": ["battlefield"],
+                                },
+                                "schema_version": 1,
+                                "scope": "controller_zone",
+                            },
+                            "schema_version": 2,
+                        },
+                    },
+                ]
+            })),
+            &[
+                COVERAGE_FRAGMENT,
+                COVERAGE_INTERVENING,
+                COVERAGE_PUBLIC_STATE_INTERVENING,
+            ],
+        );
+        assert!(matches!(
+            run_lower(6, &keldon).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Attack {
+                        subject: AttackSubject::Source,
+                    },
+                    intervening: Some(InterveningCondition::BattlefieldCountAtMost {
+                        maximum: 0,
+                        ..
+                    }),
+                    ..
+                }),
+            }
+        ));
+
+        // 1c. creature.attacks + controller_creature_numeric_exists (Ruby / Heir of the Wilds)
+        let ferocious = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "amount": null,
+                            "counter_name": null,
+                            "kind": "controller_creature_numeric_exists",
+                            "predicate": {
+                                "colorless": null,
+                                "colors_all": [],
+                                "colors_any": [],
+                                "commander": null,
+                                "controller": null,
+                                "exclude_ref": null,
+                                "excluded_controllers": [],
+                                "excluded_subtypes": [],
+                                "excluded_types": [],
+                                "include_phased_out": false,
+                                "keywords_all": [],
+                                "keywords_none": [],
+                                "known_to_actor": null,
+                                "minimum_color_count": null,
+                                "numeric_characteristic": {
+                                    "characteristic": "power",
+                                    "comparison": "at_least",
+                                    "value": 4,
+                                },
+                                "owner": null,
+                                "state_predicate": null,
+                                "subtypes_all": [],
+                                "subtypes_any": [],
+                                "supertypes_all": [],
+                                "tapped": null,
+                                "token": null,
+                                "types_all": ["creature"],
+                                "types_any": [],
+                                "zones": ["battlefield"],
+                            },
+                            "quantity": null,
+                            "schema_version": 5,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &ferocious).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Attack {
+                        subject: AttackSubject::Source,
+                    },
+                    intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                        minimum: 1,
+                        ..
+                    }),
+                    ..
+                }),
+            }
+        ));
+
+        // 1d. Unrepresented public_fact_at_least on creature.attacks fails closed (Ok(None))
+        let delirium_attack = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "amount": 4,
+                            "counter_name": null,
+                            "fact": "controller_graveyard_distinct_card_types",
+                            "fact_parameter": null,
+                            "kind": "public_fact_at_least",
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4,
+                        },
+                    },
+                ]
+            })),
+            &[
+                COVERAGE_FRAGMENT,
+                COVERAGE_INTERVENING,
+                COVERAGE_PUBLIC_STATE_INTERVENING,
+            ],
+        );
+        assert!(run_lower(6, &delirium_attack).unwrap().is_none());
+
+        // 2. creature.attacks most life (Undercover Butler) vs opponents-only / extra clause
+        let most_life = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "source_currently_attacks_player_with_most_life",
+                        "op": "truthy",
+                        "value": true,
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &most_life).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::SourceAttackingMostLife,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(5, &most_life).unwrap().is_none());
+        let opponents_max_life = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {
+                        "field": "attacked_player_life_is_maximum",
+                        "op": "truthy",
+                        "value": true,
+                    },
+                ]
+            })),
+            &[COVERAGE_GRANTED, COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &opponents_max_life).unwrap().is_none());
+        let scourge = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "first_source_declared_attack_this_turn", "op": "eq", "value": true},
+                    {
+                        "field": "source_currently_attacks_player_with_most_life",
+                        "op": "truthy",
+                        "value": true,
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &scourge).unwrap().is_none());
+
+        // 3a. Multi-event permanent.enter + permanent.graveyard (Mephitic Draught)
+        let mephitic = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {"event": "permanent.enter", "condition": source_object_clause()},
+                    {"event": "permanent.graveyard", "condition": source_object_clause()},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert_eq!(
+            run_lower(6, &mephitic).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscriptions(vec![
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::Enter,
+                            subject: SubjectRelation::Source,
+                            predicate: battlefield_predicate(),
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: None,
+                    },
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::PutIntoGraveyard,
+                            subject: SubjectRelation::Source,
+                            predicate: battlefield_predicate(),
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: None,
+                    },
+                ]),
+            }
+        );
+        assert!(run_lower(5, &mephitic).unwrap().is_none());
+
+        // 3b. Multi-event attached creature.attacks + creature.blocks (Contaminated Bond)
+        let attached_clause = json!({
+            "field": "source_attachment_target_ref",
+            "op": "eq",
+            "value": "$context.card",
+        });
+        let contaminated = make_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {"event": "creature.attacks", "condition": attached_clause},
+                    {"event": "creature.blocks", "condition": attached_clause},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert_eq!(
+            run_lower(6, &contaminated).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscriptions(vec![
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Attack {
+                            subject: AttackSubject::AttachedCreature,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: None,
+                    },
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Block {
+                            subject: BlockSubject::AttachedCreature,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: None,
+                    },
+                ]),
+            }
+        );
+        assert!(run_lower(5, &contaminated).unwrap().is_none());
+
+        // 3c. Duplicate-stage event_subscriptions stays rejected (Ok(None))
+        let dup_stage = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {"event": "permanent.enter", "condition": source_object_clause()},
+                    {"event": "permanent.enter", "condition": source_object_clause()},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert!(run_lower(6, &dup_stage).unwrap().is_none());
+    }
+
+    #[test]
+    fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
+        // Heroic (Akroan Line Breaker)
+        let heroic = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "targets", "op": "contains_any", "value": ["$source.ref"]},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &heroic).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Controller,
+                    targets_source: true,
+                    spell_number: None,
+                    off_turn: false,
+                },
+            }
+        );
+        // Gated to schema_version >= 6.
+        assert!(run_lower(5, &heroic).unwrap().is_none());
+
+        // Xho Cai: controller's Nth spell (any turn)
+        let xho_cai = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "caster_spell_number", "op": "eq", "value": 2},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &xho_cai).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Controller,
+                    targets_source: false,
+                    spell_number: Some(2),
+                    off_turn: false,
+                },
+            }
+        );
+
+        // Alela, Cunning Conqueror: controller's first spell on an opponent's turn
+        let alela = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "caster_spell_number", "op": "eq", "value": 1},
+                    {"field": "active_player", "op": "ne", "value": "$source.controller"},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &alela).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Controller,
+                    targets_source: false,
+                    spell_number: Some(1),
+                    off_turn: true,
+                },
+            }
+        );
+
+        // Lotho, Corrupt Shirriff: any player's second spell
+        let lotho = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 2})),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &lotho).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Any,
+                    targets_source: false,
+                    spell_number: Some(2),
+                    off_turn: false,
+                },
+            }
+        );
+
+        // Kraum, Ludevic's Opus: opponent's second spell
+        let kraum = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "ne", "value": "$source.controller"},
+                    {"field": "caster_spell_number", "op": "eq", "value": 2},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &kraum).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Opponent,
+                    targets_source: false,
+                    spell_number: Some(2),
+                    off_turn: false,
+                },
+            }
+        );
+
+        // Off-turn also allowed on Any and Opponent.
+        let opp_off_turn = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "ne", "value": "$source.controller"},
+                    {"field": "caster_spell_number", "op": "eq", "value": 2},
+                    {"field": "active_player", "op": "ne", "value": "$source.controller"},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &opp_off_turn).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Opponent,
+                    targets_source: false,
+                    spell_number: Some(2),
+                    off_turn: true,
+                },
+            }
+        );
+
+        // spell_number: 0 and non-integer values fail closed.
+        let zero = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 0})),
+            &[],
+        );
+        assert!(run_lower(6, &zero).unwrap().is_none());
+
+        let float_num = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 2.0})),
+            &[],
+        );
+        assert!(run_lower(6, &float_num).unwrap().is_none());
+
+        // Extra unknown clause fails closed.
+        let extra_clause = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "caster_spell_number", "op": "eq", "value": 2},
+                    {"field": "types", "op": "contains_any", "value": ["instant"]},
+                ]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &extra_clause).unwrap().is_none());
+
+        // Batch / intervening / non-battlefield / trigger_limit fail closed.
+        let batched = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 2})),
+            &[COVERAGE_BATCH],
+        );
+        assert!(run_lower(6, &batched).unwrap().is_none());
+
+        let intervening = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 2})),
+            &[COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &intervening).unwrap().is_none());
+
+        let graveyard = make_ability(
+            "spell.cast",
+            "graveyard",
+            Some(json!({"field": "caster_spell_number", "op": "eq", "value": 2})),
+            &[],
+        );
+        assert!(run_lower(6, &graveyard).unwrap().is_none());
+
+        let mut limited = lotho.clone();
+        limited.trigger_limit = Some(json!({"kind": "once_per_turn"}));
+        assert!(run_lower(6, &limited).unwrap().is_none());
+    }
+
+    #[test]
+    fn wave7o_tapped_self_enter_targeted_intervening_counter_removed_and_damage_received() {
+        // 1. Mystic Sanctuary cycle: permanent.enter.self with tapped falsy (targeted and untargeted).
+        let mut sanctuary = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({"field": "tapped", "op": "falsy", "value": true})),
+            &[COVERAGE_FRAGMENT],
+        );
+        sanctuary.target_schema = Some(json!({"kind": "card"}));
+        assert_eq!(
+            run_lower(6, &sanctuary).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            tapped: Some(false),
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(5, &sanctuary).unwrap().is_none());
+
+        // 2. Targeted permanent.enter.self + COVERAGE_PUBLIC_STATE_INTERVENING (Lumengrid Drake).
+        let mut drake = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({
+                "field": "fixed_public_state_condition",
+                "op": "truthy",
+                "value": true,
+                "condition": {
+                    "amount": 3,
+                    "counter_name": null,
+                    "kind": "query_count_at_least",
+                    "predicate": null,
+                    "quantity": {
+                        "counter_name": null,
+                        "exclude_attached_object": false,
+                        "exclude_source": false,
+                        "query": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": [],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": ["artifact"],
+                            "types_any": [],
+                            "zones": ["battlefield"],
+                        },
+                        "schema_version": 1,
+                        "scope": "controller_zone",
+                    },
+                    "schema_version": 2,
+                },
+            })),
+            &[
+                COVERAGE_FRAGMENT,
+                COVERAGE_INTERVENING,
+                COVERAGE_PUBLIC_STATE_INTERVENING,
+            ],
+        );
+        drake.target_schema = Some(json!({"kind": "creature"}));
+        assert!(matches!(
+            run_lower(6, &drake).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        ..
+                    },
+                    intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                        minimum: 3,
+                        ..
+                    }),
+                    ..
+                }),
+            }
+        ));
+
+        // 3. Vanishing counter.removed (Soultether Golem): last_only = true.
+        let vanishing = make_ability(
+            "counter.removed",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "counter", "op": "eq", "value": "time"},
+                    {"field": "counter_before", "op": "gt", "value": 0},
+                    {"field": "counter_after", "op": "eq", "value": 0},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &vanishing).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::CounterRemoved {
+                        subject: SubjectRelation::Source,
+                        predicate: battlefield_predicate(),
+                        counter: Some("time".to_string()),
+                        last_only: true,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(5, &vanishing).unwrap().is_none());
+
+        // Non-last counter.removed (Regenerations Restored): amount > 0 -> last_only = false.
+        let regen = make_ability(
+            "counter.removed",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "counter", "op": "eq", "value": "time"},
+                    {"field": "amount", "op": "gt", "value": 0},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &regen).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::CounterRemoved {
+                        subject: SubjectRelation::Source,
+                        predicate: battlefield_predicate(),
+                        counter: Some("time".to_string()),
+                        last_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        // Partial last-only pair and exile-zone counter.removed fail closed.
+        let partial_last = make_ability(
+            "counter.removed",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "counter", "op": "eq", "value": "time"},
+                    {"field": "counter_after", "op": "eq", "value": 0},
+                ]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &partial_last).unwrap().is_none());
+
+        let exile_suspend = make_ability(
+            "counter.removed",
+            "exile",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "zone", "op": "eq", "value": "exile"},
+                    {"field": "counter", "op": "eq", "value": "time"},
+                ]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &exile_suspend).unwrap().is_none());
+
+        // 4. damage.received and combat.damage.received wiring via w9_damage_filter.
+        let rite = make_ability(
+            "damage.received",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "target_kind", "op": "eq", "value": "permanent"},
+                    {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "target_controller", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &rite).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::DamageDealtFiltered { .. },
+            }
+        ));
+        assert!(run_lower(5, &rite).unwrap().is_none());
+
+        // Batched damage.received must NOT collapse onto non-batched DamageDealtFiltered.
+        let rite_batch = make_ability(
+            "damage.received",
+            "battlefield",
+            rite.event_condition.clone(),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert!(run_lower(6, &rite_batch).unwrap().is_none());
+
+        // combat.damage.received (Swarmborn Giant) sets combat_only = Some(true).
+        let swarmborn = make_ability(
+            "combat.damage.received",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "target", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &swarmborn).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::DamageDealtFiltered { ref filter },
+            } if filter.combat_only == Some(true)
+        ));
+
+        // 5. Batched damage.dealt with redundant amount >= 1 (Descendants' Fury).
+        let descendants_fury = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "source_zone", "op": "eq", "value": "battlefield"},
+                    {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "combat", "op": "truthy", "value": true},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "amount", "op": "gte", "value": 1},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert_eq!(
+            run_lower(6, &descendants_fury).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::ControlledCombatDamageToPlayer {
+                        excluded_subtype: None,
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        // Non-trivial batch damage.dealt (Faerie Bladecrafter) must NOT lose batch semantics.
+        let faerie = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "source_zone", "op": "eq", "value": "battlefield"},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "combat", "op": "truthy", "value": true},
+                    {"field": "source_subtypes", "op": "contains_any", "value": ["faerie"]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert!(run_lower(6, &faerie).unwrap().is_none());
+    }
+
+    #[test]
+    fn wave7m_off_turn_spell_cast_graft_and_is_source_any_of_lower_and_fail_closed() {
+        // 1. Dream Spoilers: off-turn spell.cast without spell_number lowers on v6.
+        let dream_spoilers = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "active_player", "op": "ne", "value": "$source.controller"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &dream_spoilers).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCastObserved {
+                    caster: PlayerRelation::Controller,
+                    targets_source: false,
+                    spell_number: None,
+                    off_turn: true,
+                },
+            }
+        );
+        assert!(run_lower(5, &dream_spoilers).unwrap().is_none());
+
+        // Adjacent reject: heroic + off_turn is not accepted on SpellCastObserved.
+        let heroic_off_turn = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "targets", "op": "contains_any", "value": ["$source.ref"]},
+                    {"field": "active_player", "op": "ne", "value": "$source.controller"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &heroic_off_turn).unwrap().is_none());
+
+        // 2. Cytoplast Manipulator (Graft): permanent.enter + other + source_counter_at_least (op: "eq").
+        let graft = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "eq",
+                        "value": true,
+                        "condition": {
+                            "amount": 1,
+                            "counter_name": "+1/+1",
+                            "kind": "source_counter_at_least",
+                            "schema_version": 1,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+        );
+        assert_eq!(
+            run_lower(6, &graft).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Other,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::SourceCounterAtLeast {
+                        counter: "+1/+1".to_string(),
+                        minimum: 1,
+                    }),
+                }),
+            }
+        );
+
+        // Adjacent reject: SourceCounterAbsent is forbidden on SubjectRelation::Other.
+        let graft_absent = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "eq",
+                        "value": true,
+                        "condition": {
+                            "amount": 0,
+                            "counter_name": "+1/+1",
+                            "kind": "source_counter_absent",
+                            "schema_version": 1,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &graft_absent).unwrap().is_none());
+
+        // Adjacent reject: integer 1 must never satisfy strict bool `value: true`.
+        let graft_int_bool = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "eq",
+                        "value": 1,
+                        "condition": {
+                            "amount": 1,
+                            "counter_name": "+1/+1",
+                            "kind": "source_counter_at_least",
+                            "schema_version": 1,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+        );
+        assert!(run_lower(6, &graft_int_bool).unwrap().is_none());
+
+        // 3. Salvation Swan (Ally / self-or-other subtype under shared controller).
+        let salvation_swan = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"any": [
+                        {"field": "card", "op": "eq", "value": "$source.ref"},
+                        {"field": "subtypes", "op": "contains_any", "value": ["bird"]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &salvation_swan).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            any_of: vec![
+                                ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    is_source: true,
+                                    ..ObjectPredicate::default()
+                                },
+                                ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    subtypes_any: vec!["bird".to_string()],
+                                    ..ObjectPredicate::default()
+                                },
+                            ],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+        assert!(run_lower(5, &salvation_swan).unwrap().is_none());
+
+        // 4. Skybind (Constellation: self OR enchantment you control).
+        let skybind = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "types", "op": "contains_any", "value": ["enchantment"]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &skybind).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        ..
+                    },
+                    ..
+                }),
+            } if predicate.controller == ControllerRelation::Any
+                && predicate.any_of.len() == 2
+                && predicate.any_of[0].is_source
+                && predicate.any_of[1].controller == ControllerRelation::ContextController
+                && predicate.any_of[1].types_all == [CardType::Enchantment]
+        ));
+
+        // 5. Sethron, Hurloon General (nested `all` with exclude_source + token: false).
+        let sethron = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"all": [
+                            {"field": "subtypes", "op": "contains_any", "value": ["minotaur"]},
+                            {"field": "controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "card", "op": "ne", "value": "$source.ref"},
+                        ]},
+                        {"field": "token", "op": "eq", "value": false},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &sethron).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        ..
+                    },
+                    ..
+                }),
+            } if predicate.any_of.len() == 2
+                && predicate.any_of[0].is_source
+                && predicate.any_of[1].exclude_source
+                && predicate.any_of[1].token == Some(false)
+                && predicate.any_of[1].subtypes_any == ["minotaur".to_string()]
+        ));
+
+        // 6. Azlask (creature.dies with `colors eq []` -> colorless: Some(true)).
+        let azlask = make_ability(
+            "creature.dies",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "colors", "op": "eq", "value": []},
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "card", "op": "ne", "value": "$source.ref"},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &azlask).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Dies,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        ..
+                    },
+                    ..
+                }),
+            } if predicate.any_of.len() == 2
+                && predicate.any_of[0].is_source
+                && predicate.any_of[1].exclude_source
+                && predicate.any_of[1].colorless == Some(true)
+        ));
+
+        // 7. Kingpin, Wilson Fisk (permanent.sacrificed with any_of + is_source).
+        let kingpin = make_ability(
+            "permanent.sacrificed",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                    {"any": [
+                        {"field": "card", "op": "eq", "value": "$source.ref"},
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            run_lower(6, &kingpin).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Sacrificed {
+                        subject: SubjectRelation::Any,
+                        previous_controller: PlayerRelation::Controller,
+                        predicate,
+                        ..
+                    },
+                    ..
+                }),
+            } if predicate.any_of.len() == 2
+                && predicate.any_of[0].is_source
+                && predicate.any_of[1].types_all == [CardType::Creature]
+        ));
+
+        // Adjacent rejects for zone any_of:
+        // (a) mana_value inside any_of branch fails closed.
+        let bad_mv = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "mana_value", "op": "lte", "value": 3},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &bad_mv).unwrap().is_none());
+
+        // (b) Top-level subject (`card ne $source.ref`) combined with any_of fails closed.
+        let bad_mixed_subject = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"any": [
+                        {"field": "card", "op": "eq", "value": "$source.ref"},
+                        {"field": "subtypes", "op": "contains_any", "value": ["bird"]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &bad_mixed_subject).unwrap().is_none());
+
+        // (c) `colors eq ["R"]` is not accepted as colorless.
+        let bad_colors_eq = make_ability(
+            "creature.dies",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"all": [
+                        {"field": "types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "colors", "op": "eq", "value": ["R"]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &bad_colors_eq).unwrap().is_none());
     }
 }

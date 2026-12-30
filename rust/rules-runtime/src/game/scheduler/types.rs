@@ -178,6 +178,8 @@ pub struct StackEntry {
     pub(crate) ward_payment: Option<crate::game::actions::WardPaymentCost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) counter_target_snapshot: Option<CounterTargetSnapshot>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) is_copy: bool,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,

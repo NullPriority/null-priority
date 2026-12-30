@@ -62,6 +62,8 @@ impl BlockerRestriction {
 pub enum AttackTaxScope {
     /// Ghostly Prison / Propaganda / Windborn Muse: taxes only attacks on the player.
     PlayerOnly,
+    /// Onakke Oathkeeper: taxes only attacks on planeswalkers controlled by the defending player.
+    PlaneswalkerOnly,
     /// Sphere of Safety: taxes attacks on the player or planeswalkers they control.
     PlayerOrPlaneswalker,
     /// Generalized tax also covering battles protected by the defending player.
@@ -75,6 +77,11 @@ impl AttackTaxScope {
         }
         match self {
             Self::PlayerOnly => matches!(recipient, AttackRecipient::Player(_)),
+            Self::PlaneswalkerOnly => matches!(
+                recipient,
+                AttackRecipient::Object(object)
+                    if object.permanent.kind == AttackedPermanentKind::Planeswalker
+            ),
             Self::PlayerOrPlaneswalker => {
                 matches!(recipient, AttackRecipient::Player(_))
                     || matches!(
@@ -431,5 +438,90 @@ mod tests {
             calculate_attack_tax(&[sphere_of_safety_tax(def_b, 0)], &[atk_1, atk_pw_b]),
             AttackTaxQuote::default()
         );
+    }
+
+    #[test]
+    fn attack_tax_planeswalker_only_taxes_only_defenders_planeswalkers() {
+        use crate::game::combat::AttackedPermanent;
+        use crate::game::state::{ObjectId, ObjectRef, SeatId};
+
+        let def_b = SeatId(1);
+        let def_c = SeatId(2);
+        let atk_player_b = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: None,
+        };
+        let atk_pw_b = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(10),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            }),
+        };
+        let atk_battle_b = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+            defender: def_b,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(11),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Battle,
+            }),
+        };
+        let atk_pw_c = AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(4),
+                incarnation: 1,
+            },
+            defender: def_c,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(12),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            }),
+        };
+
+        let oathkeeper = [AttackTaxSource {
+            defender: def_b,
+            scope: AttackTaxScope::PlaneswalkerOnly,
+            generic_mana_per_attacker: 1,
+        }];
+        assert_eq!(attack_tax_per_attacker(&oathkeeper, atk_pw_b.recipient()), 1);
+        assert_eq!(attack_tax_per_attacker(&oathkeeper, atk_player_b.recipient()), 0);
+        assert_eq!(attack_tax_per_attacker(&oathkeeper, atk_battle_b.recipient()), 0);
+        assert_eq!(attack_tax_per_attacker(&oathkeeper, atk_pw_c.recipient()), 0);
+
+        assert_eq!(
+            calculate_attack_tax(&oathkeeper, &[atk_player_b, atk_pw_b, atk_battle_b, atk_pw_c]),
+            AttackTaxQuote {
+                generic_mana: 1,
+                taxed_attackers: 1,
+            }
+        );
+        assert!(can_afford_attack_tax(&oathkeeper, &[atk_player_b, atk_pw_b, atk_battle_b], 1));
+        assert!(!can_afford_attack_tax(&oathkeeper, &[atk_player_b, atk_pw_b, atk_battle_b], 0));
+
+        // Stacks with Sphere of Safety on planeswalkers only; player gets only Sphere, battle gets 0.
+        let stacked = [oathkeeper[0], sphere_of_safety_tax(def_b, 2)];
+        assert_eq!(attack_tax_per_attacker(&stacked, atk_player_b.recipient()), 2);
+        assert_eq!(attack_tax_per_attacker(&stacked, atk_pw_b.recipient()), 3);
+        assert_eq!(attack_tax_per_attacker(&stacked, atk_battle_b.recipient()), 0);
     }
 }

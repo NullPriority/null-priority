@@ -4,11 +4,12 @@ use super::activation::{
     ActivationAccess, ActivationResult, ActivationTiming, ManaColorDomain, ManaOutput,
     ManaSpendRestriction,
 };
+use super::cost::{CostSpec, ObjectCost};
 use super::instruction_path::{InstructionPath, MAX_CHILD_DEPTH};
-use super::library::LibraryInstruction;
+use super::library::{BasicLandDestination, ImpulseDuration, LibraryInstruction};
 use super::{
     AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardId, CardType,
-    ControllerRelation, Keyword, ManaColor, Operation, TargetRequirement, unique,
+    ControllerRelation, CounterKind, Keyword, ManaColor, Operation, TargetRequirement, unique,
 };
 use crate::game::state::Zone;
 use serde::{Deserialize, Serialize};
@@ -41,9 +42,11 @@ pub struct TokenDefinition {
 pub(crate) enum PredefinedTokenKind {
     /// Mana-producing artifact token (`Treasure`, `Gold`).
     AnyColorMana,
+    /// Two-color non-sacrificial mana-producing artifact token (`Heartwood`).
+    ChoiceMana,
     /// Restricted mana-producing artifact token (`Powerstone`).
     RestrictedMana,
-    /// Stack-resolving non-mana ability token (`Food`, `Clue`, `Map`, `Shard`).
+    /// Stack-resolving non-mana ability token (`Food`, `Clue`, `Map`, `Shard`, `Blood`, `Lander`, `Junk`, `Mutagen`).
     StackAbility,
     /// Fixed creature / artifact-creature archetype (`Germ`, `Walker`).
     FixedCreature,
@@ -197,16 +200,44 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         type_line: "Token Artifact \u{2014} Blood",
         display_text: "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
         card_types: &[CardType::Artifact],
-        capability: "zone.draw.library_to_hand",
+        capability: "token.ability.fixed_blood",
         ability_suffix: "activated:0",
         timing: ActivationTiming::Priority,
         generic: 1,
         tap_source: true,
         min_version: 6,
-        kind: PredefinedTokenKind::Blocked {
-            reason: "Blood token requires ActivationCost discard-card cost support",
-        },
-        error: "Blood token lacks discard-card activation cost support",
+        kind: PredefinedTokenKind::StackAbility,
+        error: "Blood result lacks its exact typed token discard-and-draw activation",
+    },
+    PredefinedTokenSpec {
+        profile: "one_tap_sac_target_counter_v1",
+        subtype: "mutagen",
+        type_line: "Token Artifact \u{2014} Mutagen",
+        display_text: "{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
+        card_types: &[CardType::Artifact],
+        capability: "token.ability.fixed_mutagen",
+        ability_suffix: "activated:0",
+        timing: ActivationTiming::Sorcery,
+        generic: 1,
+        tap_source: true,
+        min_version: 6,
+        kind: PredefinedTokenKind::StackAbility,
+        error: "Mutagen result lacks its exact typed token +1/+1 counter activation",
+    },
+    PredefinedTokenSpec {
+        profile: "two_tap_sac_basic_land_search_v1",
+        subtype: "lander",
+        type_line: "Token Artifact \u{2014} Lander",
+        display_text: "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+        card_types: &[CardType::Artifact],
+        capability: "token.ability.fixed_lander",
+        ability_suffix: "activated:0",
+        timing: ActivationTiming::Priority,
+        generic: 2,
+        tap_source: true,
+        min_version: 6,
+        kind: PredefinedTokenKind::StackAbility,
+        error: "Lander result lacks its exact typed token basic-land search activation",
     },
     PredefinedTokenSpec {
         profile: "tap_sac_exile_top_play_this_turn_v1",
@@ -214,16 +245,63 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         type_line: "Token Artifact \u{2014} Junk",
         display_text: "{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.",
         card_types: &[CardType::Artifact],
-        capability: "zone.impulse_access.single_turn",
+        capability: "zone.impulse_access.fixed",
         ability_suffix: "activated:0",
         timing: ActivationTiming::Sorcery,
         generic: 0,
         tap_source: true,
         min_version: 6,
+        kind: PredefinedTokenKind::StackAbility,
+        error: "Junk result lacks its exact typed token single-turn impulse activation",
+    },
+    PredefinedTokenSpec {
+        profile: "tap_red_or_green_mana_v1",
+        subtype: "heartwood",
+        type_line: "Token Artifact \u{2014} Heartwood",
+        display_text: "{T}: Add {R} or {G}.",
+        card_types: &[CardType::Artifact],
+        capability: "token.creation.red_green_mana_artifact",
+        ability_suffix: "mana:0",
+        timing: ActivationTiming::Priority,
+        generic: 0,
+        tap_source: true,
+        min_version: 6,
+        kind: PredefinedTokenKind::ChoiceMana,
+        error: "Heartwood result lacks its exact typed red-or-green token mana activation",
+    },
+    PredefinedTokenSpec {
+        profile: "tap_sac_red_or_green_gain_two_life_v1",
+        subtype: "",
+        type_line: "Token Artifact",
+        display_text: "{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life.",
+        card_types: &[CardType::Artifact],
+        capability: "mana.activated.fixed_life_gain",
+        ability_suffix: "mana:0",
+        timing: ActivationTiming::Priority,
+        generic: 0,
+        tap_source: true,
+        min_version: 6,
         kind: PredefinedTokenKind::Blocked {
-            reason: "Junk token requires LibraryInstruction::ExileTopAndPermit { count: 1, this_turn }",
+            reason: "Banana token requires subtype-less predefined token validation and mana ability with immediate life gain side effect (CR 605.1a)",
         },
-        error: "Junk token lacks single-card this-turn impulse exile support",
+        error: "Banana token lacks subtype-less header and mana-with-life-gain support",
+    },
+    PredefinedTokenSpec {
+        profile: "tap_sac_three_of_one_color_v1",
+        subtype: "",
+        type_line: "Token Artifact",
+        display_text: "{T}, Sacrifice this token: Add three mana of any one color.",
+        card_types: &[CardType::Artifact],
+        capability: "token.creation.named_fixed_three_mana",
+        ability_suffix: "mana:0",
+        timing: ActivationTiming::Priority,
+        generic: 0,
+        tap_source: true,
+        min_version: 6,
+        kind: PredefinedTokenKind::Blocked {
+            reason: "Lotus token requires subtype-less predefined token validation and ManaOutput variant for three mana of any one color",
+        },
+        error: "Lotus token lacks subtype-less header and three-of-one-color mana output support",
     },
     PredefinedTokenSpec {
         profile: "tap_add_colorless_nonartifact_restriction_v1",
@@ -290,6 +368,7 @@ pub(crate) fn predefined_ability_token_by_subtype(
             && matches!(
                 spec.kind,
                 PredefinedTokenKind::AnyColorMana
+                    | PredefinedTokenKind::ChoiceMana
                     | PredefinedTokenKind::RestrictedMana
                     | PredefinedTokenKind::StackAbility
             )
@@ -331,8 +410,9 @@ impl TokenDefinition {
                 && valid_creature_token_abilities(&self.id, &self.abilities, version)
                 || version >= 5
                     && !self.legendary
-                    && is_uncolored_predefined_header(
+                    && is_predefined_ability_header(
                         &self.card_types,
+                        &self.subtypes,
                         &self.colors,
                         &self.keywords,
                         self.power,
@@ -390,18 +470,34 @@ fn valid_creature_token_abilities(
     })
 }
 
-fn is_uncolored_predefined_header(
+fn is_predefined_ability_header(
     card_types: &[CardType],
+    subtypes: &[String],
     colors: &[ManaColor],
     keywords: &[Keyword],
     power: Option<i32>,
     toughness: Option<i32>,
 ) -> bool {
+    let expected_colors: &[ManaColor] = match subtypes {
+        [subtype] if subtype == "heartwood" => &[ManaColor::Red, ManaColor::Green],
+        _ => &[],
+    };
     (card_types == [CardType::Artifact] || card_types == [CardType::Enchantment])
-        && colors.is_empty()
+        && colors == expected_colors
         && keywords.is_empty()
         && power.is_none()
         && toughness.is_none()
+}
+
+pub(crate) fn blood_discard_cost() -> CostSpec {
+    CostSpec {
+        objects: vec![ObjectCost::Discard],
+        x_units: 0,
+        kicker: None,
+        addons: Vec::new(),
+        payment_modifiers: Vec::new(),
+        extended_mana: None,
+    }
 }
 
 fn exact_predefined_ability_token(
@@ -432,11 +528,13 @@ fn exact_predefined_ability_token(
         return false;
     };
     let is_restricted_mana = spec.kind == PredefinedTokenKind::RestrictedMana;
-    let expected_sacrifice = !is_restricted_mana;
+    let is_choice_mana = spec.kind == PredefinedTokenKind::ChoiceMana;
+    let expected_sacrifice = !is_restricted_mana && !is_choice_mana;
     let expected_spend_restriction = is_restricted_mana
         .then_some(ManaSpendRestriction::NonartifactSpellProhibited);
+    let expected_costs = (spec.subtype == "blood").then(blood_discard_cost);
     if ability.id != format!("{id}:{}", spec.ability_suffix)
-        || ability.costs.is_some()
+        || ability.costs != expected_costs
         || !ability.modes.is_empty()
         || activation.access != ActivationAccess::BattlefieldController
         || activation.timing != spec.timing
@@ -471,6 +569,11 @@ fn exact_predefined_ability_token(
                 && ability.instructions.is_empty()
                 && is_any_color_mana(&activation.result)
         }
+        "heartwood" => {
+            ability.targets.is_empty()
+                && ability.instructions.is_empty()
+                && is_red_or_green_mana(&activation.result)
+        }
         "powerstone" => {
             ability.targets.is_empty()
                 && ability.instructions.is_empty()
@@ -481,7 +584,7 @@ fn exact_predefined_ability_token(
                 && activation.result == ActivationResult::Stack
                 && ability.instructions == [Operation::GainLife { amount: 3 }]
         }
-        "clue" => {
+        "clue" | "blood" => {
             ability.targets.is_empty()
                 && activation.result == ActivationResult::Stack
                 && ability.instructions == [Operation::Draw { amount: 1 }]
@@ -497,6 +600,38 @@ fn exact_predefined_ability_token(
                         Operation::Draw { amount: 1 },
                     ]
         }
+        "mutagen" => {
+            ability.targets == [TargetRequirement::Creature]
+                && activation.result == ActivationResult::Stack
+                && ability.instructions
+                    == [Operation::AddCounters {
+                        target: 0,
+                        kind: CounterKind::PlusOnePlusOne,
+                        count: 1,
+                    }]
+        }
+        "lander" => {
+            ability.targets.is_empty()
+                && activation.result == ActivationResult::Stack
+                && ability.instructions
+                    == [Operation::Library {
+                        instruction: LibraryInstruction::SearchBasicLand {
+                            destination: BasicLandDestination::BattlefieldTapped,
+                        },
+                    }]
+        }
+        "junk" => {
+            ability.targets.is_empty()
+                && activation.result == ActivationResult::Stack
+                && ability.instructions
+                    == [Operation::Library {
+                        instruction: LibraryInstruction::ExileTopAndPermit {
+                            count: 1,
+                            graveyard_free: false,
+                            duration: ImpulseDuration::ThisTurn,
+                        },
+                    }]
+        }
         _ => false,
     }
 }
@@ -504,6 +639,11 @@ fn exact_predefined_ability_token(
 fn is_any_color_mana(result: &ActivationResult) -> bool {
     matches!(result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
         if colors == &[ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green])
+}
+
+fn is_red_or_green_mana(result: &ActivationResult) -> bool {
+    matches!(result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+        if colors == &[ManaColor::Red, ManaColor::Green])
 }
 
 fn is_colorless_mana(result: &ActivationResult) -> bool {
@@ -519,8 +659,9 @@ pub(crate) fn is_exact_treasure(card: &CardDefinition) -> bool {
 #[allow(dead_code)]
 pub(crate) fn is_exact_ability_token(card: &CardDefinition) -> bool {
     !card.legendary
-        && is_uncolored_predefined_header(
+        && is_predefined_ability_header(
             &card.card_types,
+            &card.subtypes,
             &card.colors,
             &card.keywords,
             card.power,
@@ -537,8 +678,9 @@ pub(crate) fn is_exact_ability_token(card: &CardDefinition) -> bool {
 
 pub(crate) fn is_exact_ability_token_for_pack(card: &CardDefinition, version: u16) -> bool {
     !card.legendary
-        && is_uncolored_predefined_header(
+        && is_predefined_ability_header(
             &card.card_types,
+            &card.subtypes,
             &card.colors,
             &card.keywords,
             card.power,
@@ -551,6 +693,28 @@ pub(crate) fn is_exact_ability_token_for_pack(card: &CardDefinition, version: u1
             &card.abilities,
             Some(version),
         )
+}
+
+/// Validates a derivative token `CardDefinition` using the same version-gated
+/// closed-template rules as [`TokenDefinition::validate_for_pack`].
+///
+/// NOTE: `power`/`toughness` presence (including CDA `StatDefinition` tokens)
+/// is checked by the caller in `artifacts::validation`.
+#[allow(dead_code)]
+pub(crate) fn is_valid_token_card_for_pack(card: &CardDefinition, version: u16) -> bool {
+    if !card.token || card.basic || card.source.commander_legal || !card.color_identity.is_empty() {
+        return false;
+    }
+    let valid_creature_types = card.card_types == [CardType::Creature]
+        || version >= 5 && card.card_types == [CardType::Artifact, CardType::Creature]
+        || version >= 6 && is_valid_compound_creature_token_types(&card.card_types);
+    if valid_creature_types
+        && (!card.legendary || version >= 6)
+        && valid_creature_token_abilities(&card.id, &card.abilities, version)
+    {
+        return true;
+    }
+    version >= 5 && is_exact_ability_token_for_pack(card, version)
 }
 
 #[cfg(test)]
@@ -741,14 +905,201 @@ mod tests {
         assert!(walker.validate_for_pack(4));
 
         for profile in [
-            "one_tap_sac_discard_draw_card_v1",
-            "tap_sac_exile_top_play_this_turn_v1",
             "two_transform_incubator_v1",
             "two_tap_sac_draw_card_v1",
+            "tap_sac_red_or_green_gain_two_life_v1",
+            "tap_sac_three_of_one_color_v1",
         ] {
             let spec = predefined_token_by_profile(profile).unwrap();
             assert!(matches!(spec.kind, PredefinedTokenKind::Blocked { reason } if !reason.is_empty()));
         }
+    }
+
+    #[test]
+    fn wave_7ab_predefined_tokens_validate_v6_and_reject_adjacent() {
+        let token_id = "token:card:resolve:0:0";
+
+        // Blood: {1}, {T}, Discard a card, Sacrifice this token: Draw a card.
+        let blood_spec = predefined_token_by_profile("one_tap_sac_discard_draw_card_v1").unwrap();
+        assert_eq!(blood_spec.kind, PredefinedTokenKind::StackAbility);
+        assert_eq!(predefined_ability_token_by_subtype("blood"), Some(blood_spec));
+        let mut blood_ability = ability_from_spec(
+            token_id,
+            blood_spec,
+            Vec::new(),
+            vec![Operation::Draw { amount: 1 }],
+            ActivationResult::Stack,
+        );
+        blood_ability.costs = Some(blood_discard_cost());
+        let blood_def = make_token(
+            blood_spec.card_types.to_vec(),
+            vec![blood_spec.subtype],
+            Vec::new(),
+            None,
+            None,
+            vec![blood_ability],
+        );
+        assert!(!blood_def.validate_for_pack(5));
+        assert!(blood_def.validate_for_pack(6));
+        let mut blood_no_discard = blood_def.clone();
+        blood_no_discard.abilities[0].costs = None;
+        assert!(!blood_no_discard.validate_for_pack(6));
+
+        // Mutagen: {1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.
+        let mutagen_spec = predefined_token_by_profile("one_tap_sac_target_counter_v1").unwrap();
+        assert_eq!(mutagen_spec.kind, PredefinedTokenKind::StackAbility);
+        assert_eq!(predefined_ability_token_by_subtype("mutagen"), Some(mutagen_spec));
+        let mutagen_def = make_token(
+            mutagen_spec.card_types.to_vec(),
+            vec![mutagen_spec.subtype],
+            Vec::new(),
+            None,
+            None,
+            vec![ability_from_spec(
+                token_id,
+                mutagen_spec,
+                vec![TargetRequirement::Creature],
+                vec![Operation::AddCounters {
+                    target: 0,
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                }],
+                ActivationResult::Stack,
+            )],
+        );
+        assert!(!mutagen_def.validate_for_pack(5));
+        assert!(mutagen_def.validate_for_pack(6));
+        let mut mutagen_priority = mutagen_def.clone();
+        if let AbilityKind::Activated { activation } = &mut mutagen_priority.abilities[0].kind {
+            activation.timing = ActivationTiming::Priority;
+        }
+        assert!(!mutagen_priority.validate_for_pack(6));
+        let mut mutagen_wrong_counter = mutagen_def.clone();
+        mutagen_wrong_counter.abilities[0].instructions = vec![Operation::AddCounters {
+            target: 0,
+            kind: CounterKind::MinusOneMinusOne,
+            count: 1,
+        }];
+        assert!(!mutagen_wrong_counter.validate_for_pack(6));
+
+        // Lander: {2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.
+        let lander_spec = predefined_token_by_profile("two_tap_sac_basic_land_search_v1").unwrap();
+        assert_eq!(lander_spec.kind, PredefinedTokenKind::StackAbility);
+        assert_eq!(predefined_ability_token_by_subtype("lander"), Some(lander_spec));
+        let lander_def = make_token(
+            lander_spec.card_types.to_vec(),
+            vec![lander_spec.subtype],
+            Vec::new(),
+            None,
+            None,
+            vec![ability_from_spec(
+                token_id,
+                lander_spec,
+                Vec::new(),
+                vec![Operation::Library {
+                    instruction: LibraryInstruction::SearchBasicLand {
+                        destination: BasicLandDestination::BattlefieldTapped,
+                    },
+                }],
+                ActivationResult::Stack,
+            )],
+        );
+        assert!(!lander_def.validate_for_pack(5));
+        assert!(lander_def.validate_for_pack(6));
+        let mut lander_to_hand = lander_def.clone();
+        lander_to_hand.abilities[0].instructions = vec![Operation::Library {
+            instruction: LibraryInstruction::SearchBasicLand {
+                destination: BasicLandDestination::HandRevealed,
+            },
+        }];
+        assert!(!lander_to_hand.validate_for_pack(6));
+
+        // Junk: {T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.
+        let junk_spec = predefined_token_by_profile("tap_sac_exile_top_play_this_turn_v1").unwrap();
+        assert_eq!(junk_spec.kind, PredefinedTokenKind::StackAbility);
+        assert_eq!(predefined_ability_token_by_subtype("junk"), Some(junk_spec));
+        let junk_def = make_token(
+            junk_spec.card_types.to_vec(),
+            vec![junk_spec.subtype],
+            Vec::new(),
+            None,
+            None,
+            vec![ability_from_spec(
+                token_id,
+                junk_spec,
+                Vec::new(),
+                vec![Operation::Library {
+                    instruction: LibraryInstruction::ExileTopAndPermit {
+                        count: 1,
+                        graveyard_free: false,
+                        duration: ImpulseDuration::ThisTurn,
+                    },
+                }],
+                ActivationResult::Stack,
+            )],
+        );
+        assert!(!junk_def.validate_for_pack(5));
+        assert!(junk_def.validate_for_pack(6));
+        let mut junk_next_turn = junk_def.clone();
+        junk_next_turn.abilities[0].instructions = vec![Operation::Library {
+            instruction: LibraryInstruction::ExileTopAndPermit {
+                count: 1,
+                graveyard_free: false,
+                duration: ImpulseDuration::UntilEndOfNextTurn,
+            },
+        }];
+        assert!(!junk_next_turn.validate_for_pack(6));
+        let mut junk_priority = junk_def.clone();
+        if let AbilityKind::Activated { activation } = &mut junk_priority.abilities[0].kind {
+            activation.timing = ActivationTiming::Priority;
+        }
+        assert!(!junk_priority.validate_for_pack(6));
+
+        // Heartwood: red and green Token Artifact — Heartwood, {T}: Add {R} or {G}.
+        let heartwood_spec = predefined_token_by_profile("tap_red_or_green_mana_v1").unwrap();
+        assert_eq!(heartwood_spec.kind, PredefinedTokenKind::ChoiceMana);
+        assert_eq!(
+            predefined_ability_token_by_subtype("heartwood"),
+            Some(heartwood_spec)
+        );
+        let mut heartwood_ability = ability_from_spec(
+            token_id,
+            heartwood_spec,
+            Vec::new(),
+            Vec::new(),
+            ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+                ManaColor::Red,
+                ManaColor::Green,
+            ]))),
+        );
+        if let AbilityKind::Activated { activation } = &mut heartwood_ability.kind {
+            activation.cost.sacrifice_source = false;
+        }
+        let heartwood_def = make_token(
+            heartwood_spec.card_types.to_vec(),
+            vec![heartwood_spec.subtype],
+            vec![ManaColor::Red, ManaColor::Green],
+            None,
+            None,
+            vec![heartwood_ability],
+        );
+        assert!(!heartwood_def.validate_for_pack(5));
+        assert!(heartwood_def.validate_for_pack(6));
+        let mut heartwood_colorless = heartwood_def.clone();
+        heartwood_colorless.colors = Vec::new();
+        assert!(!heartwood_colorless.validate_for_pack(6));
+        let mut heartwood_sac = heartwood_def.clone();
+        if let AbilityKind::Activated { activation } = &mut heartwood_sac.abilities[0].kind {
+            activation.cost.sacrifice_source = true;
+        }
+        assert!(!heartwood_sac.validate_for_pack(6));
+        let mut heartwood_wrong_domain = heartwood_def.clone();
+        if let AbilityKind::Activated { activation } = &mut heartwood_wrong_domain.abilities[0].kind {
+            activation.result = ActivationResult::Mana(ManaOutput::OneFrom(
+                ManaColorDomain::FixedColors(vec![ManaColor::Red, ManaColor::Blue]),
+            ));
+        }
+        assert!(!heartwood_wrong_domain.validate_for_pack(6));
     }
 
     fn scion_sacrifice_mana_ability(ability_id: &str) -> AbilityDefinition {
@@ -1050,5 +1401,80 @@ mod tests {
             );
             assert!(!token.validate_for_pack(6));
         }
+    }
+
+    #[test]
+    fn token_card_validation_matches_v6_closed_templates() {
+        let base_card = |card_types: Vec<CardType>,
+                         legendary: bool,
+                         power: Option<i32>,
+                         toughness: Option<i32>,
+                         abilities: Vec<AbilityDefinition>| {
+            CardDefinition {
+                id: "token:card:resolve:0:0".to_string(),
+                name: "Test Token".to_string(),
+                card_types,
+                legendary,
+                basic: false,
+                snow: false,
+                world: false,
+                token: true,
+                subtypes: vec!["zombie".to_string()],
+                power,
+                toughness,
+                keywords: Vec::new(),
+                colors: vec![ManaColor::Black],
+                color_identity: Vec::new(),
+                mana_cost: None,
+                aura_enchant: None,
+                abilities,
+                source: crate::game::artifacts::CardProvenance {
+                    oracle_source_hash: "0".repeat(64),
+                    rulings_source_hash: "0".repeat(64),
+                    card_program_fingerprint: "0".repeat(64),
+                    commander_legal: false,
+                },
+                saga_final_chapter: None,
+            }
+        };
+
+        // Legendary creature token allowed only in v6+.
+        let legendary_creature = base_card(vec![CardType::Creature], true, Some(2), Some(2), Vec::new());
+        assert!(!is_valid_token_card_for_pack(&legendary_creature, 5));
+        assert!(is_valid_token_card_for_pack(&legendary_creature, 6));
+
+        // Compound creature token types allowed only in v6+.
+        for types in [
+            vec![CardType::Enchantment, CardType::Creature],
+            vec![CardType::Artifact, CardType::Creature, CardType::Enchantment],
+            vec![CardType::Land, CardType::Creature],
+        ] {
+            let compound = base_card(types, false, Some(1), Some(1), Vec::new());
+            assert!(!is_valid_token_card_for_pack(&compound, 5));
+            assert!(is_valid_token_card_for_pack(&compound, 6));
+        }
+
+        // Creature token with non-Spell ability allowed only in v6+.
+        let ability = scion_sacrifice_mana_ability("token:card:resolve:0:0:mana:0");
+        let ability_creature = base_card(vec![CardType::Creature], false, Some(1), Some(1), vec![ability]);
+        assert!(!is_valid_token_card_for_pack(&ability_creature, 5));
+        assert!(is_valid_token_card_for_pack(&ability_creature, 6));
+
+        // Closed header flags still rejected in v6+.
+        let mut not_token = base_card(vec![CardType::Creature], false, Some(1), Some(1), Vec::new());
+        not_token.token = false;
+        assert!(!is_valid_token_card_for_pack(&not_token, 6));
+
+        let mut basic_token = base_card(vec![CardType::Creature], false, Some(1), Some(1), Vec::new());
+        basic_token.basic = true;
+        assert!(!is_valid_token_card_for_pack(&basic_token, 6));
+
+        let mut commander_legal = base_card(vec![CardType::Creature], false, Some(1), Some(1), Vec::new());
+        commander_legal.source.commander_legal = true;
+        assert!(!is_valid_token_card_for_pack(&commander_legal, 6));
+
+        let mut with_ci = base_card(vec![CardType::Creature], false, Some(1), Some(1), Vec::new());
+        with_ci.color_identity = vec![ManaColor::Black];
+        assert!(!is_valid_token_card_for_pack(&with_ci, 6));
     }
 }

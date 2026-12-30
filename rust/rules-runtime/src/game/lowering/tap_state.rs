@@ -152,9 +152,12 @@ pub(super) fn lower_set_public_tap_state(
                     "set_public_tap_state controller_relation \"target_player\" requires target_controller \"$target.0\"",
                 ));
             }
-            if targets != [TargetRequirement::Player] {
+            if !matches!(
+                targets,
+                [TargetRequirement::Player | TargetRequirement::OpponentPlayer]
+            ) {
                 return Err(err(
-                    "set_public_tap_state controller_relation \"target_player\" requires exactly one Player target",
+                    "set_public_tap_state controller_relation \"target_player\" requires exactly one Player or OpponentPlayer target",
                 ));
             }
             (ControllerRelation::Any, Some(0))
@@ -368,6 +371,37 @@ mod tests {
     }
 
     #[test]
+    fn lowers_target_opponent_tap_creatures() {
+        let op = lower(
+            6,
+            plain_effect(
+                "target_player",
+                false,
+                json!("$target.0"),
+                &["creature"],
+                true,
+            ),
+            &[TargetRequirement::OpponentPlayer],
+        )
+        .expect("target_player with OpponentPlayer target should lower");
+        match op {
+            Operation::SetPublicTapState {
+                predicate,
+                tapped,
+                exclude_source,
+                target_player,
+            } => {
+                assert!(tapped);
+                assert!(!exclude_source);
+                assert_eq!(target_player, Some(0));
+                assert_eq!(predicate.controller, ControllerRelation::Any);
+                assert_eq!(predicate.types_all, vec![CardType::Creature]);
+            }
+            other => panic!("unexpected operation: {other:?}"),
+        }
+    }
+
+    #[test]
     fn rejects_schema_below_v6() {
         assert!(lower(5, plain_effect("actor", false, Value::Null, &["land"], false), &[]).is_err());
     }
@@ -447,6 +481,14 @@ mod tests {
                 6,
                 plain_effect("target_player", false, Value::Null, &["land"], true),
                 &[TargetRequirement::Player],
+            )
+            .is_err()
+        );
+        assert!(
+            lower(
+                6,
+                plain_effect("target_player", false, json!("$target.0"), &["creature"], true),
+                &[TargetRequirement::PermanentOrPlayer],
             )
             .is_err()
         );

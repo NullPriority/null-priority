@@ -143,6 +143,9 @@ impl ProliferateChoice {
         for seat in chosen_players {
             let counters = state.all_player_counters(seat)?;
             for (counter, before) in counters {
+                if before == 0 {
+                    continue;
+                }
                 let after = before.checked_add(1).ok_or_else(|| {
                     invalid_state("player counter overflow during proliferate")
                 })?;
@@ -250,11 +253,19 @@ fn eligible_subjects(state: &State) -> Result<(Vec<ObjectRef>, Vec<SeatId>), Err
             if card.zone != Zone::Battlefield || card.phased_out {
                 continue;
             }
-            if card
-                .counters
-                .iter()
-                .any(|(name, &count)| count > 0 && CounterKind::for_name(name).is_some())
-            {
+            let mut has_counter = false;
+            for (name, &count) in &card.counters {
+                if count == 0 {
+                    continue;
+                }
+                if CounterKind::for_name(name).is_none() {
+                    return Err(invalid_state(
+                        "battlefield permanent has an unsupported counter kind for proliferate",
+                    ));
+                }
+                has_counter = true;
+            }
+            if has_counter {
                 permanents.push(card.reference());
             }
         }
@@ -402,6 +413,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -603,5 +615,124 @@ mod tests {
             state.counter_kind_count(caster_creature, CounterKind::Charge).unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn permanent_counter_kinds_minus_loyalty_defense_lore_oil_proliferate() {
+        let (catalog, mut state, entry, caster_creature, _opp_creature) = setup();
+        for kind in [
+            CounterKind::MinusOneMinusOne,
+            CounterKind::Loyalty,
+            CounterKind::Defense,
+            CounterKind::Lore,
+            CounterKind::Oil,
+        ] {
+            place_counter(&mut state, &catalog, caster_creature, kind, 1);
+        }
+
+        let choice = ProliferateChoice::prepare(&state, &entry).unwrap().unwrap();
+        let selection = selection_for(vec![Target::Object {
+            object: caster_creature,
+        }]);
+        let progress = choice
+            .resolve(&mut state, &catalog, &entry, &selection, CASTER)
+            .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        for kind in [
+            CounterKind::MinusOneMinusOne,
+            CounterKind::Loyalty,
+            CounterKind::Defense,
+            CounterKind::Lore,
+            CounterKind::Oil,
+        ] {
+            assert_eq!(state.counter_kind_count(caster_creature, kind).unwrap(), 2);
+        }
+    }
+
+    #[test]
+    fn player_experience_rad_and_ticket_counters_proliferate() {
+        let (catalog, mut state, entry, _caster_creature, _opp_creature) = setup();
+        state
+            .add_player_counters(CASTER, &PlayerCounterName::experience(), 1)
+            .unwrap();
+        state
+            .add_player_counters(OPPONENT, &PlayerCounterName::rad(), 2)
+            .unwrap();
+        state
+            .add_player_counters(OPPONENT, &PlayerCounterName::ticket(), 3)
+            .unwrap();
+
+        let choice = ProliferateChoice::prepare(&state, &entry).unwrap().unwrap();
+        let selection = selection_for(vec![
+            Target::Player { seat: CASTER },
+            Target::Player { seat: OPPONENT },
+        ]);
+        let progress = choice
+            .resolve(&mut state, &catalog, &entry, &selection, CASTER)
+            .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.player_experience(CASTER).unwrap(), 2);
+        assert_eq!(state.player_rad(OPPONENT).unwrap(), 3);
+        assert_eq!(state.player_tickets(OPPONENT).unwrap(), 4);
+        assert_eq!(state.player_experience(OPPONENT).unwrap(), 0);
+        assert_eq!(state.player_rad(CASTER).unwrap(), 0);
+        assert_eq!(state.player_tickets(CASTER).unwrap(), 0);
+    }
+
+    #[test]
+    fn phased_out_permanent_excluded_and_save_reopen_round_trips() {
+        let (catalog, mut state, entry, caster_creature, opp_creature) = setup();
+        place_counter(&mut state, &catalog, caster_creature, CounterKind::PlusOnePlusOne, 1);
+        place_counter(&mut state, &catalog, opp_creature, CounterKind::Oil, 1);
+        state.object_mut(opp_creature).unwrap().phased_out = true;
+
+        let choice = ProliferateChoice::prepare(&state, &entry).unwrap().unwrap();
+        let encoded = serde_json::to_string(&choice).unwrap();
+        let reopened: ProliferateChoice = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(reopened, choice);
+
+        let slot = reopened.slot(&state, &entry).unwrap();
+        assert_eq!(slot.min, 0);
+        assert_eq!(slot.max, 1);
+        assert_eq!(
+            slot.options,
+            vec![ChoiceValue::Target {
+                target: Target::Object {
+                    object: caster_creature,
+                },
+            }]
+        );
+        let progress = reopened
+            .resolve(
+                &mut state,
+                &catalog,
+                &entry,
+                &Selection { choices: vec![] },
+                CASTER,
+            )
+            .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+    }
+
+    #[test]
+    fn unsupported_counter_kind_fails_closed_in_prepare() {
+        let (_catalog, mut state, entry, caster_creature, _opp_creature) = setup();
+        state
+            .object_mut(caster_creature)
+            .unwrap()
+            .counters
+            .insert("unsupported_custom".into(), 1);
+
+        let err = ProliferateChoice::prepare(&state, &entry).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
     }
 }

@@ -574,6 +574,8 @@ pub enum ObjectCost {
     LifePayment {
         amount: u32,
     },
+    /// Pay X life where X is declared via `CostDeclaration::announced_x` (non-object cost).
+    AnnouncedXLife,
 }
 
 impl ObjectCost {
@@ -584,7 +586,7 @@ impl ObjectCost {
             | Self::ExileFromGraveyard { count, .. }
             | Self::DiscardMultiple { count, .. } => *count,
             Self::Sacrifice { .. } | Self::Discard | Self::TapOther { .. } => 1,
-            Self::LifePayment { .. } => 0,
+            Self::LifePayment { .. } | Self::AnnouncedXLife => 0,
         }
     }
 
@@ -593,7 +595,11 @@ impl ObjectCost {
     }
 
     pub const fn is_life_payment(&self) -> bool {
-        matches!(self, Self::LifePayment { .. })
+        matches!(self, Self::LifePayment { .. } | Self::AnnouncedXLife)
+    }
+
+    pub const fn is_announced_x_life(&self) -> bool {
+        matches!(self, Self::AnnouncedXLife)
     }
 
     pub const fn life_payment_amount(&self) -> Option<u32> {
@@ -604,7 +610,13 @@ impl ObjectCost {
     }
 
     pub const fn requires_object_departure(&self) -> bool {
-        !matches!(self, Self::LifePayment { .. } | Self::TapOther { .. } | Self::TapMultiple { .. })
+        !matches!(
+            self,
+            Self::LifePayment { .. }
+                | Self::AnnouncedXLife
+                | Self::TapOther { .. }
+                | Self::TapMultiple { .. }
+        )
     }
 
     pub const fn is_tap_payment(&self) -> bool {
@@ -651,7 +663,10 @@ impl ObjectCost {
                 *source_relation,
                 predicate.clone(),
             )),
-            Self::Sacrifice { .. } | Self::Discard | Self::LifePayment { .. } => None,
+            Self::Sacrifice { .. }
+            | Self::Discard
+            | Self::LifePayment { .. }
+            | Self::AnnouncedXLife => None,
         }
     }
 
@@ -725,6 +740,7 @@ impl ObjectCost {
                 }
                 Ok(())
             }
+            Self::AnnouncedXLife => Ok(()),
         }
     }
 }
@@ -839,12 +855,17 @@ impl CostSpec {
             ObjectCost::LifePayment { amount } => acc.checked_add(*amount).ok_or_else(|| {
                 Error::new(ErrorCode::InvalidArtifact, "Cost life payment total overflow")
             }),
+            ObjectCost::AnnouncedXLife => Ok(acc),
             _ => Ok(acc),
         })
     }
 
     pub fn has_life_payment(&self) -> bool {
         self.objects.iter().any(ObjectCost::is_life_payment)
+    }
+
+    pub fn has_announced_x_life(&self) -> bool {
+        self.objects.iter().any(ObjectCost::is_announced_x_life)
     }
 
     pub fn has_payment_modifier(&self) -> bool {
@@ -989,7 +1010,12 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
         ManaOutput::FixedBundle(bundle) => {
             bundle.iter().copied().map(u64::from).sum::<u64>() >= 1
         }
-        _ => false,
+        ManaOutput::Quantity { .. }
+        | ManaOutput::ControlledLandSubtypePair { .. }
+        | ManaOutput::ControlledCreatureThreshold { .. }
+        | ManaOutput::PublicBoard { .. }
+        | ManaOutput::OpponentsAttackedThisTurn { .. } => output.validate().is_ok(),
+        ManaOutput::ChosenColor => false,
     };
     if cost.tap_source
         && !cost.sacrifice_source
@@ -1001,7 +1027,7 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
     }
     Err(Error::new(
         ErrorCode::UnsupportedCapability,
-        "Priced mana requires nonzero mana plus tap (no sacrifice or non-mana payment) for OneFrom or non-empty FixedBundle output",
+        "Priced mana requires nonzero mana plus tap (no sacrifice or non-mana payment) for OneFrom, non-empty FixedBundle, or valid dynamic ManaOutput",
     ))
 }
 
@@ -1085,7 +1111,8 @@ impl CostDeclaration {
                 && self.play_permission.is_some())
             || (self.cast_method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0))
             || self.announced_y.is_some() && self.announced_x.is_none()
-            || self.announced_x.is_some() != cost.is_some_and(|spec| spec.x_units > 0)
+            || self.announced_x.is_some()
+                != cost.is_some_and(|spec| spec.x_units > 0 || spec.has_announced_x_life())
             || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
             || self.mode.is_some() && !self.declared_modes.is_empty()
             || !self.addons.iter().map(|addon| addon.slot).eq(addons)
@@ -1326,13 +1353,54 @@ impl PaidCostReceipt {
         Ok(())
     }
 
-    /// Verify that any authored `ObjectCost::LifePayment` total on `cost` is
-    /// backed by a nonzero committed life-payment event on this receipt.
+    /// Verify that any authored `ObjectCost::LifePayment` or
+    /// `ObjectCost::AnnouncedXLife` total on `cost` is backed by a nonzero
+    /// committed life-payment event on this receipt.
     pub fn validate_life_payment_receipt(&self, cost: Option<&CostSpec>) -> Result<u32, Error> {
-        let required = match cost {
-            Some(spec) => spec.checked_life_payment_total()?,
-            None => 0,
+        let (fixed, announced_x_life_count) = match cost {
+            Some(spec) => (
+                spec.checked_life_payment_total()?,
+                spec.objects
+                    .iter()
+                    .filter(|term| matches!(term, ObjectCost::AnnouncedXLife))
+                    .count(),
+            ),
+            None => (0, 0),
         };
+        let x_life = if announced_x_life_count > 0 {
+            let announced_x = self.declaration.announced_x.ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "Paid cost receipt lacks announced_x for AnnouncedXLife cost",
+                )
+            })?;
+            let count = u32::try_from(announced_x_life_count).map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "AnnouncedXLife cost count overflow",
+                )
+            })?;
+            announced_x.checked_mul(count).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "AnnouncedXLife life payment total overflow",
+                )
+            })?
+        } else {
+            0
+        };
+        let required = fixed.checked_add(x_life).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Cost life payment total overflow",
+            )
+        })?;
+        if required > i32::MAX as u32 {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Cost life payment total exceeds i32 range",
+            ));
+        }
         if required == 0 {
             return Ok(0);
         }
@@ -1522,6 +1590,89 @@ mod tests {
             ..escape_decl(vec![])
         };
         assert!(with_perm.validate_for(None).is_err());
+    }
+
+    #[test]
+    fn announced_x_life_validates_round_trips_and_requires_receipt_event() {
+        use super::super::activation_requirements::PriceOptionId;
+
+        let spec = CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert!(spec.validate().is_ok());
+        assert!(spec.requires_v6());
+        assert!(spec.has_life_payment());
+        assert!(spec.has_announced_x_life());
+        assert_eq!(spec.checked_life_payment_total().unwrap(), 0);
+        assert_eq!(spec.total_object_count().unwrap(), 0);
+        assert!(!ObjectCost::AnnouncedXLife.requires_object_departure());
+        assert!(ObjectCost::AnnouncedXLife.to_selected_cost().is_none());
+
+        let encoded = serde_json::to_string(&spec).expect("serialize AnnouncedXLife CostSpec");
+        assert!(encoded.contains(r#""kind":"announced_x_life""#));
+        let decoded: CostSpec =
+            serde_json::from_str(&encoded).expect("deserialize AnnouncedXLife CostSpec");
+        assert_eq!(decoded, spec);
+
+        assert!(CostDeclaration::default().validate_for(Some(&spec)).is_err());
+        let zero_x = CostDeclaration {
+            announced_x: Some(0),
+            ..CostDeclaration::default()
+        };
+        assert!(zero_x.validate_for(Some(&spec)).is_ok());
+        let decl = CostDeclaration {
+            announced_x: Some(3),
+            ..CostDeclaration::default()
+        };
+        assert!(decl.validate_for(Some(&spec)).is_ok());
+
+        let base_receipt = PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: obj(5),
+            ability: "card:toxic_deluge".into(),
+            declaration: decl,
+            mana_spent: [0, 0, 1, 0, 0, 0],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        assert!(base_receipt.validate_life_payment_receipt(Some(&spec)).is_err());
+
+        let zero_receipt = PaidCostReceipt {
+            declaration: zero_x,
+            ..base_receipt.clone()
+        };
+        assert_eq!(
+            zero_receipt
+                .validate_life_payment_receipt(Some(&spec))
+                .unwrap(),
+            0
+        );
+
+        let paid_receipt = PaidCostReceipt {
+            activation_price: Some(PaidActivationPrice {
+                option: PriceOptionId(0),
+                life_payment: Some(EventId(7)),
+            }),
+            ..base_receipt
+        };
+        assert_eq!(
+            paid_receipt
+                .validate_life_payment_receipt(Some(&spec))
+                .unwrap(),
+            3
+        );
     }
 
     #[test]
@@ -1799,5 +1950,155 @@ mod tests {
         assert!(validate_priced_mana_input(zero_mana, &one_from).is_err());
         assert!(validate_priced_mana_input(base_cost, &ManaOutput::FixedBundle([0; 6])).is_err());
         assert!(validate_priced_mana_input(base_cost, &ManaOutput::ChosenColor).is_err());
+    }
+
+    #[test]
+    fn validate_priced_mana_input_accepts_valid_dynamic_outputs_and_rejects_invalid() {
+        use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+
+        let generic_cost = ActivationCost {
+            mana: ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            },
+            tap_source: true,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        };
+        let colored_cost = ActivationCost {
+            mana: ManaCost {
+                generic: 0,
+                colored: [0, 0, 1, 0, 0, 0],
+            },
+            ..generic_cost
+        };
+        let battlefield_count = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        let public_board = ManaOutput::PublicBoard {
+            quantity: battlefield_count.clone(),
+            color: ManaColor::Black,
+            per_unit: 1,
+        };
+        let quantity = ManaOutput::Quantity {
+            quantity: battlefield_count.clone(),
+        };
+        let pair = ManaOutput::ControlledLandSubtypePair {
+            subtypes: ["forest".into(), "mountain".into()],
+            output: [0, 0, 0, 1, 1, 0],
+        };
+        let threshold = ManaOutput::ControlledCreatureThreshold {
+            minimum_count: 3,
+            output: [0, 0, 0, 0, 2, 0],
+            predicate: None,
+        };
+        let attacked = ManaOutput::OpponentsAttackedThisTurn {
+            color: ManaColor::Red,
+            per_opponent: 1,
+        };
+
+        assert!(validate_priced_mana_input(generic_cost, &public_board).is_ok());
+        assert!(validate_priced_mana_input(colored_cost, &public_board).is_ok());
+        assert!(validate_priced_mana_input(generic_cost, &quantity).is_ok());
+        assert!(validate_priced_mana_input(generic_cost, &pair).is_ok());
+        assert!(validate_priced_mana_input(generic_cost, &threshold).is_ok());
+        assert!(validate_priced_mana_input(generic_cost, &attacked).is_ok());
+
+        // Reject missing tap, zero mana, sacrifice_source, and life payment
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    tap_source: false,
+                    ..generic_cost
+                },
+                &public_board,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    ..generic_cost
+                },
+                &public_board,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    sacrifice_source: true,
+                    ..generic_cost
+                },
+                &quantity,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    life_payment: 1,
+                    ..generic_cost
+                },
+                &threshold,
+            )
+            .is_err()
+        );
+
+        // Reject malformed dynamic outputs
+        assert!(
+            validate_priced_mana_input(
+                generic_cost,
+                &ManaOutput::PublicBoard {
+                    quantity: battlefield_count,
+                    color: ManaColor::Black,
+                    per_unit: 0,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                generic_cost,
+                &ManaOutput::ControlledLandSubtypePair {
+                    subtypes: ["forest".into(), "forest".into()],
+                    output: [0, 0, 0, 0, 1, 0],
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                generic_cost,
+                &ManaOutput::ControlledCreatureThreshold {
+                    minimum_count: 0,
+                    output: [0, 0, 0, 0, 1, 0],
+                    predicate: None,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                generic_cost,
+                &ManaOutput::OpponentsAttackedThisTurn {
+                    color: ManaColor::Red,
+                    per_opponent: 0,
+                },
+            )
+            .is_err()
+        );
     }
 }

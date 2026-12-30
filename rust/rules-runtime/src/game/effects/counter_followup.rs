@@ -167,8 +167,9 @@ pub(super) fn counter_target_with_destination(
         return Ok(CounterOutcome::Missing);
     };
 
-    if target_entry.object.kind == StackKind::Spell
-        && actions::sealed_counter_prohibition(&target_entry)
+    if (target_entry.object.kind == StackKind::Spell
+        && actions::sealed_counter_prohibition(&target_entry))
+        || static_uncounterable(state, catalog, &target_entry)?
     {
         return Ok(CounterOutcome::Uncounterable { snapshot });
     }
@@ -349,8 +350,11 @@ pub(super) fn execute_with_options(
         .ok_or_else(|| invalid_state("resolving stack item disappeared during followup"))?;
 
     let mut applied = false;
-    for operation in body {
-        match super::execute_instruction(state, catalog, &updated_entry, operation, path)? {
+    for (slot, operation) in body.iter().enumerate() {
+        let child_path = path
+            .child(crate::game::artifacts::instruction_path::InstructionBranch::Then, slot)
+            .ok_or_else(|| invalid_state("counter followup instruction exceeds authored depth"))?;
+        match super::execute_instruction(state, catalog, &updated_entry, operation, &child_path)? {
             EffectProgress::Complete(InstructionOutcome::Applied) => {
                 applied = true;
             }
@@ -368,6 +372,94 @@ pub(super) fn execute_with_options(
     Ok(completed(applied))
 }
 
+/// Evaluate static battlefield `cast.static.rule` uncounterable grants
+/// against `target_entry`. Returns immediately with zero heap allocations
+/// when no phased-in battlefield permanent carries an `Uncounterable` rule.
+fn static_uncounterable(
+    state: &State,
+    catalog: &Catalog,
+    target_entry: &StackEntry,
+) -> Result<bool, Error> {
+    use super::w9_cast_rules::{
+        CastRuleWorld, SpellQueryView, StackItemKind, StackItemView, StaticCastRuleKind,
+        stack_uncounterable_query,
+    };
+    use std::collections::BTreeSet;
+
+    let mut rules = Vec::new();
+    for card in state.battlefield() {
+        if card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
+            continue;
+        }
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        for spec in definition.cast_static_rules() {
+            if spec.kind != StaticCastRuleKind::Uncounterable {
+                continue;
+            }
+            rules.push(spec.bind(
+                card.reference(),
+                card.controller,
+                card.tapped,
+                String::new(),
+                None,
+                false,
+                BTreeSet::new(),
+            ));
+        }
+    }
+    if rules.is_empty() {
+        return Ok(false);
+    }
+
+    let kind = match target_entry.object.kind {
+        StackKind::Spell => StackItemKind::Spell,
+        StackKind::ActivatedAbility | StackKind::TriggeredAbility => StackItemKind::Ability,
+    };
+    let spell = match (target_entry.object.kind, target_entry.object.source) {
+        (StackKind::Spell, Some(source)) => {
+            let Some(facts) = layers::current_characteristics(state, catalog, source)? else {
+                return Ok(false);
+            };
+            Some(SpellQueryView {
+                printed_name: facts.name,
+                types: facts.types.into_iter().collect(),
+                subtypes: facts.subtypes.into_iter().collect(),
+                colors: facts.colors.into_iter().collect(),
+                legendary: facts.legendary,
+                base_mana_value: facts.mana_value.unwrap_or(0),
+                effective_power: facts.power,
+                ..SpellQueryView::default()
+            })
+        }
+        _ => None,
+    };
+    let active_seats = state
+        .players()
+        .iter()
+        .filter(|player| player.in_game)
+        .map(|player| player.id)
+        .collect();
+    let world = CastRuleWorld {
+        rules,
+        active_seats,
+        active_player: state.scheduler.turn.active,
+        step: state.scheduler.turn.step,
+        ..CastRuleWorld::default()
+    };
+    let item = StackItemView {
+        kind,
+        controller: target_entry.object.controller,
+        object: target_entry.object.source,
+        spell,
+    };
+    Ok(stack_uncounterable_query(&world, &item))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,7 +468,7 @@ mod tests {
     use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, Operation, RecipientRef, TargetRequirement, fixture_catalog_with_tokens,
+        ManaCost, Operation, RecipientRef, TargetRequirement, fixture_catalog_v6_with_tokens,
     };
     use crate::game::scheduler::{ProgramRef, StackObject};
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
@@ -447,10 +539,13 @@ mod tests {
             vec![Operation::CounterStackFollowup {
                 target: 0,
                 body: followup_body,
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
             }],
         );
         let target_def = spell_def(TARGET_SPELL, vec![], vec![Operation::Draw { amount: 1 }]);
-        let catalog = fixture_catalog_with_tokens(vec![counter_def, target_def], vec![]).unwrap();
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![counter_def, target_def], vec![]).unwrap();
         let fixture = Fixture {
             game_id: "counter-followup-test".into(),
             seed: 11,
@@ -470,8 +565,8 @@ mod tests {
                 FixtureCard {
                     definition: TARGET_SPELL.into(),
                     owner: target_owner,
-                    controller: target_controller,
-                    zone: Zone::Stack,
+                    controller: target_owner,
+                    zone: Zone::Hand,
                     tapped: false,
                     commander: false,
                 },
@@ -479,21 +574,27 @@ mod tests {
                     definition: COUNTER_CARD.into(),
                     owner: CASTER,
                     controller: CASTER,
-                    zone: Zone::Stack,
+                    zone: Zone::Hand,
                     tapped: false,
                     commander: false,
                 },
             ],
         };
         let mut state = State::from_fixture(&catalog, fixture).unwrap();
-        let stack_ids = state.objects_in(target_controller, Zone::Stack);
-        let target_source = state.card(stack_ids[0]).unwrap().reference();
-        let counter_source = state
-            .objects_in(CASTER, Zone::Stack)
+        let target_hand_id = state.objects_in(target_owner, Zone::Hand)[0];
+        let target_hand_ref = state.card(target_hand_id).unwrap().reference();
+        let target_source = state
+            .move_object(target_hand_ref, Zone::Stack, Some(target_owner))
+            .unwrap();
+        let counter_hand_id = state
+            .objects_in(CASTER, Zone::Hand)
             .iter()
             .copied()
-            .find(|&id| id != stack_ids[0])
-            .map(|id| state.card(id).unwrap().reference())
+            .find(|&id| id != target_hand_id)
+            .unwrap();
+        let counter_hand_ref = state.card(counter_hand_id).unwrap().reference();
+        let counter_source = state
+            .move_object(counter_hand_ref, Zone::Stack, Some(CASTER))
             .unwrap();
 
         let target_id = StackId(1);
@@ -521,6 +622,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -549,6 +651,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,

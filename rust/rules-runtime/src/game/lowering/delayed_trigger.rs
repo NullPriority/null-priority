@@ -70,6 +70,15 @@ const SINGLETON_WATCHER_KEYS: &[&str] = &[
     "grouped_controlled_combat_monarch",
     "watched_attack_on_monarch",
     "next_end_step_land_untap_version",
+    "same_turn_noncreature_keyword",
+    "same_turn_spell_cast_counter",
+    "next_creature_cast_haste",
+    "next_creature_cast_entry_counter",
+    "eot_subtype_combat_damage_version",
+    "opposing_creature_death_monarch",
+    "declared_combat_counter",
+    "controlled_opponent_combat_token",
+    "linked_power_toughness_exile",
 ];
 
 const DESTRUCTION_SOURCE_BINDING: &str = "$context.targeting_source_characteristics";
@@ -764,7 +773,8 @@ mod tests {
 
     #[test]
     fn lowers_next_end_step_token_creation() {
-        let record = CardRecord::default();
+        let mut record = CardRecord::default();
+        record.oracle_id = "caterpillar-oracle".to_string();
         let program = CardProgram::default();
         let mut ability = make_ability("caterpillar:activate", "activate", "battlefield");
         ability
@@ -938,6 +948,15 @@ mod tests {
             ),
             ("watched_attack_on_monarch", "watched_attack_on_monarch"),
             ("next_end_step_land_untap_version", "next_end_step_land_untap_version"),
+            ("same_turn_noncreature_keyword", "same_turn_noncreature_keyword"),
+            ("same_turn_spell_cast_counter", "same_turn_spell_cast_counter"),
+            ("next_creature_cast_haste", "next_creature_cast_haste"),
+            ("next_creature_cast_entry_counter", "next_creature_cast_entry_counter"),
+            ("eot_subtype_combat_damage_version", "eot_subtype_combat_damage_version"),
+            ("opposing_creature_death_monarch", "opposing_creature_death_monarch"),
+            ("declared_combat_counter", "declared_combat_counter"),
+            ("controlled_opponent_combat_token", "controlled_opponent_combat_token"),
+            ("linked_power_toughness_exile", "linked_power_toughness_exile"),
         ] {
             let mut obj = slowtrip.as_object().unwrap().clone();
             obj.insert(extra_key.to_string(), json!(1));
@@ -1089,6 +1108,157 @@ mod tests {
             catalog.is_ok(),
             "expected v6 validation to succeed, got: {:?}",
             catalog.err()
+        );
+    }
+
+    #[test]
+    fn destruction_accepts_regeneration_prohibited_and_rejects_adjacent_shapes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = make_ability("bearer:dies", "creature.dies.self", "battlefield");
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+
+        let valid_no_regen = json!({
+            "op": "delayed_trigger",
+            "event": "step.begin",
+            "controller": "$controller",
+            "label": "Destroy all permanents at the beginning of the next end step. They can't be regenerated.",
+            "once": true,
+            "next_end_step_destruction_version": 1,
+            "source_binding": "$context.targeting_source_characteristics",
+            "condition": {
+                "phase": "ending",
+                "step": "end_step"
+            },
+            "stack": {
+                "context": {
+                    "dynamic_effects": [
+                        {
+                            "op": "destroy_all",
+                            "source": null,
+                            "regeneration_prohibited": true,
+                            "set": {
+                                "controller_relation": "any",
+                                "exclude_source": false,
+                                "target_controller": null,
+                                "query": {}
+                            }
+                        }
+                    ]
+                }
+            }
+        });
+        let lowered = lower_delayed_trigger_with_companion(
+            &ctx,
+            valid_no_regen.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .unwrap();
+        match lowered.companion_instruction {
+            Operation::DestructionBatch { batch } => {
+                assert_eq!(batch.regeneration, RegenerationPolicy::Prohibited);
+            }
+            other => panic!("expected DestructionBatch, got {other:?}"),
+        }
+
+        // Adjacent reject: non-null source on inner destroy_all.
+        let mut non_null_source = valid_no_regen.clone();
+        non_null_source["stack"]["context"]["dynamic_effects"][0]["source"] = json!("$source");
+        assert!(
+            lower_delayed_trigger_with_companion(
+                &ctx,
+                non_null_source.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Adjacent reject: exclude_source true.
+        let mut exclude_source = valid_no_regen.clone();
+        exclude_source["stack"]["context"]["dynamic_effects"][0]["set"]["exclude_source"] =
+            json!(true);
+        assert!(
+            lower_delayed_trigger_with_companion(
+                &ctx,
+                exclude_source.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Adjacent reject: wrong source_binding.
+        let mut bad_binding = valid_no_regen;
+        bad_binding["source_binding"] = json!("$source");
+        assert!(
+            lower_delayed_trigger_with_companion(
+                &ctx,
+                bad_binding.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Adjacent reject: upkeep slowtrip drawing 2 cards.
+        let two_draw = json!({
+            "op": "delayed_trigger",
+            "event": "step.begin",
+            "controller": "$controller",
+            "label": "Draw two cards at the beginning of the next turn's upkeep.",
+            "once": true,
+            "condition": {
+                "next_turn_after_sequence": "$turn_sequence",
+                "phase": "beginning",
+                "step": "upkeep"
+            },
+            "stack": {
+                "context": {
+                    "dynamic_effects": [
+                        { "op": "draw", "player": "$controller", "count": 2, "private": true }
+                    ]
+                }
+            }
+        });
+        assert!(
+            lower_delayed_trigger_with_companion(
+                &ctx,
+                two_draw.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Adjacent reject: end-step non-create_token dynamic effect.
+        let end_step_draw = json!({
+            "op": "delayed_trigger",
+            "event": "step.begin",
+            "controller": "$controller",
+            "label": "Draw a card at the beginning of the next end step.",
+            "once": true,
+            "condition": {
+                "phase": "ending",
+                "step": "end_step"
+            },
+            "stack": {
+                "context": {
+                    "dynamic_effects": [
+                        { "op": "draw", "player": "$controller", "count": 1, "private": true }
+                    ]
+                }
+            }
+        });
+        assert!(
+            lower_delayed_trigger_with_companion(
+                &ctx,
+                end_step_draw.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .is_err()
         );
     }
 }

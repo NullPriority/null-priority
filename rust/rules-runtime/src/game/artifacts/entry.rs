@@ -1,6 +1,6 @@
 //! Closed instructions applied to a permanent as it enters (or replaces a discard).
 
-use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, ZoneScope};
+use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, TurnMetric, ZoneScope};
 use super::{CardDefinition, CardType, CounterKind, ManaCost, ObjectPredicate};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -687,6 +687,11 @@ impl EntryRule {
                             | QueryDomain::Hand {
                                 scope: ZoneScope::AllPlayers,
                             }
+                            | QueryDomain::TurnHistory(
+                                TurnMetric::LifeGained { .. }
+                                    | TurnMetric::LifeLost { .. }
+                                    | TurnMetric::SpellsCast { .. },
+                            )
                     ) =>
                     {
                         quantity.validate_stable()
@@ -1524,6 +1529,90 @@ mod tests {
         ] {
             assert!(rule.validate_for_definition(&instant_def).is_err());
             assert!(rule.validate_for_definition(&creature_def).is_ok());
+        }
+
+        // Artifact Creature sunburst (e.g., Sawtooth Thresher).
+        let mut artifact_creature = make_def("ac", "Artifact Creature", CardType::Artifact);
+        artifact_creature.card_types.push(CardType::Creature);
+        assert!(
+            EntryRule::Sunburst {
+                counter: CounterKind::PlusOnePlusOne,
+            }
+            .validate_for_definition(&artifact_creature)
+            .is_ok()
+        );
+        assert!(
+            EntryRule::Sunburst {
+                counter: CounterKind::Time,
+            }
+            .validate_for_definition(&artifact_creature)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn validates_dynamic_counters_turn_history_live_metrics_strictly() {
+        let make_rule = |domain: QueryDomain, predicate: ObjectPredicate| {
+            EntryRule::DynamicCounters {
+                counter: CounterKind::PlusOnePlusOne,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain,
+                        predicate,
+                        reduction: QueryReduction::Count,
+                    },
+                    read: ObjectRead::Current,
+                },
+                coefficient: 1,
+                offset: 0,
+            }
+        };
+
+        // Allowed live TurnHistory metrics (Voracious Wurm, Cryptborn Horror, Storm Entity).
+        for metric in [
+            TurnMetric::LifeGained {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::LifeLost {
+                scope: ZoneScope::Opponent,
+            },
+            TurnMetric::SpellsCast {
+                scope: ZoneScope::AllPlayers,
+            },
+        ] {
+            let rule = make_rule(QueryDomain::TurnHistory(metric), ObjectPredicate::default());
+            assert!(rule.validate().is_ok(), "expected ok for {metric:?}");
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
+
+        // Non-empty predicate on allowed TurnHistory metric must still fail validate_stable().
+        assert!(
+            make_rule(
+                QueryDomain::TurnHistory(TurnMetric::LifeGained {
+                    scope: ZoneScope::Controller,
+                }),
+                battlefield_predicate(),
+            )
+            .validate()
+            .is_err()
+        );
+
+        // Other TurnHistory metrics remain rejected by EntryRule::validate().
+        for metric in [
+            TurnMetric::OpponentsAttacked,
+            TurnMetric::NoncreatureSpellsCast {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::InstantOrSorcerySpellsCast {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::CardsDrawn {
+                scope: ZoneScope::Controller,
+            },
+        ] {
+            let rule = make_rule(QueryDomain::TurnHistory(metric), ObjectPredicate::default());
+            assert!(rule.validate().is_err(), "expected err for {metric:?}");
         }
     }
 }

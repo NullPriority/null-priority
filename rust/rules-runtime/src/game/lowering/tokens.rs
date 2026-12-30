@@ -19,15 +19,15 @@ use crate::game::artifacts::activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
-use crate::game::artifacts::library::LibraryInstruction;
+use crate::game::artifacts::library::{BasicLandDestination, ImpulseDuration, LibraryInstruction};
 use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use crate::game::artifacts::token::{
-    PredefinedTokenKind, TokenDefinition, predefined_token_by_profile,
+    PredefinedTokenKind, TokenDefinition, blood_discard_cost, predefined_token_by_profile,
 };
 use crate::game::artifacts::instruction::TokenCleanup;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardId, CardType, InstructionPath, Keyword, ManaColor,
-    ManaCost, Operation, TargetRequirement, TriggerEvent,
+    AbilityDefinition, AbilityKind, CardId, CardType, CounterKind, InstructionPath, Keyword,
+    ManaColor, ManaCost, Operation, TargetRequirement, TriggerEvent,
 };
 use crate::game::layers::Modifier;
 use crate::game::state::Zone;
@@ -94,6 +94,13 @@ const PREDEFINED_KEYS: &[&str] = &[
     "literal_token_name_version",
     "activated_ability_profile",
     "display_text",
+];
+const PREDEFINED_COLORED_KEYS: &[&str] = &[
+    "type_line",
+    "literal_token_name_version",
+    "activated_ability_profile",
+    "display_text",
+    "colors",
 ];
 
 fn canonical_write(value: &Value, bytes: &mut Vec<u8>) -> serde_json::Result<()> {
@@ -382,6 +389,8 @@ fn lower_predefined_ability_token(
     let profile_name = match raw_profile_name {
         "two_sac_scry_one_draw_card_v1" => "two_sac_scry_one_draw_one_v1",
         "tap_colorless_restricted_v1" => "tap_add_colorless_nonartifact_restriction_v1",
+        "one_tap_discard_sac_draw_card_v1" => "one_tap_sac_discard_draw_card_v1",
+        "tap_sac_impulse_one_v1" => "tap_sac_exile_top_play_this_turn_v1",
         other => other,
     };
     let spec = predefined_token_by_profile(profile_name).ok_or_else(|| {
@@ -396,32 +405,116 @@ fn lower_predefined_ability_token(
         return Err(LoweringError::native(spec.error));
     }
     ctx.require_version(spec.min_version, spec.type_line)?;
+    let is_heartwood = spec.profile == "tap_red_or_green_mana_v1";
     require_keys(raw_chars, PREDEFINED_KEYS, "predefined token characteristics")?;
-    allow_keys(raw_chars, PREDEFINED_KEYS, "predefined token characteristics")?;
+    allow_keys(
+        raw_chars,
+        if is_heartwood {
+            PREDEFINED_COLORED_KEYS
+        } else {
+            PREDEFINED_KEYS
+        },
+        "predefined token characteristics",
+    )?;
+    let token_colors = if is_heartwood {
+        let Some(raw_colors) = chars.get("colors") else {
+            return Err(LoweringError::native(spec.error));
+        };
+        let parsed = parse_unique_colors(raw_colors)?;
+        if parsed != vec![ManaColor::Red, ManaColor::Green] {
+            return Err(LoweringError::native(spec.error));
+        }
+        parsed
+    } else {
+        Vec::new()
+    };
     let has_investigate_clue = spec.profile == "two_sac_draw_card_v1"
         && ctx.has_capability("keyword_action.investigate.fixed");
+    let has_restricted_powerstone = spec.profile == "tap_add_colorless_nonartifact_restriction_v1"
+        && ctx.has_capability("token.creation.fixed_definition")
+        && ctx.has_capability("mana.activated.restricted_fixed_output");
+    let has_saga_treasure = spec.profile == "tap_sac_any_color_mana_v1"
+        && ctx.has_capability("token.creation.fixed_definition")
+        && ctx.has_capability("saga.result.treasure_threshold_sacrifice_dragon");
+    let has_heartwood_caps = is_heartwood
+        && ctx.has_capability("token.creation.fixed_definition")
+        && ctx.has_capability("mana.activated.fixed_output")
+        && ctx.has_capability(spec.capability);
     if chars["type_line"].as_str() != Some(spec.type_line)
         || !is_version_one(&chars["literal_token_name_version"])
         || chars["display_text"].as_str() != Some(spec.display_text)
         || !(has_investigate_clue
-            || (ctx.has_capability("token.creation.fixed_definition")
+            || has_restricted_powerstone
+            || has_saga_treasure
+            || has_heartwood_caps
+            || (!is_heartwood
+                && ctx.has_capability("token.creation.fixed_definition")
                 && ctx.has_capability(spec.capability)))
     {
         return Err(LoweringError::native(spec.error));
     }
 
     let (token_id, parent_ability, instruction_path) = token_id_for_context(ctx)?;
-    let (targets, instructions, result) = match spec.subtype {
-        "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result()),
+    let (targets, instructions, result, costs) = match spec.subtype {
+        "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result(), None),
+        "heartwood" => (
+            Vec::new(),
+            Vec::new(),
+            ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+                ManaColor::Red,
+                ManaColor::Green,
+            ]))),
+            None,
+        ),
         "food" => (
             Vec::new(),
             vec![Operation::GainLife { amount: 3 }],
             ActivationResult::Stack,
+            None,
         ),
         "clue" => (
             Vec::new(),
             vec![Operation::Draw { amount: 1 }],
             ActivationResult::Stack,
+            None,
+        ),
+        "blood" => (
+            Vec::new(),
+            vec![Operation::Draw { amount: 1 }],
+            ActivationResult::Stack,
+            Some(blood_discard_cost()),
+        ),
+        "mutagen" => (
+            vec![TargetRequirement::Creature],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+            ActivationResult::Stack,
+            None,
+        ),
+        "lander" => (
+            Vec::new(),
+            vec![Operation::Library {
+                instruction: LibraryInstruction::SearchBasicLand {
+                    destination: BasicLandDestination::BattlefieldTapped,
+                },
+            }],
+            ActivationResult::Stack,
+            None,
+        ),
+        "junk" => (
+            Vec::new(),
+            vec![Operation::Library {
+                instruction: LibraryInstruction::ExileTopAndPermit {
+                    count: 1,
+                    graveyard_free: false,
+                    duration: ImpulseDuration::ThisTurn,
+                },
+            }],
+            ActivationResult::Stack,
+            None,
         ),
         "map" => (
             vec![TargetRequirement::Object {
@@ -436,6 +529,7 @@ fn lower_predefined_ability_token(
                 instruction: LibraryInstruction::Explore { target: Some(0) },
             }],
             ActivationResult::Stack,
+            None,
         ),
         "shard" => (
             Vec::new(),
@@ -446,6 +540,7 @@ fn lower_predefined_ability_token(
                 Operation::Draw { amount: 1 },
             ],
             ActivationResult::Stack,
+            None,
         ),
         "powerstone" => (
             Vec::new(),
@@ -453,13 +548,15 @@ fn lower_predefined_ability_token(
             ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
                 ManaColor::Colorless,
             ]))),
+            None,
         ),
         _ => unreachable!("closed predefined ability token set"),
     };
 
     let is_restricted_mana = spec.kind == PredefinedTokenKind::RestrictedMana;
+    let is_choice_mana = spec.kind == PredefinedTokenKind::ChoiceMana;
     let mut cost = zero_or_generic_cost(spec.generic, spec.tap_source);
-    cost.sacrifice_source = !is_restricted_mana;
+    cost.sacrifice_source = !is_restricted_mana && !is_choice_mana;
     let spend_restriction =
         is_restricted_mana.then_some(ManaSpendRestriction::NonartifactSpellProhibited);
 
@@ -477,7 +574,7 @@ fn lower_predefined_ability_token(
         },
         targets,
         instructions,
-        costs: None,
+        costs,
         modes: Vec::new(),
         mode_count: None,
         target_groups: Vec::new(),
@@ -492,7 +589,7 @@ fn lower_predefined_ability_token(
         spec.card_types.to_vec(),
         false,
         vec![spec.subtype.to_string()],
-        Vec::new(),
+        token_colors,
         None,
         None,
         Vec::new(),
@@ -804,7 +901,7 @@ fn lower_fixed_creature_token(
     let has_creature = card_types.contains(&CardType::Creature);
     let has_enchantment = card_types.contains(&CardType::Enchantment);
     let has_land = card_types.contains(&CardType::Land);
-    let all_unique = {
+    let all_unique = card_types.len() == type_tokens.len() && {
         let mut seen = BTreeSet::new();
         card_types.iter().all(|card_type| seen.insert(*card_type))
     };
@@ -956,12 +1053,30 @@ fn lower_fixed_creature_token(
                             "token ability_fragment `granted_activated` requires a `value` field",
                         )
                     })?;
-                    abilities.push(lower_token_granted_mana_ability(
+                    let ability = match lower_token_granted_mana_ability(
                         ctx,
                         frag_value,
                         &token_id,
                         frag_index,
-                    )?);
+                    ) {
+                        Ok(ability) => ability,
+                        Err(orig_err) => super::w9_token_fragments::lower_token_granted_activated(
+                            ctx.schema_version,
+                            &token_id,
+                            frag_index,
+                            frag_value,
+                        )
+                        .map_err(|w9_err| {
+                            if frag_value.get("mana_ability").and_then(Value::as_bool)
+                                == Some(false)
+                            {
+                                w9_err
+                            } else {
+                                orig_err
+                            }
+                        })?,
+                    };
+                    abilities.push(ability);
                 }
                 _ => {
                     match super::w9_token_fragments::lower_token_ability_fragment(
@@ -1129,7 +1244,8 @@ pub(super) fn extract_token_creation_options(
 }
 
 /// Lower any closed fixed token definition (creature, artifact creature such as Germ,
-/// or predefined ability token: Treasure, Gold, Food, Clue, Map, Shard).
+/// or predefined ability token: Treasure, Gold, Food, Clue, Map, Shard, Powerstone,
+/// Blood, Mutagen, Lander, Junk, Heartwood).
 pub fn lower_fixed_token(
     ctx: &LoweringContext<'_>,
     raw: &Value,
@@ -1421,7 +1537,10 @@ mod tests {
                 "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
             }
         });
-        assert!(lower_fixed_token(&ctx, &blood).unwrap_err().message.contains("discard-card"));
+        assert!(lower_fixed_token(&ctx, &blood)
+            .unwrap_err()
+            .message
+            .contains("discard-and-draw"));
     }
 
     #[test]
@@ -1551,7 +1670,7 @@ mod tests {
                 .contains("trigger.keyword.prowess")
         );
 
-        let unknown_frag = json!({
+        let decayed_subsumed = json!({
             "op": "create_token",
             "controller": "$controller",
             "name": "Zombie",
@@ -1567,6 +1686,29 @@ mod tests {
                     {
                         "kind": "combat_keyword_trigger",
                         "value": { "amount": 1, "kind": "decayed", "schema_version": 1 }
+                    }
+                ],
+            }
+        });
+        let lowered_decayed = lower_fixed_token(&ctx, &decayed_subsumed).unwrap();
+        assert_eq!(lowered_decayed.keywords, vec![Keyword::Decayed]);
+        assert!(lowered_decayed.abilities.is_empty());
+
+        let unknown_frag = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Zombie",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Zombie",
+                "colors": ["B"],
+                "power": "2",
+                "toughness": "2",
+                "literal_token_name_version": 1,
+                "ability_fragments": [
+                    {
+                        "kind": "unsupported_custom_fragment",
+                        "value": { "schema_version": 1 }
                     }
                 ],
             }
@@ -1747,6 +1889,102 @@ mod tests {
             }
         });
         assert!(lower_fixed_token(&ctx_v6, &vibranium).is_err());
+    }
+
+    #[test]
+    fn powerstone_and_treasure_alternate_capabilities_lower_and_reject_adjacent() {
+        let powerstone = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Powerstone Token",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Powerstone",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_colorless_restricted_v1",
+                "display_text": "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
+            }
+        });
+        let treasure = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Treasure Token",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Treasure",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_sac_any_color_mana_v1",
+                "display_text": "{T}, Sacrifice this token: Add one mana of any color.",
+            }
+        });
+        let food = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Food",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Food",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "two_tap_sac_gain_three_life_v1",
+                "display_text": "{2}, {T}, Sacrifice this token: You gain 3 life.",
+            }
+        });
+
+        // Accept: Powerstone with `mana.activated.restricted_fixed_output` + `token.creation.fixed_definition`.
+        let (ps_rec, ps_prog) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "mana.activated.restricted_fixed_output",
+        ]);
+        let ps_base = LoweringContext::new(&ps_rec, &ps_prog, 6);
+        let ps_ctx = ps_base
+            .for_ability(&ps_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let lowered_ps = lower_fixed_token(&ps_ctx, &powerstone).unwrap();
+        assert_eq!(lowered_ps.card_types, vec![CardType::Artifact]);
+        assert_eq!(lowered_ps.subtypes, vec!["powerstone".to_string()]);
+        assert!(lowered_ps.validate_for_pack(6));
+
+        // Adjacent rejects: restricted mana cap must NOT admit Treasure or Food.
+        assert!(lower_fixed_token(&ps_ctx, &treasure).is_err());
+        assert!(lower_fixed_token(&ps_ctx, &food).is_err());
+
+        // Adjacent reject: Powerstone still requires schema V6+.
+        let ps_v5_base = LoweringContext::new(&ps_rec, &ps_prog, 5);
+        let ps_v5_ctx = ps_v5_base
+            .for_ability(&ps_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_fixed_token(&ps_v5_ctx, &powerstone).is_err());
+
+        // Adjacent reject: Powerstone missing `token.creation.fixed_definition`.
+        let (ps_only_rec, ps_only_prog) =
+            test_record_program(vec!["mana.activated.restricted_fixed_output"]);
+        let ps_only_base = LoweringContext::new(&ps_only_rec, &ps_only_prog, 6);
+        let ps_only_ctx = ps_only_base
+            .for_ability(&ps_only_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_fixed_token(&ps_only_ctx, &powerstone).is_err());
+
+        // Accept: Treasure with `saga.result.treasure_threshold_sacrifice_dragon` + `token.creation.fixed_definition`.
+        let (tr_rec, tr_prog) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "saga.result.treasure_threshold_sacrifice_dragon",
+        ]);
+        let tr_base = LoweringContext::new(&tr_rec, &tr_prog, 6);
+        let tr_ctx = tr_base
+            .for_ability(&tr_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let lowered_tr = lower_fixed_token(&tr_ctx, &treasure).unwrap();
+        assert_eq!(lowered_tr.card_types, vec![CardType::Artifact]);
+        assert_eq!(lowered_tr.subtypes, vec!["treasure".to_string()]);
+        assert!(lowered_tr.validate_for_pack(6));
+
+        // Adjacent reject: saga treasure cap must NOT admit Powerstone or Food.
+        assert!(lower_fixed_token(&tr_ctx, &powerstone).is_err());
+        assert!(lower_fixed_token(&tr_ctx, &food).is_err());
     }
 
     #[test]
@@ -2145,5 +2383,300 @@ mod tests {
                 "expected rejection for {invalid_type_line}"
             );
         }
+    }
+
+    #[test]
+    fn mercenary_token_lowers_via_w9_granted_activated_fallback() {
+        let (record, program) = test_record_program(vec!["token.creation.fixed_definition"]);
+        let base_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v6 = base_v6
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let mercenary = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Mercenary",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Mercenary",
+                "colors": ["R"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+                "ability_fragments": [
+                    {
+                        "kind": "granted_activated",
+                        "value": {
+                            "ability_id": "ability:granted:front:n1:token:1",
+                            "cost_text": "{T}",
+                            "effect_text": "Target creature you control gets +1/+0 until end of turn. Activate only as a sorcery.",
+                            "fixed_mana_outputs": [],
+                            "mana": {},
+                            "mana_ability": false,
+                            "schema_version": 1,
+                            "semantic_key": "card-1:ability:granted:front:n1:token:1",
+                            "sorcery_speed": true,
+                            "tap_source": true
+                        }
+                    }
+                ]
+            }
+        });
+        let lowered = lower_fixed_token(&ctx_v6, &mercenary).unwrap();
+        assert_eq!(lowered.card_types, vec![CardType::Creature]);
+        assert_eq!(lowered.subtypes, vec!["mercenary".to_string()]);
+        assert_eq!(lowered.abilities.len(), 1);
+        assert!(lowered.validate_for_pack(6));
+
+        let unsupported_non_mana = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Custom",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Warrior",
+                "colors": ["W"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+                "ability_fragments": [
+                    {
+                        "kind": "granted_activated",
+                        "value": {
+                            "ability_id": "ability:granted:front:n1:token:1",
+                            "cost_text": "{T}",
+                            "effect_text": "Unsupported custom non-mana effect.",
+                            "fixed_mana_outputs": [],
+                            "mana": {},
+                            "mana_ability": false,
+                            "schema_version": 1,
+                            "semantic_key": "card-1:ability:granted:front:n1:token:1",
+                            "sorcery_speed": false,
+                            "tap_source": true
+                        }
+                    }
+                ]
+            }
+        });
+        let err = lower_fixed_token(&ctx_v6, &unsupported_non_mana).unwrap_err();
+        assert!(err.message.contains("unsupported token non-mana granted_activated"));
+    }
+
+    #[test]
+    fn wave_7ab_predefined_tokens_lower_in_v6_and_reject_adjacent() {
+        let cases = [
+            (
+                "Blood Token",
+                vec!["token.creation.fixed_definition", "token.ability.fixed_blood"],
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Blood Token",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Blood",
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "one_tap_discard_sac_draw_card_v1",
+                        "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card."
+                    }
+                }),
+                "blood",
+            ),
+            (
+                "Mutagen",
+                vec!["token.creation.fixed_definition", "token.ability.fixed_mutagen"],
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Mutagen",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Mutagen",
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "one_tap_sac_target_counter_v1",
+                        "display_text": "{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery."
+                    }
+                }),
+                "mutagen",
+            ),
+            (
+                "Lander",
+                vec!["token.creation.fixed_definition", "token.ability.fixed_lander"],
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Lander",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Lander",
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "two_tap_sac_basic_land_search_v1",
+                        "display_text": "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+                    }
+                }),
+                "lander",
+            ),
+            (
+                "Junk",
+                vec!["token.creation.fixed_definition", "zone.impulse_access.fixed"],
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Junk",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Junk",
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "tap_sac_impulse_one_v1",
+                        "display_text": "{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery."
+                    }
+                }),
+                "junk",
+            ),
+            (
+                "Heartwood",
+                vec![
+                    "token.creation.fixed_definition",
+                    "mana.activated.fixed_output",
+                    "token.creation.red_green_mana_artifact",
+                ],
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "name": "Heartwood",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Heartwood",
+                        "colors": ["R", "G"],
+                        "literal_token_name_version": 1,
+                        "activated_ability_profile": "tap_red_or_green_mana_v1",
+                        "display_text": "{T}: Add {R} or {G}."
+                    }
+                }),
+                "heartwood",
+            ),
+        ];
+
+        let (no_cap_record, no_cap_program) =
+            test_record_program(vec!["token.creation.fixed_definition"]);
+        let no_cap_base = LoweringContext::new(&no_cap_record, &no_cap_program, 6);
+        let no_cap_ctx = no_cap_base
+            .for_ability(&no_cap_program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        for (label, caps, raw, expected_subtype) in cases {
+            let (record, program) = test_record_program(caps);
+            let base_v6 = LoweringContext::new(&record, &program, 6);
+            let ctx_v6 = base_v6
+                .for_ability(&program.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            let lowered = lower_fixed_token(&ctx_v6, &raw).expect(label);
+            assert_eq!(lowered.subtypes, vec![expected_subtype.to_string()]);
+            assert!(lowered.validate_for_pack(6), "{label} must validate for v6");
+            if expected_subtype == "blood" {
+                assert_eq!(lowered.abilities[0].costs, Some(blood_discard_cost()));
+            }
+            if expected_subtype == "heartwood" {
+                assert_eq!(lowered.colors, vec![ManaColor::Red, ManaColor::Green]);
+            }
+
+            // Schema V5 rejects all Wave 7AB tokens.
+            let base_v5 = LoweringContext::new(&record, &program, 5);
+            let ctx_v5 = base_v5
+                .for_ability(&program.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            assert!(lower_fixed_token(&ctx_v5, &raw).is_err(), "{label} must reject v5");
+
+            // Missing capability rejects.
+            assert!(
+                lower_fixed_token(&no_cap_ctx, &raw).is_err(),
+                "{label} must reject without capability"
+            );
+        }
+
+        // Adjacent reject: extra `colors` field on non-Heartwood predefined token.
+        let (blood_rec, blood_prog) =
+            test_record_program(vec!["token.creation.fixed_definition", "token.ability.fixed_blood"]);
+        let blood_base = LoweringContext::new(&blood_rec, &blood_prog, 6);
+        let blood_ctx = blood_base
+            .for_ability(&blood_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let blood_colored = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Blood",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Blood",
+                "colors": ["B"],
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "one_tap_discard_sac_draw_card_v1",
+                "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card."
+            }
+        });
+        assert!(lower_fixed_token(&blood_ctx, &blood_colored).is_err());
+
+        // Adjacent reject: wrong colors on Heartwood.
+        let (hw_rec, hw_prog) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "mana.activated.fixed_output",
+            "token.creation.red_green_mana_artifact",
+        ]);
+        let hw_base = LoweringContext::new(&hw_rec, &hw_prog, 6);
+        let hw_ctx = hw_base
+            .for_ability(&hw_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let hw_bad_colors = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Heartwood",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Heartwood",
+                "colors": ["R", "U"],
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_red_or_green_mana_v1",
+                "display_text": "{T}: Add {R} or {G}."
+            }
+        });
+        assert!(lower_fixed_token(&hw_ctx, &hw_bad_colors).is_err());
+
+        // Honestly blocked: Banana and Lotus stay fail-closed.
+        let banana = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Banana",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact",
+                "colors": [],
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_sac_red_or_green_gain_two_life_v1",
+                "display_text": "{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life."
+            }
+        });
+        assert!(lower_fixed_token(&no_cap_ctx, &banana).unwrap_err().message.contains("Banana"));
+
+        let lotus = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Lotus",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact",
+                "colors": [],
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_sac_three_of_one_color_v1",
+                "display_text": "{T}, Sacrifice this token: Add three mana of any one color."
+            }
+        });
+        assert!(lower_fixed_token(&no_cap_ctx, &lotus).unwrap_err().message.contains("Lotus"));
     }
 }

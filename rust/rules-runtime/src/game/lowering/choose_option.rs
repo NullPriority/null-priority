@@ -54,6 +54,8 @@ fn exact_nonempty_str<'a>(value: &'a Value, label: &str) -> LoweringResult<&'a s
 ///
 /// Closed shape:
 /// - Required keys: `op`, `player`, `prompt`, `options`, `then_by_choice`
+/// - `player`: `"$controller"`, or `"$target.current_controller.0"` (requiring
+///   exactly one battlefield permanent target; binds `target: Some(0)`)
 /// - Optional key: `target` (`"$target.0"`, requiring `targets.len() == 1`)
 /// - Any other key (marker subsystems such as `venture`, `take_initiative`,
 ///   `entry_return_payment_version`, `optional_source_damage`, `collective_source_damage`,
@@ -86,13 +88,26 @@ pub(super) fn lower_choose_option(
         }
     }
 
-    if map["player"].as_str() != Some("$controller") {
-        return Err(err("`choose_option` requires `player` to be `$controller`"));
-    }
+    let (player, player_binds_target_0) = match map["player"].as_str() {
+        Some("$controller") => (RecipientRef::Controller, false),
+        Some("$target.current_controller.0") => {
+            if targets.len() != 1 || !targets[0].is_battlefield_object() {
+                return Err(err(
+                    "`choose_option` with `player: \"$target.current_controller.0\"` requires exactly one battlefield permanent target",
+                ));
+            }
+            (RecipientRef::TargetController { slot: 0 }, true)
+        }
+        _ => {
+            return Err(err(
+                "`choose_option` requires `player` to be `$controller` or `$target.current_controller.0`",
+            ));
+        }
+    };
     let _prompt = exact_nonempty_str(&map["prompt"], "choose_option.prompt")?;
 
     let target = match map.get("target") {
-        None => None,
+        None => player_binds_target_0.then_some(0u8),
         Some(value) => {
             if value.as_str() != Some("$target.0") {
                 return Err(err(
@@ -181,7 +196,7 @@ pub(super) fn lower_choose_option(
     }
 
     let op = Operation::ChooseOption {
-        player: RecipientRef::Controller,
+        player,
         options: lowered_options,
         target,
     };
@@ -814,6 +829,8 @@ mod tests {
             vec![
                 "token.creation.fixed_definition",
                 "trigger.event.normalized_zone_change",
+                "life.change.effect",
+                "mana.activated.fixed_output",
             ],
         );
         let ctx = LoweringContext::new(&record, &program, 6)
@@ -900,5 +917,117 @@ mod tests {
             }
             other => panic!("expected ChooseOption operation, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn choose_option_accepts_target_current_controller_and_rejects_invalid_targets() {
+        let (record, program) = make_ctx_data(
+            "activate",
+            "battlefield",
+            vec![
+                "permanent.tap.effect",
+                "permanent.untap.effect",
+                "target.revalidate_resolution",
+            ],
+        );
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let creature_targets = [TargetRequirement::Creature];
+        let mut derivatives = Vec::new();
+
+        // Implicit target binding (Wishmonger / Pale Wayfarer player pattern).
+        let implicit_target = json!({
+            "op": "choose_option",
+            "player": "$target.current_controller.0",
+            "prompt": "Choose a tap action.",
+            "options": [
+                { "id": "tap", "label": "Tap" },
+                { "id": "untap", "label": "Untap" },
+                { "id": "decline", "label": "Leave unchanged" }
+            ],
+            "then_by_choice": {
+                "tap": [{ "op": "tap", "card": "$target.0" }],
+                "untap": [{ "op": "untap", "card": "$target.0" }],
+                "decline": []
+            }
+        });
+        let op = lower_choose_option(
+            &ctx,
+            as_map(&implicit_target),
+            &creature_targets,
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::TargetController { slot: 0 },
+                options: vec![
+                    vec![Operation::TapTarget { target: 0 }],
+                    vec![Operation::UntapTarget { target: 0 }],
+                    vec![],
+                ],
+                target: Some(0),
+            }
+        );
+
+        // Explicit target: "$target.0" also lowers with TargetController { slot: 0 }.
+        let mut explicit_target = implicit_target.clone();
+        explicit_target
+            .as_object_mut()
+            .unwrap()
+            .insert("target".to_string(), json!("$target.0"));
+        let op_explicit = lower_choose_option(
+            &ctx,
+            as_map(&explicit_target),
+            &creature_targets,
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(op_explicit, op);
+
+        // Reject missing targets, non-permanent target, and multi-target lists.
+        assert!(
+            lower_choose_option(&ctx, as_map(&implicit_target), &[], &mut derivatives).is_err()
+        );
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&implicit_target),
+                &[TargetRequirement::Player],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&implicit_target),
+                &[TargetRequirement::Creature, TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Adjacent target_group reference stays fail-closed.
+        let target_group = json!({
+            "op": "choose_option",
+            "player": "$controller",
+            "prompt": "Tap, untap, or leave unchanged.",
+            "target": "$target_group.clause_0.0",
+            "options": [
+                { "id": "tap", "label": "Tap" },
+                { "id": "decline", "label": "Leave unchanged" }
+            ],
+            "then_by_choice": {
+                "tap": [{ "op": "tap", "card": "$target_group.clause_0.0" }],
+                "decline": []
+            }
+        });
+        assert!(
+            lower_choose_option(&ctx, as_map(&target_group), &creature_targets, &mut derivatives)
+                .is_err()
+        );
     }
 }

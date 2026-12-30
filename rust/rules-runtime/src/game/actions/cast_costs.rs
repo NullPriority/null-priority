@@ -269,7 +269,11 @@ fn generic_reduction(
     let mut total_reduction = 0i64;
     let ambient = state
         .battlefield()
-        .filter(|source| !source.phased_out && !source.face_down)
+        .filter(|source| {
+            !source.phased_out
+                && !source.face_down
+                && state.synthetic_token_form(source.reference()).is_none()
+        })
         .map(|source| (source, false));
     for (source, own_spell) in std::iter::once((card, true)).chain(ambient) {
         for modifier in definition(catalog, source)?.cast_cost_modifiers() {
@@ -315,7 +319,11 @@ fn generic_reduction(
     // non-phased-out permanent matching its structured predicate. Deduplicate
     // identical predicates across CastPermission::Affinity and CostSpec.payment_modifiers.
     let mut affinity_predicates: Vec<&ObjectPredicate> = Vec::new();
-    for ability in &definition(catalog, card)?.abilities {
+    for ability in if state.synthetic_token_form(card.reference()).is_some() {
+        &[][..]
+    } else {
+        definition(catalog, card)?.abilities.as_slice()
+    } {
         if let AbilityKind::CastPermission {
             permission: CastPermission::Affinity { predicate, .. },
         } = &ability.kind

@@ -6,7 +6,7 @@
 //!
 //! Reuses the already-implemented `LibrarySelection::SearchLibrary`,
 //! `LibraryCardFilter`, and `LibrarySearchDestination::{Hand, Battlefield,
-//! BattlefieldTapped, Graveyard}` contract directly.
+//! BattlefieldTapped, Graveyard, LibraryTop, LibraryThird}` contract directly.
 //!
 //! Returns `Ok(None)` when a search payload is outside this module's closed V6
 //! contract (for example `schema_version < 6`, targeted searches, split-destination
@@ -37,12 +37,41 @@ const ALLOWED_OP_KEYS: &[&str] = &[
     "zone",
     "count",
     "selector",
+    "qualification",
     "destination",
     "shuffle_after",
     "reveal",
     "enters_tapped_override",
     "shuffle_before_placement",
+    "optional",
+    "searching_player",
     "schema_version",
+];
+
+const ALLOWED_QUALIFICATION_KEYS: &[&str] = &[
+    "schema_version",
+    "query",
+    "mana_value_max",
+    "mana_values_any",
+];
+
+const NEUTRAL_QUALIFICATION_QUERY_KEYS: &[&str] = &[
+    "colors_all",
+    "commander",
+    "controller",
+    "exclude_ref",
+    "excluded_controllers",
+    "excluded_subtypes",
+    "include_phased_out",
+    "keywords_all",
+    "keywords_none",
+    "known_to_actor",
+    "minimum_color_count",
+    "numeric_characteristic",
+    "owner",
+    "state_predicate",
+    "tapped",
+    "token",
 ];
 
 const ALLOWED_SELECTOR_KEYS: &[&str] = &[
@@ -52,6 +81,8 @@ const ALLOWED_SELECTOR_KEYS: &[&str] = &[
     "subtypes_all",
     "subtypes_any",
     "supertypes",
+    "excluded_types",
+    "excluded_supertypes",
     "colors_any",
     "colorless",
     "names",
@@ -91,14 +122,24 @@ pub(super) fn lower_search_library(
     if map.get("zone").and_then(Value::as_str) != Some("library") {
         return Ok(None);
     }
-    if map.get("shuffle_after").and_then(Value::as_bool) != Some(true) {
+    if let Some(optional) = map.get("optional")
+        && exact_bool(optional, "search.optional")?
+    {
         return Ok(None);
     }
-    if let Some(before) = map.get("shuffle_before_placement") {
-        if exact_bool(before, "search.shuffle_before_placement")? {
+    if let Some(searching_player) = map.get("searching_player") {
+        let player = searching_player
+            .as_str()
+            .ok_or_else(|| err("search.searching_player must be a string"))?;
+        if player != "$controller" {
             return Ok(None);
         }
     }
+    let shuffle_after = map.get("shuffle_after").and_then(Value::as_bool);
+    let shuffle_before_placement = match map.get("shuffle_before_placement") {
+        None => false,
+        Some(before) => exact_bool(before, "search.shuffle_before_placement")?,
+    };
 
     let (min, max) = parse_count_bounds(map.get("count"))?;
 
@@ -115,13 +156,34 @@ pub(super) fn lower_search_library(
         ("battlefield", false) => LibrarySearchDestination::Battlefield,
         ("battlefield", true) => LibrarySearchDestination::BattlefieldTapped,
         ("graveyard", false) => LibrarySearchDestination::Graveyard,
-        ("hand", true) | ("graveyard", true) => {
+        ("library_top", false) => LibrarySearchDestination::LibraryTop,
+        ("library_third", false) => LibrarySearchDestination::LibraryThird,
+        ("hand", true)
+        | ("graveyard", true)
+        | ("library_top", true)
+        | ("library_third", true) => {
             return Err(err(
                 "search enters_tapped_override is only valid for battlefield destination",
             ));
         }
         _ => return Ok(None),
     };
+
+    match destination {
+        LibrarySearchDestination::LibraryTop | LibrarySearchDestination::LibraryThird => {
+            if shuffle_after != Some(false) || !shuffle_before_placement {
+                return Ok(None);
+            }
+        }
+        LibrarySearchDestination::Hand
+        | LibrarySearchDestination::Battlefield
+        | LibrarySearchDestination::BattlefieldTapped
+        | LibrarySearchDestination::Graveyard => {
+            if shuffle_after != Some(true) || shuffle_before_placement {
+                return Ok(None);
+            }
+        }
+    }
 
     let reveal = match map.get("reveal") {
         None => false,
@@ -132,15 +194,33 @@ pub(super) fn lower_search_library(
         .get("selector")
         .and_then(Value::as_object)
         .ok_or_else(|| err("search selector must be an object"))?;
-    let filter = match lower_library_card_filter(selector)? {
-        Some(filter) => filter,
-        None => return Ok(None),
+    let filter = match map.get("qualification") {
+        Some(qualification) => {
+            if !is_qualified_library_query_selector(selector) {
+                return Ok(None);
+            }
+            match lower_qualification_filter(qualification)? {
+                Some(filter) => filter,
+                None => return Ok(None),
+            }
+        }
+        None => match lower_library_card_filter(selector)? {
+            Some(filter) => filter,
+            None => return Ok(None),
+        },
     };
 
     // CR 701.19b: an unrestricted library search cannot fail to find, so the
     // runtime enforces minimum == maximum when `filter.is_empty()`. Refuse a
     // zero minimum on an unrestricted search rather than strengthening it.
     if filter.is_empty() && min == 0 {
+        return Ok(None);
+    }
+
+    // CR 701.19b: searching a hidden library for a card with a stated quality
+    // and putting it into hand requires revealing the chosen card(s);
+    // unrestricted searches (e.g. Diabolic Intent) do not.
+    if destination == LibrarySearchDestination::Hand && !filter.is_empty() && !reveal {
         return Ok(None);
     }
 
@@ -214,6 +294,21 @@ fn lower_filter_at_depth(
             }
         }
         filter.supertypes_all = supertypes;
+    }
+    if let Some(value) = selector.get("excluded_types") {
+        filter.excluded_types = parse_card_type_list(value, "selector.excluded_types")?;
+    }
+    if let Some(value) = selector.get("excluded_supertypes") {
+        let supertypes =
+            parse_normalized_string_list(value, "selector.excluded_supertypes", true)?;
+        for supertype in &supertypes {
+            if !ADMITTED_SUPERTYPES.contains(&supertype.as_str()) {
+                return Err(err(format!(
+                    "unsupported library search excluded supertype `{supertype}`"
+                )));
+            }
+        }
+        filter.excluded_supertypes = supertypes;
     }
     if let Some(value) = selector.get("colors_any") {
         filter.colors_any = parse_color_list(value, "selector.colors_any")?;
@@ -397,6 +492,191 @@ fn parse_mana_value(value: &Value) -> LoweringResult<ParsedManaValue> {
         }
         _ => Ok(ParsedManaValue::Unsupported),
     }
+}
+
+fn is_qualified_library_query_selector(selector: &Map<String, Value>) -> bool {
+    selector.len() == 1
+        && selector.get("predicate").and_then(Value::as_str) == Some("qualified_library_query")
+}
+
+fn is_neutral_query_value(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(flag) => !flag,
+        Value::Array(items) => items.is_empty(),
+        _ => false,
+    }
+}
+
+fn is_empty_or_null(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(items) => items.is_empty(),
+        _ => false,
+    }
+}
+
+fn lower_qualification_filter(value: &Value) -> LoweringResult<Option<LibraryCardFilter>> {
+    let Some(qual) = value.as_object() else {
+        return Err(err("search.qualification must be a JSON object"));
+    };
+    if !qual
+        .keys()
+        .all(|key| ALLOWED_QUALIFICATION_KEYS.contains(&key.as_str()))
+    {
+        return Ok(None);
+    }
+    if let Some(version) = qual.get("schema_version") {
+        let _ = exact_u32(version, "search.qualification.schema_version")?;
+    }
+    let query = qual
+        .get("query")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("search.qualification.query must be a JSON object"))?;
+
+    let mut filter = LibraryCardFilter::default();
+
+    for (key, entry) in query {
+        match key.as_str() {
+            "zones" => {
+                let Some(zones) = entry.as_array() else {
+                    return Err(err("search.qualification.query.zones must be a JSON array"));
+                };
+                if zones.len() != 1 || zones[0].as_str() != Some("library") {
+                    return Ok(None);
+                }
+            }
+            "types_all" => {
+                if !is_empty_or_null(entry) {
+                    filter.types_all =
+                        parse_card_type_list(entry, "search.qualification.query.types_all")?;
+                }
+            }
+            "types_any" => {
+                if !is_empty_or_null(entry) {
+                    filter.types_any =
+                        parse_card_type_list(entry, "search.qualification.query.types_any")?;
+                }
+            }
+            "subtypes_all" => {
+                if !is_empty_or_null(entry) {
+                    filter.subtypes_all = parse_normalized_string_list(
+                        entry,
+                        "search.qualification.query.subtypes_all",
+                        true,
+                    )?;
+                }
+            }
+            "subtypes_any" => {
+                if !is_empty_or_null(entry) {
+                    filter.subtypes_any = parse_normalized_string_list(
+                        entry,
+                        "search.qualification.query.subtypes_any",
+                        true,
+                    )?;
+                }
+            }
+            "supertypes_all" => {
+                if !is_empty_or_null(entry) {
+                    let supertypes = parse_normalized_string_list(
+                        entry,
+                        "search.qualification.query.supertypes_all",
+                        true,
+                    )?;
+                    for supertype in &supertypes {
+                        if !ADMITTED_SUPERTYPES.contains(&supertype.as_str()) {
+                            return Err(err(format!(
+                                "unsupported library search supertype `{supertype}`"
+                            )));
+                        }
+                    }
+                    filter.supertypes_all = supertypes;
+                }
+            }
+            "excluded_types" => {
+                if !is_empty_or_null(entry) {
+                    filter.excluded_types =
+                        parse_card_type_list(entry, "search.qualification.query.excluded_types")?;
+                }
+            }
+            "excluded_supertypes" => {
+                if !is_empty_or_null(entry) {
+                    let supertypes = parse_normalized_string_list(
+                        entry,
+                        "search.qualification.query.excluded_supertypes",
+                        true,
+                    )?;
+                    for supertype in &supertypes {
+                        if !ADMITTED_SUPERTYPES.contains(&supertype.as_str()) {
+                            return Err(err(format!(
+                                "unsupported library search excluded supertype `{supertype}`"
+                            )));
+                        }
+                    }
+                    filter.excluded_supertypes = supertypes;
+                }
+            }
+            "colors_any" => {
+                if !is_empty_or_null(entry) {
+                    filter.colors_any =
+                        parse_color_list(entry, "search.qualification.query.colors_any")?;
+                }
+            }
+            "colorless" => {
+                if !entry.is_null() {
+                    filter.colorless =
+                        Some(exact_bool(entry, "search.qualification.query.colorless")?);
+                }
+            }
+            other if NEUTRAL_QUALIFICATION_QUERY_KEYS.contains(&other) => {
+                if !is_neutral_query_value(entry) {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
+        }
+    }
+
+    let mv_max = match qual.get("mana_value_max") {
+        None | Some(Value::Null) => None,
+        Some(raw) => Some(exact_u32(raw, "search.qualification.mana_value_max")?),
+    };
+    let mv_any = match qual.get("mana_values_any") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(raw) => {
+            let items = raw
+                .as_array()
+                .ok_or_else(|| err("search.qualification.mana_values_any must be a JSON array"))?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(exact_u32(item, "search.qualification.mana_values_any[]")?);
+            }
+            out
+        }
+    };
+
+    if mv_max.is_some() && !mv_any.is_empty() {
+        return Ok(None);
+    }
+    if let Some(max) = mv_max {
+        filter.mana_value = Some(ManaValueFilter::AtMost(max));
+    } else if mv_any.len() == 1 {
+        filter.mana_value = Some(ManaValueFilter::Equal(mv_any[0]));
+    } else if !mv_any.is_empty() {
+        if mv_any.len() > MAX_ANY_OF_BRANCHES {
+            return Ok(None);
+        }
+        filter.any_of = mv_any
+            .into_iter()
+            .map(|mv| LibraryCardFilter {
+                mana_value: Some(ManaValueFilter::Equal(mv)),
+                ..Default::default()
+            })
+            .collect();
+    }
+
+    filter.validate().map_err(|error| err(error.detail))?;
+    Ok(Some(filter))
 }
 
 fn is_cast_x_effect_amount(value: &Value) -> bool {
@@ -887,6 +1167,112 @@ mod tests {
     }
 
     #[test]
+    fn lowers_library_top_library_third_and_excluded_filters() {
+        // library_top tutor (shuffle_before_placement: true, shuffle_after: false)
+        let (top_filter, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["artifact"] },
+            "destination": "library_top",
+            "reveal": true,
+            "shuffle_after": false,
+            "shuffle_before_placement": true
+        }));
+        assert_eq!(top_filter.types_all, vec![CardType::Artifact]);
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::LibraryTop);
+        assert!(reveal);
+
+        // library_third tutor (shuffle_before_placement: true, shuffle_after: false)
+        let (third_filter, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["creature"] },
+            "destination": "library_third",
+            "reveal": false,
+            "shuffle_after": false,
+            "shuffle_before_placement": true
+        }));
+        assert_eq!(third_filter.types_all, vec![CardType::Creature]);
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::LibraryThird);
+        assert!(!reveal);
+
+        // excluded_types and excluded_supertypes
+        let (excl_filter, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {
+                "excluded_types": ["land"],
+                "excluded_supertypes": ["legendary"]
+            },
+            "destination": "graveyard",
+            "reveal": false,
+            "shuffle_after": true
+        }));
+        assert_eq!(excl_filter.excluded_types, vec![CardType::Land]);
+        assert_eq!(excl_filter.excluded_supertypes, vec!["legendary"]);
+        assert!(!excl_filter.is_empty());
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::Graveyard);
+        assert!(!reveal);
+
+        // Wrong shuffle timing on library_top / library_third returns Ok(None).
+        assert_eq!(
+            lower_v6(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "types": ["artifact"] },
+                "destination": "library_top",
+                "shuffle_after": true,
+                "shuffle_before_placement": false
+            }))
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            lower_v6(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "types": ["creature"] },
+                "destination": "library_third",
+                "shuffle_after": false,
+                "shuffle_before_placement": false
+            }))
+            .unwrap(),
+            None
+        );
+
+        // enters_tapped_override on library_top / library_third fails closed with Err.
+        assert!(lower_v6(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "types": ["artifact"] },
+            "destination": "library_top",
+            "enters_tapped_override": true,
+            "shuffle_after": false,
+            "shuffle_before_placement": true
+        }))
+        .is_err());
+
+        // Unsupported excluded_supertype and empty excluded_types fail closed with Err.
+        assert!(lower_library_card_filter(
+            json!({ "excluded_supertypes": ["mythic"] }).as_object().unwrap()
+        )
+        .is_err());
+        assert!(lower_library_card_filter(
+            json!({ "excluded_types": [] }).as_object().unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn fails_closed_on_out_of_scope_and_malformed_shapes() {
         let base_search = |extra: Value| {
             let mut obj = json!({
@@ -913,7 +1299,25 @@ mod tests {
         // Deferred destinations and op keys return Ok(None).
         assert_eq!(lower_v6(base_search(json!({ "destination": "exile" }))).unwrap(), None);
         assert_eq!(lower_v6(base_search(json!({ "allocation": {} }))).unwrap(), None);
-        assert_eq!(lower_v6(base_search(json!({ "qualification": "x" }))).unwrap(), None);
+        assert_eq!(
+            lower_v6(base_search(json!({
+                "selector": { "predicate": "qualified_library_query" },
+                "qualification": {
+                    "schema_version": 1,
+                    "query": { "zones": ["library"], "keywords_all": ["defender"] }
+                }
+            })))
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            lower_v6(base_search(json!({ "optional": true }))).unwrap(),
+            None
+        );
+        assert_eq!(
+            lower_v6(base_search(json!({ "searching_player": "$target.0" }))).unwrap(),
+            None
+        );
         assert_eq!(lower_v6(base_search(json!({ "different_names": true }))).unwrap(), None);
         assert_eq!(lower_v6(base_search(json!({ "shuffle_after": false }))).unwrap(), None);
         assert_eq!(
@@ -1026,5 +1430,278 @@ mod tests {
             deeply_nested = json!({ "alternatives": [deeply_nested] });
         }
         assert!(lower_v6(base_search(json!({ "selector": deeply_nested }))).is_err());
+    }
+
+    #[test]
+    fn lowers_optional_false_controller_and_closed_qualification_queries() {
+        // Oriq Loremage / Scion of the Ur-Dragon: optional: false + searching_player: "$controller"
+        let (oriq, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {},
+            "destination": "graveyard",
+            "optional": false,
+            "reveal": false,
+            "schema_version": 95,
+            "searching_player": "$controller",
+            "shuffle_after": true
+        }));
+        assert!(oriq.is_empty());
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::Graveyard);
+        assert!(!reveal);
+
+        // Unmarked Grave
+        let (unmarked, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "predicate": "qualified_library_query" },
+            "qualification": {
+                "schema_version": 1,
+                "mana_value_max": null,
+                "mana_values_any": [],
+                "query": { "zones": ["library"], "excluded_supertypes": ["legendary"] }
+            },
+            "destination": "graveyard",
+            "reveal": false,
+            "schema_version": 7,
+            "shuffle_after": true
+        }));
+        assert_eq!(unmarked.excluded_supertypes, vec!["legendary"]);
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::Graveyard);
+        assert!(!reveal);
+
+        // Woodland Bellower
+        let (bellower, _, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "predicate": "qualified_library_query" },
+            "qualification": {
+                "schema_version": 1,
+                "mana_value_max": 3,
+                "mana_values_any": [],
+                "query": {
+                    "zones": ["library"],
+                    "types_all": ["creature"],
+                    "colors_any": ["G"],
+                    "excluded_supertypes": ["legendary"]
+                }
+            },
+            "destination": "battlefield",
+            "reveal": false,
+            "schema_version": 7,
+            "shuffle_after": true
+        }));
+        assert_eq!(bellower.types_all, vec![CardType::Creature]);
+        assert_eq!(bellower.colors_any, vec![ManaColor::Green]);
+        assert_eq!(bellower.excluded_supertypes, vec!["legendary"]);
+        assert_eq!(bellower.mana_value, Some(ManaValueFilter::AtMost(3)));
+        assert_eq!(dest, LibrarySearchDestination::Battlefield);
+        assert!(!reveal);
+
+        // Sphinx Summoner
+        let (sphinx, _, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "predicate": "qualified_library_query" },
+            "qualification": {
+                "schema_version": 1,
+                "query": { "zones": ["library"], "types_all": ["artifact", "creature"] }
+            },
+            "destination": "hand",
+            "reveal": true,
+            "schema_version": 7,
+            "shuffle_after": true
+        }));
+        assert_eq!(sphinx.types_all, vec![CardType::Artifact, CardType::Creature]);
+        assert_eq!(dest, LibrarySearchDestination::Hand);
+        assert!(reveal);
+
+        // Transit Mage
+        let (transit, _, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "predicate": "qualified_library_query" },
+            "qualification": {
+                "schema_version": 1,
+                "mana_values_any": [4, 5],
+                "query": { "zones": ["library"], "types_all": ["artifact"] }
+            },
+            "destination": "hand",
+            "reveal": true,
+            "schema_version": 7,
+            "shuffle_after": true
+        }));
+        assert_eq!(transit.types_all, vec![CardType::Artifact]);
+        assert_eq!(transit.mana_value, None);
+        assert_eq!(transit.any_of.len(), 2);
+        assert_eq!(transit.any_of[0].mana_value, Some(ManaValueFilter::Equal(4)));
+        assert_eq!(transit.any_of[1].mana_value, Some(ManaValueFilter::Equal(5)));
+        assert_eq!(dest, LibrarySearchDestination::Hand);
+        assert!(reveal);
+
+        // Shrine Steward
+        let (shrine, _, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "predicate": "qualified_library_query" },
+            "qualification": {
+                "schema_version": 1,
+                "query": { "zones": ["library"], "subtypes_any": ["aura", "shrine"] }
+            },
+            "destination": "hand",
+            "reveal": true,
+            "schema_version": 7,
+            "shuffle_after": true
+        }));
+        assert_eq!(shrine.subtypes_any, vec!["aura", "shrine"]);
+        assert_eq!(dest, LibrarySearchDestination::Hand);
+        assert!(reveal);
+
+        // Out-of-scope qualification shapes remain Ok(None).
+        for qual in [
+            json!({
+                "schema_version": 4,
+                "alternatives": [{ "has_mana_ability": true, "types_all": ["artifact"] }],
+                "query": { "zones": ["library"] }
+            }),
+            json!({
+                "schema_version": 2,
+                "stat_bound": { "characteristic": "power", "comparison": "at_most", "value": 2 },
+                "query": { "zones": ["library"], "types_all": ["creature"] }
+            }),
+            json!({
+                "schema_version": 3,
+                "type_or_keyword": { "keyword": "flash", "type": "instant" },
+                "query": { "zones": ["library"] }
+            }),
+            json!({
+                "schema_version": 1,
+                "query": { "zones": ["library"], "keywords_all": ["defender"], "types_all": ["creature"] }
+            }),
+        ] {
+            assert_eq!(
+                lower_v6(json!({
+                    "op": "search",
+                    "zone": "library",
+                    "count": { "minimum": 1, "maximum": 1 },
+                    "selector": { "predicate": "qualified_library_query" },
+                    "qualification": qual,
+                    "destination": "hand",
+                    "reveal": true,
+                    "schema_version": 7,
+                    "shuffle_after": true
+                }))
+                .unwrap(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn enforces_cr701_19b_reveal_on_filtered_hand_search() {
+        // Accept: unrestricted hand search without reveal (Diabolic Intent shape).
+        let (unrestricted, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": {},
+            "destination": "hand",
+            "reveal": false,
+            "shuffle_after": true
+        }));
+        assert!(unrestricted.is_empty());
+        assert_eq!(max, 1);
+        assert_eq!(dest, LibrarySearchDestination::Hand);
+        assert!(!reveal);
+
+        // Accept: filtered enchantment/planeswalker hand tutor with reveal: true.
+        for card_type in ["enchantment", "planeswalker"] {
+            let (filter, max, dest, reveal) = expect_search(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "types": [card_type] },
+                "destination": "hand",
+                "reveal": true,
+                "shuffle_after": true
+            }));
+            assert_eq!(filter.types_all.len(), 1);
+            assert_eq!(max, 1);
+            assert_eq!(dest, LibrarySearchDestination::Hand);
+            assert!(reveal);
+        }
+
+        // Accept: multi-card filtered hand search with reveal: true.
+        let (multi, max, dest, reveal) = expect_search(json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 0, "maximum": 2 },
+            "selector": { "types": ["land"], "supertypes": ["basic"] },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true
+        }));
+        assert_eq!(multi.types_all, vec![CardType::Land]);
+        assert_eq!(multi.supertypes_all, vec!["basic"]);
+        assert_eq!(max, 2);
+        assert_eq!(dest, LibrarySearchDestination::Hand);
+        assert!(reveal);
+
+        // Adjacent reject: filtered hand search with reveal: false returns Ok(None).
+        assert_eq!(
+            lower_v6(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "types": ["creature"] },
+                "destination": "hand",
+                "reveal": false,
+                "shuffle_after": true
+            }))
+            .unwrap(),
+            None
+        );
+
+        // Adjacent reject: filtered hand search with reveal omitted returns Ok(None).
+        assert_eq!(
+            lower_v6(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "types": ["artifact"] },
+                "destination": "hand",
+                "shuffle_after": true
+            }))
+            .unwrap(),
+            None
+        );
+
+        // Adjacent reject: qualification-filtered hand search with reveal: false returns Ok(None).
+        assert_eq!(
+            lower_v6(json!({
+                "op": "search",
+                "zone": "library",
+                "count": { "minimum": 1, "maximum": 1 },
+                "selector": { "predicate": "qualified_library_query" },
+                "qualification": {
+                    "schema_version": 1,
+                    "query": { "zones": ["library"], "types_all": ["artifact"] }
+                },
+                "destination": "hand",
+                "reveal": false,
+                "schema_version": 7,
+                "shuffle_after": true
+            }))
+            .unwrap(),
+            None
+        );
     }
 }

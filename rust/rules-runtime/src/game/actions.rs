@@ -48,9 +48,11 @@ pub(crate) use targets::{
     ward_trigger_candidates,
 };
 
+use super::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
 use super::artifacts::cast_permissions::{CastMethod, CastPermission};
 use super::artifacts::cost::{
-    CostDeclaration, CostSlotId, CostSpec, ObjectCostChoice, PaidGrantedPlay, PaidObjectCost,
+    CostDeclaration, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice, PaidGrantedPlay,
+    PaidObjectCost,
 };
 use super::artifacts::selected_cost::SelectedCost;
 use super::artifacts::{AbilityKind, ActivationResult, CardDefinition, Catalog, TargetRequirement};
@@ -201,7 +203,13 @@ fn add_offer(
 }
 
 fn spell_cost_blocker(cost: &CostSpec) -> Result<Option<&'static str>, Error> {
-    if cost.checked_life_payment_total()? > 0 {
+    let fixed_life_total = cost.checked_life_payment_total()?;
+    if cost
+        .objects
+        .iter()
+        .any(|term| matches!(term, ObjectCost::LifePayment { .. }))
+        || fixed_life_total > 0
+    {
         return Ok(Some(
             "Additional life payment costs for spells are not yet wired",
         ));
@@ -597,6 +605,8 @@ fn seal_paid_cost_receipt(
     default_destination: Option<Zone>,
     intrinsic_counter_prohibition: bool,
     objects: Vec<PaidObjectCost>,
+    activation_price: Option<PaidActivationPrice>,
+    cost: Option<&CostSpec>,
     granted_play: Option<PaidGrantedPlay>,
 ) -> Result<PaidCostReceipt, Error> {
     if objects.len() != declaration.objects.len() {
@@ -621,7 +631,7 @@ fn seal_paid_cost_receipt(
             ));
         }
     }
-    Ok(PaidCostReceipt {
+    let receipt = PaidCostReceipt {
         payer,
         announced_source,
         ability,
@@ -634,9 +644,11 @@ fn seal_paid_cost_receipt(
         source_damage: None,
         source_payment: None,
         counter: None,
-        activation_price: None,
+        activation_price,
         granted_play,
-    })
+    };
+    receipt.validate_life_payment_receipt(cost)?;
+    Ok(receipt)
 }
 
 /// Build complete legal offers for the current priority actor.
@@ -682,8 +694,11 @@ pub(crate) fn priority_offers(
         let card = state
             .card(id)
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Casting-zone object is missing"))?;
-        let printed = definition(catalog, card)?;
         let source = card.reference();
+        if state.synthetic_token_form(source).is_some() {
+            continue;
+        }
+        let printed = definition(catalog, card)?;
         if land_entry::eligible_land_play_with_catalog(
             state, catalog, player, context, card, printed,
         )?
@@ -785,6 +800,9 @@ pub(crate) fn priority_offers(
                 "Activation source object is missing",
             )
         })?;
+        if state.synthetic_token_form(card.reference()).is_some() {
+            continue;
+        }
         for ability in &definition(catalog, card)?.abilities {
             if let Some(choices) =
                 activation::offer_choices(&frame, player, context, card, ability, &funding)?
@@ -891,6 +909,9 @@ fn cast(
         .map_err(|_| reject("Spell source is stale"))?;
     let origin = card.zone;
     let note = submitted_stack_note(state, actor, selection)?;
+    if state.synthetic_token_form(card.reference()).is_some() {
+        return Err(reject("Synthetic tokens cannot be cast"));
+    }
     let definition = definition(catalog, card)?;
     let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
         .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?;
@@ -1158,6 +1179,27 @@ fn cast(
         )?
     };
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
+    let life_events = object_payment::commit_life_payments(
+        state,
+        catalog,
+        actor,
+        spell,
+        quote.ability,
+        &declaration,
+    )?;
+    let activation_price = match life_events.as_slice() {
+        [] => None,
+        [event] => Some(PaidActivationPrice {
+            option: PriceOptionId(0),
+            life_payment: Some(*event),
+        }),
+        _ => {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Spell life payment emitted multiple events for one receipt slot",
+            ));
+        }
+    };
     let kicker_paid = catalog.schema_version() >= 5 && declaration.kicker_paid;
     let (announced_x, addons) = if catalog.schema_version() >= 6 {
         (declaration.announced_x, declaration.addons.clone())
@@ -1178,6 +1220,8 @@ fn cast(
             default_destination,
             intrinsic_counter_prohibition,
             objects,
+            activation_price,
+            quote.ability.costs.as_ref(),
             granted_play,
         )?)
     } else {
@@ -1282,6 +1326,9 @@ pub(crate) fn quote_payment(
             let card = state
                 .object(*source)
                 .map_err(|_| reject("Spell source is stale"))?;
+            if state.synthetic_token_form(card.reference()).is_some() {
+                return Err(reject("Synthetic tokens cannot be cast"));
+            }
             let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
                 .ok_or_else(|| reject("Spell is no longer available"))?;
             if let Some(cost) = quote.ability.costs.as_ref()
@@ -1406,6 +1453,9 @@ pub(crate) fn quote_payment(
             let card = state
                 .object(*source)
                 .map_err(|_| reject("Activation source is stale"))?;
+            if state.synthetic_token_form(card.reference()).is_some() {
+                return Err(reject("Ability is no longer available"));
+            }
             let entry = definition(catalog, card)?
                 .abilities
                 .iter()
@@ -1579,6 +1629,9 @@ pub(crate) fn offer_advice(
         }
         Action::Activate { source, ability } => {
             let card = state.object(*source).map_err(Error::from)?;
+            if state.synthetic_token_form(card.reference()).is_some() {
+                return Ok(None);
+            }
             Ok(definition(catalog, card)?
                 .abilities
                 .iter()
@@ -1599,3 +1652,239 @@ pub(crate) fn offer_advice(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod announced_x_life_tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, CardProvenance, CardType, ManaColor, ManaCost, fixture_catalog_v6,
+    };
+    use crate::game::events::{event_at, events_after, tail};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+    use crate::game::wire::ChoiceInput;
+
+    fn deluge_state(life: i32) -> (Catalog, State, CostSpec) {
+        let pin = "1".repeat(64);
+        let card_id = "00000000-0000-0000-0000-000000000101";
+        let spec = CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        let card_def = CardDefinition {
+            id: card_id.into(),
+            name: "Toxic Deluge Fixture".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{card_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![crate::game::artifacts::instruction::Operation::Draw {
+                    amount: 1,
+                }],
+                costs: Some(spec.clone()),
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![card_def]).expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "toxic-deluge-cast-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: card_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .expect("fixture state");
+        state
+            .add_mana(SeatId(0), [0, 0, 3, 0, 0, 0])
+            .expect("seed mana pool");
+        (catalog, state, spec)
+    }
+
+    fn main_phase_ctx() -> PriorityContext {
+        PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        }
+    }
+
+    fn selection_with_x(x: u32) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: declaration::X_SLOT.into(),
+                values: vec![ChoiceValue::Number { value: x }],
+            }],
+        }
+    }
+
+    #[test]
+    fn spell_cost_blocker_unblocks_only_pure_announced_x_life() {
+        let announced_only = CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert_eq!(spell_cost_blocker(&announced_only).unwrap(), None);
+
+        let fixed_only = CostSpec {
+            objects: vec![ObjectCost::LifePayment { amount: 2 }],
+            ..announced_only.clone()
+        };
+        assert!(spell_cost_blocker(&fixed_only).unwrap().is_some());
+
+        let mixed = CostSpec {
+            objects: vec![
+                ObjectCost::LifePayment { amount: 2 },
+                ObjectCost::AnnouncedXLife,
+            ],
+            ..announced_only
+        };
+        assert!(spell_cost_blocker(&mixed).unwrap().is_some());
+    }
+
+    #[test]
+    fn cast_announced_x_life_pays_three_allows_zero_and_rejects_excess_atomically() {
+        // Legal X = 3 pays 3 life and seals the committed event receipt.
+        let (catalog, mut state, spec) = deluge_state(20);
+        let offers =
+            priority_offers(&state, &catalog, &SeatId(0), main_phase_ctx()).expect("offers");
+        let offer = offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::Cast { .. }))
+            .expect("AnnouncedXLife cast offer");
+        let outcome = apply_priority_offer(
+            &mut state,
+            &catalog,
+            &SeatId(0),
+            main_phase_ctx(),
+            offer,
+            &selection_with_x(3),
+        )
+        .expect("cast with X = 3");
+        assert!(outcome.stack.is_some() || outcome.provisional_cast.is_some());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 0, 0, 0, 0]);
+        let paid = outcome.paid_cost.expect("paid cost receipt");
+        assert_eq!(paid.declaration.announced_x, Some(3));
+        assert!(paid.validate_for(Some(&spec)).is_ok());
+        assert_eq!(paid.validate_life_payment_receipt(Some(&spec)).unwrap(), 3);
+        let event_id = paid
+            .activation_price
+            .and_then(|price| price.life_payment)
+            .expect("life payment event id");
+        assert!(matches!(
+            event_at(&state, event_id).map(|row| &row.kind),
+            Some(EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: -3,
+            })
+        ));
+
+        // X > life is rejected atomically with no life, mana, zone, or event mutation.
+        let (catalog, mut state, _) = deluge_state(20);
+        let offers =
+            priority_offers(&state, &catalog, &SeatId(0), main_phase_ctx()).expect("offers");
+        let offer = offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::Cast { .. }))
+            .expect("AnnouncedXLife cast offer");
+        let cursor = tail(&state);
+        assert!(
+            apply_priority_offer(
+                &mut state,
+                &catalog,
+                &SeatId(0),
+                main_phase_ctx(),
+                offer,
+                &selection_with_x(21),
+            )
+            .is_err()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 3, 0, 0, 0]);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 1);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Legal X = 0 casts without paying life or emitting a life-payment event.
+        let (catalog, mut state, spec) = deluge_state(20);
+        let offers =
+            priority_offers(&state, &catalog, &SeatId(0), main_phase_ctx()).expect("offers");
+        let offer = offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::Cast { .. }))
+            .expect("AnnouncedXLife cast offer");
+        let cursor = tail(&state);
+        let outcome = apply_priority_offer(
+            &mut state,
+            &catalog,
+            &SeatId(0),
+            main_phase_ctx(),
+            offer,
+            &selection_with_x(0),
+        )
+        .expect("cast with X = 0");
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        let paid = outcome.paid_cost.expect("paid cost receipt");
+        assert_eq!(paid.declaration.announced_x, Some(0));
+        assert!(paid.activation_price.is_none());
+        assert_eq!(paid.validate_life_payment_receipt(Some(&spec)).unwrap(), 0);
+        assert!(
+            !events_after(&state, cursor).iter().any(|row| matches!(
+                row.kind,
+                EventKind::LifeChanged { .. } | EventKind::LifeLost { .. }
+            ))
+        );
+    }
+}

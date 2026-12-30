@@ -1,24 +1,48 @@
 //! Wave 9 standalone hand-inspection lowering helpers and closed validators.
 //!
-//! Corpus mining summary across `np_project_v6_wave5/results.jsonl` (36,929 cards)
+//! Corpus mining summary across `np_project_v6_wave6/results.jsonl` (36,929 cards)
 //! and `corpus_enriched_jsonl` (77 JSONL shards):
+//! - `etb_hand_exile_until_ltb_return`: 8 hits — all 8 op nodes lower via
+//!   `lower_etb_hand_exile_until_ltb_return` ->
+//!   `Operation::ReturnLinkedExiled { destination: LinkedReturnDestination::Hand, .. }`
+//!   (in `np_project_v6_wave6/results.jsonl` the cards remain `blocked_native`: 5 /
+//!   `blocked_upstream`: 3 due to their other abilities such as `etb_hand_exile_until_ltb`
+//!   or upstream/catalog blockers):
+//!   - `Tidehollow Sculler`, `Mesmeric Fiend`, `Ashiok's Erasure`,
+//!     `Champion of the Weird`, `Champion of the Clachan`,
+//!     `Champions of the Perfect`, `Champion of the Path`,
+//!     `Champions of the Shoal`
 //! - `etb_hand_exile_until_ltb`: 4 hits (all `blocked_native`):
 //!   - `Brain Maggot` (`single_duration`, `nonland`)
 //!   - `Kitesail Freebooter` (`single_duration`, `noncreature_nonland`)
 //!   - `Tidehollow Sculler` (`linked_two_trigger`, `nonland`)
 //!   - `Mesmeric Fiend` (`linked_two_trigger`, `nonland`)
-//! - `etb_hand_exile_until_ltb_return`: 8 hits (5 `blocked_native`, 3 `blocked_upstream`):
-//!   - `Tidehollow Sculler`, `Mesmeric Fiend`, `Ashiok's Erasure`,
-//!     `Champion of the Weird`, `Champion of the Clachan`,
-//!     `Champions of the Perfect`, `Champion of the Path`,
-//!     `Champions of the Shoal`
-//!   - Blocked upstream/envelope on `unsupported ability envelope for event "permanent.leave.self"`
-//!     even though `Operation::ReturnLinkedExiled { destination: LinkedReturnDestination::Hand, .. }`
-//!     already exists in `crate::game::artifacts::instruction`.
+//!   - Hidden-info-safe runtime primitives already exist in `crate::game::effects::w9_hand_inspection`,
+//!     but `Operation` still has no variant to invoke opponent-hand inspection/choice.
+//! - `fixed_hand_inspection`: 71 hits across 70 cards (`blocked_native`: 70, `blocked_upstream`: 1; 10 sub-shapes):
+//!   - 37 `("reveal", "discard", predicate=true, "$controller", "$target.0")`
+//!   - 11 `("look", "observe", predicate=false, "$controller", "$target.0")`
+//!   - 10 `("reveal", "exile", predicate=true, "$controller", "$target.0")`
+//!   - 3 `("look", "exile", predicate=true, optional_owner_play_tax=true, "$controller", "$target.0")`
+//!   - 2 `("reveal", "observe", predicate=false, "$controller", "$target.0")`
+//!   - 2 `("reveal_selected_three", "discard", predicate=true, "$target.0", "$target.0")`
+//!   - 2 `("reveal", "discard_all", predicate=true, "$controller", "$target.0")`
+//!   - 2 `("look", "discard", predicate=true, "$controller", "$target.0")`
+//!   - 1 `("look", "observe", predicate=false, "$controller", "$context.defending_player")` (`Port Inspector`, `defending_hand_observation_version: 1`)
+//!   - 1 `("reveal", "discard", predicate=true, "$controller", "$target_group.clause_0.0")` (`Render Speechless`)
+//! - `reveal_hand_draw_per_match`: 2 hits (`Baleful Stare`, `Withering Gaze`; `blocked_native`)
+//! - `reveal_random_hand_exile_cast`: 1 hit (`Planeswalker's Mischief`; `blocked_native`)
+//! - `nightsnare_target_opponent`: 1 hit (`Nightsnare`; `blocked_native`)
 //! - `reveal_hand`, `look_at_hand`, `discard_chosen`, `thoughtseize`, `duress`,
-//!   `choose_card_from_hand`, `exile_from_hand`: 0 `effect_nodes` hits in wave 5.
+//!   `choose_card_from_hand`, `exile_from_hand`: 0 `effect_nodes` hits in wave 6.
 //!   Land-entry `reveal_hand` is already handled separately by
 //!   `lowering::entry::lower_entry_reveal_hand` (`zone.entry.reveal_hand_or_tapped`).
+//!
+//! Wave 7B/7Q audit: no additional opcode in `HAND_INSPECTION_OPCODES` is faithfully
+//! representable on existing V6 `Operation` variants (`LinkedExileSetup` only supports
+//! `Targets` / `SourceObject`, `HandSelection` only covers self/player-chosen hand
+//! actions, `ApnapSelection` has no opponent-controller chooser / visibility / observe /
+//! play-tax fields, and `DiscardHands` has no inspection or predicate filtering).
 //!
 //! This module is intentionally standalone and fails closed with exact minimal
 //! artifact specifications for every shape not yet represented in `Operation`.
@@ -36,6 +60,10 @@ use super::context::{LoweringContext, LoweringError, LoweringResult};
 
 pub const OP_ETB_HAND_EXILE_UNTIL_LTB: &str = "etb_hand_exile_until_ltb";
 pub const OP_ETB_HAND_EXILE_UNTIL_LTB_RETURN: &str = "etb_hand_exile_until_ltb_return";
+pub const OP_FIXED_HAND_INSPECTION: &str = "fixed_hand_inspection";
+pub const OP_REVEAL_HAND_DRAW_PER_MATCH: &str = "reveal_hand_draw_per_match";
+pub const OP_REVEAL_RANDOM_HAND_EXILE_CAST: &str = "reveal_random_hand_exile_cast";
+pub const OP_NIGHTSNARE_TARGET_OPPONENT: &str = "nightsnare_target_opponent";
 pub const OP_REVEAL_HAND: &str = "reveal_hand";
 pub const OP_LOOK_AT_HAND: &str = "look_at_hand";
 pub const OP_DISCARD_CHOSEN: &str = "discard_chosen";
@@ -47,6 +75,10 @@ pub const OP_EXILE_FROM_HAND: &str = "exile_from_hand";
 pub const HAND_INSPECTION_OPCODES: &[&str] = &[
     OP_ETB_HAND_EXILE_UNTIL_LTB,
     OP_ETB_HAND_EXILE_UNTIL_LTB_RETURN,
+    OP_FIXED_HAND_INSPECTION,
+    OP_REVEAL_HAND_DRAW_PER_MATCH,
+    OP_REVEAL_RANDOM_HAND_EXILE_CAST,
+    OP_NIGHTSNARE_TARGET_OPPONENT,
     OP_REVEAL_HAND,
     OP_LOOK_AT_HAND,
     OP_DISCARD_CHOSEN,
@@ -344,7 +376,7 @@ pub fn lower_etb_hand_exile_until_ltb_return(
     })
 }
 
-/// Fail-closed unified dispatcher for all 9 wave-9 hand-inspection opcodes.
+/// Fail-closed unified dispatcher for all 13 wave-6/wave-9 hand-inspection opcodes.
 pub fn lower_hand_inspection_opcode(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -359,14 +391,37 @@ pub fn lower_hand_inspection_opcode(
         OP_ETB_HAND_EXILE_UNTIL_LTB => {
             lower_etb_hand_exile_until_ltb(ctx, map, targets, derivatives)
         }
+        OP_FIXED_HAND_INSPECTION => Err(err(
+            "effect opcode `fixed_hand_inspection` (71 hits across 70 cards in wave 6 across 10 sub-shapes) \
+             is not faithfully representable on existing Operation variants; requires \
+             Operation::InspectHandAndAct { target: RecipientRef, visibility: HandVisibility, \
+             chooser: RecipientRef, action: HandInspectionAction, predicate: Option<ObjectPredicate>, \
+             optional_owner_play_tax: Option<ManaCost> } (including defending-player look/observe \
+             and target_group.clause_0.0 bindings)",
+        )),
+        OP_REVEAL_HAND_DRAW_PER_MATCH => Err(err(
+            "effect opcode `reveal_hand_draw_per_match` (2 hits in wave 6: Baleful Stare, Withering Gaze) \
+             requires a new Operation variant that reveals a target player's hand and draws equal to \
+             the count of cards matching a color or land subtype",
+        )),
+        OP_REVEAL_RANDOM_HAND_EXILE_CAST => Err(err(
+            "effect opcode `reveal_random_hand_exile_cast` (1 hit in wave 6: Planeswalker's Mischief) \
+             requires a new Operation variant for random hand reveal, exile, optional cast permission, \
+             and delayed return to owner's hand at next end step",
+        )),
+        OP_NIGHTSNARE_TARGET_OPPONENT => Err(err(
+            "effect opcode `nightsnare_target_opponent` (1 hit in wave 6: Nightsnare) \
+             requires a new Operation variant for revealing an opponent's hand and either discarding a \
+             chosen nonland card or forcing the opponent to discard two cards",
+        )),
         OP_REVEAL_HAND => Err(err(
-            "effect opcode `reveal_hand` has 0 effect_nodes hits in wave 5 \
+            "effect opcode `reveal_hand` has 0 effect_nodes hits in wave 6 \
              (land-entry reveal is handled by lowering::entry::lower_entry_reveal_hand); \
              spell/trigger reveal requires Operation::RevealHand { target: u8 }",
         )),
         OP_LOOK_AT_HAND | OP_DISCARD_CHOSEN | OP_THOUGHTSEIZE | OP_DURESS
         | OP_CHOOSE_CARD_FROM_HAND | OP_EXILE_FROM_HAND => Err(err(format!(
-            "effect opcode `{op}` has 0 effect_nodes hits in wave 5; \
+            "effect opcode `{op}` has 0 effect_nodes hits in wave 6; \
              requires new artifact variant Operation::InspectHandAndAct \
              {{ target: u8, visibility: HandVisibility, predicate: Option<ObjectPredicate>, \
              destination: Zone, life_loss: Option<u32> }}"
@@ -381,7 +436,7 @@ mod tests {
     use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
-    fn make_ctx(schema_version: u16, event: &str, effect: Value) -> (CardRecord, CardProgram) {
+    fn make_ctx(event: &str, effect: Value) -> (CardRecord, CardProgram) {
         let ability = AbilityIR {
             key: format!("card-1:{event}:front:n1"),
             ability_id: format!("card-1:{event}:front:n1"),
@@ -428,7 +483,7 @@ mod tests {
         effect: Value,
         targets: &[TargetRequirement],
     ) -> LoweringResult<Operation> {
-        let (record, program) = make_ctx(schema_version, event, effect.clone());
+        let (record, program) = make_ctx(event, effect.clone());
         let base = LoweringContext::new(&record, &program, schema_version);
         let ctx = base
             .for_ability(&program.abilities[0])
@@ -557,6 +612,59 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.mode, HandExileMode::LinkedTwoTrigger);
         assert_eq!(parsed.lifetime(), ExileLinkLifetime::LinkedSourceEffect);
+
+        let mesmeric_fiend = exile_node(
+            "linked_two_trigger",
+            ABILITY_PAIR_LINKED_TWO_TRIGGER,
+            "nonland",
+        );
+        let parsed = validate_etb_hand_exile_until_ltb(
+            mesmeric_fiend.as_object().unwrap(),
+            &[TargetRequirement::OpponentPlayer],
+        )
+        .unwrap();
+        assert_eq!(parsed.mode, HandExileMode::LinkedTwoTrigger);
+        assert_eq!(parsed.quality, HandExileQuality::Nonland);
+        assert_eq!(parsed.target_slot, 0);
+        assert_eq!(parsed.lifetime(), ExileLinkLifetime::LinkedSourceEffect);
+        assert_eq!(HandExileQuality::Nonland.as_str(), "nonland");
+        assert_eq!(
+            HandExileQuality::NoncreatureNonland.as_str(),
+            "noncreature_nonland"
+        );
+    }
+
+    #[test]
+    fn rejects_schema_version_below_6() {
+        let ret = run_lower(
+            5,
+            "permanent.leave.self",
+            return_node(ABILITY_PAIR_LINKED_TWO_TRIGGER, "$controller", 1),
+            &[],
+        );
+        assert!(ret.is_err());
+        assert!(ret.unwrap_err().message.contains("schema version 6+"));
+
+        let exile = run_lower(
+            5,
+            "permanent.enter.self",
+            exile_node("single_duration", ABILITY_PAIR_SINGLE_DURATION, "nonland"),
+            &[TargetRequirement::OpponentPlayer],
+        );
+        assert!(exile.is_err());
+        assert!(exile.unwrap_err().message.contains("schema version 6+"));
+    }
+
+    #[test]
+    fn lowers_return_linked_exiled_that_passes_artifact_validation() {
+        let op = run_lower(
+            6,
+            "permanent.leave.self",
+            return_node(ABILITY_PAIR_LINKED_TWO_TRIGGER, "$controller", 1),
+            &[],
+        )
+        .unwrap();
+        assert!(op.validate().is_ok());
     }
 
     #[test]
@@ -603,6 +711,131 @@ mod tests {
             )
             .is_err()
         );
+
+        let mut bad_outer_target = valid.clone();
+        bad_outer_target
+            .as_object_mut()
+            .unwrap()
+            .insert("target".into(), json!("$target.1"));
+        assert!(
+            validate_etb_hand_exile_until_ltb(
+                bad_outer_target.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+
+        let mut bad_inner_controller = valid.clone();
+        bad_inner_controller["etb_hand_exile_until_ltb"]
+            .as_object_mut()
+            .unwrap()
+            .insert("controller".into(), json!("$owner"));
+        assert!(
+            validate_etb_hand_exile_until_ltb(
+                bad_inner_controller.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+
+        let mut bad_inner_target = valid.clone();
+        bad_inner_target["etb_hand_exile_until_ltb"]
+            .as_object_mut()
+            .unwrap()
+            .insert("target".into(), json!("$target.1"));
+        assert!(
+            validate_etb_hand_exile_until_ltb(
+                bad_inner_target.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+
+        let mut extra_inner = valid.clone();
+        extra_inner["etb_hand_exile_until_ltb"]
+            .as_object_mut()
+            .unwrap()
+            .insert("extra".into(), json!(1));
+        assert!(
+            validate_etb_hand_exile_until_ltb(
+                extra_inner.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave6_unrepresentable_opcodes_fail_closed() {
+        for op in [
+            OP_FIXED_HAND_INSPECTION,
+            OP_REVEAL_HAND_DRAW_PER_MATCH,
+            OP_REVEAL_RANDOM_HAND_EXILE_CAST,
+            OP_NIGHTSNARE_TARGET_OPPONENT,
+        ] {
+            assert!(is_hand_inspection_opcode(op));
+            let err = run_lower(6, "resolve", json!({ "op": op }), &[]).unwrap_err();
+            assert!(!err.message.is_empty());
+        }
+    }
+
+    #[test]
+    fn wave7q_fixed_hand_inspection_defending_player_and_group_shapes_fail_closed() {
+        let port_inspector = json!({
+            "op": OP_FIXED_HAND_INSPECTION,
+            "action": "observe",
+            "inspection": "look",
+            "player": "$controller",
+            "predicate": null,
+            "target": "$context.defending_player",
+            "defending_hand_observation_version": 1,
+        });
+        let err = run_lower(6, "creature.becomes_blocked", port_inspector, &[]).unwrap_err();
+        assert!(err.message.contains("71 hits across 70 cards"));
+        assert!(err.message.contains("10 sub-shapes"));
+        assert!(err.message.contains("defending-player"));
+
+        let render_speechless = json!({
+            "op": OP_FIXED_HAND_INSPECTION,
+            "action": "discard",
+            "inspection": "reveal",
+            "player": "$controller",
+            "target": "$target_group.clause_0.0",
+        });
+        let err = run_lower(6, "resolve", render_speechless, &[]).unwrap_err();
+        assert!(err.message.contains("target_group.clause_0.0"));
+    }
+
+    #[test]
+    fn direct_entrypoints_reject_mismatched_op_and_unknown_mode() {
+        let wrong_return_op = json!({
+            "op": OP_ETB_HAND_EXILE_UNTIL_LTB,
+            "etb_hand_exile_until_ltb_version": 1,
+            "ability_pair": ABILITY_PAIR_LINKED_TWO_TRIGGER,
+            "controller": "$controller",
+        });
+        let (record, program) = make_ctx("permanent.leave.self", wrong_return_op.clone());
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut derivatives = Vec::new();
+        assert!(
+            lower_etb_hand_exile_until_ltb_return(
+                &ctx,
+                wrong_return_op.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        let unknown_mode = exile_node("unsupported_mode", ABILITY_PAIR_SINGLE_DURATION, "nonland");
+        assert!(
+            validate_etb_hand_exile_until_ltb(
+                unknown_mode.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -621,5 +854,7 @@ mod tests {
             assert!(!err.message.is_empty());
         }
         assert!(!is_hand_inspection_opcode("draw"));
+        assert!(run_lower(6, "resolve", json!({ "op": "draw" }), &[]).is_err());
+        assert!(run_lower(6, "resolve", json!({}), &[]).is_err());
     }
 }

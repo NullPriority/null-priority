@@ -1991,6 +1991,7 @@ fn schema_below_six_returns_state_error_unsupported_on_v6_object_forms() {
                 definition: COMMANDER.into(),
                 source: graveyard_card,
                 additional_type: None,
+                exception: None,
             },
         ),
         Err(StateError::Unsupported(_))

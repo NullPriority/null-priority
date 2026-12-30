@@ -15,7 +15,7 @@ use crate::game::effects::{amounts, bindings, effect_error, invalid_state};
 use crate::game::events::{self, DamageProposal, DamageTarget, EventId, LifeGainPlan};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::{SeatId, State};
-use crate::game::wire::Error;
+use crate::game::wire::{Error, Target};
 use std::collections::BTreeSet;
 
 /// Proposals and receipts remain event-owner values. The canonical effect
@@ -57,6 +57,40 @@ fn companion_gain(binding: &Binding<'_>, companion: &CompanionGain) -> Result<Li
             .map_or(LifeGainPlan::None, |seat| LifeGainPlan::ActualLossSum {
                 seat,
             })),
+    }
+}
+
+fn legal_damage_target(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: usize,
+) -> Result<Option<DamageTarget>, Error> {
+    let ability = crate::game::effects::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
+    let requirement = crate::game::effects::target_bindings(Some(ability), entry)?
+        .get(slot)
+        .copied()
+        .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
+    let Some(target) = bindings::current_bound_target(state, entry, slot)? else {
+        return Ok(None);
+    };
+    let legal = crate::game::actions::target_is_legal(
+        state,
+        catalog,
+        bindings::target_context(entry),
+        requirement,
+        &target,
+    )?;
+    if !legal {
+        return Ok(None);
+    }
+    match target {
+        Target::Object { object } => Ok(Some(DamageTarget::Object(object))),
+        Target::Player { seat } => Ok(Some(DamageTarget::Player(seat))),
+        Target::Stack { .. } => Err(invalid_state(
+            "creature damage recipient cannot be a stack entry",
+        )),
     }
 }
 
@@ -113,18 +147,26 @@ pub(crate) fn prepare(
         } => {
             let striker =
                 bindings::legal_damage_object(state, catalog, entry, usize::from(*source))?;
-            let other =
-                bindings::legal_damage_object(state, catalog, entry, usize::from(*recipient))?;
             let proposals = match mode {
-                CreatureDamageMode::OneSided => prepare_grouped_two_role_damage(
-                    state,
-                    catalog,
-                    None,
-                    striker.map(DamageTarget::Object),
-                    other.map(DamageTarget::Object),
-                    GroupedDamageKind::Bite,
-                )?,
+                CreatureDamageMode::OneSided => {
+                    let other =
+                        legal_damage_target(state, catalog, entry, usize::from(*recipient))?;
+                    prepare_grouped_two_role_damage(
+                        state,
+                        catalog,
+                        None,
+                        striker.map(DamageTarget::Object),
+                        other,
+                        GroupedDamageKind::Bite,
+                    )?
+                }
                 CreatureDamageMode::Fight | CreatureDamageMode::TrampleExcess => {
+                    let other = bindings::legal_damage_object(
+                        state,
+                        catalog,
+                        entry,
+                        usize::from(*recipient),
+                    )?;
                     prepare_creature_damage(state, catalog, striker, other, *mode)?
                 }
             };

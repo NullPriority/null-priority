@@ -313,6 +313,7 @@ pub(super) fn bound_player_set(
         RecipientRef::OpponentGroup { group } => announced_player_group(state, entry, *group, true),
         RecipientRef::TargetControllers { group } => target_group_controllers(state, entry, *group),
         RecipientRef::HandOfTarget { .. }
+        | RecipientRef::ContextPlayer
         | RecipientRef::SharedTargetSet { .. }
         | RecipientRef::Battlefield { .. } => Err(invalid_state(
             "recipient binding does not denote a player set",
@@ -375,6 +376,9 @@ pub(super) fn resolve_recipient(
                 .map(ResolvedRecipient::Object)
                 .collect())
         }
+        RecipientRef::ContextPlayer => Err(invalid_state(
+            "recipient binding context_player is handled by its occurrence receipt owner",
+        )),
     }
 }
 
@@ -545,33 +549,46 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         }
         return Ok(());
     }
-    let source_matches = match (
-        &entry.trigger_context,
+    if entry.object.kind != StackKind::TriggeredAbility {
+        return Err(invalid_state(
+            "targeted damage lost its sealed occurrence source",
+        ));
+    }
+    let (Some(source), Some(sealed), Some(receipt)) = (
         entry.object.source,
         entry.trigger_source_damage,
-    ) {
-        (
-            TriggerContext::Entry { permanent }
-            | TriggerContext::SubscribedZone {
-                subject: permanent, ..
-            },
-            Some(source),
-            Some(sealed),
-        ) => {
-            *permanent == source
-                && sealed_damage_matches_source(sealed, source, entry.object.controller)
-        }
-        _ => false,
+        entry.trigger_occurrence,
+    ) else {
+        return Err(invalid_state(
+            "targeted damage lost its sealed occurrence source",
+        ));
     };
-    if entry.object.kind != StackKind::TriggeredAbility
-        || !source_matches
-        || entry
-            .trigger_occurrence
-            .and_then(|receipt| receipt.discovery)
-            .is_none()
+    let context_matches = match &entry.trigger_context {
+        TriggerContext::Entry { .. } | TriggerContext::Cast { .. } => true,
+        TriggerContext::Attack {
+            declaration: event, ..
+        }
+        | TriggerContext::Damage { event }
+        | TriggerContext::BlockPair { event, .. }
+        | TriggerContext::CombatHits { event, .. }
+        | TriggerContext::Life { event }
+        | TriggerContext::SubscribedZone { event, .. }
+        | TriggerContext::ActualStep { event, .. }
+        | TriggerContext::Draw { event }
+        | TriggerContext::Discard { event }
+        | TriggerContext::CounterPlaced { event, .. }
+        | TriggerContext::CounterRemoved { event, .. }
+        | TriggerContext::AttachmentChanged { event, .. }
+        | TriggerContext::Tap { event }
+        | TriggerContext::Library { event } => *event == receipt.cause,
+        TriggerContext::None | TriggerContext::Delayed { .. } => false,
+    };
+    if receipt.discovery.is_none()
+        || !context_matches
+        || !sealed_damage_matches_source(sealed, source, entry.object.controller)
     {
         return Err(invalid_state(
-            "targeted damage lost its sealed self-entry source",
+            "targeted damage lost its sealed occurrence source",
         ));
     }
     Ok(())
@@ -623,4 +640,188 @@ pub(super) fn paid_spell_declaration<'catalog, 'frame>(
         .and_then(|ability| ability.costs.as_ref())
         .ok_or_else(|| invalid_state("paid operand has no corresponding authored cost"))?;
     Ok((costs, &paid.declaration))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_targeted_damage_source;
+    use crate::game::combat::AttackRecipient;
+    use crate::game::events::{
+        DamageKeywords, DamageSource, EventId, SourceColors, TriggerContext, TriggerId,
+        TriggerReceiptId,
+    };
+    use crate::game::scheduler::{ProgramRef, StackEntry, StackKind, StackObject};
+    use crate::game::state::{ObjectId, ObjectRef, SeatId, StackId};
+
+    fn obj(id: u64, incarnation: u32) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        }
+    }
+
+    fn seal(source: ObjectRef, controller: SeatId) -> DamageSource {
+        DamageSource {
+            object: Some(source),
+            controller,
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: None,
+        }
+    }
+
+    fn triggered_entry(
+        source: Option<ObjectRef>,
+        controller: SeatId,
+        context: TriggerContext,
+        source_damage: Option<DamageSource>,
+        occurrence: Option<TriggerReceiptId>,
+    ) -> StackEntry {
+        StackEntry {
+            id: StackId(1),
+            trigger_context: context,
+            trigger_source_damage: source_damage,
+            trigger_occurrence: occurrence,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            object: StackObject {
+                controller,
+                kind: StackKind::TriggeredAbility,
+                source,
+                program: ProgramRef {
+                    card: "test-card".into(),
+                    ability: Some("test-card:trigger".into()),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn validate_targeted_damage_source_accepts_observer_triggers_with_sealed_occurrence() {
+        let controller = SeatId(0);
+        let source = obj(1, 2);
+        let other = obj(2, 1);
+        let receipt = TriggerReceiptId {
+            id: TriggerId(7),
+            cause: EventId(10),
+            discovery: Some(EventId(11)),
+        };
+        let sealed = Some(seal(source, controller));
+
+        let contexts = [
+            TriggerContext::ActualStep {
+                event: EventId(10),
+                turn: 3,
+                source_owner: controller,
+            },
+            TriggerContext::Cast {
+                spell: other,
+                caster: SeatId(1),
+            },
+            TriggerContext::Entry { permanent: other },
+            TriggerContext::SubscribedZone {
+                subject: other,
+                event: EventId(10),
+            },
+            TriggerContext::Attack {
+                declaration: EventId(10),
+                member: 0,
+                attacker: other,
+                recipient: AttackRecipient::Player(SeatId(1)),
+            },
+        ];
+
+        for context in contexts {
+            let entry = triggered_entry(Some(source), controller, context, sealed, Some(receipt));
+            assert!(validate_targeted_damage_source(&entry).is_ok());
+        }
+    }
+
+    #[test]
+    fn validate_targeted_damage_source_fails_closed_on_invalid_or_unsealed_triggers() {
+        let controller = SeatId(0);
+        let source = obj(1, 2);
+        let stale = obj(1, 1);
+        let other = obj(2, 1);
+        let receipt = TriggerReceiptId {
+            id: TriggerId(7),
+            cause: EventId(10),
+            discovery: Some(EventId(11)),
+        };
+        let step = TriggerContext::ActualStep {
+            event: EventId(10),
+            turn: 3,
+            source_owner: controller,
+        };
+        let sealed = Some(seal(source, controller));
+
+        let bad_cases = [
+            triggered_entry(
+                Some(source),
+                controller,
+                TriggerContext::None,
+                sealed,
+                Some(receipt),
+            ),
+            triggered_entry(
+                Some(source),
+                controller,
+                TriggerContext::Delayed { event: EventId(10) },
+                sealed,
+                Some(receipt),
+            ),
+            triggered_entry(
+                Some(source),
+                controller,
+                step,
+                sealed,
+                Some(TriggerReceiptId {
+                    id: TriggerId(7),
+                    cause: EventId(10),
+                    discovery: None,
+                }),
+            ),
+            triggered_entry(
+                Some(source),
+                controller,
+                TriggerContext::SubscribedZone {
+                    subject: other,
+                    event: EventId(99),
+                },
+                sealed,
+                Some(receipt),
+            ),
+            triggered_entry(
+                Some(source),
+                controller,
+                step,
+                Some(seal(stale, controller)),
+                Some(receipt),
+            ),
+            triggered_entry(
+                Some(source),
+                controller,
+                step,
+                Some(seal(source, SeatId(1))),
+                Some(receipt),
+            ),
+            triggered_entry(Some(source), controller, step, None, Some(receipt)),
+        ];
+
+        for entry in bad_cases {
+            assert!(validate_targeted_damage_source(&entry).is_err());
+        }
+    }
 }

@@ -26,6 +26,7 @@ use crate::game::layers::Modifier;
 use crate::game::state::Zone;
 
 const HANDLER: &str = "ability.static.declaration-restriction.v1";
+const HANDLER_REQUIREMENT: &str = "ability.static.declaration-requirement.v1";
 const HANDLER_COST: &str = "ability.static.declaration-cost.v1";
 const CAPABILITY: &str = "combat.declaration.typed_components";
 const EVENT: &str = "combat.declaration";
@@ -48,7 +49,10 @@ const COVERAGE_PARTICIPATION: &[&str] = &[
 
 const TEMPLATE_POWER_EVASION: &str = "intrinsic-blocker-stat-evasion-v1";
 const TEMPLATE_SOURCE_STAT_EVASION: &str = "intrinsic-source-stat-evasion-v1";
+const TEMPLATE_SOURCE_POWER_EVASION: &str = "source-power-evasion-v1";
+const TEMPLATE_MINIMUM_BLOCKERS: &str = "intrinsic-minimum-blockers-v1";
 const TEMPLATE_ATTACK_PROHIBITION: &str = "intrinsic-attack-prohibition-v1";
+const TEMPLATE_ATTACK_BLOCK_PROHIBITION: &str = "intrinsic-attack-block-prohibition-v1";
 const TEMPLATE_ATTACK_NOT_ALONE: &str = "intrinsic-attack-not-alone-v1";
 const TEMPLATE_BLOCK_PROHIBITION: &str = "intrinsic-block-prohibition-v1";
 const TEMPLATE_BLOCK_ONLY_KEYWORD: &str = "intrinsic-block-only-keyword-v1";
@@ -56,8 +60,14 @@ const TEMPLATE_BLOCK_CAP: &str = "intrinsic-block-cap-v1";
 const TEMPLATE_MAX_BLOCKERS: &str = "intrinsic-maximum-blockers-v1";
 const TEMPLATE_ALLOWED_BLOCKER_FILTER: &str = "intrinsic-allowed-blocker-filter-v1";
 const TEMPLATE_BLOCKER_FILTER_EVASION: &str = "intrinsic-blocker-filter-evasion-v1";
+const TEMPLATE_BLOCKER_COLOR_EVASION: &str = "intrinsic-blocker-color-evasion-v1";
+const TEMPLATE_BLOCKER_SUBTYPE_EVASION: &str = "intrinsic-blocker-subtype-evasion-v1";
 const TEMPLATE_UNBLOCKABLE: &str = "intrinsic-unblockable-v1";
 const TEMPLATE_COMPOUND_FRAGMENTS: &str = "intrinsic-compound-declaration-fragments-v1";
+const TEMPLATE_ATTACK_EACH_COMBAT: &str = "intrinsic-attack-each-combat-if-able-v1";
+const TEMPLATE_MUST_BE_BLOCKED: &str = "intrinsic-must-be-blocked-if-able-v1";
+const TEMPLATE_ALL_ABLE_BLOCKERS: &str = "intrinsic-all-able-blockers-v1";
+const TEMPLATE_BLOCK_EACH_COMBAT: &str = "intrinsic-block-each-combat-if-able-v1";
 const TEMPLATE_CONTROLLER_PARTICIPATION: &str =
     "intrinsic-controller-battlefield-attack-block-unless-v1";
 const TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS: &str =
@@ -292,9 +302,12 @@ fn is_supported_static_shell(
         Some(
             TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS
             | TEMPLATE_ATTACK_PROHIBITION
-            | TEMPLATE_ATTACK_NOT_ALONE,
+            | TEMPLATE_ATTACK_NOT_ALONE
+            | TEMPLATE_ATTACK_EACH_COMBAT,
         ) => expected_attack,
-        Some(TEMPLATE_CONTROLLER_PARTICIPATION) => expected_participation,
+        Some(TEMPLATE_CONTROLLER_PARTICIPATION | TEMPLATE_ATTACK_BLOCK_PROHIBITION) => {
+            expected_participation
+        }
         _ => expected_block,
     };
     let valid_coverage = expected_coverage.is_subset(&coverage);
@@ -363,9 +376,16 @@ fn lower_blocker_stat_evasion(
                 .map_err(|err| LoweringError::native(err.to_string()))?;
             Ok(AbilityKind::BlockerRestriction { restriction })
         }
-        ("power", "ge", "fixed", Some(floor)) => Err(LoweringError::native(format!(
-            "blocker power floor ({floor}+) requires extending BlockerRestriction to allow PowerBound::AtLeast"
-        ))),
+        ("power", "ge", "fixed", Some(floor)) => {
+            let predicate = ObjectPredicate {
+                power: Some(PowerBound::AtLeast(floor)),
+                ..battlefield_creature_predicate()
+            };
+            self_declaration_ability(
+                ctx.schema_version,
+                DeclarationRestriction::CantBeBlockedBy { predicate },
+            )
+        }
         _ => Err(LoweringError::native(
             "only a source-bound blocker power ceiling is supported",
         )),
@@ -375,10 +395,11 @@ fn lower_blocker_stat_evasion(
 fn lower_source_stat_evasion(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
+    template_id: &str,
 ) -> LoweringResult<AbilityKind> {
     if !has_expected_envelope(
         val,
-        TEMPLATE_SOURCE_STAT_EVASION,
+        template_id,
         "source_option",
         "prohibit",
         0,
@@ -404,10 +425,55 @@ fn lower_source_stat_evasion(
             ctx.schema_version,
             DeclarationRestriction::CantBeBlockedByPowerGreater,
         ),
+        ("power", "lt", "source", None) => self_declaration_ability(
+            ctx.schema_version,
+            DeclarationRestriction::CantBeBlockedByPowerLess,
+        ),
         _ => Err(LoweringError::native(
-            "source stat evasion outside power > source requires a new DeclarationRestriction variant",
+            "source stat evasion outside power >/< source requires a new DeclarationRestriction variant",
         )),
     }
+}
+
+fn lower_minimum_blockers(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    let count = exact_u64(
+        val.get("count").unwrap_or(&Value::Null),
+        "minimum_blockers.count",
+    )?;
+    let minimum = u16::try_from(count).map_err(|_| {
+        LoweringError::native(format!("minimum blockers count {count} exceeds u16 range"))
+    })?;
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_MINIMUM_BLOCKERS,
+        "source_option",
+        "minimum_option_uses",
+        count,
+        "block",
+        true,
+        true,
+    ) || minimum < 2
+    {
+        return Err(LoweringError::native(
+            "unsupported minimum blockers declaration envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "filtered minimum blockers is outside the closed native domain",
+        ));
+    }
+    self_declaration_ability(
+        ctx.schema_version,
+        DeclarationRestriction::MinimumBlockers { minimum },
+    )
 }
 
 fn lower_block_prohibition(
@@ -502,6 +568,53 @@ fn lower_attack_prohibition(
         ));
     }
     self_declaration_ability(ctx.schema_version, DeclarationRestriction::CantAttack)
+}
+
+fn lower_attack_block_prohibition(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    let declarations = val
+        .get("declarations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("attack-block prohibition lacks declarations")
+        })?;
+    if val.get("template_id").and_then(Value::as_str) != Some(TEMPLATE_ATTACK_BLOCK_PROHIBITION)
+        || val.get("scope").and_then(Value::as_str) != Some("self")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || declarations.len() != 2
+        || declarations[0].as_str() != Some("attack")
+        || declarations[1].as_str() != Some("block")
+        || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || !val.get("option_relation").is_some_and(Value::is_null)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported intrinsic attack-block prohibition envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "filtered intrinsic attack-block prohibition is outside the closed native domain",
+        ));
+    }
+    self_declaration_abilities(
+        ctx.schema_version,
+        vec![
+            DeclarationRestriction::CantAttack,
+            DeclarationRestriction::CantBlock,
+        ],
+    )
 }
 
 fn lower_attack_not_alone(
@@ -768,6 +881,100 @@ fn lower_declaration_object_predicate(
     Ok(out)
 }
 
+fn lower_blocker_color_evasion(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_BLOCKER_COLOR_EVASION,
+        "source_option",
+        "prohibit",
+        0,
+        "block",
+        true,
+        true,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported blocker color evasion envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported blocker color evasion opposing/matching predicate",
+        ));
+    }
+    let predicate = lower_declaration_object_predicate(subject, "blocker color evasion")?;
+    if predicate.colors_any.len() == 1
+        && predicate
+            == (ObjectPredicate {
+                colors_any: predicate.colors_any.clone(),
+                ..battlefield_creature_predicate()
+            })
+    {
+        return self_declaration_ability(
+            ctx.schema_version,
+            DeclarationRestriction::CantBeBlockedByColor {
+                color: predicate.colors_any[0],
+            },
+        );
+    }
+    self_declaration_ability(
+        ctx.schema_version,
+        DeclarationRestriction::CantBeBlockedBy { predicate },
+    )
+}
+
+fn lower_blocker_subtype_evasion(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_BLOCKER_SUBTYPE_EVASION,
+        "source_option",
+        "prohibit",
+        0,
+        "block",
+        true,
+        true,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported blocker subtype evasion envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported blocker subtype evasion opposing/matching predicate",
+        ));
+    }
+    let predicate = lower_declaration_object_predicate(subject, "blocker subtype evasion")?;
+    if predicate
+        .subtypes_any
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("token"))
+    {
+        return Err(LoweringError::native(
+            "blocker subtype evasion with \"Token\" must be emitted as token: true, not a creature subtype",
+        ));
+    }
+    if predicate.subtypes_any.is_empty() {
+        return Err(LoweringError::native(
+            "blocker subtype evasion requires at least one creature subtype",
+        ));
+    }
+    self_declaration_ability(
+        ctx.schema_version,
+        DeclarationRestriction::CantBeBlockedBy { predicate },
+    )
+}
+
 fn lower_blocker_filter_evasion(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
@@ -883,21 +1090,11 @@ fn lower_allowed_blocker_filter(
             )
         }
         ["colors_none"] => {
-            let items = subject["colors_none"].as_array().ok_or_else(|| {
-                LoweringError::native("allowed-blocker colors_none must be an array")
-            })?;
-            let types_none = subject
-                .get("types_none")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
-            if items.len() == 1 && types_none == 0 {
-                return Err(LoweringError::native(
-                    "non-color blocker prohibition requires CantBeBlockedExcept color predicate",
-                ));
-            }
-            Err(LoweringError::native(
-                "unsupported colors_none allowed-blocker filter",
-            ))
+            let predicate = lower_declaration_object_predicate(subject, "allowed-blocker filter")?;
+            self_declaration_ability(
+                ctx.schema_version,
+                DeclarationRestriction::CantBeBlockedBy { predicate },
+            )
         }
         ["colors_none", "types_none"] | ["types_none", "colors_none"] => {
             let colors = subject["colors_none"].as_array().ok_or_else(|| {
@@ -921,13 +1118,19 @@ fn lower_allowed_blocker_filter(
                     DeclarationRestriction::CantBeBlockedExceptArtifactOrColor { color },
                 );
             }
-            Err(LoweringError::native(
-                "unsupported allowed-blocker colors_none/types_none filter",
-            ))
+            let predicate = lower_declaration_object_predicate(subject, "allowed-blocker filter")?;
+            self_declaration_ability(
+                ctx.schema_version,
+                DeclarationRestriction::CantBeBlockedBy { predicate },
+            )
         }
-        _ => Err(LoweringError::native(format!(
-            "unsupported allowed-blocker subject filter keys: {non_empty_keys:?}"
-        ))),
+        _ => {
+            let predicate = lower_declaration_object_predicate(subject, "allowed-blocker filter")?;
+            self_declaration_ability(
+                ctx.schema_version,
+                DeclarationRestriction::CantBeBlockedBy { predicate },
+            )
+        }
     }
 }
 
@@ -1159,6 +1362,17 @@ pub fn lower_attack_tax_spec(raw: &Value) -> LoweringResult<(AttackTaxScope, Opt
     let map = raw
         .as_object()
         .ok_or_else(|| LoweringError::native("declaration-cost fragment must be an object"))?;
+    if let Some(raw_decls) = map.get("declarations") {
+        let decls = raw_decls.as_array().ok_or_else(|| {
+            LoweringError::native("declaration_cost.declarations must be an array")
+        })?;
+        if decls.len() != 1 || decls[0].as_str() != Some("attack") {
+            return Err(LoweringError::native(format!(
+                "unsupported attack tax declarations {decls:?}"
+            )));
+        }
+    }
+    let template_id = map.get("template_id").and_then(Value::as_str);
     let scope_raw = exact_str(
         map.get("scope").unwrap_or(&Value::Null),
         "declaration_cost.scope",
@@ -1167,20 +1381,47 @@ pub fn lower_attack_tax_spec(raw: &Value) -> LoweringResult<(AttackTaxScope, Opt
         .get("includes_planeswalkers")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let scope = match scope_raw {
-        "source_controller" if !includes_planeswalkers => AttackTaxScope::PlayerOnly,
-        "source_controller" | "source_planeswalkers" => AttackTaxScope::PlayerOrPlaneswalker,
-        "global" | "all" => AttackTaxScope::PlayerOrPlaneswalkerOrBattle,
-        other => {
+    let scope = if template_id == Some("source-controller-fixed-mana-attack-tax-planeswalker-v1") {
+        if scope_raw != "source_planeswalkers"
+            || map
+                .get("includes_planeswalkers")
+                .and_then(Value::as_bool)
+                == Some(false)
+        {
             return Err(LoweringError::native(format!(
-                "unsupported attack tax scope {other:?}"
+                "planeswalker-only attack tax template requires scope \"source_planeswalkers\" and planeswalker inclusion, got scope={scope_raw:?}"
             )));
         }
+        AttackTaxScope::PlaneswalkerOnly
+    } else {
+        match scope_raw {
+            "source_controller" if !includes_planeswalkers => AttackTaxScope::PlayerOnly,
+            "source_controller" | "source_planeswalkers" => AttackTaxScope::PlayerOrPlaneswalker,
+            "global" | "all" => AttackTaxScope::PlayerOrPlaneswalkerOrBattle,
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported attack tax scope {other:?}"
+                )));
+            }
+        }
     };
+    match map.get("source_condition") {
+        None | Some(Value::Null) => {}
+        Some(other) => {
+            return Err(LoweringError::native(format!(
+                "unsupported attack tax source_condition {other:?}"
+            )));
+        }
+    }
     let dynamic_kind = map.get("mana_calculation").and_then(Value::as_str);
     let enchantment_scaled = dynamic_kind == Some("source_controller_enchantment_count");
-    let fixed_generic = match map.get("generic_mana").or_else(|| map.get("mana_cost")) {
-        None | Some(Value::Null) => None,
+    let mana_field = map
+        .get("generic_mana")
+        .filter(|v| !v.is_null())
+        .or_else(|| map.get("mana_cost").filter(|v| !v.is_null()))
+        .or_else(|| map.get("mana").filter(|v| !v.is_null()));
+    let fixed_generic = match mana_field {
+        None => None,
         Some(Value::Number(n)) => {
             let v = n.as_u64().ok_or_else(|| {
                 LoweringError::native("attack tax generic mana must be a non-negative integer")
@@ -1188,6 +1429,29 @@ pub fn lower_attack_tax_spec(raw: &Value) -> LoweringResult<(AttackTaxScope, Opt
             Some(u32::try_from(v).map_err(|_| {
                 LoweringError::native("attack tax generic mana exceeds u32 range")
             })?)
+        }
+        Some(Value::Object(mana_map)) => {
+            if mana_map.is_empty() && enchantment_scaled {
+                None
+            } else if mana_map.len() != 1 {
+                return Err(LoweringError::native(
+                    "attack tax mana map must contain strictly the single key \"GENERIC\"",
+                ));
+            } else {
+                let generic_val = mana_map.get("GENERIC").ok_or_else(|| {
+                    LoweringError::native(
+                        "attack tax mana map supports strictly pure \"GENERIC\" mana",
+                    )
+                })?;
+                let v = generic_val.as_u64().filter(|&n| n > 0).ok_or_else(|| {
+                    LoweringError::native(
+                        "attack tax mana.GENERIC must be a positive integer",
+                    )
+                })?;
+                Some(u32::try_from(v).map_err(|_| {
+                    LoweringError::native("attack tax generic mana exceeds u32 range")
+                })?)
+            }
         }
         Some(Value::String(s)) => {
             let trimmed = s.trim();
@@ -1211,6 +1475,19 @@ pub fn lower_attack_tax_spec(raw: &Value) -> LoweringResult<(AttackTaxScope, Opt
             ));
         }
     };
+    if let Some(value) = fixed_generic {
+        let expected = format!("{{{value}}}");
+        for key in ["printed_cost", "printed"] {
+            if let Some(raw_printed) = map.get(key).filter(|v| !v.is_null()) {
+                let printed = exact_str(raw_printed, key)?;
+                if printed.trim() != expected {
+                    return Err(LoweringError::native(format!(
+                        "attack tax {key} {printed:?} does not match generic mana {expected}"
+                    )));
+                }
+            }
+        }
+    }
     Ok((scope, fixed_generic, enchantment_scaled))
 }
 
@@ -1221,8 +1498,15 @@ fn lower_declaration_restriction_fragment(
 ) -> LoweringResult<AbilityKind> {
     match template_id {
         Some(TEMPLATE_POWER_EVASION) => lower_blocker_stat_evasion(ctx, val),
-        Some(TEMPLATE_SOURCE_STAT_EVASION) => lower_source_stat_evasion(ctx, val),
+        Some(TEMPLATE_SOURCE_STAT_EVASION) => {
+            lower_source_stat_evasion(ctx, val, TEMPLATE_SOURCE_STAT_EVASION)
+        }
+        Some(TEMPLATE_SOURCE_POWER_EVASION) => {
+            lower_source_stat_evasion(ctx, val, TEMPLATE_SOURCE_POWER_EVASION)
+        }
+        Some(TEMPLATE_MINIMUM_BLOCKERS) => lower_minimum_blockers(ctx, val),
         Some(TEMPLATE_ATTACK_PROHIBITION) => lower_attack_prohibition(ctx, val),
+        Some(TEMPLATE_ATTACK_BLOCK_PROHIBITION) => lower_attack_block_prohibition(ctx, val),
         Some(TEMPLATE_ATTACK_NOT_ALONE) => lower_attack_not_alone(ctx, val),
         Some(TEMPLATE_BLOCK_PROHIBITION) => lower_block_prohibition(ctx, val),
         Some(TEMPLATE_UNBLOCKABLE) => lower_unblockable(ctx, val),
@@ -1235,6 +1519,8 @@ fn lower_declaration_restriction_fragment(
         }
         Some(TEMPLATE_ALLOWED_BLOCKER_FILTER) => lower_allowed_blocker_filter(ctx, val),
         Some(TEMPLATE_BLOCKER_FILTER_EVASION) => lower_blocker_filter_evasion(ctx, val),
+        Some(TEMPLATE_BLOCKER_COLOR_EVASION) => lower_blocker_color_evasion(ctx, val),
+        Some(TEMPLATE_BLOCKER_SUBTYPE_EVASION) => lower_blocker_subtype_evasion(ctx, val),
         Some(TEMPLATE_CONTROLLER_PARTICIPATION) => lower_controller_participation(ctx, val),
         Some(TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS) => {
             validate_defending_battlefield_attack_unless(val)
@@ -1253,6 +1539,51 @@ fn lower_declaration_restriction_fragment(
     }
 }
 
+fn lower_declaration_requirement_fragment(
+    ctx: &LoweringContext<'_>,
+    fragment: &Value,
+) -> LoweringResult<AbilityKind> {
+    let frag = require_keys(fragment, &["kind", "value"], "declaration requirement fragment")?;
+    if frag.len() != 2 || exact_str(&frag["kind"], "fragment.kind")? != "declaration_requirement" {
+        return Err(LoweringError::native(
+            "invalid declaration requirement fragment",
+        ));
+    }
+    let val = require_keys(
+        &frag["value"],
+        &["declaration", "kind", "template_id"],
+        "declaration requirement value",
+    )?;
+    if val.len() != 3 {
+        return Err(LoweringError::native(
+            "unsupported declaration requirement value shape",
+        ));
+    }
+    let template_id = exact_str(&val["template_id"], "template_id")?;
+    let declaration = exact_str(&val["declaration"], "declaration")?;
+    let kind = exact_str(&val["kind"], "kind")?;
+    let restriction = match (template_id, declaration, kind) {
+        (TEMPLATE_ATTACK_EACH_COMBAT, "attack", "attack_each_combat") => {
+            DeclarationRestriction::AttackEachCombatIfAble
+        }
+        (TEMPLATE_MUST_BE_BLOCKED, "block", "must_be_blocked") => {
+            DeclarationRestriction::MustBeBlockedIfAble
+        }
+        (TEMPLATE_ALL_ABLE_BLOCKERS, "block", "all_able_blockers") => {
+            DeclarationRestriction::MustBeBlockedByAllIfAble
+        }
+        (TEMPLATE_BLOCK_EACH_COMBAT, "block", "block_each_combat") => {
+            DeclarationRestriction::BlockEachCombatIfAble
+        }
+        _ => {
+            return Err(LoweringError::native(format!(
+                "unsupported declaration requirement ({template_id:?}, {declaration:?}, {kind:?})"
+            )));
+        }
+    };
+    self_declaration_ability(ctx.schema_version, restriction)
+}
+
 fn lower_compound_declaration_fragments(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1264,18 +1595,31 @@ fn lower_compound_declaration_fragments(
             &["handler_id", "schema_version", "event", "fragment"],
             "compound declaration restriction handler",
         )?;
+        let handler_id = exact_str(&handler["handler_id"], "handler_id")?;
         if handler.len() != 4
-            || exact_str(&handler["handler_id"], "handler_id")? != HANDLER
             || !is_version_one(&handler["schema_version"])
             || exact_str(&handler["event"], "event")? != EVENT
         {
             return Err(LoweringError::native(
-                "malformed compound ability.static.declaration-restriction.v1 handler",
+                "malformed compound declaration handler",
             ));
         }
-        let val = extract_fragment_value(&handler["fragment"])?;
-        let template_id = val.get("template_id").and_then(Value::as_str);
-        match lower_declaration_restriction_fragment(ctx, val, template_id)? {
+        let lowered = match handler_id {
+            HANDLER => {
+                let val = extract_fragment_value(&handler["fragment"])?;
+                let template_id = val.get("template_id").and_then(Value::as_str);
+                lower_declaration_restriction_fragment(ctx, val, template_id)?
+            }
+            HANDLER_REQUIREMENT => {
+                lower_declaration_requirement_fragment(ctx, &handler["fragment"])?
+            }
+            _ => {
+                return Err(LoweringError::native(
+                    "malformed compound ability.static.declaration-restriction.v1 handler",
+                ));
+            }
+        };
+        match lowered {
             AbilityKind::QualifiedContinuous { modifier }
                 if modifier.condition.is_none()
                     && modifier.quantity.is_none()
@@ -1355,10 +1699,12 @@ pub fn lower_combat_restriction(
             enchantment_count,
         }));
     }
-    let has_handler = ability
-        .handlers
-        .iter()
-        .any(|h| h.get("handler_id").and_then(Value::as_str) == Some(HANDLER));
+    let has_handler = ability.handlers.iter().any(|h| {
+        matches!(
+            h.get("handler_id").and_then(Value::as_str),
+            Some(HANDLER | HANDLER_REQUIREMENT)
+        )
+    });
     if !has_handler {
         return Ok(None);
     }
@@ -1379,21 +1725,31 @@ pub fn lower_combat_restriction(
         &["handler_id", "schema_version", "event", "fragment"],
         "blocker restriction handler",
     )?;
+    let handler_id = exact_str(&handler["handler_id"], "handler_id")?;
     if handler.len() != 4
-        || exact_str(&handler["handler_id"], "handler_id")? != HANDLER
         || !is_version_one(&handler["schema_version"])
         || exact_str(&handler["event"], "event")? != EVENT
     {
         return Err(LoweringError::native(
-            "malformed ability.static.declaration-restriction.v1 handler",
+            "malformed combat declaration handler",
         ));
     }
 
-    let val = extract_fragment_value(&handler["fragment"])?;
-    let template_id = ability
-        .template_id()
-        .or_else(|| val.get("template_id").and_then(Value::as_str));
-    lower_declaration_restriction_fragment(ctx, val, template_id).map(Some)
+    match handler_id {
+        HANDLER => {
+            let val = extract_fragment_value(&handler["fragment"])?;
+            let template_id = ability
+                .template_id()
+                .or_else(|| val.get("template_id").and_then(Value::as_str));
+            lower_declaration_restriction_fragment(ctx, val, template_id).map(Some)
+        }
+        HANDLER_REQUIREMENT => {
+            lower_declaration_requirement_fragment(ctx, &handler["fragment"]).map(Some)
+        }
+        _ => Err(LoweringError::native(
+            "malformed ability.static.declaration-restriction.v1 handler",
+        )),
+    }
 }
 
 fn lower_fixed_blocker_spec(
@@ -1552,7 +1908,15 @@ pub fn lower_declaration_restriction(
             "cant_be_blocked_by_power_greater" => {
                 DeclarationRestriction::CantBeBlockedByPowerGreater
             }
+            "cant_be_blocked_by_power_less" => DeclarationRestriction::CantBeBlockedByPowerLess,
             "requires_another_attacker" => DeclarationRestriction::RequiresAnotherAttacker,
+            "attack_each_combat_if_able" | "attack_each_combat_this_turn" => {
+                DeclarationRestriction::AttackEachCombatIfAble
+            }
+            "block_each_combat_if_able" => DeclarationRestriction::BlockEachCombatIfAble,
+            "must_be_blocked_if_able" | "be_blocked_this_turn" => {
+                DeclarationRestriction::MustBeBlockedIfAble
+            }
             _ => {
                 return Err(LoweringError::native(format!(
                     "unsupported declaration restriction string {tag:?}"
@@ -2035,6 +2399,153 @@ mod tests {
     }
 
     #[test]
+    fn lowers_attack_tax_generic_mana_map_and_rejects_phyrexian_or_conditioned() {
+        // Ghostly Prison / Propaganda shape (declaration_cost fragment)
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "scope": "source_controller",
+                "mana": { "GENERIC": 2 },
+                "printed_cost": "{2}",
+                "source_condition": null,
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlayerOnly, Some(2), false)
+        );
+
+        // Baird / Archon / Onakke shape with ability.costs `printed` key
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "scope": "source_planeswalkers",
+                "mana": { "GENERIC": 1 },
+                "printed": "{1}",
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlayerOrPlaneswalker, Some(1), false)
+        );
+
+        // Mismatched printed_cost / printed must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "scope": "source_controller",
+            "mana": { "GENERIC": 2 },
+            "printed_cost": "{3}",
+        }))
+        .is_err());
+
+        // Non-positive GENERIC mana must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "scope": "source_controller",
+            "mana": { "GENERIC": 0 },
+            "printed_cost": "{0}",
+        }))
+        .is_err());
+
+        // Norn's Annex: colored / phyrexian_life must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "scope": "source_controller",
+            "mana": { "W": 1 },
+            "phyrexian_life": 2,
+            "printed_cost": "{W/P}",
+            "source_condition": null,
+        }))
+        .is_err());
+
+        // Mixed GENERIC + colored key must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "scope": "source_controller",
+            "mana": { "GENERIC": 1, "W": 1 },
+            "printed_cost": "{1}{W}",
+        }))
+        .is_err());
+
+        // Archangel of Tithes: source_untapped condition must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "scope": "source_controller",
+            "mana": { "GENERIC": 1 },
+            "printed_cost": "{1}",
+            "source_condition": "source_untapped",
+        }))
+        .is_err());
+
+        // Wave 7O exact corpus payload: Ghostly Prison / Propaganda / Windborn Muse / Koskun Falls
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "declarations": ["attack"],
+                "includes_planeswalkers": false,
+                "mana": { "GENERIC": 2 },
+                "printed_cost": "{2}",
+                "scope": "source_controller",
+                "source_condition": null,
+                "template_id": "source-controller-fixed-mana-attack-tax-player-v1",
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlayerOnly, Some(2), false)
+        );
+
+        // Wave 7O exact corpus payload: Baird, Steward of Argive / Archon of Absolution
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "declarations": ["attack"],
+                "includes_planeswalkers": true,
+                "mana": { "GENERIC": 1 },
+                "printed_cost": "{1}",
+                "scope": "source_controller",
+                "source_condition": null,
+                "template_id": "source-controller-fixed-mana-attack-tax-player-planeswalker-v1",
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlayerOrPlaneswalker, Some(1), false)
+        );
+
+        // Wave 7AD exact corpus payload: Onakke Oathkeeper (planeswalkers only)
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "declarations": ["attack"],
+                "includes_planeswalkers": true,
+                "mana": { "GENERIC": 1 },
+                "printed_cost": "{1}",
+                "scope": "source_planeswalkers",
+                "source_condition": null,
+                "template_id": "source-controller-fixed-mana-attack-tax-planeswalker-v1",
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlaneswalkerOnly, Some(1), false)
+        );
+
+        // Planeswalker-only template with contradictory scope or includes_planeswalkers fails closed
+        assert!(lower_attack_tax_spec(&json!({
+            "declarations": ["attack"],
+            "includes_planeswalkers": true,
+            "mana": { "GENERIC": 1 },
+            "printed_cost": "{1}",
+            "scope": "source_controller",
+            "source_condition": null,
+            "template_id": "source-controller-fixed-mana-attack-tax-planeswalker-v1",
+        }))
+        .is_err());
+        assert!(lower_attack_tax_spec(&json!({
+            "declarations": ["attack"],
+            "includes_planeswalkers": false,
+            "mana": { "GENERIC": 1 },
+            "printed_cost": "{1}",
+            "scope": "source_planeswalkers",
+            "source_condition": null,
+            "template_id": "source-controller-fixed-mana-attack-tax-planeswalker-v1",
+        }))
+        .is_err());
+
+        // Non-attack declarations must fail closed
+        assert!(lower_attack_tax_spec(&json!({
+            "declarations": ["block"],
+            "includes_planeswalkers": false,
+            "mana": { "GENERIC": 2 },
+            "printed_cost": "{2}",
+            "scope": "source_controller",
+            "source_condition": null,
+        }))
+        .is_err());
+    }
+
+    #[test]
     fn lowers_attack_not_alone_and_rejects_adjacent_shapes() {
         let (record, program) = make_record();
         let ctx_v5 = LoweringContext::new(&record, &program, 5);
@@ -2317,5 +2828,617 @@ mod tests {
                 },
             }
         );
+    }
+
+    fn requirement_ability(
+        oracle_id: &str,
+        template_id: &str,
+        handlers: Vec<Value>,
+        coverage: &[&str],
+    ) -> AbilityIR {
+        let mut ability = static_ability(
+            oracle_id,
+            template_id,
+            "block",
+            "source_option",
+            empty_pred(json!(null), json!([])),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        ability.coverage = coverage.iter().map(|s| (*s).to_string()).collect();
+        ability.handlers = handlers;
+        ability
+    }
+
+    #[test]
+    fn lowers_declaration_requirement_variants_including_all_able_blockers() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        let attack_each = requirement_ability(
+            "oracle-1",
+            TEMPLATE_ATTACK_EACH_COMBAT,
+            vec![json!({
+                "handler_id": HANDLER_REQUIREMENT,
+                "schema_version": 1,
+                "event": EVENT,
+                "fragment": {
+                    "kind": "declaration_requirement",
+                    "value": {
+                        "declaration": "attack",
+                        "kind": "attack_each_combat",
+                        "template_id": TEMPLATE_ATTACK_EACH_COMBAT,
+                    }
+                }
+            })],
+            COVERAGE_ATTACK,
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &attack_each).is_err());
+        match lower_combat_restriction(&ctx_v6, &attack_each)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::AttackEachCombatIfAble]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let must_be_blocked = requirement_ability(
+            "oracle-1",
+            TEMPLATE_MUST_BE_BLOCKED,
+            vec![json!({
+                "handler_id": HANDLER_REQUIREMENT,
+                "schema_version": 1,
+                "event": EVENT,
+                "fragment": {
+                    "kind": "declaration_requirement",
+                    "value": {
+                        "declaration": "block",
+                        "kind": "must_be_blocked",
+                        "template_id": TEMPLATE_MUST_BE_BLOCKED,
+                    }
+                }
+            })],
+            COVERAGE_BLOCK,
+        );
+        match lower_combat_restriction(&ctx_v6, &must_be_blocked)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedIfAble]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let block_each = requirement_ability(
+            "oracle-1",
+            TEMPLATE_BLOCK_EACH_COMBAT,
+            vec![json!({
+                "handler_id": HANDLER_REQUIREMENT,
+                "schema_version": 1,
+                "event": EVENT,
+                "fragment": {
+                    "kind": "declaration_requirement",
+                    "value": {
+                        "declaration": "block",
+                        "kind": "block_each_combat",
+                        "template_id": TEMPLATE_BLOCK_EACH_COMBAT,
+                    }
+                }
+            })],
+            COVERAGE_BLOCK,
+        );
+        match lower_combat_restriction(&ctx_v6, &block_each)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::BlockEachCombatIfAble]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let compound = requirement_ability(
+            "oracle-1",
+            TEMPLATE_COMPOUND_FRAGMENTS,
+            vec![
+                json!({
+                    "handler_id": HANDLER_REQUIREMENT,
+                    "schema_version": 1,
+                    "event": EVENT,
+                    "fragment": {
+                        "kind": "declaration_requirement",
+                        "value": {
+                            "declaration": "attack",
+                            "kind": "attack_each_combat",
+                            "template_id": TEMPLATE_ATTACK_EACH_COMBAT,
+                        }
+                    }
+                }),
+                json!({
+                    "handler_id": HANDLER_REQUIREMENT,
+                    "schema_version": 1,
+                    "event": EVENT,
+                    "fragment": {
+                        "kind": "declaration_requirement",
+                        "value": {
+                            "declaration": "block",
+                            "kind": "block_each_combat",
+                            "template_id": TEMPLATE_BLOCK_EACH_COMBAT,
+                        }
+                    }
+                }),
+            ],
+            COVERAGE_PARTICIPATION,
+        );
+        match lower_combat_restriction(&ctx_v6, &compound)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![
+                        DeclarationRestriction::AttackEachCombatIfAble,
+                        DeclarationRestriction::BlockEachCombatIfAble,
+                    ]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let all_able = requirement_ability(
+            "oracle-1",
+            TEMPLATE_ALL_ABLE_BLOCKERS,
+            vec![json!({
+                "handler_id": HANDLER_REQUIREMENT,
+                "schema_version": 1,
+                "event": EVENT,
+                "fragment": {
+                    "kind": "declaration_requirement",
+                    "value": {
+                        "declaration": "block",
+                        "kind": "all_able_blockers",
+                        "template_id": TEMPLATE_ALL_ABLE_BLOCKERS,
+                    }
+                }
+            })],
+            COVERAGE_BLOCK,
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &all_able).is_err());
+        match lower_combat_restriction(&ctx_v6, &all_able)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+        for bad_value in [
+            json!({
+                "declaration": "attack",
+                "kind": "all_able_blockers",
+                "template_id": TEMPLATE_ALL_ABLE_BLOCKERS,
+            }),
+            json!({
+                "declaration": "block",
+                "kind": "must_be_blocked",
+                "template_id": TEMPLATE_ALL_ABLE_BLOCKERS,
+            }),
+            json!({
+                "declaration": "block",
+                "kind": "all_able_blockers",
+                "template_id": TEMPLATE_MUST_BE_BLOCKED,
+            }),
+            json!({
+                "declaration": "block",
+                "kind": "all_able_blockers",
+                "template_id": TEMPLATE_ALL_ABLE_BLOCKERS,
+                "scope": "attached",
+            }),
+        ] {
+            let bad = requirement_ability(
+                "oracle-1",
+                TEMPLATE_ALL_ABLE_BLOCKERS,
+                vec![json!({
+                    "handler_id": HANDLER_REQUIREMENT,
+                    "schema_version": 1,
+                    "event": EVENT,
+                    "fragment": {
+                        "kind": "declaration_requirement",
+                        "value": bad_value,
+                    }
+                })],
+                COVERAGE_BLOCK,
+            );
+            assert!(lower_combat_restriction(&ctx_v6, &bad).is_err());
+        }
+
+        for (tag, expected) in [
+            (
+                "attack_each_combat_if_able",
+                DeclarationRestriction::AttackEachCombatIfAble,
+            ),
+            (
+                "attack_each_combat_this_turn",
+                DeclarationRestriction::AttackEachCombatIfAble,
+            ),
+            (
+                "block_each_combat_if_able",
+                DeclarationRestriction::BlockEachCombatIfAble,
+            ),
+            (
+                "must_be_blocked_if_able",
+                DeclarationRestriction::MustBeBlockedIfAble,
+            ),
+            (
+                "be_blocked_this_turn",
+                DeclarationRestriction::MustBeBlockedIfAble,
+            ),
+        ] {
+            assert_eq!(
+                lower_declaration_restriction(&json!(tag), 6).unwrap(),
+                expected
+            );
+            assert!(lower_declaration_restriction(&json!(tag), 5).is_err());
+        }
+    }
+
+    #[test]
+    fn lowers_w7r_color_subtype_power_floor_allowed_and_attack_block_prohibition() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        // 1. intrinsic-blocker-color-evasion-v1 -> CantBeBlockedByColor
+        let mut color_subj = empty_pred(json!(null), json!([]));
+        color_subj["colors_any"] = json!(["W"]);
+        let color_evasion = static_ability(
+            "oracle-1",
+            TEMPLATE_BLOCKER_COLOR_EVASION,
+            "block",
+            "source_option",
+            color_subj,
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &color_evasion).is_err());
+        match lower_combat_restriction(&ctx_v6, &color_evasion)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedByColor {
+                        color: ManaColor::White
+                    }]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // 2. intrinsic-blocker-subtype-evasion-v1 -> CantBeBlockedBy (rejects "Token")
+        let mut sub_subj = empty_pred(json!(null), json!([]));
+        sub_subj["subtypes_any"] = json!(["Wall"]);
+        let sub_evasion = static_ability(
+            "oracle-1",
+            TEMPLATE_BLOCKER_SUBTYPE_EVASION,
+            "block",
+            "source_option",
+            sub_subj,
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        match lower_combat_restriction(&ctx_v6, &sub_evasion)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            subtypes_any: vec!["wall".into()],
+                            ..battlefield_creature_predicate()
+                        },
+                    }]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let mut token_subj = empty_pred(json!(null), json!([]));
+        token_subj["subtypes_any"] = json!(["Token"]);
+        let token_evasion = static_ability(
+            "oracle-1",
+            TEMPLATE_BLOCKER_SUBTYPE_EVASION,
+            "block",
+            "source_option",
+            token_subj,
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        assert!(lower_combat_restriction(&ctx_v6, &token_evasion).is_err());
+
+        // 3. intrinsic-blocker-stat-evasion-v1 power >= N -> CantBeBlockedBy (toughness fails closed)
+        let power_floor = static_ability(
+            "oracle-1",
+            TEMPLATE_POWER_EVASION,
+            "block",
+            "source_option",
+            empty_pred(
+                json!({ "stat": "power", "operator": "ge", "operand": "fixed", "value": 3 }),
+                json!([]),
+            ),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &power_floor).is_err());
+        match lower_combat_restriction(&ctx_v6, &power_floor)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            power: Some(PowerBound::AtLeast(3)),
+                            ..battlefield_creature_predicate()
+                        },
+                    }]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let toughness_floor = static_ability(
+            "oracle-1",
+            TEMPLATE_POWER_EVASION,
+            "block",
+            "source_option",
+            empty_pred(
+                json!({ "stat": "toughness", "operator": "ge", "operand": "fixed", "value": 3 }),
+                json!([]),
+            ),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        assert!(lower_combat_restriction(&ctx_v6, &toughness_floor).is_err());
+
+        // 4. intrinsic-allowed-blocker-filter-v1 keywords_none / colors_none -> CantBeBlockedBy
+        let mut kw_none_subj = empty_pred(json!(null), json!(["Flying", "Reach"]));
+        kw_none_subj["subtypes_none"] = json!([]);
+        let kw_none = static_ability(
+            "oracle-1",
+            TEMPLATE_ALLOWED_BLOCKER_FILTER,
+            "block",
+            "source_option",
+            kw_none_subj,
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        match lower_combat_restriction(&ctx_v6, &kw_none).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            keywords_none: vec![Keyword::Flying, Keyword::Reach],
+                            ..battlefield_creature_predicate()
+                        },
+                    }]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let mut color_none_subj = empty_pred(json!(null), json!([]));
+        color_none_subj["colors_none"] = json!(["B"]);
+        let color_none = static_ability(
+            "oracle-1",
+            TEMPLATE_ALLOWED_BLOCKER_FILTER,
+            "block",
+            "source_option",
+            color_none_subj,
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        match lower_combat_restriction(&ctx_v6, &color_none)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            colors_none: vec![ManaColor::Black],
+                            ..battlefield_creature_predicate()
+                        },
+                    }]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // 5. intrinsic-attack-block-prohibition-v1 self -> [CantAttack, CantBlock]; attached rejects
+        let mut both_prohibit = static_ability(
+            "oracle-1",
+            TEMPLATE_ATTACK_BLOCK_PROHIBITION,
+            "attack",
+            "self",
+            empty_pred(json!(null), json!([])),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        both_prohibit.coverage = COVERAGE_PARTICIPATION
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        both_prohibit.handlers[0]["fragment"]["value"]["declarations"] =
+            json!(["attack", "block"]);
+        assert!(lower_combat_restriction(&ctx_v5, &both_prohibit).is_err());
+        match lower_combat_restriction(&ctx_v6, &both_prohibit)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![
+                        DeclarationRestriction::CantAttack,
+                        DeclarationRestriction::CantBlock,
+                    ]
+                );
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        let mut attached_prohibit = both_prohibit;
+        attached_prohibit.handlers[0]["fragment"]["value"]["scope"] = json!("attached");
+        assert!(lower_combat_restriction(&ctx_v6, &attached_prohibit).is_err());
+
+        // 6. Sphere of Safety empty mana map with enchantment scaling succeeds; unscaled empty fails
+        assert_eq!(
+            lower_attack_tax_spec(&json!({
+                "declarations": ["attack"],
+                "includes_planeswalkers": true,
+                "mana": {},
+                "mana_calculation": "source_controller_enchantment_count",
+                "printed_cost": "{x}",
+                "scope": "source_controller",
+                "source_condition": null,
+                "template_id": "source-controller-enchantment-count-attack-tax-v1",
+            }))
+            .unwrap(),
+            (AttackTaxScope::PlayerOrPlaneswalker, None, true)
+        );
+        assert!(lower_attack_tax_spec(&json!({
+            "declarations": ["attack"],
+            "includes_planeswalkers": false,
+            "mana": {},
+            "scope": "source_controller",
+            "source_condition": null,
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn lowers_wave7ab_power_less_and_minimum_blockers() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        // 1. Wandering Wolf / source-power-evasion-v1 -> CantBeBlockedByPowerLess
+        let power_less = static_ability(
+            "oracle-1",
+            TEMPLATE_SOURCE_POWER_EVASION,
+            "block",
+            "source_option",
+            empty_pred(
+                json!({ "stat": "power", "operator": "lt", "operand": "source", "value": null }),
+                json!([]),
+            ),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &power_less).is_err());
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &power_less).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == vec![DeclarationRestriction::CantBeBlockedByPowerLess]
+        ));
+
+        // intrinsic-source-stat-evasion-v1 with lt also lowers to CantBeBlockedByPowerLess
+        let mut intrinsic_lt = power_less.clone();
+        intrinsic_lt.provenance["template_id"] = json!(TEMPLATE_SOURCE_STAT_EVASION);
+        intrinsic_lt.handlers[0]["fragment"]["value"]["template_id"] =
+            json!(TEMPLATE_SOURCE_STAT_EVASION);
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &intrinsic_lt).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == vec![DeclarationRestriction::CantBeBlockedByPowerLess]
+        ));
+
+        // Adjacent reject: global Champion of Lambholt template stays fail-closed
+        let mut global_power_less = power_less;
+        global_power_less.handlers[0]["fragment"]["value"]["template_id"] =
+            json!("source-power-controller-block-prohibition-v1");
+        global_power_less.handlers[0]["fragment"]["value"]["scope"] = json!("global");
+        assert!(lower_combat_restriction(&ctx_v6, &global_power_less).is_err());
+
+        // String tag lowering + v5 reject
+        assert_eq!(
+            lower_declaration_restriction(&json!("cant_be_blocked_by_power_less"), 6).unwrap(),
+            DeclarationRestriction::CantBeBlockedByPowerLess
+        );
+        assert!(lower_declaration_restriction(&json!("cant_be_blocked_by_power_less"), 5).is_err());
+
+        // 2. intrinsic-minimum-blockers-v1 (count=3, count=6) -> MinimumBlockers
+        let mut min3 = static_ability(
+            "oracle-1",
+            TEMPLATE_MINIMUM_BLOCKERS,
+            "block",
+            "source_option",
+            empty_pred(json!(null), json!([])),
+            empty_pred(json!(null), json!([])),
+            json!(null),
+            true,
+        );
+        min3.handlers[0]["fragment"]["value"]["mode"] = json!("minimum_option_uses");
+        min3.handlers[0]["fragment"]["value"]["count"] = json!(3);
+        assert!(lower_combat_restriction(&ctx_v5, &min3).is_err());
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &min3).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == vec![DeclarationRestriction::MinimumBlockers { minimum: 3 }]
+        ));
+
+        let mut min6 = min3.clone();
+        min6.handlers[0]["fragment"]["value"]["count"] = json!(6);
+        assert!(matches!(
+            lower_combat_restriction(&ctx_v6, &min6).unwrap().unwrap(),
+            AbilityKind::QualifiedContinuous { modifier }
+                if modifier.declaration_rules == vec![DeclarationRestriction::MinimumBlockers { minimum: 6 }]
+        ));
+
+        // Adjacent rejects: count=1, count=0, filtered subject
+        let mut min1 = min3.clone();
+        min1.handlers[0]["fragment"]["value"]["count"] = json!(1);
+        assert!(lower_combat_restriction(&ctx_v6, &min1).is_err());
+        let mut min0 = min3.clone();
+        min0.handlers[0]["fragment"]["value"]["count"] = json!(0);
+        assert!(lower_combat_restriction(&ctx_v6, &min0).is_err());
+        let mut filtered = min3;
+        filtered.handlers[0]["fragment"]["value"]["subject"]["colors_any"] = json!(["G"]);
+        assert!(lower_combat_restriction(&ctx_v6, &filtered).is_err());
     }
 }

@@ -1,4 +1,5 @@
-//! Pure closed lowering helpers for `split`, `prepare`, `class`, `prototype`, and `mutate`.
+//! Pure closed lowering helpers for `split`, `prepare`, `class`, `prototype`, `mutate`, `case`,
+//! and `flip`.
 //!
 //! This module only lowers shapes that map cleanly onto existing V6 `crate::game::artifacts::*`
 //! types (currently `CastPermission::Aftermath`, `ManaCost`, `ExtendedManaCost`,
@@ -6,6 +7,29 @@
 //! Every descriptor that requires a new `CardDefinition`, `Card`, `Operation`, `TriggerEvent`,
 //! `CastPermission`, `EntryRule`, or `ActivationRequirements` field is strictly validated and
 //! **fails closed** with an actionable native error naming the exact minimal artifact addition.
+//!
+//! ## Wave 6 Corpus Audit (`np_project_v6_wave6/results.jsonl` + `corpus_enriched_jsonl`)
+//!
+//! - `split`: 137 cards (`blocked_native`: 137) — 134 two-face + 3 non-Commander-legal 3/5-face
+//!   (`Smelt // Herd // Saw`, `There // They're // Their`, `Who // What // When // Where // Why`).
+//!   Handlers: `casting.lifecycle.fixed-public.v1` (27 Aftermath), `ability.static.fuse.v1` (12);
+//!   triggers: `room.door_unlocked` (26).
+//! - `prepare`: 73 cards (`blocked_native`: 73) — 73/73 two-face.
+//!   Handlers: `replacement.zone.prepared-entry.v1` (41); ops: `prepare_source` (23).
+//! - `class`: 35 cards (`blocked_native`: 35) — 35/35 single front face.
+//!   Handlers: `ability.activated.class-level.v1` (68: 34 level-2, 34 level-3),
+//!   `ability.static.component-scope.v1` (68); triggers: `permanent.class_level_changed.self` (10);
+//!   ops: `gain_class_level` (68).
+//! - `mutate`: 34 cards (`blocked_native`: 34) — 34/34 single front face.
+//!   Handlers: `ability.static.mutate.v1` (34); triggers: `permanent.mutated.self` (21).
+//! - `prototype`: 21 cards (`blocked_native`: 21) — 21/21 single front face.
+//!   Handlers: `ability.static.prototype.v1` (21).
+//! - `case`: 15 cards (`blocked_native`: 15) — 15/15 single front face (`Enchantment — Case`);
+//!   2 exact/trusted (`Case of the Shifting Visage`, `Case of the Crimson Pulse`), 3 partial,
+//!   10 unresolved.
+//! - `flip`: 26 cards in corpus (`blocked_native`: 26; 20 Commander-legal, 6 non-CL) — 26/26
+//!   two-face (19 creature/legendary pairs, 5 Role Aura token pairs, `Curse of the Fire Penguin`,
+//!   `Erayo`).
 //!
 //! ## Exact Minimal Artifact Gaps (Fail-Closed Until Added)
 //!
@@ -48,6 +72,14 @@
 //!   - `TriggerEvent::SelfMutated`
 //!   - `Card.merged_cards: Vec<MergedComponent>` and `Card.mutation_count: u32`
 //!   - Departure unmerge in `events/zone.rs` + top-char / unioned-abilities in `layers/`
+//! - **`case` (CR 719):**
+//!   - `Card.case_solved: bool` (battlefield-only; cleared on leaving battlefield)
+//!   - `Operation::SolveCase` (for end-step "to solve" trigger resolution)
+//!   - `TriggerEvent::CaseSolved` + solved-gated continuous/activated ability scope in `layers/`
+//! - **`flip` (CR 710):**
+//!   - `CardDefinition.faces: Vec<CardFaceDefinition>` (normal top + flipped bottom face)
+//!   - `Card.flipped: bool` (battlefield-only; cleared on leaving battlefield; copied per CR 707.2)
+//!   - `Operation::FlipSource` + Layer 1a flipped-face characteristic swap in `layers/facts.rs`
 
 use super::context::{
     LoweringContext, LoweringError, LoweringResult, allow_keys, exact_bool, exact_i32,
@@ -65,10 +97,10 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 /// Single-face layouts handled by this module (all require schema-v6).
-pub const EXTRA_SINGLE_FACE_LAYOUTS: &[&str] = &["class", "prototype", "mutate"];
+pub const EXTRA_SINGLE_FACE_LAYOUTS: &[&str] = &["class", "prototype", "mutate", "case"];
 
 /// Multi-face layouts handled by this module in addition to `"split"` (already in `MULTI_FACE_LAYOUTS`).
-pub const EXTRA_MULTI_FACE_LAYOUTS: &[&str] = &["prepare"];
+pub const EXTRA_MULTI_FACE_LAYOUTS: &[&str] = &["prepare", "flip"];
 
 /// Canonical handler IDs recognized by this module.
 pub const HANDLER_FIXED_CAST_LIFECYCLE: &str = "casting.lifecycle.fixed-public.v1";
@@ -105,12 +137,15 @@ const OP_PREPARE_SOURCE: &str = "prepare_source";
 const OP_MUTATE_MERGE: &str = "mutate_merge";
 const SHARED_TYPE_FORM_NAME: &str = "shared_type_split_permanent";
 
-/// True when `layout` is one of the five layouts covered by this module.
+/// True when `layout` is one of the seven layouts covered by this module.
 pub fn is_extra_layout(layout: &str) -> bool {
-    matches!(layout, "split" | "prepare" | "class" | "prototype" | "mutate")
+    matches!(
+        layout,
+        "split" | "prepare" | "class" | "prototype" | "mutate" | "case" | "flip"
+    )
 }
 
-/// True when `layout` is a single-face extra layout (`class`, `prototype`, `mutate`).
+/// True when `layout` is a single-face extra layout (`class`, `prototype`, `mutate`, `case`).
 pub fn is_extra_single_face_layout(layout: &str) -> bool {
     EXTRA_SINGLE_FACE_LAYOUTS.contains(&layout)
 }
@@ -154,6 +189,13 @@ pub struct ValidatedSplitCard<'a> {
 pub struct ValidatedPrepareCard<'a> {
     pub primary: ValidatedFaceHeader<'a>,
     pub spell_face: ValidatedFaceHeader<'a>,
+}
+
+/// Transient validated two-face `flip` header (CR 710).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValidatedFlipCard<'a> {
+    pub unflipped: ValidatedFaceHeader<'a>,
+    pub flipped: ValidatedFaceHeader<'a>,
 }
 
 /// Transient validated Prototype alternate characteristics (for validation and gap reporting).
@@ -325,6 +367,12 @@ pub fn lower_extra_layout_ability(
             }
             Ok(None)
         }
+        "case" => Err(LoweringError::native(
+            "case layout (CR 719) requires Card.case_solved, Operation::SolveCase, and TriggerEvent::CaseSolved",
+        )),
+        "flip" => Err(LoweringError::native(
+            "flip layout (CR 710) requires CardDefinition.faces, Card.flipped, and Operation::FlipSource",
+        )),
         _ => Ok(None),
     }
 }
@@ -781,12 +829,27 @@ pub fn validate_fuse_handler(
     let handler = single_matching_handler(ability, HANDLER_FUSE).ok_or_else(|| {
         LoweringError::native("Fuse requires exactly one ability.static.fuse.v1 handler")
     })?;
-    let obj = require_keys(
+    let handler_obj = allow_keys(
         handler,
-        &["handler_id", "schema_version", "left", "right"],
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            FIELD_REQUIRES_COMPLETE_PROGRAM,
+            "fuse",
+            "left",
+            "right",
+        ],
         "Fuse handler",
     )?;
-    require_version_one(&obj["schema_version"], "Fuse handler")?;
+    require_version_one(&handler_obj["schema_version"], "Fuse handler")?;
+    let obj = if let Some(nested) = handler_obj.get("fuse") {
+        let nested_obj = has_exact_keys(nested, &["schema_version", "left", "right"], "Fuse descriptor")?;
+        require_version_one(&nested_obj["schema_version"], "Fuse descriptor")?;
+        nested_obj
+    } else {
+        require_keys(handler, &["handler_id", "schema_version", "left", "right"], "Fuse handler")?
+    };
     let left = parse_fuse_half(&obj["left"], "Fuse left half")?;
     let right = parse_fuse_half(&obj["right"], "Fuse right half")?;
     if left.face_id == right.face_id || left.name == right.name {
@@ -897,6 +960,22 @@ fn validate_room_door_trigger(
         .get("value")
         .or_else(|| obj.get("door"))
         .and_then(Value::as_str)
+        .or_else(|| {
+            obj.get("all")
+                .and_then(Value::as_array)
+                .and_then(|clauses| {
+                    clauses.iter().find_map(|clause| {
+                        let c = clause.as_object()?;
+                        if c.get("field").and_then(Value::as_str) == Some("door")
+                            && c.get("op").and_then(Value::as_str) == Some("eq")
+                        {
+                            c.get("value").and_then(Value::as_str)
+                        } else {
+                            None
+                        }
+                    })
+                })
+        })
         .ok_or_else(|| {
             LoweringError::native("room.door_unlocked event_condition must name a door face")
         })?;
@@ -1161,11 +1240,13 @@ pub fn validate_class_level_activation(
                 "class-level activation requires exactly one ability.activated.class-level.v1 handler",
             )
         })?;
-    let obj = has_exact_keys(
+    let handler_obj = allow_keys(
         handler,
         &[
             "handler_id",
             "schema_version",
+            "event",
+            "ability",
             "ability_id",
             "line_index",
             "oracle_line",
@@ -1175,7 +1256,39 @@ pub fn validate_class_level_activation(
         ],
         "class-level activation handler",
     )?;
-    require_version_one(&obj["schema_version"], "class-level activation handler")?;
+    require_version_one(&handler_obj["schema_version"], "class-level activation handler")?;
+    let obj = if let Some(nested) = handler_obj.get("ability") {
+        let nested_obj = has_exact_keys(
+            nested,
+            &[
+                "schema_version",
+                "ability_id",
+                "line_index",
+                "oracle_line",
+                "cost_text",
+                "mana_cost",
+                "level",
+            ],
+            "class-level activation ability",
+        )?;
+        require_version_one(&nested_obj["schema_version"], "class-level activation ability")?;
+        nested_obj
+    } else {
+        has_exact_keys(
+            handler,
+            &[
+                "handler_id",
+                "schema_version",
+                "ability_id",
+                "line_index",
+                "oracle_line",
+                "cost_text",
+                "mana_cost",
+                "level",
+            ],
+            "class-level activation handler",
+        )?
+    };
     let (_line_index, _oracle_line) = validate_ab_id_and_line(obj, "class-level activation")?;
     let level_u64 = exact_u64(&obj["level"], "class-level activation.level")?;
     if level_u64 != 2 && level_u64 != 3 {
@@ -1227,11 +1340,21 @@ pub fn validate_class_level_activation(
 
 fn has_class_component_scope_handler(ability: &AbilityIR) -> bool {
     ability.handlers.iter().any(|h| {
-        h.get("handler_id").and_then(Value::as_str) == Some(HANDLER_COMPONENT_SCOPE)
-            && h.get("applicability")
-                .and_then(|a| a.get("designation"))
-                .and_then(Value::as_str)
-                == Some("class_level")
+        if h.get("handler_id").and_then(Value::as_str) != Some(HANDLER_COMPONENT_SCOPE) {
+            return false;
+        }
+        let designation = h
+            .get("applicability")
+            .and_then(|a| a.get("designation"))
+            .and_then(Value::as_str)
+            .or_else(|| {
+                h.get("fragment")
+                    .and_then(|f| f.get("value"))
+                    .and_then(|v| v.get("applicability"))
+                    .and_then(|a| a.get("designation"))
+                    .and_then(Value::as_str)
+            });
+        designation == Some("class_level")
     })
 }
 
@@ -1250,11 +1373,13 @@ pub fn validate_class_component_scope(
             "class component scope requires exactly one ability.static.component-scope.v1 handler",
         )
     })?;
-    let obj = has_exact_keys(
+    let handler_obj = allow_keys(
         handler,
         &[
             "handler_id",
             "schema_version",
+            "event",
+            "fragment",
             "parent_semantic_key",
             "child_semantic_keys",
             "keywords",
@@ -1262,7 +1387,41 @@ pub fn validate_class_component_scope(
         ],
         "class component scope",
     )?;
-    require_version_one(&obj["schema_version"], "class component scope")?;
+    require_version_one(&handler_obj["schema_version"], "class component scope")?;
+    let obj = if let Some(fragment) = handler_obj.get("fragment") {
+        let frag_obj = has_exact_keys(fragment, &["kind", "value"], "class scope.fragment")?;
+        if exact_str(&frag_obj["kind"], "class scope.fragment.kind")? != "static_component_scope" {
+            return Err(LoweringError::native(
+                "class scope fragment kind must be static_component_scope",
+            ));
+        }
+        let inner = has_exact_keys(
+            &frag_obj["value"],
+            &[
+                "schema_version",
+                "parent_semantic_key",
+                "child_semantic_keys",
+                "keywords",
+                "applicability",
+            ],
+            "class scope.fragment.value",
+        )?;
+        require_version_one(&inner["schema_version"], "class scope.fragment.value")?;
+        inner
+    } else {
+        has_exact_keys(
+            handler,
+            &[
+                "handler_id",
+                "schema_version",
+                "parent_semantic_key",
+                "child_semantic_keys",
+                "keywords",
+                "applicability",
+            ],
+            "class component scope",
+        )?
+    };
     let parent_semantic_key =
         exact_nonempty_str(&obj["parent_semantic_key"], "class scope.parent_semantic_key")?
             .to_string();
@@ -1521,10 +1680,23 @@ pub fn validate_mutate_handler(
             "event",
             FIELD_REQUIRES_COMPLETE_PROGRAM,
             "mutate",
+            "fragment",
         ],
         "mutate handler",
     )?;
-    let spec_obj = if let Some(nested) = obj.get("mutate") {
+    let spec_obj = if let Some(fragment) = obj.get("fragment") {
+        let frag_obj = has_exact_keys(fragment, &["kind", "value"], "mutate.fragment")?;
+        if exact_str(&frag_obj["kind"], "mutate.fragment.kind")? != "mutate" {
+            return Err(LoweringError::native(
+                "mutate fragment kind must be \"mutate\"",
+            ));
+        }
+        has_exact_keys(
+            &frag_obj["value"],
+            &["schema_version", "mana_cost"],
+            "mutate.fragment.value",
+        )?
+    } else if let Some(nested) = obj.get("mutate") {
         has_exact_keys(nested, &["schema_version", "mana_cost"], "mutate descriptor")?
     } else {
         require_keys(handler, &["schema_version", "mana_cost"], "mutate handler")?
@@ -1561,6 +1733,109 @@ pub fn validate_mutate_trigger(
         ));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Case (CR 719)
+// ---------------------------------------------------------------------------
+
+/// Validate the single-face header of a `case` enchantment (CR 719).
+pub fn validate_case_header<'a>(
+    record: &'a CardRecord,
+    program: &'a CardProgram,
+    schema_version: u16,
+) -> LoweringResult<ValidatedFaceHeader<'a>> {
+    let face = validate_single_front_face(record, program, schema_version, "case")?;
+    let ctx = LoweringContext::new(record, program, schema_version);
+    let parsed = parse_face_header(&ctx, face, "case")?;
+    if !parsed.card_types.contains(&CardType::Enchantment)
+        || !parsed.subtypes.iter().any(|s| s == "case")
+    {
+        return Err(LoweringError::native(
+            "case layout requires an Enchantment — Case header",
+        ));
+    }
+    if parsed.mana_cost.is_none() || !parsed.complex_symbols.is_empty() {
+        return Err(LoweringError::native(
+            "case layout requires a fixed ordinary non-empty mana cost",
+        ));
+    }
+    Ok(parsed)
+}
+
+/// Fail-closed gate documenting the minimal V6 artifact additions required for `case` (CR 719).
+pub fn ensure_case_fits_current_card_definition(_header: &ValidatedFaceHeader<'_>) -> LoweringResult<()> {
+    Err(LoweringError::native(
+        "case layout (CR 719) requires Card.case_solved, Operation::SolveCase, TriggerEvent::CaseSolved, and solved-gated ability scope",
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Flip (CR 710)
+// ---------------------------------------------------------------------------
+
+/// Validate the exact two-face envelope of a `flip` card (CR 710).
+///
+/// The unflipped face carries printed mana cost; the flipped bottom face carries no mana cost.
+pub fn validate_flip_faces<'a>(
+    record: &'a CardRecord,
+    program: &'a CardProgram,
+    schema_version: u16,
+) -> LoweringResult<ValidatedFlipCard<'a>> {
+    if schema_version < 6 {
+        return Err(LoweringError::native("flip layout requires schema-v6"));
+    }
+    if record.layout != "flip" {
+        return Err(LoweringError::native(format!(
+            "expected flip layout (got {:?})",
+            record.layout
+        )));
+    }
+    let (top_face, bottom_face) = validate_two_named_faces(record, program, "flip")?;
+    let ctx = LoweringContext::new(record, program, schema_version);
+    let unflipped = parse_face_header(&ctx, top_face, "flip unflipped face")?;
+    let (_bs, bottom_raw_types, mut bottom_subtypes) = parse_type_line(&bottom_face.type_line);
+    let bottom_card_types = ctx.parse_card_types(&bottom_raw_types)?;
+    if bottom_card_types.is_empty() {
+        return Err(LoweringError::native(
+            "flip bottom face has empty card types",
+        ));
+    }
+    bottom_subtypes.sort();
+    bottom_subtypes.dedup();
+    let is_creature = bottom_card_types.contains(&CardType::Creature);
+    let power = parse_optional_stat(bottom_face.power.as_deref(), "flip bottom face.power")?;
+    let toughness =
+        parse_optional_stat(bottom_face.toughness.as_deref(), "flip bottom face.toughness")?;
+    if is_creature && (power.is_none() || toughness.is_none()) {
+        return Err(LoweringError::native(
+            "flip bottom creature face requires exact integer power and toughness",
+        ));
+    }
+    let flipped = ValidatedFaceHeader {
+        face: bottom_face,
+        is_land: bottom_card_types.contains(&CardType::Land),
+        is_spell_form: bottom_card_types.contains(&CardType::Instant)
+            || bottom_card_types.contains(&CardType::Sorcery),
+        card_types: bottom_card_types,
+        subtypes: bottom_subtypes,
+        is_creature,
+        mana_cost: None,
+        extended_mana: None,
+        complex_symbols: Vec::new(),
+        colors: unflipped.colors.clone(),
+        power,
+        toughness,
+    };
+    Ok(ValidatedFlipCard { unflipped, flipped })
+}
+
+/// Fail-closed gate documenting the minimal V6 artifact additions required for `flip` (CR 710).
+pub fn ensure_flip_fits_current_card_definition(flip: &ValidatedFlipCard<'_>) -> LoweringResult<()> {
+    Err(LoweringError::native(format!(
+        "flip layout (CR 710, secondary face {:?}) requires CardDefinition.faces, Card.flipped, and Operation::FlipSource",
+        flip.flipped.face.name
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -1945,7 +2220,7 @@ mod tests {
 
     #[test]
     fn layout_predicates_match_expected_sets() {
-        for layout in ["split", "prepare", "class", "prototype", "mutate"] {
+        for layout in ["split", "prepare", "class", "prototype", "mutate", "case", "flip"] {
             assert!(is_extra_layout(layout));
         }
         assert!(!is_extra_layout("normal"));
@@ -1954,8 +2229,10 @@ mod tests {
         assert!(is_extra_single_face_layout("class"));
         assert!(is_extra_single_face_layout("prototype"));
         assert!(is_extra_single_face_layout("mutate"));
+        assert!(is_extra_single_face_layout("case"));
         assert!(!is_extra_single_face_layout("split"));
         assert!(!is_extra_single_face_layout("prepare"));
+        assert!(!is_extra_single_face_layout("flip"));
     }
 
     #[test]
@@ -2401,5 +2678,225 @@ mod tests {
         assert!(parse_ordinary_or_hybrid_mana_cost("{U/P}", "mutate").is_err());
         assert!(parse_ordinary_or_hybrid_mana_cost("{2/W}", "mutate").is_err());
         assert!(parse_ordinary_or_hybrid_mana_cost("{X}{G}", "mutate").is_err());
+    }
+
+    #[test]
+    fn canonical_nested_corpus_shapes_validate_cleanly() {
+        // Split Fuse nested `fuse` object
+        let left = FaceIR {
+            face_id: "Protect".to_string(),
+            name: "Protect".to_string(),
+            type_line: "Instant".to_string(),
+            mana_cost: Some("{2}{W}".to_string()),
+            ..FaceIR::default()
+        };
+        let right = FaceIR {
+            face_id: "Serve".to_string(),
+            name: "Serve".to_string(),
+            type_line: "Instant".to_string(),
+            mana_cost: Some("{1}{U}".to_string()),
+            ..FaceIR::default()
+        };
+        let (s_rec, s_prog) = two_face_record("split", left, right, vec!["Fuse"]);
+        let fuse_ab = AbilityIR {
+            key: "static:Protect:n1".to_string(),
+            ability_id: "ab1".to_string(),
+            face_id: Some("Protect".to_string()),
+            event: EVENT_CHARACTERISTICS_EVALUATE.to_string(),
+            active_zone: "all".to_string(),
+            capability_dependencies: vec![CAP_FUSE.to_string()],
+            handlers: vec![json!({
+                "handler_id": HANDLER_FUSE,
+                "schema_version": 1,
+                "event": EVENT_CHARACTERISTICS_EVALUATE,
+                "requires_complete_card_program": true,
+                "fuse": {
+                    "schema_version": 1,
+                    "left": {"face_id": "Protect", "name": "Protect", "mana_cost": "{2}{W}", "type_line": "Instant", "colors": ["W"]},
+                    "right": {"face_id": "Serve", "name": "Serve", "mana_cost": "{1}{U}", "type_line": "Instant", "colors": ["U"]}
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        let s_ctx = LoweringContext::new(&s_rec, &s_prog, 6);
+        assert!(validate_fuse_handler(&s_ctx, &fuse_ab).is_ok());
+
+        // Room trigger with `{"all": [...]}` condition
+        let r_left = FaceIR {
+            face_id: "Cramped Vents".to_string(),
+            name: "Cramped Vents".to_string(),
+            type_line: "Enchantment — Room".to_string(),
+            mana_cost: Some("{3}{B}".to_string()),
+            ..FaceIR::default()
+        };
+        let r_right = FaceIR {
+            face_id: "Access Maze".to_string(),
+            name: "Access Maze".to_string(),
+            type_line: "Enchantment — Room".to_string(),
+            mana_cost: Some("{5}{B}{B}".to_string()),
+            ..FaceIR::default()
+        };
+        let (r_rec, r_prog) = two_face_record("split", r_left, r_right, vec![]);
+        let r_trigger = AbilityIR {
+            key: "trigger:Cramped Vents:n1".to_string(),
+            ability_id: "ab1".to_string(),
+            face_id: Some("Cramped Vents".to_string()),
+            event: EVENT_ROOM_DOOR_UNLOCKED.to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![CAP_ROOM_UNLOCK_EVENT.to_string()],
+            event_condition: Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "actor", "op": "eq", "value": "$source.controller"},
+                    {"field": "door", "op": "eq", "value": "Cramped Vents"}
+                ]
+            })),
+            ..AbilityIR::default()
+        };
+        let r_ctx = LoweringContext::new(&r_rec, &r_prog, 6);
+        assert_eq!(
+            validate_room_door_trigger(&r_ctx, &r_trigger).unwrap(),
+            "Cramped Vents"
+        );
+
+        // Class nested `ability` and `fragment.value`
+        let (c_rec, c_prog) = single_face_record(
+            "class",
+            "Stormchaser's Talent",
+            "Enchantment — Class",
+            "{U}",
+            None,
+            None,
+        );
+        let c_ctx = LoweringContext::new(&c_rec, &c_prog, 6);
+        let c_act = AbilityIR {
+            key: "ability:ab3".to_string(),
+            ability_id: "ab3".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![CAP_CLASS_LIFECYCLE.to_string()],
+            handlers: vec![json!({
+                "handler_id": HANDLER_CLASS_LEVEL_ACTIVATION,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": {
+                    "schema_version": 1,
+                    "ability_id": "ab3",
+                    "line_index": 2,
+                    "oracle_line": "{3}{U}: Level 2",
+                    "cost_text": "{3}{U}",
+                    "mana_cost": {"GENERIC": 3, "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0},
+                    "level": 2
+                }
+            })],
+            effects: vec![json!({
+                "op": OP_GAIN_CLASS_LEVEL,
+                "card": "$source.zone_object",
+                "level": 2
+            })],
+            ..AbilityIR::default()
+        };
+        assert_eq!(validate_class_level_activation(&c_ctx, &c_act).unwrap().level, 2);
+
+        let c_scope = AbilityIR {
+            key: "static:front:n3".to_string(),
+            ability_id: "ab3".to_string(),
+            face_id: Some("front".to_string()),
+            event: EVENT_CHARACTERISTICS_EVALUATE.to_string(),
+            active_zone: "all".to_string(),
+            handlers: vec![json!({
+                "handler_id": HANDLER_COMPONENT_SCOPE,
+                "schema_version": 1,
+                "event": EVENT_CHARACTERISTICS_EVALUATE,
+                "fragment": {
+                    "kind": "static_component_scope",
+                    "value": {
+                        "schema_version": 1,
+                        "parent_semantic_key": "static:front:n3",
+                        "child_semantic_keys": ["trigger:front:n4"],
+                        "keywords": [],
+                        "applicability": {
+                            "kind": "source_numeric_designation_at_least",
+                            "designation": "class_level",
+                            "minimum": 2
+                        }
+                    }
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(has_class_component_scope_handler(&c_scope));
+        assert_eq!(validate_class_component_scope(&c_ctx, &c_scope).unwrap().minimum_level, 2);
+
+        // Mutate nested `fragment.value`
+        let (m_rec, m_prog) = single_face_record(
+            "mutate",
+            "Illuna, Apex of Wishes",
+            "Legendary Creature — Beast Dinosaur Elemental",
+            "{2}{G}{U}{R}",
+            Some("6"),
+            Some("6"),
+        );
+        let m_ctx = LoweringContext::new(&m_rec, &m_prog, 6);
+        let m_ab = AbilityIR {
+            key: "static:front:n1".to_string(),
+            ability_id: "ab1".to_string(),
+            face_id: Some("front".to_string()),
+            event: EVENT_CHARACTERISTICS_EVALUATE.to_string(),
+            active_zone: "all".to_string(),
+            capability_dependencies: vec![CAP_MUTATE.to_string()],
+            handlers: vec![json!({
+                "handler_id": HANDLER_MUTATE,
+                "schema_version": 1,
+                "event": EVENT_CHARACTERISTICS_EVALUATE,
+                "requires_complete_card_program": true,
+                "fragment": {
+                    "kind": "mutate",
+                    "value": {"schema_version": 1, "mana_cost": "{3}{R/G}{U}{U}"}
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(validate_mutate_handler(&m_ctx, &m_ab).unwrap().extended_mana.is_some());
+    }
+
+    #[test]
+    fn case_and_flip_validate_headers_and_fail_closed() {
+        let (case_rec, case_prog) = single_face_record(
+            "case",
+            "Case of the Shifting Visage",
+            "Enchantment — Case",
+            "{1}{U}{U}",
+            None,
+            None,
+        );
+        let header = validate_case_header(&case_rec, &case_prog, 6).unwrap();
+        assert!(ensure_case_fits_current_card_definition(&header).is_err());
+
+        let top = FaceIR {
+            face_id: "Nezumi Graverobber".to_string(),
+            name: "Nezumi Graverobber".to_string(),
+            type_line: "Creature — Rat Rogue".to_string(),
+            mana_cost: Some("{1}{B}".to_string()),
+            power: Some("2".to_string()),
+            toughness: Some("1".to_string()),
+            ..FaceIR::default()
+        };
+        let bottom = FaceIR {
+            face_id: "Nighteyes the Desecrator".to_string(),
+            name: "Nighteyes the Desecrator".to_string(),
+            type_line: "Legendary Creature — Rat Wizard".to_string(),
+            mana_cost: Some("".to_string()),
+            power: Some("4".to_string()),
+            toughness: Some("2".to_string()),
+            ..FaceIR::default()
+        };
+        let (flip_rec, flip_prog) = two_face_record("flip", top, bottom, vec![]);
+        let flip = validate_flip_faces(&flip_rec, &flip_prog, 6).unwrap();
+        assert_eq!(flip.flipped.power, Some(4));
+        assert_eq!(flip.flipped.toughness, Some(2));
+        assert!(flip.flipped.mana_cost.is_none());
+        assert!(ensure_flip_fits_current_card_definition(&flip).is_err());
     }
 }

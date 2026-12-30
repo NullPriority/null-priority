@@ -124,6 +124,7 @@ impl InstructionBranch {
             | (Self::Then, Operation::OfferOptionalPayment { then_body, .. }) => {
                 Some(then_body)
             }
+            (Self::Then, Operation::CounterStackFollowup { body, .. }) => Some(body),
             (Self::Else, Operation::Conditional { else_body, .. })
             | (Self::Else, Operation::OfferOptionalManaPayment { else_body, .. })
             | (Self::Else, Operation::OfferOptionalPayment { else_body, .. }) => {

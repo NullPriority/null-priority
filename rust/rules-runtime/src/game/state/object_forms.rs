@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::game::artifacts::{CardDefinition, ManaCost};
+use crate::game::artifacts::instruction::TokenCopyException;
+use crate::game::artifacts::{CardDefinition, ManaColor, ManaCost};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers::{
     CharacteristicRead, PermanentStatusChange, PermanentStatuses, PhaseReturn, PhaseStatusUpdate,
@@ -22,6 +23,91 @@ pub struct CopiedTokenForm {
     pub source: ObjectRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_type: Option<CardType>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exception: Option<TokenCopyException>,
+}
+
+/// Non-copy runtime-created synthetic token forms (e.g. CR 701.44 Amass Army)
+/// that do not require a pre-registered `TokenDefinition` `CardId` in the catalog.
+///
+/// The token occurrence's `Card::definition` reuses `source`'s real catalog
+/// `CardId` strictly as a provenance anchor (never a fake `CardId`). Layer
+/// projection (`layers/forms.rs`) and view rendering (`view.rs`) must derive
+/// characteristics exclusively from this form rather than from `Card::definition`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum SyntheticTokenForm {
+    /// CR 701.44a: 0/0 black `[subtype]` Army creature token with no abilities.
+    Army {
+        source: ObjectRef,
+        subtype: String,
+    },
+}
+
+impl SyntheticTokenForm {
+    /// Fail-closed validation matching `Operation::Amass` subtype rules.
+    pub fn validate(&self) -> Result<(), StateError> {
+        match self {
+            Self::Army { subtype, .. } => {
+                if subtype.is_empty() || subtype.trim() != subtype {
+                    return Err(StateError::InvalidMutation(
+                        "synthetic Army token requires a non-empty trimmed creature subtype",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub const fn source(&self) -> ObjectRef {
+        match self {
+            Self::Army { source, .. } => *source,
+        }
+    }
+
+    /// CR 111.4: unnamed tokens take their subtype(s) followed by `" Token"`.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Army { subtype, .. } => {
+                if subtype.eq_ignore_ascii_case("army") {
+                    "Army Token".to_owned()
+                } else {
+                    format!("{subtype} Army Token")
+                }
+            }
+        }
+    }
+
+    pub const fn card_types(&self) -> &'static [CardType] {
+        match self {
+            Self::Army { .. } => &[CardType::Creature],
+        }
+    }
+
+    /// Subtypes with case-insensitive deduplication when `subtype` is `"Army"`.
+    pub fn subtypes(&self) -> Vec<String> {
+        match self {
+            Self::Army { subtype, .. } => {
+                if subtype.eq_ignore_ascii_case("army") {
+                    vec!["Army".to_owned()]
+                } else {
+                    vec![subtype.clone(), "Army".to_owned()]
+                }
+            }
+        }
+    }
+
+    pub const fn colors(&self) -> &'static [ManaColor] {
+        match self {
+            Self::Army { .. } => &[ManaColor::Black],
+        }
+    }
+
+    pub const fn base_power_toughness(&self) -> (i32, i32) {
+        match self {
+            Self::Army { .. } => (0, 0),
+        }
+    }
 }
 
 /// Active face of a transforming double-faced object (CR 712).
@@ -823,6 +909,51 @@ impl State {
         self.object(occurrence).ok()?.copied_token_form.as_ref()
     }
 
+    pub fn synthetic_token_form(&self, occurrence: ObjectRef) -> Option<&SyntheticTokenForm> {
+        self.object(occurrence).ok()?.synthetic_token_form.as_ref()
+    }
+
+    /// Create a 0/0 black `[subtype]` Army creature token (CR 701.44a) without
+    /// requiring a pre-registered `TokenDefinition` `CardId` in the catalog.
+    ///
+    /// Reuses `source`'s real catalog `CardId` strictly as a provenance anchor
+    /// (works even if `source` is a non-permanent spell or has since changed
+    /// zones to the graveyard or ceased as a token). Callers must never copy
+    /// characteristics or abilities from the anchor `Card::definition`.
+    pub(crate) fn create_synthetic_army_token(
+        &mut self,
+        catalog: &Catalog,
+        owner: SeatId,
+        controller: SeatId,
+        source: ObjectRef,
+        subtype: String,
+    ) -> Result<ObjectRef, StateError> {
+        if catalog.schema_version() < 6 {
+            return Err(StateError::Unsupported(
+                "synthetic Army tokens require catalog schema v6 or newer",
+            ));
+        }
+        self.require_live_seat(owner, "synthetic Army token owner is no longer in the game")?;
+        self.require_live_seat(
+            controller,
+            "synthetic Army token controller is no longer in the game",
+        )?;
+        let form = SyntheticTokenForm::Army { source, subtype };
+        form.validate()?;
+        let definition = self
+            .provenance_definition(source)
+            .cloned()
+            .ok_or(StateError::InvalidMutation(
+                "synthetic Army token source is not a recognized object incarnation",
+            ))?;
+        if catalog.card(&definition).is_none() {
+            return Err(StateError::UnknownCard(definition));
+        }
+        let occurrence = self.insert_token(definition, owner, controller)?;
+        self.object_mut(occurrence)?.synthetic_token_form = Some(form);
+        Ok(occurrence)
+    }
+
     pub(crate) fn create_copied_token(
         &mut self,
         catalog: &Catalog,
@@ -861,6 +992,30 @@ impl State {
         tapped: bool,
         additional_type: Option<CardType>,
     ) -> Result<ObjectRef, StateError> {
+        self.create_token_copy_of_permanent_with_exception(
+            catalog,
+            owner,
+            controller,
+            source,
+            tapped,
+            additional_type,
+            None,
+        )
+    }
+
+    /// Create a token copy of a present face-up battlefield permanent (CR 707.2)
+    /// with an optional CR 707.9 copy-exception overlay. Fails closed on
+    /// face-down sources, schema < 6, or invalid copy exceptions.
+    pub(crate) fn create_token_copy_of_permanent_with_exception(
+        &mut self,
+        catalog: &Catalog,
+        owner: SeatId,
+        controller: SeatId,
+        source: ObjectRef,
+        tapped: bool,
+        additional_type: Option<CardType>,
+        exception: Option<TokenCopyException>,
+    ) -> Result<ObjectRef, StateError> {
         if catalog.schema_version() < 6 {
             return Err(StateError::Unsupported(
                 "token copy creation requires catalog schema v6 or newer",
@@ -881,10 +1036,11 @@ impl State {
             definition: source_card.definition.clone(),
             source,
             additional_type,
+            exception: exception.and_then(TokenCopyException::into_option),
         };
         if !copiable_token_definition(catalog, &form) {
             return Err(StateError::InvalidMutation(
-                "token copy requires a supported permanent definition and additional type",
+                "token copy requires a supported permanent definition, additional type, and copy exception",
             ));
         }
         let occurrence = self.insert_token(form.definition.clone(), owner, controller)?;
@@ -948,6 +1104,7 @@ impl State {
             definition: source_card.definition.clone(),
             source,
             additional_type,
+            exception: None,
         };
         let occurrence = self.insert_copy(form.definition.clone(), owner, controller, zone, tapped)?;
         self.object_mut(occurrence)?.copied_token_form = Some(form);
@@ -1039,6 +1196,17 @@ impl State {
         card.known_to = BTreeSet::from([card.controller]);
         card.revealed_to.clear();
         Ok(metadata)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_face_down_form_for_test(
+        &mut self,
+        occurrence: ObjectRef,
+        form: Option<FaceDownForm>,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(occurrence)?;
+        card.face_down_form = form;
+        Ok(())
     }
 
     /// Fail-closed check before paying and committing a turn-face-up special action.
@@ -1332,9 +1500,41 @@ impl State {
             catalog.schema_version() >= 6
                 && &form.definition == definition
                 && self.recognized_incarnation(form.source)
+                && form
+                    .exception
+                    .as_ref()
+                    .is_none_or(|exception| exception.validate().is_ok())
                 && copiable_token_definition(catalog, form)
         } else {
             catalog.card(definition).is_some_and(|row| row.token)
+        }
+    }
+
+    pub(super) fn valid_synthetic_token_form(
+        &self,
+        catalog: &Catalog,
+        definition: &CardId,
+        form: &SyntheticTokenForm,
+    ) -> bool {
+        if catalog.schema_version() < 6 || form.validate().is_err() {
+            return false;
+        }
+        match form {
+            SyntheticTokenForm::Army { source, .. } => {
+                self.provenance_definition(*source) == Some(definition)
+                    && catalog.card(definition).is_some()
+            }
+        }
+    }
+
+    fn provenance_definition(&self, source: ObjectRef) -> Option<&CardId> {
+        if let Some(card) = self.card(source.id) {
+            (card.incarnation >= source.incarnation).then_some(&card.definition)
+        } else {
+            self.tombstones
+                .get(&source.id)
+                .filter(|last| last.reference.incarnation >= source.incarnation)
+                .map(|last| &last.definition)
         }
     }
 }
@@ -1375,15 +1575,39 @@ fn is_saga_definition(definition: &CardDefinition) -> bool {
             .any(|subtype| subtype.eq_ignore_ascii_case("saga"))
 }
 
-fn copiable_graveyard_creature(catalog: &Catalog, form: &CopiedTokenForm) -> bool {
+fn is_permanent_card_type(card_type: CardType) -> bool {
+    matches!(
+        card_type,
+        CardType::Land
+            | CardType::Creature
+            | CardType::Artifact
+            | CardType::Enchantment
+            | CardType::Planeswalker
+            | CardType::Battle
+    )
+}
+
+fn valid_copy_exception(form: &CopiedTokenForm) -> bool {
     matches!(form.additional_type, None | Some(CardType::Artifact))
+        && form.exception.as_ref().is_none_or(|exception| {
+            exception.validate().is_ok()
+                && exception
+                    .add_card_types
+                    .iter()
+                    .copied()
+                    .all(is_permanent_card_type)
+        })
+}
+
+fn copiable_graveyard_creature(catalog: &Catalog, form: &CopiedTokenForm) -> bool {
+    valid_copy_exception(form)
         && catalog
             .card(&form.definition)
             .is_some_and(|row| !row.token && row.has_type(CardType::Creature))
 }
 
 fn copiable_token_definition(catalog: &Catalog, form: &CopiedTokenForm) -> bool {
-    matches!(form.additional_type, None | Some(CardType::Artifact))
+    valid_copy_exception(form)
         && catalog
             .card(&form.definition)
             .is_some_and(is_permanent_definition)
@@ -1557,5 +1781,96 @@ mod tests {
         assert_eq!(state.turn_face_up_cost(perm), None);
         assert_eq!(state.counter_count(perm, "+1/+1").unwrap(), 1);
         assert!(state.object(perm).unwrap().revealed_to.contains(&bob));
+    }
+
+    #[test]
+    fn synthetic_army_token_form_serde_validation_and_creation() {
+        let source_id = "10000000-0000-0000-0000-000000000003";
+        let sorcery_id = "10000000-0000-0000-0000-000000000004";
+        let creature = creature_def(source_id);
+        let mut sorcery = creature_def(sorcery_id);
+        sorcery.name = "Test Amass Sorcery".into();
+        sorcery.card_types = vec![CardType::Sorcery];
+        sorcery.subtypes.clear();
+        sorcery.power = None;
+        sorcery.toughness = None;
+        sorcery.abilities = vec![fixture_ability(
+            format!("{sorcery_id}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            vec![crate::game::artifacts::instruction::Operation::Draw { amount: 1 }],
+        )];
+
+        let v5 = fixture_catalog(vec![creature.clone(), sorcery.clone()]).unwrap();
+        let v6 = fixture_catalog_v6(vec![creature, sorcery]).unwrap();
+
+        let mut state = super::super::tests::match_state(1102, 2);
+        let alice = SeatId(0);
+        let perm = fresh_bf_card(&mut state, alice, source_id);
+        let spell_in_gy = state
+            .insert_card(
+                FixtureCard {
+                    definition: sorcery_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+
+        let zombie = SyntheticTokenForm::Army {
+            source: perm,
+            subtype: "Zombie".into(),
+        };
+        assert_eq!(zombie.name(), "Zombie Army Token");
+        assert_eq!(zombie.card_types(), &[CardType::Creature]);
+        assert_eq!(zombie.subtypes(), vec!["Zombie", "Army"]);
+        assert_eq!(zombie.colors(), &[ManaColor::Black]);
+        assert_eq!(zombie.base_power_toughness(), (0, 0));
+        assert_eq!(zombie.source(), perm);
+        zombie.validate().unwrap();
+        let json = serde_json::to_string(&zombie).unwrap();
+        let round: SyntheticTokenForm = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, zombie);
+
+        let army_only = SyntheticTokenForm::Army {
+            source: perm,
+            subtype: "army".into(),
+        };
+        assert_eq!(army_only.name(), "Army Token");
+        assert_eq!(army_only.subtypes(), vec!["Army"]);
+
+        // Schema < 6 fails closed with Unsupported.
+        assert!(matches!(
+            state.create_synthetic_army_token(&v5, alice, alice, perm, "Orc".into()),
+            Err(StateError::Unsupported(_))
+        ));
+        // Invalid subtypes fail closed.
+        for bad in ["", "  ", " Orc", "Orc "] {
+            assert!(
+                state
+                    .create_synthetic_army_token(&v6, alice, alice, perm, bad.into())
+                    .is_err()
+            );
+        }
+
+        // Works even with a non-permanent spell source anchor.
+        let token = state
+            .create_synthetic_army_token(&v6, alice, alice, spell_in_gy, "Orc".into())
+            .unwrap();
+        let form = state.synthetic_token_form(token).unwrap();
+        assert_eq!(form.name(), "Orc Army Token");
+        assert_eq!(form.subtypes(), vec!["Orc", "Army"]);
+        assert!(state.copied_token_form(token).is_none());
+        let token_card = state.object(token).unwrap();
+        assert_eq!(token_card.kind, ObjectKind::Token);
+        assert_eq!(token_card.zone, Zone::Battlefield);
+        assert_eq!(token_card.definition, sorcery_id);
+        assert!(state.valid_synthetic_token_form(&v6, &token_card.definition, form));
+        assert!(!state.valid_synthetic_token_form(&v5, &token_card.definition, form));
+        assert!(!state.valid_synthetic_token_form(&v6, &CardId::from(source_id), form));
     }
 }

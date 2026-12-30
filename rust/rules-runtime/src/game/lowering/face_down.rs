@@ -9,9 +9,10 @@
 //! - In `corpus_enriched_jsonl`, `morph` uses outer key `"morph"`, while `disguise` and
 //!   `megamorph` use outer key `"face_down_method"` with inner `"method": "disguise" | "megamorph"`.
 //! - `disguise` also has 10 corpus cards carrying `schema_version: 2` with
-//!   `"hybrid_symbols": [...]`; this module provides `parse_disguise_hybrid_symbols` and
-//!   `validate_turn_face_up_cost` ready for when `CastPermission::Disguise` gains
-//!   `extended_mana: Option<ExtendedManaCost>`.
+//!   `"hybrid_symbols": [...]`; `lower_disguise` lowers them directly into
+//!   `CastPermission::Disguise { mana, extended_mana: Some(extended) }` via
+//!   `parse_disguise_v2_hybrid_cost`, `parse_disguise_hybrid_symbols`, and
+//!   `validate_turn_face_up_cost`.
 
 use serde_json::{Map, Value};
 
@@ -73,6 +74,9 @@ pub const FACE_DOWN_SPECS: [FaceDownSpec; 4] = [
     },
 ];
 
+pub const DISGUISE_VARIABLE_X_HANDLER_ID: &str = "casting.disguise.variable-x.v1";
+pub const DISGUISE_VARIABLE_X_CAPABILITY: &str = "casting.disguise.variable_x";
+
 pub const MORPH_SPEC: FaceDownSpec = FACE_DOWN_SPECS[0];
 pub const MEGAMORPH_SPEC: FaceDownSpec = FACE_DOWN_SPECS[1];
 pub const DISGUISE_SPEC: FaceDownSpec = FACE_DOWN_SPECS[2];
@@ -130,24 +134,47 @@ pub fn lower_cloak(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
 ///
 /// Rejects simultaneous `"face_down_method"` + `spec.method_name` keys, mismatched or
 /// missing inner `"method"` under `"face_down_method"`, `schema_version: 2` hybrid
-/// descriptors (pending `ExtendedManaCost` on `CastPermission::Disguise`),
-/// `schema_version: 3` nonmana costs, and `schema_version: 4` variable-X costs.
+/// descriptors on non-Disguise methods (`Morph`, `Megamorph`, `Cloak`),
+/// `schema_version: 3` nonmana costs, and `schema_version: 4` variable-X costs on
+/// non-Disguise methods (`Morph`, `Megamorph`, `Cloak`).
+/// Lowers `schema_version: 2` Disguise hybrid descriptors into
+/// `CastPermission::Disguise { mana, extended_mana: Some(extended) }` and
+/// - `schema_version: 4` Disguise variable-X descriptors (including the corpus
+///   `casting.disguise.variable-x.v1` / `casting.disguise.variable_x` carrier) into
+///   `CastPermission::Disguise { mana, extended_mana: Some(ExtendedManaCost { symbols: vec![], x_count }) }`.
 pub fn lower_face_down_permission(
     ability: &AbilityIR,
     spec: &FaceDownSpec,
 ) -> LoweringResult<Option<AbilityKind>> {
-    let Some(checked) = closed_carrier(
-        ability,
-        &[spec.handler_id],
-        Some(spec.event),
-        None,
-        &[spec.capability],
-    )?
-    else {
+    let handler_ids: &[&str] = if spec.method == FaceDownMethod::Disguise {
+        &[spec.handler_id, DISGUISE_VARIABLE_X_HANDLER_ID]
+    } else {
+        &[spec.handler_id]
+    };
+    let Some(checked) = closed_carrier(ability, handler_ids, Some(spec.event), None, &[])? else {
         return Ok(None);
     };
+    let is_disguise_variable_x_carrier = spec.method == FaceDownMethod::Disguise
+        && checked.get("handler_id").and_then(Value::as_str)
+            == Some(DISGUISE_VARIABLE_X_HANDLER_ID);
+    let required_capability = if is_disguise_variable_x_carrier {
+        DISGUISE_VARIABLE_X_CAPABILITY
+    } else {
+        spec.capability
+    };
+    if !ability.has_capability(required_capability) {
+        return Err(LoweringError::native(format!(
+            "{} lacks required capability {required_capability:?}",
+            spec.label
+        )));
+    }
     let (spec_key, descriptor) = extract_face_down_descriptor(checked, spec)?;
     let spec_version = descriptor.get("schema_version").and_then(Value::as_u64);
+    if is_disguise_variable_x_carrier && spec_version != Some(4) {
+        return Err(LoweringError::native(
+            "Native Disguise variable-X handler requires schema_version 4",
+        ));
+    }
     match (spec.method, spec_version) {
         (FaceDownMethod::Disguise, Some(2)) => {
             let (mana, extended) = parse_disguise_v2_hybrid_cost(checked)?;
@@ -171,6 +198,47 @@ pub fn lower_face_down_permission(
                 "{} nonmana face-down cost (schema_version 3) is not yet represented on CastPermission",
                 spec.label
             )));
+        }
+        (FaceDownMethod::Disguise, Some(4)) => {
+            if spec_key != "face_down_method" {
+                return Err(LoweringError::native(
+                    "Native Disguise v4 variable-X requires face_down_method descriptor key",
+                ));
+            }
+            if !has_exact_keys(
+                descriptor,
+                &["schema_version", "method", "requirements", "x_symbols"],
+            ) || exact_str(&descriptor["method"], spec.label)? != spec.method_name
+            {
+                return Err(LoweringError::native(
+                    "Native Disguise v4 variable-X descriptor fields are closed",
+                ));
+            }
+            let mana = checked_mana_vector(&descriptor["requirements"], true, spec.label)?;
+            let raw_x = descriptor["x_symbols"].as_u64().ok_or_else(|| {
+                LoweringError::native("Native Disguise x_symbols must be a positive integer")
+            })?;
+            let x_count = u16::try_from(raw_x).map_err(|_| {
+                LoweringError::native("Native Disguise x_symbols exceeds u16 range")
+            })?;
+            if x_count == 0 {
+                return Err(LoweringError::native(
+                    "Native Disguise x_symbols must be greater than zero",
+                ));
+            }
+            let extended = ExtendedManaCost {
+                symbols: vec![],
+                x_count,
+            };
+            validate_turn_face_up_cost(FaceDownMethod::Disguise, mana, Some(&extended))?;
+            let permission = CastPermission::Disguise {
+                mana,
+                extended_mana: Some(extended),
+            };
+            permission
+                .validate()
+                .map_err(|msg| LoweringError::native(msg.to_string()))?;
+            return Ok(Some(AbilityKind::CastPermission { permission }));
         }
         (_, Some(4)) => {
             return Err(LoweringError::native(format!(
@@ -282,8 +350,8 @@ fn extract_face_down_descriptor<'a>(
 /// - non-empty `"hybrid_symbols"` array containing only valid two-color hybrid tokens
 ///   (e.g. `"B/R"`, `"G/W"`, `"{R/G}"`).
 ///
-/// This helper is decoupled from `CastPermission::Disguise` so it can be wired in directly
-/// once `extended_mana: Option<ExtendedManaCost>` lands on `CastPermission::Disguise`.
+/// This helper is wired into `lower_face_down_permission` for
+/// `(FaceDownMethod::Disguise, Some(2))` and can also be called directly.
 pub fn parse_disguise_v2_hybrid_cost(
     checked: &Map<String, Value>,
 ) -> LoweringResult<(ManaCost, ExtendedManaCost)> {
@@ -354,7 +422,7 @@ pub fn parse_disguise_hybrid_symbols(raw: &Value) -> LoweringResult<ExtendedMana
 /// Validate a face-down turn-face-up mana cost pair `(base_mana, optional_extended_mana)`.
 ///
 /// Currently only `FaceDownMethod::Disguise` permits `Some(extended)` (and only non-empty
-/// pure hybrid symbols with `x_count == 0`).
+/// pure two-color hybrid symbols and/or variable X via `x_count > 0`).
 pub fn validate_turn_face_up_cost(
     method: FaceDownMethod,
     _mana: ManaCost,
@@ -372,11 +440,6 @@ pub fn validate_turn_face_up_cost(
     if ext.is_empty() {
         return Err(LoweringError::native(
             "Native Disguise extended_mana must be non-empty when present",
-        ));
-    }
-    if ext.x_count > 0 {
-        return Err(LoweringError::native(
-            "Native Disguise extended_mana does not support variable X",
         ));
     }
     if !ext
@@ -666,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_v2_v3_v4_with_explicit_errors() {
+    fn lowers_disguise_v2_and_rejects_non_disguise_v2_and_v3_v4() {
         let v2 = face_down_ability(
             "disguise.action",
             "casting.disguise.fixed_mana",
@@ -709,6 +772,64 @@ mod tests {
             }
         );
 
+        let morph_v2 = face_down_ability(
+            "morph.action",
+            "casting.morph.fixed_mana",
+            json!({
+                "handler_id": "casting.morph.fixed-mana.v1",
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 2,
+                    "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                    "hybrid_symbols": ["R/W", "R/W"],
+                },
+            }),
+        );
+        assert!(lower_morph(&morph_v2).unwrap_err().message.contains("ExtendedManaCost"));
+
+        let megamorph_v2 = face_down_ability(
+            "megamorph.action",
+            "casting.megamorph.fixed_mana",
+            json!({
+                "handler_id": "casting.megamorph.fixed-mana.v1",
+                "schema_version": 1,
+                "event": "megamorph.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 2,
+                    "method": "megamorph",
+                    "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                    "hybrid_symbols": ["G/U", "G/U"],
+                },
+            }),
+        );
+        assert!(
+            lower_megamorph(&megamorph_v2)
+                .unwrap_err()
+                .message
+                .contains("ExtendedManaCost")
+        );
+
+        let cloak_v2 = face_down_ability(
+            "cloak.action",
+            "casting.cloak.fixed_mana",
+            json!({
+                "handler_id": "casting.cloak.fixed-mana.v1",
+                "schema_version": 1,
+                "event": "cloak.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 2,
+                    "method": "cloak",
+                    "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                    "hybrid_symbols": ["W/U", "W/U"],
+                },
+            }),
+        );
+        assert!(lower_cloak(&cloak_v2).unwrap_err().message.contains("ExtendedManaCost"));
+
         let v3 = face_down_ability(
             "morph.action",
             "casting.morph.fixed_mana",
@@ -719,11 +840,35 @@ mod tests {
                 "requires_complete_card_program": true,
                 "morph": {
                     "schema_version": 3,
+                    "nonmana_cost": {
+                        "schema_version": 1,
+                        "kind": "discard",
+                        "count": 1,
+                        "color": null,
+                        "subtype": "zombie",
+                    },
                     "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
                 },
             }),
         );
         assert!(lower_morph(&v3).unwrap_err().message.contains("nonmana"));
+
+        let morph_v4 = face_down_ability(
+            "morph.action",
+            "casting.morph.fixed_mana",
+            json!({
+                "handler_id": "casting.morph.fixed-mana.v1",
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 4,
+                    "requirements": mana_json(0, 0, 0, 0, 1, 0, 0),
+                    "x_symbols": 2,
+                },
+            }),
+        );
+        assert!(lower_morph(&morph_v4).unwrap_err().message.contains("variable-X"));
 
         let v4 = face_down_ability(
             "disguise.action",
@@ -736,12 +881,97 @@ mod tests {
                 "face_down_method": {
                     "schema_version": 4,
                     "method": "disguise",
-                    "requirements": mana_json(1, 0, 0, 0, 0, 0, 0),
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
                     "x_symbols": 1,
                 },
             }),
         );
-        assert!(lower_disguise(&v4).unwrap_err().message.contains("variable-X"));
+        assert_eq!(
+            lower_disguise(&v4).unwrap().unwrap(),
+            AbilityKind::CastPermission {
+                permission: CastPermission::Disguise {
+                    mana: ManaCost {
+                        generic: 3,
+                        colored: [1, 0, 0, 0, 0, 0],
+                    },
+                    extended_mana: Some(ExtendedManaCost {
+                        symbols: vec![],
+                        x_count: 1,
+                    }),
+                },
+            }
+        );
+
+        let v4_zero_x = face_down_ability(
+            "disguise.action",
+            "casting.disguise.fixed_mana",
+            json!({
+                "handler_id": "casting.disguise.fixed-mana.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 0,
+                },
+            }),
+        );
+        assert!(lower_disguise(&v4_zero_x).is_err());
+    }
+
+    #[test]
+    fn lowers_all_ten_corpus_disguise_v2_hybrid_pairs() {
+        let cases = [
+            (0, "R/W", ManaColor::Red, ManaColor::White),
+            (0, "W/U", ManaColor::White, ManaColor::Blue),
+            (3, "G/U", ManaColor::Green, ManaColor::Blue),
+            (3, "G/W", ManaColor::Green, ManaColor::White),
+            (2, "B/R", ManaColor::Black, ManaColor::Red),
+            (1, "U/B", ManaColor::Blue, ManaColor::Black),
+            (0, "W/B", ManaColor::White, ManaColor::Black),
+            (4, "B/G", ManaColor::Black, ManaColor::Green),
+            (0, "U/R", ManaColor::Blue, ManaColor::Red),
+            (4, "R/G", ManaColor::Red, ManaColor::Green),
+        ];
+        for (generic, token, left, right) in cases {
+            let ability = face_down_ability(
+                "disguise.action",
+                "casting.disguise.fixed_mana",
+                json!({
+                    "handler_id": "casting.disguise.fixed-mana.v1",
+                    "schema_version": 1,
+                    "event": "disguise.action",
+                    "requires_complete_card_program": true,
+                    "face_down_method": {
+                        "schema_version": 2,
+                        "method": "disguise",
+                        "requirements": mana_json(generic, 0, 0, 0, 0, 0, 0),
+                        "hybrid_symbols": [token, token],
+                    },
+                }),
+            );
+            let kind = lower_disguise(&ability).unwrap().unwrap();
+            assert_eq!(
+                kind,
+                AbilityKind::CastPermission {
+                    permission: CastPermission::Disguise {
+                        mana: ManaCost {
+                            generic,
+                            colored: [0; 6],
+                        },
+                        extended_mana: Some(ExtendedManaCost {
+                            symbols: vec![
+                                SpecialManaSymbol::Hybrid { left, right },
+                                SpecialManaSymbol::Hybrid { left, right },
+                            ],
+                            x_count: 0,
+                        }),
+                    },
+                }
+            );
+        }
     }
 
     #[test]
@@ -806,7 +1036,22 @@ mod tests {
                 },
                 Some(&with_x)
             )
-            .is_err()
+            .is_ok()
+        );
+        let x_only = ExtendedManaCost {
+            symbols: vec![],
+            x_count: 1,
+        };
+        assert!(
+            validate_turn_face_up_cost(
+                FaceDownMethod::Disguise,
+                ManaCost {
+                    generic: 3,
+                    colored: [1, 0, 0, 0, 0, 0],
+                },
+                Some(&x_only)
+            )
+            .is_ok()
         );
         let valid_ext = ExtendedManaCost {
             symbols: vec![SpecialManaSymbol::Hybrid {
@@ -826,6 +1071,46 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            validate_turn_face_up_cost(
+                FaceDownMethod::Megamorph,
+                ManaCost {
+                    generic: 0,
+                    colored: [0; 6],
+                },
+                Some(&valid_ext)
+            )
+            .is_err()
+        );
+        assert!(
+            validate_turn_face_up_cost(
+                FaceDownMethod::Cloak,
+                ManaCost {
+                    generic: 0,
+                    colored: [0; 6],
+                },
+                Some(&valid_ext)
+            )
+            .is_err()
+        );
+        for method in [
+            FaceDownMethod::Morph,
+            FaceDownMethod::Megamorph,
+            FaceDownMethod::Disguise,
+            FaceDownMethod::Cloak,
+        ] {
+            assert!(
+                validate_turn_face_up_cost(
+                    method,
+                    ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    None
+                )
+                .is_ok()
+            );
+        }
     }
 
     #[test]
@@ -860,6 +1145,18 @@ mod tests {
         };
         assert!(validate_turned_face_up_trigger(6, &wrong_zone).is_err());
 
+        let wrong_source = Subscription {
+            source: SourceRoster::Graveyard,
+            ..valid.clone()
+        };
+        assert!(validate_turned_face_up_trigger(6, &wrong_source).is_err());
+
+        let wrong_cardinality = Subscription {
+            cardinality: Cardinality::OneOrMore,
+            ..valid.clone()
+        };
+        assert!(validate_turned_face_up_trigger(6, &wrong_cardinality).is_err());
+
         let owned_commander = Subscription {
             timing: Timing::TurnedFaceUp {
                 subject: SubjectRelation::OwnedCommander,
@@ -872,5 +1169,140 @@ mod tests {
             ..valid
         };
         assert!(validate_turned_face_up_trigger(6, &owned_commander).is_err());
+    }
+
+    #[test]
+    fn returns_none_for_non_fixed_mana_face_down_handlers() {
+        let nonmana = face_down_ability(
+            "morph.action",
+            "casting.morph.fixed_nonmana",
+            json!({
+                "handler_id": "casting.morph.fixed-nonmana.v1",
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 3,
+                    "nonmana_cost": {
+                        "schema_version": 1,
+                        "kind": "life",
+                        "count": 5,
+                        "color": null,
+                        "subtype": null,
+                    },
+                    "requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                },
+            }),
+        );
+        assert!(lower_any_face_down_permission(&nonmana).unwrap().is_none());
+    }
+
+    #[test]
+    fn lowers_aurelias_vindicator_disguise_variable_x_carrier_and_rejects_adjacent() {
+        let valid = face_down_ability(
+            "disguise.action",
+            "casting.disguise.variable_x",
+            json!({
+                "handler_id": "casting.disguise.variable-x.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 1,
+                },
+            }),
+        );
+        let expected = AbilityKind::CastPermission {
+            permission: CastPermission::Disguise {
+                mana: ManaCost {
+                    generic: 3,
+                    colored: [1, 0, 0, 0, 0, 0],
+                },
+                extended_mana: Some(ExtendedManaCost {
+                    symbols: vec![],
+                    x_count: 1,
+                }),
+            },
+        };
+        assert_eq!(lower_disguise(&valid).unwrap().unwrap(), expected);
+        assert_eq!(
+            lower_any_face_down_permission(&valid).unwrap().unwrap(),
+            expected
+        );
+
+        let wrong_capability = face_down_ability(
+            "disguise.action",
+            "casting.disguise.fixed_mana",
+            json!({
+                "handler_id": "casting.disguise.variable-x.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 1,
+                },
+            }),
+        );
+        assert!(lower_disguise(&wrong_capability).is_err());
+
+        let wrong_version = face_down_ability(
+            "disguise.action",
+            "casting.disguise.variable_x",
+            json!({
+                "handler_id": "casting.disguise.variable-x.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 1,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                },
+            }),
+        );
+        assert!(lower_disguise(&wrong_version).is_err());
+
+        let extra_rider = face_down_ability(
+            "disguise.action",
+            "casting.disguise.variable_x",
+            json!({
+                "handler_id": "casting.disguise.variable-x.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 1,
+                    "hybrid_symbols": ["R/W"],
+                },
+            }),
+        );
+        assert!(lower_disguise(&extra_rider).is_err());
+
+        let non_positive_x = face_down_ability(
+            "disguise.action",
+            "casting.disguise.variable_x",
+            json!({
+                "handler_id": "casting.disguise.variable-x.v1",
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 0,
+                },
+            }),
+        );
+        assert!(lower_disguise(&non_positive_x).is_err());
     }
 }

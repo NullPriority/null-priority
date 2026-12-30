@@ -15,7 +15,7 @@
 use serde_json::{Map, Value, json};
 
 use super::context::{
-    LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32,
+    LoweringContext, LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_u32,
     is_version_one,
 };
 use super::costs::checked_mana_vector;
@@ -33,6 +33,7 @@ const CATALOG_HANDLER_ID: &str = "activation.catalog.pinned.v1";
 const SOURCE_COUNTER_CAPABILITY: &str = "activation.source_counter_removal.fixed";
 const ONCE_PER_TURN_CAPABILITY: &str = "activation.usage.once_per_turn";
 const TWICE_PER_TURN_CAPABILITY: &str = "activation.usage.twice_per_turn";
+const EXHAUST_ONCE_CAPABILITY: &str = "activation.exhaust.once_per_object";
 
 const REQUIRES_COMPLETE_KEY: &str = "requires_complete_card_program";
 
@@ -151,6 +152,16 @@ fn parse_granted_activation_limit(
         "your_turn_only" => Ok(Some(ActivationUseLimit::YourTurnOnly)),
         "combat_only" => Ok(Some(ActivationUseLimit::CombatOnly)),
         "sorcery_timing" => Ok(Some(ActivationUseLimit::SorceryTiming)),
+        "your_turn_before_attackers" => Ok(Some(ActivationUseLimit::YourTurnBeforeAttackers)),
+        "your_upkeep_only" => Ok(Some(ActivationUseLimit::YourUpkeepOnly)),
+        "exhaust_once" => {
+            if !ability.has_capability(EXHAUST_ONCE_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"exhaust_once\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::ExhaustOnce))
+        }
         other => Err(LoweringError::native(format!(
             "unsupported granted activation_limit {other:?}"
         ))),
@@ -180,6 +191,10 @@ fn parse_granted_timing_conditions(
             "your_turn" if val == &json!(true) => ActivationUseLimit::YourTurnOnly,
             "combat_only" if val == &json!(true) => ActivationUseLimit::CombatOnly,
             "sorcery_timing" if val == &json!(true) => ActivationUseLimit::SorceryTiming,
+            "controllers_turn_before_attackers" if val == &json!(true) => {
+                ActivationUseLimit::YourTurnBeforeAttackers
+            }
+            "controllers_upkeep" if val == &json!(true) => ActivationUseLimit::YourUpkeepOnly,
             _ => {
                 return Err(LoweringError::native(format!(
                     "catalogless granted activation does not admit condition {key:?}"
@@ -309,14 +324,10 @@ pub fn lower_catalogless_granted_activation(
     require_empty_array_if_present(cost_map, "choices")?;
     require_empty_array_if_present(cost_map, "uncompiled_costs")?;
 
-    if cost_map
-        .get("loyalty_delta")
-        .is_some_and(|value| !value.is_null())
-    {
-        return Err(LoweringError::native(
-            "catalogless granted activation does not admit loyalty_delta",
-        ));
-    }
+    let loyalty_delta = match cost_map.get("loyalty_delta") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(exact_i32(value, "loyalty_delta")?),
+    };
 
     if let Some(energy) = cost_map.get("energy_payment").filter(|v| !v.is_null()) {
         if exact_u32(energy, "energy_payment")? > 0 {
@@ -330,6 +341,19 @@ pub fn lower_catalogless_granted_activation(
         None | Some(Value::Null) => 0,
         Some(value) => exact_u32(value, "life_payment")?,
     };
+
+    if loyalty_delta.is_some()
+        && (tap_source
+            || sacrifice_source
+            || exile_source
+            || life_payment > 0
+            || mana.generic > 0
+            || mana.colored.iter().any(|&amount| amount != 0))
+    {
+        return Err(LoweringError::native(
+            "catalogless granted loyalty activation requires a loyalty-only cost",
+        ));
+    }
 
     if let Some(text) = cost_map.get("text").filter(|v| !v.is_null()) {
         let _ = exact_str(text, "cost_schema.text")?;
@@ -354,7 +378,9 @@ pub fn lower_catalogless_granted_activation(
         parse_granted_timing_conditions(raw_conditions, &mut requirements)?;
     }
 
-    let timing = if sorcery_speed
+    // CR 606.3: loyalty abilities always activate at sorcery speed.
+    let timing = if loyalty_delta.is_some()
+        || sorcery_speed
         || requirements.limit == Some(ActivationUseLimit::SorceryTiming)
         || requirements
             .extra_limits
@@ -374,7 +400,7 @@ pub fn lower_catalogless_granted_activation(
             sacrifice_source,
             exile_source,
             life_payment,
-            loyalty_delta: None,
+            loyalty_delta,
             crew_power: None,
         },
         result: ActivationResult::Stack,
@@ -730,6 +756,414 @@ mod tests {
             vec![json!({"op": "draw", "player": "$controller", "count": 1})],
         );
         assert!(lower_catalogless_granted_activation(&ctx, &mana_ab).is_err());
+
+        // granting_attachment_payment rejected (unported on ActivationCost)
+        let granting_attachment = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "granting_attachment_payment": {"kind": "sacrifice"},
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        assert!(lower_catalogless_granted_activation(&ctx, &granting_attachment).is_err());
+
+        // announced_x_symbols rejected (unported on ActivationCost)
+        let announced_x = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "announced_x_symbols": 1,
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        assert!(lower_catalogless_granted_activation(&ctx, &announced_x).is_err());
+    }
+
+    #[test]
+    fn lowers_catalogless_granted_loyalty_activation_at_sorcery_speed() {
+        let (record, program, face) = test_record_and_program();
+        let ctx = LoweringContext::new(&record, &program, 6).with_face(&face);
+
+        for (delta, text) in [(1, "+1"), (0, "0"), (-3, "−3"), (-12, "−12")] {
+            let ability = granted_ability(
+                Some(json!({
+                    "mana": zero_mana_json(),
+                    "tap_source": false,
+                    "sacrifice_source": false,
+                    "exile_source": false,
+                    "life_payment": 0,
+                    "loyalty_delta": delta,
+                    "sorcery_speed": false,
+                    "text": text,
+                })),
+                vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+            );
+            let lowered = lower_catalogless_granted_activation(&ctx, &ability)
+                .expect("should lower loyalty granted activation")
+                .expect("should match granted path");
+            match lowered {
+                AbilityKind::Activated { activation } => {
+                    assert_eq!(activation.timing, ActivationTiming::Sorcery);
+                    assert_eq!(activation.cost.loyalty_delta, Some(delta));
+                    assert!(!activation.cost.tap_source);
+                    assert!(!activation.cost.sacrifice_source);
+                    assert!(!activation.cost.exile_source);
+                    assert_eq!(activation.cost.life_payment, 0);
+                }
+                other => panic!("expected Activated, got {other:?}"),
+            }
+        }
+
+        // Mixed loyalty + non-loyalty costs fail closed.
+        for bad_cost in [
+            json!({
+                "mana": {"GENERIC": 1, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                "tap_source": false,
+                "sacrifice_source": false,
+                "loyalty_delta": -1,
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "loyalty_delta": 1,
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": true,
+                "loyalty_delta": -2,
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 1,
+                "loyalty_delta": 0,
+            }),
+        ] {
+            let bad = granted_ability(
+                Some(bad_cost),
+                vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+            );
+            assert!(lower_catalogless_granted_activation(&ctx, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn lowers_exhaust_once_upkeep_and_before_attackers_limits() {
+        let (record, program, face) = test_record_and_program();
+        let ctx = LoweringContext::new(&record, &program, 6).with_face(&face);
+
+        let mut exhaust = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_limit": "exhaust_once",
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        // Without capability proof -> rejected.
+        assert!(lower_catalogless_granted_activation(&ctx, &exhaust).is_err());
+
+        exhaust
+            .capability_dependencies
+            .push(EXHAUST_ONCE_CAPABILITY.to_string());
+        match lower_catalogless_granted_activation(&ctx, &exhaust)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::Activated { activation } => {
+                assert_eq!(
+                    activation.requirements.limit,
+                    Some(ActivationUseLimit::ExhaustOnce)
+                );
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        let before_attackers = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_conditions": [{"controllers_turn_before_attackers": true}],
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        match lower_catalogless_granted_activation(&ctx, &before_attackers)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::Activated { activation } => {
+                assert_eq!(
+                    activation.requirements.limit,
+                    Some(ActivationUseLimit::YourTurnBeforeAttackers)
+                );
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        let upkeep = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": true,
+                "activation_conditions": [{"controllers_upkeep": true}],
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        match lower_catalogless_granted_activation(&ctx, &upkeep)
+            .unwrap()
+            .unwrap()
+        {
+            AbilityKind::Activated { activation } => {
+                assert_eq!(
+                    activation.requirements.limit,
+                    Some(ActivationUseLimit::YourUpkeepOnly)
+                );
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_source_counter_removal_cost_and_rejects_adjacent_malformed_shapes() {
+        let (record, program, face) = test_record_and_program();
+        let ctx = LoweringContext::new(&record, &program, 6).with_face(&face);
+
+        let mut spore = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "source_counter_removal_cost": {
+                    "schema_version": 1,
+                    "amount": 2,
+                    "counter_name": "spore",
+                },
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        // Without capability proof -> rejected.
+        assert!(lower_catalogless_granted_activation(&ctx, &spore).is_err());
+
+        spore
+            .capability_dependencies
+            .push(SOURCE_COUNTER_CAPABILITY.to_string());
+        match lower_catalogless_granted_activation(&ctx, &spore)
+            .expect("should lower source counter removal cost")
+            .expect("should match granted path")
+        {
+            AbilityKind::Activated { activation } => {
+                let sc = activation
+                    .requirements
+                    .source_counter
+                    .expect("source_counter should be set");
+                assert_eq!(
+                    sc.counter,
+                    crate::game::artifacts::CounterKind::Spore
+                );
+                assert_eq!(sc.amount, 2);
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        // Adjacent malformed receipts fail closed even with capability proof.
+        for bad_receipt in [
+            json!({"schema_version": 1, "amount": 0, "counter_name": "spore"}),
+            json!({"schema_version": 2, "amount": 2, "counter_name": "spore"}),
+            json!({"schema_version": 1, "amount": 2, "counter_name": "spore", "extra": true}),
+            json!("spore:2"),
+        ] {
+            let mut bad = granted_ability(
+                Some(json!({
+                    "mana": zero_mana_json(),
+                    "tap_source": false,
+                    "sacrifice_source": false,
+                    "source_counter_removal_cost": bad_receipt,
+                })),
+                vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+            );
+            bad.capability_dependencies
+                .push(SOURCE_COUNTER_CAPABILITY.to_string());
+            assert!(lower_catalogless_granted_activation(&ctx, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn lowers_life_payment_and_exile_source_and_rejects_energy_or_negative_life() {
+        let (record, program, face) = test_record_and_program();
+        let ctx = LoweringContext::new(&record, &program, 6).with_face(&face);
+
+        let tap_life = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "life_payment": 1,
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        match lower_catalogless_granted_activation(&ctx, &tap_life)
+            .expect("should lower tap + life payment")
+            .expect("should match granted path")
+        {
+            AbilityKind::Activated { activation } => {
+                assert!(activation.cost.tap_source);
+                assert_eq!(activation.cost.life_payment, 1);
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        let life_only = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 2,
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        match lower_catalogless_granted_activation(&ctx, &life_only)
+            .expect("should lower life-only payment")
+            .expect("should match granted path")
+        {
+            AbilityKind::Activated { activation } => {
+                assert!(!activation.cost.tap_source);
+                assert_eq!(activation.cost.life_payment, 2);
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        let exile = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "exile_source": true,
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        match lower_catalogless_granted_activation(&ctx, &exile)
+            .expect("should lower exile_source")
+            .expect("should match granted path")
+        {
+            AbilityKind::Activated { activation } => {
+                assert!(activation.cost.exile_source);
+                assert!(!activation.cost.sacrifice_source);
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        // Adjacent rejects: positive energy_payment, negative life_payment.
+        for bad_cost in [
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "energy_payment": 1,
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": -1,
+            }),
+        ] {
+            let bad = granted_ability(
+                Some(bad_cost),
+                vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+            );
+            assert!(lower_catalogless_granted_activation(&ctx, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn lowers_twice_per_turn_and_rejects_contradictory_or_malformed_limits() {
+        let (record, program, face) = test_record_and_program();
+        let ctx = LoweringContext::new(&record, &program, 6).with_face(&face);
+
+        let mut twice = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 1,
+                "activation_limit": "twice_per_turn",
+                "activation_conditions": [{"your_turn": true}, {"combat_only": true}],
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        // Without capability proof -> rejected.
+        assert!(lower_catalogless_granted_activation(&ctx, &twice).is_err());
+
+        twice
+            .capability_dependencies
+            .push(TWICE_PER_TURN_CAPABILITY.to_string());
+        match lower_catalogless_granted_activation(&ctx, &twice)
+            .expect("should lower twice_per_turn with compatible timing conditions")
+            .expect("should match granted path")
+        {
+            AbilityKind::Activated { activation } => {
+                assert_eq!(
+                    activation.requirements.limit,
+                    Some(ActivationUseLimit::TwicePerTurn)
+                );
+                assert_eq!(
+                    activation.requirements.extra_limits,
+                    vec![
+                        ActivationUseLimit::YourTurnOnly,
+                        ActivationUseLimit::CombatOnly,
+                    ]
+                );
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        // Contradictory timing limits (combat_only + sorcery_timing) rejected.
+        let bad_timing = granted_ability(
+            Some(json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_conditions": [{"combat_only": true}, {"sorcery_timing": true}],
+            })),
+            vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+        );
+        assert!(lower_catalogless_granted_activation(&ctx, &bad_timing).is_err());
+
+        // Malformed condition objects and unknown activation_limit rejected.
+        for bad_cost in [
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_conditions": [{"your_turn": 1}],
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_conditions": [{"your_turn": true, "combat_only": true}],
+            }),
+            json!({
+                "mana": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "activation_limit": "three_per_turn",
+            }),
+        ] {
+            let bad = granted_ability(
+                Some(bad_cost),
+                vec![json!({"op": "draw", "player": "$controller", "count": 1})],
+            );
+            assert!(lower_catalogless_granted_activation(&ctx, &bad).is_err());
+        }
     }
 
     // ---- #31: is_bound_granted_catalog_entry ----

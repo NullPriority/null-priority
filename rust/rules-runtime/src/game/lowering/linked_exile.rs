@@ -5,6 +5,8 @@
 //! - `"source_departure"` (CR 610.3 single-trigger, `spec.schema_version == 2`,
 //!   `ExileLinkLifetime::ReturnOnSourceDeparture`, `controller == "owner"`, `tapped == false`)
 //! - `"linked_ability"` (CR 607.2a two-trigger, `spec.schema_version == 3`,
+//!   `spec.schema_version == 7` with `batch_departure_scope: "two_target_lands"`,
+//!   or `spec.schema_version == 8` with `fading_scope: "creature" | "land"`,
 //!   `ExileLinkLifetime::LinkedSourceEffect`)
 //! - `"immediate"` (instant blink, `spec.schema_version == 1`,
 //!   `ExileLinkLifetime::LinkedSourceEffect`)
@@ -17,8 +19,9 @@
 //! - `"$source.zone_object"` -> [`LinkedExileSubject::SourceObject`] (requires empty targets,
 //!   non-spell source, and non-`source_departure` timing)
 //!
-//! Out-of-scope shapes (`same_name_scope`, `fading_scope`, `public_end_step_scope`,
-//! `batch_departure_scope`, `announced_opponents`, `opponent_monarch`,
+//! Out-of-scope shapes (`same_name_scope`, `public_end_step_scope`,
+//! non-target `batch_departure_scope` such as `all_lands` / `other_controlled_permanents`,
+//! `announced_opponents`, `opponent_monarch`,
 //! `owner_next_end_step`, `controller_next_end_step`, `next_combat`, non-empty
 //! `entry_counters` / `keywords`, `transformed: true`, `graveyard_exile_sacrifice_return`,
 //! `$controller`, `$event.permanent_object`, and mismatched `spec.schema_version`) fail closed
@@ -28,10 +31,11 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
+use crate::game::artifacts::CardType;
 use crate::game::artifacts::TokenDefinition;
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::instruction::{LinkedExileSubject, Operation};
-use crate::game::state::ExileLinkLifetime;
+use crate::game::state::{ExileLinkLifetime, Zone};
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 
@@ -46,13 +50,16 @@ const REQUIRED_SPEC_KEYS: &[&str] = &[
     "timing",
 ];
 
-const OPTIONAL_SPEC_KEYS: &[&str] = &["destination", "transformed"];
+const OPTIONAL_SPEC_KEYS: &[&str] = &[
+    "batch_departure_scope",
+    "destination",
+    "fading_scope",
+    "transformed",
+];
 
 const FORBIDDEN_SPEC_KEYS: &[(&str, &str)] = &[
     ("same_name_scope", "same_name_scope"),
-    ("fading_scope", "fading_scope"),
     ("public_end_step_scope", "public_end_step_scope"),
-    ("batch_departure_scope", "batch_departure_scope"),
     ("announced_opponents", "announced_opponents"),
 ];
 
@@ -224,10 +231,59 @@ pub(super) fn lower_linked_exile_setup(
         .ok_or_else(|| err("linked_exile_return (phase: exile) `spec` must be an object"))?;
     validate_spec_keys(spec)?;
 
+    let fading_scope = match spec.get("fading_scope") {
+        None => None,
+        Some(raw) => {
+            let scope = raw.as_str().ok_or_else(|| {
+                err("linked_exile_return spec field `fading_scope` must be a string")
+            })?;
+            match scope {
+                "creature" | "land" => Some(scope),
+                other => {
+                    return Err(err(format!(
+                        "linked_exile_return (phase: exile) has unsupported spec.fading_scope `{other}`"
+                    )));
+                }
+            }
+        }
+    };
+
+    let batch_departure_scope = match spec.get("batch_departure_scope") {
+        None => None,
+        Some(raw) => {
+            let scope = raw.as_str().ok_or_else(|| {
+                err("linked_exile_return spec field `batch_departure_scope` must be a string")
+            })?;
+            match scope {
+                "two_target_lands" => Some(scope),
+                other => {
+                    return Err(err(format!(
+                        "linked_exile_return (phase: exile) with `batch_departure_scope` `{other}` is not supported"
+                    )));
+                }
+            }
+        }
+    };
+
+    if fading_scope.is_some() && batch_departure_scope.is_some() {
+        return Err(err(
+            "linked_exile_return cannot combine `fading_scope` and `batch_departure_scope`",
+        ));
+    }
+
     let timing = req_str(spec, "timing", "linked_exile_return spec")?;
     let (lifetime, expected_schema_version) = match timing {
         "source_departure" => (ExileLinkLifetime::ReturnOnSourceDeparture, 2),
-        "linked_ability" => (ExileLinkLifetime::LinkedSourceEffect, 3),
+        "linked_ability" => (
+            ExileLinkLifetime::LinkedSourceEffect,
+            if fading_scope.is_some() {
+                8
+            } else if batch_departure_scope.is_some() {
+                7
+            } else {
+                3
+            },
+        ),
         "immediate" | "next_end_step" => (ExileLinkLifetime::LinkedSourceEffect, 1),
         other => {
             return Err(err(format!(
@@ -235,6 +291,17 @@ pub(super) fn lower_linked_exile_setup(
             )));
         }
     };
+
+    if fading_scope.is_some() && timing != "linked_ability" {
+        return Err(err(
+            "linked_exile_return `fading_scope` requires spec.timing `linked_ability`",
+        ));
+    }
+    if batch_departure_scope.is_some() && timing != "linked_ability" {
+        return Err(err(
+            "linked_exile_return `batch_departure_scope` requires spec.timing `linked_ability`",
+        ));
+    }
 
     let spec_schema_version = req_u16(spec, "schema_version", "linked_exile_return spec")?;
     if spec_schema_version != expected_schema_version {
@@ -318,6 +385,52 @@ pub(super) fn lower_linked_exile_setup(
         }
     }
 
+    if fading_scope.is_some() {
+        if is_spell_source {
+            return Err(err(
+                "linked_exile_return `fading_scope` requires a non-spell source ability",
+            ));
+        }
+        if controller != "owner" {
+            return Err(err(
+                "linked_exile_return `fading_scope` requires spec.controller `owner`",
+            ));
+        }
+        if tapped {
+            return Err(err(
+                "linked_exile_return `fading_scope` requires spec.tapped `false`",
+            ));
+        }
+        if destination == Some("hand") {
+            return Err(err(
+                "linked_exile_return `fading_scope` requires battlefield destination",
+            ));
+        }
+    }
+
+    if batch_departure_scope.is_some() {
+        if is_spell_source {
+            return Err(err(
+                "linked_exile_return `batch_departure_scope` requires a non-spell source ability",
+            ));
+        }
+        if controller != "owner" {
+            return Err(err(
+                "linked_exile_return `batch_departure_scope` requires spec.controller `owner`",
+            ));
+        }
+        if tapped {
+            return Err(err(
+                "linked_exile_return `batch_departure_scope` requires spec.tapped `false`",
+            ));
+        }
+        if destination == Some("hand") {
+            return Err(err(
+                "linked_exile_return `batch_departure_scope` requires battlefield destination",
+            ));
+        }
+    }
+
     let cards = req_str(map, "cards", "linked_exile_return (phase: exile)")?;
     let subject = match cards {
         "$targets" => {
@@ -325,6 +438,29 @@ pub(super) fn lower_linked_exile_setup(
                 return Err(err(
                     "linked_exile_return `cards: \"$targets\"` requires at least one target",
                 ));
+            }
+            if fading_scope.is_some() && targets.len() != 1 {
+                return Err(err(format!(
+                    "linked_exile_return `fading_scope` requires exactly 1 target, got {}",
+                    targets.len()
+                )));
+            }
+            if batch_departure_scope == Some("two_target_lands") {
+                if targets.len() != 2 {
+                    return Err(err(format!(
+                        "linked_exile_return `batch_departure_scope: \"two_target_lands\"` requires exactly 2 targets, got {}",
+                        targets.len()
+                    )));
+                }
+                if !targets.iter().all(|t| {
+                    matches!(t, TargetRequirement::Object { predicate }
+                        if predicate.zones == [Zone::Battlefield]
+                            && predicate.types_all.contains(&CardType::Land))
+                }) {
+                    return Err(err(
+                        "linked_exile_return `batch_departure_scope: \"two_target_lands\"` requires land targets",
+                    ));
+                }
             }
             if targets.len() > usize::from(u8::MAX) {
                 return Err(err(
@@ -335,6 +471,11 @@ pub(super) fn lower_linked_exile_setup(
             LinkedExileSubject::Targets { slots }
         }
         "$target.0" => {
+            if batch_departure_scope.is_some() {
+                return Err(err(
+                    "linked_exile_return `batch_departure_scope` requires `cards: \"$targets\"`",
+                ));
+            }
             if targets.len() != 1 {
                 return Err(err(format!(
                     "linked_exile_return `cards: \"$target.0\"` requires exactly 1 target, got {}",
@@ -344,6 +485,16 @@ pub(super) fn lower_linked_exile_setup(
             LinkedExileSubject::Targets { slots: vec![0] }
         }
         "$source.zone_object" => {
+            if fading_scope.is_some() {
+                return Err(err(
+                    "linked_exile_return `fading_scope` cannot exile `$source.zone_object`",
+                ));
+            }
+            if batch_departure_scope.is_some() {
+                return Err(err(
+                    "linked_exile_return `batch_departure_scope` cannot exile `$source.zone_object`",
+                ));
+            }
             if !targets.is_empty() {
                 return Err(err(
                     "linked_exile_return `cards: \"$source.zone_object\"` does not accept targets",
@@ -378,8 +529,19 @@ pub(super) fn lower_linked_exile_setup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::object_predicate::ObjectPredicate;
     use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    fn land_target() -> TargetRequirement {
+        TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                ..Default::default()
+            },
+        }
+    }
 
     fn make_ctx_data(
         event: &str,
@@ -680,6 +842,350 @@ mod tests {
     }
 
     #[test]
+    fn lowers_fading_scope_linked_ability_targets() {
+        for (scope, target) in [
+            ("creature", TargetRequirement::Creature),
+            ("land", land_target()),
+        ] {
+            let effect = exile_node(
+                "ability-exile:parallax",
+                "$targets",
+                json!({
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "fading_scope": scope,
+                    "keywords": [],
+                    "schema_version": 8,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            );
+            let op = lower_with(6, "activate", "battlefield", effect, &[target]).unwrap();
+            assert_eq!(
+                op,
+                Operation::LinkedExileSetup {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    subject: LinkedExileSubject::Targets { slots: vec![0] },
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_fading_scope_shapes() {
+        let targets = [TargetRequirement::Creature];
+        let cases = [
+            (
+                "fading_scope",
+                json!({
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "fading_scope": "artifact",
+                    "keywords": [],
+                    "schema_version": 8,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "spec.schema_version",
+                json!({
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "fading_scope": "creature",
+                    "keywords": [],
+                    "schema_version": 3,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "linked_ability",
+                json!({
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "fading_scope": "creature",
+                    "keywords": [],
+                    "schema_version": 2,
+                    "tapped": false,
+                    "timing": "source_departure",
+                }),
+            ),
+            (
+                "controller",
+                json!({
+                    "controller": "actor",
+                    "entry_counters": [],
+                    "fading_scope": "creature",
+                    "keywords": [],
+                    "schema_version": 8,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "tapped",
+                json!({
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "fading_scope": "creature",
+                    "keywords": [],
+                    "schema_version": 8,
+                    "tapped": true,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "battlefield destination",
+                json!({
+                    "controller": "owner",
+                    "destination": "hand",
+                    "entry_counters": [],
+                    "fading_scope": "creature",
+                    "keywords": [],
+                    "schema_version": 8,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+        ];
+
+        for (expected_fragment, spec) in cases {
+            let effect = exile_node("ability-exile:bad-fading", "$targets", spec.clone());
+            let err = lower_with(6, "activate", "battlefield", effect, &targets).unwrap_err();
+            assert!(
+                err.message.contains(expected_fragment),
+                "spec {spec} expected error containing `{expected_fragment}`, got: {}",
+                err.message
+            );
+        }
+
+        let valid_fading = json!({
+            "controller": "owner",
+            "entry_counters": [],
+            "fading_scope": "creature",
+            "keywords": [],
+            "schema_version": 8,
+            "tapped": false,
+            "timing": "linked_ability",
+        });
+        assert!(lower_with(
+            6,
+            "activate",
+            "battlefield",
+            exile_node("ability-exile:bad-fading", "$source.zone_object", valid_fading.clone()),
+            &[],
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "resolve",
+            "stack",
+            exile_node("ability-exile:bad-fading", "$targets", valid_fading.clone()),
+            &targets,
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "activate",
+            "battlefield",
+            exile_node("ability-exile:bad-fading", "$targets", valid_fading),
+            &[TargetRequirement::Creature, TargetRequirement::Creature],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn lowers_batch_departure_two_target_lands() {
+        let effect = exile_node(
+            "ability-exile:petradon",
+            "$targets",
+            json!({
+                "batch_departure_scope": "two_target_lands",
+                "controller": "owner",
+                "entry_counters": [],
+                "keywords": [],
+                "schema_version": 7,
+                "tapped": false,
+                "timing": "linked_ability",
+            }),
+        );
+        let op = lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            effect,
+            &[land_target(), land_target()],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: vec![0, 1] },
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_batch_departure_scope_shapes() {
+        let two_lands = [land_target(), land_target()];
+        let cases = [
+            (
+                "batch_departure_scope",
+                json!({
+                    "batch_departure_scope": "all_lands",
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 7,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "batch_departure_scope",
+                json!({
+                    "batch_departure_scope": "other_controlled_permanents",
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 7,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "spec.schema_version",
+                json!({
+                    "batch_departure_scope": "two_target_lands",
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 3,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "linked_ability",
+                json!({
+                    "batch_departure_scope": "two_target_lands",
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 2,
+                    "tapped": false,
+                    "timing": "source_departure",
+                }),
+            ),
+            (
+                "controller",
+                json!({
+                    "batch_departure_scope": "two_target_lands",
+                    "controller": "actor",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 7,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "tapped",
+                json!({
+                    "batch_departure_scope": "two_target_lands",
+                    "controller": "owner",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 7,
+                    "tapped": true,
+                    "timing": "linked_ability",
+                }),
+            ),
+            (
+                "battlefield destination",
+                json!({
+                    "batch_departure_scope": "two_target_lands",
+                    "controller": "owner",
+                    "destination": "hand",
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": 7,
+                    "tapped": false,
+                    "timing": "linked_ability",
+                }),
+            ),
+        ];
+
+        for (expected_fragment, spec) in cases {
+            let effect = exile_node("ability-exile:bad-batch", "$targets", spec.clone());
+            let err =
+                lower_with(6, "permanent.enter.self", "battlefield", effect, &two_lands)
+                    .unwrap_err();
+            assert!(
+                err.message.contains(expected_fragment),
+                "spec {spec} expected error containing `{expected_fragment}`, got: {}",
+                err.message
+            );
+        }
+
+        let valid_batch = json!({
+            "batch_departure_scope": "two_target_lands",
+            "controller": "owner",
+            "entry_counters": [],
+            "keywords": [],
+            "schema_version": 7,
+            "tapped": false,
+            "timing": "linked_ability",
+        });
+        assert!(lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            exile_node("ability-exile:bad-batch", "$target.0", valid_batch.clone()),
+            &[land_target()],
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            exile_node(
+                "ability-exile:bad-batch",
+                "$source.zone_object",
+                valid_batch.clone()
+            ),
+            &[],
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "resolve",
+            "stack",
+            exile_node("ability-exile:bad-batch", "$targets", valid_batch.clone()),
+            &two_lands,
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            exile_node("ability-exile:bad-batch", "$targets", valid_batch.clone()),
+            &[land_target()],
+        )
+        .is_err());
+        assert!(lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            exile_node("ability-exile:bad-batch", "$targets", valid_batch),
+            &[TargetRequirement::Creature, land_target()],
+        )
+        .is_err());
+    }
+
+    #[test]
     fn rejects_out_of_scope_spec_variants() {
         let targets = [TargetRequirement::Creature];
         let cases = [
@@ -693,18 +1199,6 @@ mod tests {
                     "schema_version": 5,
                     "tapped": false,
                     "timing": "source_departure",
-                }),
-            ),
-            (
-                "fading_scope",
-                json!({
-                    "controller": "owner",
-                    "entry_counters": [],
-                    "fading_scope": "creature",
-                    "keywords": [],
-                    "schema_version": 8,
-                    "tapped": false,
-                    "timing": "linked_ability",
                 }),
             ),
             (

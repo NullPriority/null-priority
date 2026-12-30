@@ -107,12 +107,12 @@ pub use occurrences::{
     prepare_target_announcement, publish_target_announcement,
     bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
-    commit_goad, commit_untap_phasing, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
+    commit_effect_phase_out, commit_goad, commit_untap_phasing, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
     publish_committed_draw, publish_soulbond, publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
 pub(crate) use occurrences::discover_attachment_changed;
-pub use owner::change_permanent_control;
+pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
     AttachmentTargetKind, AttackSubject, BlockSubject, BoundMember, Cardinality,
     DamageRecipientKind, DrawFacts, DrawMode, InterveningCondition, SelfCombatDamageRecipient,

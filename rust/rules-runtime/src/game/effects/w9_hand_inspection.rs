@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use super::effect_error;
 use crate::game::artifacts::{CardType, Catalog};
 use crate::game::events::{
-    self, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress, ZoneProposal,
+    self, DepartureDemand, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress,
+    ZoneProposal,
 };
 use crate::game::layers;
 use crate::game::scheduler::StackEntry;
@@ -418,6 +419,8 @@ pub(crate) fn exile_hand_card_until_source_leaves(
 
     let proposal = ZoneProposal::for_object(state, chosen, Zone::Exile, None)
         .map_err(|error| map_event_error(entry, error))?;
+    let mut demands = BTreeMap::new();
+    demands.insert(proposal.object, DepartureDemand::default());
     let options = ZoneOptions {
         cause,
         ..ZoneOptions::default()
@@ -426,9 +429,8 @@ pub(crate) fn exile_hand_card_until_source_leaves(
         .map_err(|error| map_event_error(entry, error))?;
     match progress {
         ZoneProgress::Complete(draft) => {
-            let arrivals =
-                events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
-                    .map_err(|error| map_event_error(entry, error))?;
+            let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+                .map_err(|error| map_event_error(entry, error))?;
             // CR 610.3: recheck source presence on commit before binding.
             if matches!(state.object(source), Ok(card) if card.zone == Zone::Battlefield) {
                 state
@@ -493,8 +495,9 @@ fn map_state_error(entry: Option<&StackEntry>, error: crate::game::state::StateE
 mod tests {
     use super::*;
     use crate::game::artifacts::{
-        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, fixture_catalog_v6_with_tokens,
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
+        ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, ManaColor,
+        ManaCost, ManaOutput, Operation, fixture_catalog_v6_with_tokens,
     };
     use crate::game::scheduler::Step;
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
@@ -511,7 +514,58 @@ mod tests {
 
     fn card_def(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         let is_creature = card_types.contains(&CardType::Creature);
+        let is_land = card_types.contains(&CardType::Land);
+        let is_instant = card_types.contains(&CardType::Instant);
         let pin = "1".repeat(64);
+        let ability = if is_land {
+            AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([
+                            0, 0, 1, 0, 0, 0,
+                        ])),
+                    },
+                },
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }
+        } else {
+            AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: if is_instant {
+                    vec![Operation::Draw { amount: 1 }]
+                } else {
+                    vec![]
+                },
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }
+        };
         CardDefinition {
             snow: false,
             world: false,
@@ -519,29 +573,24 @@ mod tests {
             name: name.into(),
             card_types,
             legendary: false,
-            basic: false,
+            basic: is_land,
             token: false,
-            subtypes: vec![],
+            subtypes: if is_land { vec![name.into()] } else { vec![] },
             power: is_creature.then_some(2),
             toughness: is_creature.then_some(2),
             keywords: vec![],
-            colors: vec![ManaColor::Black],
+            colors: if is_land {
+                vec![]
+            } else {
+                vec![ManaColor::Black]
+            },
             color_identity: vec![ManaColor::Black],
-            mana_cost: Some(ManaCost {
+            mana_cost: (!is_land).then_some(ManaCost {
                 generic: 1,
                 colored: [0, 0, 1, 0, 0, 0],
             }),
             aura_enchant: None,
-            abilities: vec![AbilityDefinition {
-                id: format!("{id}:spell"),
-                kind: AbilityKind::Spell,
-                targets: vec![],
-                instructions: vec![],
-                costs: None,
-                modes: vec![],
-                mode_count: None,
-                target_groups: vec![],
-            }],
+            abilities: vec![ability],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),

@@ -290,8 +290,9 @@ pub(super) fn discover_removed_counters(
     Ok(())
 }
 
-/// CR 702.63a (Vanishing): true when a transition actually removes the last
-/// counter of `counter` from a permanent (`before > 0 && after == 0`).
+/// CR 702.63a (Vanishing) / CR 310.11b (Battle Siege): true when a transition
+/// actually removes the last counter of `counter` from a permanent
+/// (`before > 0 && after == 0`).
 #[allow(dead_code)]
 pub(super) fn is_last_counter_removed(update: CounterAmountUpdate, counter: CounterKind) -> bool {
     update.counter == counter && update.before > 0 && update.after == 0
@@ -481,6 +482,26 @@ mod tests {
         assert!(!is_last_counter_removed(
             make(CounterKind::PlusOnePlusOne, 1, 0),
             CounterKind::Time
+        ));
+        assert!(is_last_counter_removed(
+            make(CounterKind::Defense, 1, 0),
+            CounterKind::Defense
+        ));
+        assert!(is_last_counter_removed(
+            make(CounterKind::Defense, 4, 0),
+            CounterKind::Defense
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Defense, 2, 1),
+            CounterKind::Defense
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Defense, 0, 0),
+            CounterKind::Defense
+        ));
+        assert!(!is_last_counter_removed(
+            make(CounterKind::Time, 1, 0),
+            CounterKind::Defense
         ));
     }
 }

@@ -6,19 +6,25 @@ use crate::game::artifacts::cast_permissions::{
     AlternativeCastCondition, CastMethod, CastPermission, CastRestriction, FlashCondition,
 };
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, ManaColor, ManaCost,
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor,
+    ManaCost,
 };
-use crate::game::events::{EventKind, journal};
-use crate::game::layers::CharacteristicRead;
+use crate::game::combat::CombatEvent;
+use crate::game::effects::w9_cast_rules::{
+    CastRuleWorld, SpellCastHistoryEvent, SpellQueryView, StaticCastCondition, StaticCastRule,
+    StaticCastRuleKind, StaticPlayerRestrictionKind, cast_prohibition, cast_timing_query,
+};
+use crate::game::events::{DamageTarget, EventKind, journal};
+use crate::game::layers::{CharacteristicRead, current_characteristics, printed_mana_value};
 use crate::game::scheduler::{
-    SchedulerEvent, StackEntry, StackKind, Step, active_player, turn, upkeep_completed,
+    SchedulerEvent, StackEntry, StackKind, Step, active_player, stack, turn, upkeep_completed,
 };
 use crate::game::state::{
-    Card, CommanderDesignationId, ObjectRef, PermittedPlayPrice, PlayPermissionId, Player, SeatId,
-    State, Zone,
+    AttachmentTarget, Card, CommanderDesignationId, ExileLinkLifetime, ObjectRef,
+    PermittedPlayPrice, PlayPermissionId, Player, SeatId, State, Zone,
 };
 use crate::game::wire::{Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const CAST_METHOD_SLOT: &str = "cast_method";
 
@@ -198,6 +204,48 @@ fn life_loss_event_seat(kind: &EventKind) -> Option<SeatId> {
     }
 }
 
+fn life_gain_event_seat(kind: &EventKind) -> Option<SeatId> {
+    match kind {
+        EventKind::LifeGained { seat, amount, .. } if *amount > 0 => Some(*seat),
+        EventKind::LifeChanged { seat, delta } if *delta > 0 => Some(*seat),
+        _ => None,
+    }
+}
+
+fn opponent_gained_life_this_turn(state: &State, actor: SeatId) -> bool {
+    current_turn_events(state).any(|kind| {
+        life_gain_event_seat(kind).is_some_and(|seat| {
+            seat != actor && state.player(seat).is_ok_and(|player| player.in_game)
+        })
+    })
+}
+
+fn opponent_met_event_count_this_turn<F>(
+    state: &State,
+    actor: SeatId,
+    threshold: usize,
+    mut seat_of: F,
+) -> bool
+where
+    F: FnMut(&EventKind) -> Option<SeatId>,
+{
+    let mut counts = BTreeMap::<SeatId, usize>::new();
+    for kind in current_turn_events(state) {
+        let Some(seat) = seat_of(kind) else {
+            continue;
+        };
+        if seat == actor || !state.player(seat).is_ok_and(|player| player.in_game) {
+            continue;
+        }
+        let count = counts.entry(seat).or_insert(0);
+        *count = count.saturating_add(1);
+        if *count >= threshold {
+            return true;
+        }
+    }
+    false
+}
+
 fn opponent_lost_life_this_turn(state: &State, actor: SeatId) -> bool {
     current_turn_events(state).any(|kind| {
         life_loss_event_seat(kind).is_some_and(|seat| {
@@ -259,23 +307,212 @@ fn flash_condition_permits(
 
 fn alternative_condition_permits(
     state: &State,
+    catalog: &Catalog,
     actor: SeatId,
-    condition: AlternativeCastCondition,
-) -> bool {
+    condition: &AlternativeCastCondition,
+) -> Result<bool, Error> {
     if !state.player(actor).is_ok_and(|player| player.in_game) {
-        return false;
+        return Ok(false);
     }
     let active = active_player(state);
     match condition {
-        AlternativeCastCondition::Always => true,
-        AlternativeCastCondition::OpponentLostLife => opponent_lost_life_this_turn(state, actor),
+        AlternativeCastCondition::Always => Ok(true),
+        AlternativeCastCondition::OpponentLostLife => {
+            Ok(opponent_lost_life_this_turn(state, actor))
+        }
         AlternativeCastCondition::ControllerCastAnotherSpell => {
-            controller_cast_another_spell_this_turn(state, actor)
+            Ok(controller_cast_another_spell_this_turn(state, actor))
         }
         AlternativeCastCondition::NotYourTurn => {
-            active != actor && state.player(active).is_ok_and(|player| player.in_game)
+            Ok(active != actor && state.player(active).is_ok_and(|player| player.in_game))
         }
-        AlternativeCastCondition::YourTurn => active == actor,
+        AlternativeCastCondition::YourTurn => Ok(active == actor),
+        AlternativeCastCondition::ControlledCommander => Ok(state.battlefield().any(|card| {
+            card.controller == actor
+                && !card.phased_out
+                && !card.face_down
+                && card.commander.is_some()
+        })),
+        AlternativeCastCondition::ControlsBasicLandType { subtype } => {
+            for card in state.battlefield() {
+                if card.zone != Zone::Battlefield
+                    || card.phased_out
+                    || card.controller != actor
+                {
+                    continue;
+                }
+                if let Some(facts) = current_characteristics(state, catalog, card.reference())?
+                    && facts.controller == actor
+                    && facts
+                        .subtypes
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case(subtype))
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        AlternativeCastCondition::LandPair {
+            basic_land_type,
+            opponent_basic_land_type,
+        } => {
+            let mut has_own = false;
+            let mut has_opponent = false;
+            for card in state.battlefield() {
+                if card.zone != Zone::Battlefield || card.phased_out {
+                    continue;
+                }
+                let is_actor = card.controller == actor;
+                let is_live_opponent = card.controller != actor
+                    && state
+                        .player(card.controller)
+                        .is_ok_and(|player| player.in_game);
+                if (!is_actor || has_own) && (!is_live_opponent || has_opponent) {
+                    continue;
+                }
+                if let Some(facts) = current_characteristics(state, catalog, card.reference())? {
+                    if !has_own
+                        && is_actor
+                        && facts.controller == actor
+                        && facts
+                            .subtypes
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case(basic_land_type))
+                    {
+                        has_own = true;
+                    }
+                    if !has_opponent
+                        && is_live_opponent
+                        && facts.controller != actor
+                        && state
+                            .player(facts.controller)
+                            .is_ok_and(|player| player.in_game)
+                        && facts
+                            .subtypes
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case(opponent_basic_land_type))
+                    {
+                        has_opponent = true;
+                    }
+                    if has_own && has_opponent {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        }
+        AlternativeCastCondition::Freerunning => Ok(current_turn_events(state).any(|kind| {
+            let EventKind::Damage {
+                source,
+                target,
+                dealt,
+                combat: true,
+                combat_source,
+                ..
+            } = kind
+            else {
+                return false;
+            };
+            if *dealt == 0
+                || source.controller != actor
+                || !matches!(target, DamageTarget::Player(_))
+            {
+                return false;
+            }
+            let is_assassin = combat_source.as_ref().is_some_and(|facts| {
+                facts.creature
+                    && facts
+                        .subtypes
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case("Assassin"))
+            });
+            let is_commander = source.keywords.commander.is_some()
+                || source.object.is_some_and(|obj| {
+                    state
+                        .card(obj.id)
+                        .is_some_and(|card| card.commander.is_some())
+                });
+            is_assassin || is_commander
+        })),
+        AlternativeCastCondition::MinimumBattlefieldCreatures {
+            minimum_creature_count,
+        } => {
+            let needed = usize::try_from(*minimum_creature_count).unwrap_or(usize::MAX);
+            if needed == 0 {
+                return Ok(false);
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut count = 0usize;
+            for card in state.battlefield() {
+                if card.zone != Zone::Battlefield || card.phased_out {
+                    continue;
+                }
+                if frame
+                    .current(card.reference())?
+                    .as_ref()
+                    .is_some_and(|facts| facts.has_type(CardType::Creature))
+                {
+                    count = count.saturating_add(1);
+                    if count >= needed {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        }
+        AlternativeCastCondition::AtLeastFourAttackingCreatures => {
+            Ok(state.combat().attacks().count() >= 4)
+        }
+        AlternativeCastCondition::AtLeastThreeAttackingCreatures => {
+            Ok(state.combat().attacks().count() >= 3)
+        }
+        AlternativeCastCondition::ExactlyOneAttackingCreature => {
+            Ok(state.combat().attacks().count() == 1)
+        }
+        AlternativeCastCondition::OpponentGainedLife => {
+            Ok(opponent_gained_life_this_turn(state, actor))
+        }
+        AlternativeCastCondition::OpponentDrewThree => {
+            Ok(opponent_met_event_count_this_turn(state, actor, 3, |kind| {
+                match kind {
+                    EventKind::CardDrawn { seat, .. } => Some(*seat),
+                    _ => None,
+                }
+            }))
+        }
+        AlternativeCastCondition::OpponentCastThreeSpells => {
+            Ok(opponent_met_event_count_this_turn(state, actor, 3, |kind| {
+                match kind {
+                    EventKind::SpellCast { seat, .. } => Some(*seat),
+                    _ => None,
+                }
+            }))
+        }
+        AlternativeCastCondition::OpponentCreatureArrivals => {
+            Ok(opponent_met_event_count_this_turn(state, actor, 2, |kind| {
+                match kind {
+                    EventKind::ZoneChanged {
+                        destination: Zone::Battlefield,
+                        entry: Some(facts),
+                        ..
+                    } if facts.has_type(CardType::Creature) => Some(facts.controller),
+                    _ => None,
+                }
+            }))
+        }
+        AlternativeCastCondition::OpponentLandArrivals => {
+            Ok(opponent_met_event_count_this_turn(state, actor, 2, |kind| {
+                match kind {
+                    EventKind::ZoneChanged {
+                        destination: Zone::Battlefield,
+                        entry: Some(facts),
+                        ..
+                    } if facts.has_type(CardType::Land) => Some(facts.controller),
+                    _ => None,
+                }
+            }))
+        }
     }
 }
 
@@ -739,6 +976,293 @@ pub(super) fn validate_overload_receipt(
     Ok(true)
 }
 
+fn permanent_linked_exile_names(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for link in state.all_exile_links() {
+        if link.source != source || link.lifetime != ExileLinkLifetime::LinkedSourceEffect {
+            continue;
+        }
+        let Ok(exiled) = state.object(link.subject) else {
+            continue;
+        };
+        if exiled.zone != Zone::Exile || exiled.face_down {
+            continue;
+        }
+        if let Some(def) = catalog.card(&exiled.definition)
+            && !def.name.trim().is_empty()
+        {
+            names.insert(def.name.clone());
+        }
+    }
+    names
+}
+
+fn spell_query_enchant_spec(definition: &CardDefinition) -> Option<String> {
+    use crate::game::artifacts::attachment::PlayerEnchant;
+
+    let aura = definition.aura_enchant.as_ref()?;
+    match (&aura.predicate, aura.player) {
+        (None, Some(PlayerEnchant::Any)) => Some("player".to_owned()),
+        (None, Some(PlayerEnchant::Opponent)) => Some("opponent".to_owned()),
+        (Some(predicate), None) => {
+            if predicate.subtypes_any.len() == 1 && predicate.types_all.len() <= 1 {
+                Some(predicate.subtypes_any[0].clone())
+            } else if predicate.types_all.len() == 1 && predicate.subtypes_any.is_empty() {
+                let name = match predicate.types_all[0] {
+                    CardType::Land => "land",
+                    CardType::Creature => "creature",
+                    CardType::Artifact => "artifact",
+                    CardType::Enchantment => "enchantment",
+                    CardType::Instant => "instant",
+                    CardType::Sorcery => "sorcery",
+                    CardType::Planeswalker => "planeswalker",
+                    CardType::Battle => "battle",
+                    CardType::Kindred => "kindred",
+                };
+                Some(name.to_owned())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn build_spell_query_view(
+    card: &Card,
+    definition: &CardDefinition,
+    is_live_foretold: bool,
+) -> SpellQueryView {
+    // Foretold cards sit face down in exile, but CR 702.143a casts them with printed facts.
+    let face_down = card.face_down && !is_live_foretold;
+    let mana_value_per_x = if face_down {
+        0
+    } else {
+        definition
+            .spell_ability()
+            .and_then(|ab| ab.costs.as_ref())
+            .map_or(0, |cost| u32::from(cost.x_units))
+    };
+    SpellQueryView {
+        printed_name: definition.name.clone(),
+        announced_face_name: None,
+        face_down,
+        types: definition.card_types.iter().copied().collect(),
+        subtypes: definition.subtypes.iter().cloned().collect(),
+        colors: definition.colors.iter().copied().collect(),
+        legendary: definition.legendary,
+        origin_zone: card.zone,
+        base_mana_value: if face_down {
+            0
+        } else {
+            printed_mana_value(definition)
+        },
+        mana_value_per_x,
+        enchant_spec: if face_down {
+            None
+        } else {
+            spell_query_enchant_spec(definition)
+        },
+        effective_power: if face_down { None } else { definition.power },
+        alternate_rules_names: BTreeSet::new(),
+    }
+}
+
+fn collect_active_cast_static_rules(
+    state: &State,
+    catalog: &Catalog,
+    context: PriorityContext,
+    actor: SeatId,
+) -> Option<CastRuleWorld> {
+    let mut rules: Vec<StaticCastRule> = Vec::new();
+    let mut needs_land_counts = false;
+    let mut frame: Option<CharacteristicRead<'_>> = None;
+
+    for perm in state.battlefield() {
+        if perm.phased_out
+            || perm.face_down
+            || !state
+                .player(perm.controller)
+                .is_ok_and(|player| player.in_game)
+        {
+            continue;
+        }
+        let Some(def) = catalog.card(&perm.definition) else {
+            continue;
+        };
+        let mut specs = def.cast_static_rules().peekable();
+        if specs.peek().is_none() {
+            continue;
+        }
+        let source = perm.reference();
+        let source_attached_player = match perm.attached_to {
+            Some(AttachmentTarget::Player(seat)) => Some(seat),
+            _ => None,
+        };
+        let mut cached_attached_creature: Option<bool> = None;
+        let mut cached_linked_exile: Option<BTreeSet<String>> = None;
+
+        for spec in specs {
+            let source_attached_creature = if spec.player_restriction
+                == Some(StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers)
+            {
+                *cached_attached_creature.get_or_insert_with(|| match perm.attached_to {
+                    Some(AttachmentTarget::Object(target)) => {
+                        let reader =
+                            frame.get_or_insert_with(|| CharacteristicRead::new(state, catalog));
+                        reader
+                            .current(target)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|facts| facts.has_type(CardType::Creature))
+                    }
+                    _ => false,
+                })
+            } else {
+                false
+            };
+            // `StaticCastRuleSpec` has no explicit linked-exile flag; only attach
+            // `LinkedSourceEffect` exile names on plain `Always` cast prohibitions.
+            let linked_exile_names = if spec.kind == StaticCastRuleKind::CastProhibition
+                && spec.condition == StaticCastCondition::Always
+                && spec.origin_zones.is_empty()
+                && !spec.chosen_name
+                && spec.player_restriction.is_none()
+            {
+                cached_linked_exile
+                    .get_or_insert_with(|| permanent_linked_exile_names(state, catalog, source))
+                    .clone()
+            } else {
+                BTreeSet::new()
+            };
+            if spec.condition == StaticCastCondition::CasterLandManaValueLimit {
+                needs_land_counts = true;
+            }
+            // Note: `Card` does not yet store a chosen card name, so `source_chosen_name` stays empty.
+            rules.push(spec.bind(
+                source,
+                perm.controller,
+                perm.tapped,
+                String::new(),
+                source_attached_player,
+                source_attached_creature,
+                linked_exile_names,
+            ));
+        }
+    }
+
+    if rules.is_empty() {
+        return None;
+    }
+
+    let active_seats: BTreeSet<SeatId> = state
+        .players()
+        .iter()
+        .filter(|player| player.in_game)
+        .map(|player| player.id)
+        .collect();
+    let mut sorcery_timing_seats = BTreeSet::new();
+    if context.sorcery_timing() && active_seats.contains(&actor) {
+        sorcery_timing_seats.insert(actor);
+    }
+
+    let intrinsic_split_second_active = stack(state).iter().any(|entry| {
+        entry.object.kind == StackKind::Spell
+            && catalog
+                .card(&entry.object.program.card)
+                .is_some_and(|card| card.keywords.contains(&Keyword::SplitSecond))
+    });
+
+    let mut spell_cast_history = Vec::new();
+    let mut attacked_players_this_turn = BTreeSet::new();
+    for kind in current_turn_events(state) {
+        match kind {
+            EventKind::SpellCast {
+                seat,
+                source,
+                facts,
+                announced_x,
+                ..
+            } => {
+                let types = if let Some(f) = facts {
+                    f.types.iter().copied().collect()
+                } else if let Ok(obj) = state.object(*source)
+                    && let Some(def) = catalog.card(&obj.definition)
+                {
+                    def.card_types.iter().copied().collect()
+                } else {
+                    BTreeSet::new()
+                };
+                let mana_value = facts
+                    .as_ref()
+                    .and_then(|f| f.mana_value)
+                    .or_else(|| {
+                        let obj = state.object(*source).ok()?;
+                        let def = catalog.card(&obj.definition)?;
+                        let base = printed_mana_value(def);
+                        let per_x = def
+                            .spell_ability()
+                            .and_then(|ab| ab.costs.as_ref())
+                            .map_or(0, |cost| u32::from(cost.x_units));
+                        Some(base.saturating_add(per_x.saturating_mul(announced_x.unwrap_or(0))))
+                    })
+                    .unwrap_or(0);
+                spell_cast_history.push(SpellCastHistoryEvent {
+                    actor: *seat,
+                    object: *source,
+                    types,
+                    mana_value,
+                });
+            }
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player, attackers, ..
+            }) if !attackers.is_empty() => {
+                attacked_players_this_turn.insert(*player);
+            }
+            _ => {}
+        }
+    }
+    spell_cast_history.reverse();
+
+    let mut land_counts: BTreeMap<SeatId, u32> = BTreeMap::new();
+    if needs_land_counts {
+        for &seat in &active_seats {
+            land_counts.insert(seat, 0);
+        }
+        let reader = frame.get_or_insert_with(|| CharacteristicRead::new(state, catalog));
+        for perm in state.battlefield() {
+            if perm.phased_out || !active_seats.contains(&perm.controller) {
+                continue;
+            }
+            if reader
+                .current(perm.reference())
+                .ok()
+                .flatten()
+                .is_some_and(|facts| facts.has_type(CardType::Land))
+                && let Some(count) = land_counts.get_mut(&perm.controller)
+            {
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+
+    Some(CastRuleWorld {
+        rules,
+        active_seats,
+        active_player: active_player(state),
+        step: turn(state).step,
+        intrinsic_split_second_active,
+        spell_cast_history,
+        attacked_players_this_turn,
+        sorcery_timing_seats,
+        land_counts,
+    })
+}
+
 pub(super) fn source_paths<'a>(
     state: &State,
     catalog: &Catalog,
@@ -779,6 +1303,16 @@ pub(super) fn source_paths<'a>(
     }) {
         return Ok(Vec::new());
     }
+    let static_rule_world = collect_active_cast_static_rules(state, catalog, context, player.id);
+    let static_spell_view = static_rule_world
+        .as_ref()
+        .map(|_| build_spell_query_view(card, definition, is_live_foretold));
+    if let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view) {
+        let x_unannounced = spell_view.mana_value_per_x > 0;
+        if cast_prohibition(world, player.id, spell_view, None, x_unannounced).is_some() {
+            return Ok(Vec::new());
+        }
+    }
     let mut allow_ordinary_timing = true;
     if state.config().strict_timing
         && !context.sorcery_timing()
@@ -796,6 +1330,11 @@ pub(super) fn source_paths<'a>(
                 grants_flash = true;
                 break;
             }
+        }
+        if !grants_flash
+            && let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view)
+        {
+            grants_flash = cast_timing_query(world, player.id, spell_view);
         }
         allow_ordinary_timing = grants_flash;
     }
@@ -826,9 +1365,10 @@ pub(super) fn source_paths<'a>(
                         CastPermission::Spectacle { mana }
                             if alternative_condition_permits(
                                 state,
+                                catalog,
                                 player.id,
-                                AlternativeCastCondition::OpponentLostLife,
-                            ) =>
+                                &AlternativeCastCondition::OpponentLostLife,
+                            )? =>
                         {
                             paths.push(CastPath {
                                 method: CastMethod::Spectacle,
@@ -838,7 +1378,7 @@ pub(super) fn source_paths<'a>(
                             });
                         }
                         CastPermission::AlternativeFixedMana { mana, condition }
-                            if alternative_condition_permits(state, player.id, *condition) =>
+                            if alternative_condition_permits(state, catalog, player.id, condition)? =>
                         {
                             paths.push(CastPath {
                                 method: CastMethod::AlternativeFixedMana,
@@ -1622,5 +2162,421 @@ mod tests {
         assert_eq!(path.authority, OriginAuthority::Ordinary);
         assert_eq!(path.base, zero);
         assert_eq!(path.alternate_ability, None);
+    }
+
+    #[test]
+    fn alternative_cast_conditions_accept_and_reject_adjacent() {
+        use crate::game::artifacts::{CardProvenance, fixture_catalog};
+        use crate::game::events::{
+            CombatDamageSourceFacts, DamageKeywords, DamageSource, SourceColors, emit,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let carol = SeatId(2);
+        let pin = "1".repeat(64);
+        let bear_id = "00000000-0000-0000-0000-000000000201";
+        let land_id = "00000000-0000-0000-0000-000000000202";
+        let bear_def = CardDefinition {
+            id: bear_id.into(),
+            name: "Bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: vec!["Bear".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{bear_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let land_def = CardDefinition {
+            id: land_id.into(),
+            name: "Forest".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: vec!["Forest".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{land_id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: crate::game::artifacts::activation::ActivationSpec {
+                        access: crate::game::artifacts::activation::ActivationAccess::BattlefieldController,
+                        timing: crate::game::artifacts::activation::ActivationTiming::Priority,
+                        cost: crate::game::artifacts::activation::ActivationCost {
+                            mana: ManaCost { generic: 0, colored: [0; 6] },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: crate::game::artifacts::activation::ActivationResult::Mana(
+                            crate::game::artifacts::activation::ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]),
+                        ),
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog(vec![bear_def, land_def]).expect("catalog");
+        let make_state = |creature_count: usize, commander_seat: Option<SeatId>| {
+            let mut cards = Vec::new();
+            for i in 0..creature_count {
+                cards.push(FixtureCard {
+                    definition: bear_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: commander_seat.is_some() && i == 0,
+                });
+            }
+            cards.push(FixtureCard {
+                definition: land_id.into(),
+                owner: bob,
+                controller: bob,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            });
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "w7ab-alt-cond".into(),
+                    seed: 7,
+                    first_player: alice,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Alice".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Bob".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Carol".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .expect("state")
+        };
+
+        // MinimumBattlefieldCreatures: 12 rejects, 13 accepts (lands excluded).
+        let state_12 = make_state(12, None);
+        let state_13 = make_state(13, None);
+        let min_13 = AlternativeCastCondition::MinimumBattlefieldCreatures {
+            minimum_creature_count: 13,
+        };
+        assert!(!alternative_condition_permits(&state_12, &catalog, alice, &min_13).unwrap());
+        assert!(alternative_condition_permits(&state_13, &catalog, alice, &min_13).unwrap());
+        assert!(
+            !alternative_condition_permits(
+                &state_13,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::MinimumBattlefieldCreatures {
+                    minimum_creature_count: 0,
+                },
+            )
+            .unwrap()
+        );
+
+        // Freerunning: non-assassin/non-commander, dealt==0, noncombat, and opponent combat
+        // damage all reject; Assassin combat damage and commander combat damage accept.
+        let mut s = make_state(1, Some(alice));
+        let cmd_ref = s.battlefield().find(|c| c.commander.is_some()).unwrap().reference();
+        let land_ref = s.battlefield().find(|c| c.controller == bob).unwrap().reference();
+        let bear_facts = current_characteristics(&s, &catalog, cmd_ref).unwrap().unwrap();
+        let land_facts = current_characteristics(&s, &catalog, land_ref).unwrap().unwrap();
+        let damage_event = |controller: SeatId,
+                            object: Option<ObjectRef>,
+                            dealt: u32,
+                            combat: bool,
+                            subtype: Option<&str>,
+                            cmd_kw: Option<CommanderDesignationId>| {
+            EventKind::Damage {
+                source: DamageSource {
+                    object,
+                    controller,
+                    keywords: DamageKeywords {
+                        commander: cmd_kw,
+                        ..DamageKeywords::default()
+                    },
+                    colors: SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Player(bob),
+                attempted: dealt,
+                dealt,
+                combat,
+                assigned_target: None,
+                combat_source: subtype.map(|st| CombatDamageSourceFacts {
+                    creature: true,
+                    subtypes: vec![st.into()],
+                }),
+                affected: None,
+                equipment: Vec::new(),
+            }
+        };
+        // Non-Assassin non-commander, noncombat, dealt == 0, and opponent Assassin all fail.
+        emit(&mut s, damage_event(alice, None, 2, true, Some("Bear"), None)).unwrap();
+        emit(&mut s, damage_event(alice, None, 0, true, Some("Assassin"), None)).unwrap();
+        emit(&mut s, damage_event(alice, None, 2, false, Some("Assassin"), None)).unwrap();
+        emit(&mut s, damage_event(bob, None, 2, true, Some("Assassin"), None)).unwrap();
+        assert!(
+            !alternative_condition_permits(&s, &catalog, alice, &AlternativeCastCondition::Freerunning)
+                .unwrap()
+        );
+        // Assassin combat damage to a player enables Freerunning; TurnBegan resets it.
+        emit(&mut s, damage_event(alice, None, 1, true, Some("Assassin"), None)).unwrap();
+        assert!(
+            alternative_condition_permits(&s, &catalog, alice, &AlternativeCastCondition::Freerunning)
+                .unwrap()
+        );
+        emit(
+            &mut s,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: bob,
+                number: 2,
+            }),
+        )
+        .unwrap();
+        assert!(
+            !alternative_condition_permits(&s, &catalog, alice, &AlternativeCastCondition::Freerunning)
+                .unwrap()
+        );
+        // Commander combat damage enables Freerunning via state.card(obj.id).commander.
+        emit(&mut s, damage_event(alice, Some(cmd_ref), 1, true, Some("Dog"), None)).unwrap();
+        assert!(
+            alternative_condition_permits(&s, &catalog, alice, &AlternativeCastCondition::Freerunning)
+                .unwrap()
+        );
+
+        // OpponentGainedLife: self gain & zero/negative delta reject; opponent gain accepts.
+        emit(
+            &mut s,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: alice,
+                number: 3,
+            }),
+        )
+        .unwrap();
+        emit(
+            &mut s,
+            EventKind::LifeGained {
+                seat: alice,
+                amount: 3,
+                source: None,
+            },
+        )
+        .unwrap();
+        emit(&mut s, EventKind::LifeChanged { seat: bob, delta: -2 }).unwrap();
+        emit(
+            &mut s,
+            EventKind::LifeGained {
+                seat: bob,
+                amount: 0,
+                source: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            !alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentGainedLife,
+            )
+            .unwrap()
+        );
+        emit(&mut s, EventKind::LifeChanged { seat: bob, delta: 1 }).unwrap();
+        assert!(
+            alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentGainedLife,
+            )
+            .unwrap()
+        );
+
+        // OpponentDrewThree: 2 by bob + 2 by carol rejects; 3rd by bob accepts.
+        for seat in [bob, bob, carol, carol, alice, alice, alice] {
+            emit(&mut s, EventKind::CardDrawn { seat, facts: None }).unwrap();
+        }
+        assert!(
+            !alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentDrewThree,
+            )
+            .unwrap()
+        );
+        emit(
+            &mut s,
+            EventKind::CardDrawn {
+                seat: bob,
+                facts: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentDrewThree,
+            )
+            .unwrap()
+        );
+
+        // OpponentCastThreeSpells: 2 rejects, 3 accepts.
+        let spell_event = |seat: SeatId| EventKind::SpellCast {
+            seat,
+            source: cmd_ref,
+            origin: Zone::Hand,
+            ability: "spell".into(),
+            targets: Vec::new(),
+            spent: [0; 6],
+            spent_sources: Vec::new(),
+            kicker_paid: false,
+            announced_x: None,
+            addons: Vec::new(),
+            default_destination: None,
+            facts: None,
+        };
+        emit(&mut s, spell_event(bob)).unwrap();
+        emit(&mut s, spell_event(bob)).unwrap();
+        assert!(
+            !alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentCastThreeSpells,
+            )
+            .unwrap()
+        );
+        emit(&mut s, spell_event(bob)).unwrap();
+        assert!(
+            alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentCastThreeSpells,
+            )
+            .unwrap()
+        );
+
+        // OpponentCreatureArrivals & OpponentLandArrivals: 1 rejects, 2 accepts (controller-scoped).
+        let mut bob_creature_facts = bear_facts;
+        bob_creature_facts.controller = bob;
+        let mut bob_land_facts = land_facts;
+        bob_land_facts.controller = bob;
+        let arrive = |facts| EventKind::ZoneChanged {
+            from: None,
+            origin: Zone::Hand,
+            to: None,
+            destination: Zone::Battlefield,
+            entry: Some(facts),
+            details: None,
+        };
+        emit(&mut s, arrive(bob_creature_facts.clone())).unwrap();
+        assert!(
+            !alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentCreatureArrivals,
+            )
+            .unwrap()
+        );
+        emit(&mut s, arrive(bob_creature_facts)).unwrap();
+        assert!(
+            alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentCreatureArrivals,
+            )
+            .unwrap()
+        );
+        emit(&mut s, arrive(bob_land_facts.clone())).unwrap();
+        assert!(
+            !alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentLandArrivals,
+            )
+            .unwrap()
+        );
+        emit(&mut s, arrive(bob_land_facts)).unwrap();
+        assert!(
+            alternative_condition_permits(
+                &s,
+                &catalog,
+                alice,
+                &AlternativeCastCondition::OpponentLandArrivals,
+            )
+            .unwrap()
+        );
     }
 }

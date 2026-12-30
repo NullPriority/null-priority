@@ -366,6 +366,16 @@ fn matches_object_predicate(
         {
             return false;
         }
+        if let Some(min) = &state_pred.counter_minimum
+            && !min.matches(Some(&card.counters))
+        {
+            return false;
+        }
+        if let Some(required) = state_pred.face_down
+            && card.face_down != required
+        {
+            return false;
+        }
         if state_pred.equipped.is_some() || state_pred.enchanted.is_some() {
             let (equipped, enchanted) = attachment_flags(state, catalog, card);
             if state_pred
@@ -460,9 +470,24 @@ fn target_is_legal_in(
                 return Ok(false);
             };
             // No private zone becomes inspectable through a target offer.
+            let allows_face_down = match requirement {
+                TargetRequirement::PermanentOrPlayer => true,
+                TargetRequirement::Object { predicate } => predicate
+                    .state_predicate
+                    .as_ref()
+                    .and_then(|s| s.face_down)
+                    == Some(true),
+                TargetRequirement::ObjectAlternatives { predicates } => predicates.iter().any(|p| {
+                    p.state_predicate
+                        .as_ref()
+                        .and_then(|s| s.face_down)
+                        == Some(true)
+                }),
+                _ => false,
+            };
             if !matches!(card.zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
                 || card.phased_out
-                || card.face_down && !matches!(requirement, TargetRequirement::PermanentOrPlayer)
+                || card.face_down && !allows_face_down
             {
                 return Ok(false);
             }
@@ -755,7 +780,9 @@ pub(crate) fn ward_trigger_candidates(
         let Ok(Some(facts)) = frame.current(object) else {
             continue;
         };
-        if !facts.has_keyword(Keyword::Ward) {
+        if !facts.has_keyword(Keyword::Ward)
+            || state.synthetic_token_form(object).is_some()
+        {
             continue;
         }
         let Some(definition) = catalog.card(&card.definition) else {
@@ -2051,13 +2078,22 @@ mod tests {
 
     #[test]
     fn matches_object_predicate_evaluates_live_token_and_basic_supertype() {
-        let token_id = format!("token:{CREATURE}:spell:0");
+        const TOKEN_MAKER: &str = "30000000-0000-0000-0000-000000000040";
+        let token_id = format!("token:{TOKEN_MAKER}:spell:0");
         const BASIC_LAND: &str = "30000000-0000-0000-0000-000000000041";
         const NONBASIC_LAND: &str = "30000000-0000-0000-0000-000000000042";
 
-        let mut bear = fixture_creature(CREATURE, "Bear", 1, Vec::new());
-        bear.abilities = vec![fixture_ability(
-            format!("{CREATURE}:spell"),
+        let bear = fixture_creature(CREATURE, "Bear", 1, Vec::new());
+        let mut token_maker = fixture_card_of_type(
+            TOKEN_MAKER,
+            "Make Saproling",
+            vec![CardType::Sorcery],
+            1,
+            vec![ManaColor::Green],
+            Vec::new(),
+        );
+        token_maker.abilities = vec![fixture_ability(
+            format!("{TOKEN_MAKER}:spell"),
             AbilityKind::Spell,
             Vec::new(),
             vec![Operation::CreateToken {
@@ -2071,8 +2107,8 @@ mod tests {
         )];
         let token_def = TokenDefinition {
             id: token_id.clone(),
-            parent_card: CREATURE.into(),
-            parent_ability: format!("{CREATURE}:spell"),
+            parent_card: TOKEN_MAKER.into(),
+            parent_ability: format!("{TOKEN_MAKER}:spell"),
             instruction_path: None,
             definition_sha256: String::new(),
             name: "Saproling".into(),
@@ -2111,7 +2147,7 @@ mod tests {
         )];
 
         let catalog = fixture_catalog_v6_with_tokens(
-            vec![bear, basic_land, nonbasic_land],
+            vec![bear, token_maker, basic_land, nonbasic_land],
             vec![token_def],
         )
         .unwrap();
@@ -2531,6 +2567,10 @@ mod tests {
         use crate::game::artifacts::AuraEnchant;
 
         const AURA_ID: &str = "30000000-0000-0000-0000-000000000070";
+        const COMMANDER_ID: &str = "30000000-0000-0000-0000-000000000071";
+
+        let mut commander = fixture_creature(COMMANDER_ID, "Commander Bear", 1, Vec::new());
+        commander.legendary = true;
 
         let enchant = AuraEnchant {
             ability: format!("{AURA_ID}:static:front:n1"),
@@ -2561,6 +2601,7 @@ mod tests {
 
         let catalog = fixture_catalog_v6(vec![
             fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            commander,
             aura,
         ])
         .unwrap();
@@ -2590,7 +2631,7 @@ mod tests {
                     },
                 ],
                 cards: vec![
-                    make(CREATURE, SeatId(0), SeatId(0), true),
+                    make(COMMANDER_ID, SeatId(0), SeatId(0), true),
                     make(CREATURE, SeatId(0), SeatId(1), false),
                     make(CREATURE, SeatId(1), SeatId(0), false),
                     make(AURA_ID, SeatId(0), SeatId(0), false),
@@ -2695,5 +2736,275 @@ mod tests {
         };
         assert!(target_is_legal(&state, &catalog, ctx, &any_of_cmd, &Target::Object { object: *own_cmd }).unwrap());
         assert!(!target_is_legal(&state, &catalog, ctx, &any_of_cmd, &Target::Object { object: *own_stolen }).unwrap());
+    }
+
+    #[test]
+    fn matches_object_predicate_evaluates_counter_minimum_and_face_down() {
+        use crate::game::artifacts::ObjectStatePredicate;
+        use crate::game::artifacts::object_predicate::CounterMinimumFilter;
+
+        let catalog = fixture_catalog_v6(vec![fixture_creature(CREATURE, "Bear", 1, Vec::new())])
+            .unwrap();
+        let make = |owner: SeatId, zone: Zone| FixtureCard {
+            definition: CREATURE.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-live-counter-min-and-face-down".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(SeatId(0), Zone::Battlefield),
+                    make(SeatId(0), Zone::Battlefield),
+                    make(SeatId(1), Zone::Battlefield),
+                    make(SeatId(1), Zone::Hand),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [two_plus_one, one_plus_one] = a_bf.as_slice() else {
+            panic!("expected two battlefield creatures for seat 0");
+        };
+        let b_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [other_counter] = b_bf.as_slice() else {
+            panic!("expected one face-up battlefield creature for seat 1");
+        };
+        let b_hand: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Hand)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [fd_hand] = b_hand.as_slice() else {
+            panic!("expected one card in hand for seat 1");
+        };
+
+        state
+            .object_mut(*two_plus_one)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 2);
+        state
+            .object_mut(*one_plus_one)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 1);
+        state
+            .object_mut(*other_counter)
+            .unwrap()
+            .counters
+            .insert("charge".into(), 3);
+        let fd_creature = state
+            .move_object(*fd_hand, Zone::Battlefield, Some(SeatId(1)))
+            .unwrap();
+        state
+            .install_face_down_form(
+                &catalog,
+                fd_creature,
+                FaceDownForm::Morph,
+                Some(ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                }),
+            )
+            .unwrap();
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+
+        // Mutant's Prey style: counter_minimum requires at least minimum matching counters.
+        let min_two_plus_one = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                state_predicate: Some(ObjectStatePredicate {
+                    counter_minimum: Some(CounterMinimumFilter {
+                        counter_name: "+1/+1".into(),
+                        minimum: 2,
+                    }),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(
+            target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &min_two_plus_one,
+                &Target::Object {
+                    object: *two_plus_one
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &min_two_plus_one,
+                &Target::Object {
+                    object: *one_plus_one
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &min_two_plus_one,
+                &Target::Object {
+                    object: *other_counter
+                },
+            )
+            .unwrap()
+        );
+
+        // Nosy Goblin style: state_predicate.face_down == Some(true) allows targeting face-down creatures.
+        let face_down_true = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                state_predicate: Some(ObjectStatePredicate {
+                    face_down: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        let face_down_false = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                state_predicate: Some(ObjectStatePredicate {
+                    face_down: Some(false),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        let plain_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+        let alt_face_down = TargetRequirement::ObjectAlternatives {
+            predicates: vec![ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                state_predicate: Some(ObjectStatePredicate {
+                    face_down: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            }],
+        };
+
+        assert!(
+            target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &face_down_true,
+                &Target::Object {
+                    object: fd_creature
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &face_down_true,
+                &Target::Object {
+                    object: *other_counter
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &face_down_false,
+                &Target::Object {
+                    object: fd_creature
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &face_down_false,
+                &Target::Object {
+                    object: *other_counter
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &plain_creature,
+                &Target::Object {
+                    object: fd_creature
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            target_is_legal(
+                &state,
+                &catalog,
+                ctx,
+                &alt_face_down,
+                &Target::Object {
+                    object: fd_creature
+                },
+            )
+            .unwrap()
+        );
     }
 }

@@ -53,12 +53,15 @@ pub(crate) use modifiers::add_zone_object_keywords;
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
-    add_declaration_restriction_until_end_of_turn, add_quantity_until_end_of_turn,
+    add_card_types_until_end_of_turn, add_creature_subtype_persistent,
+    add_declaration_restriction_until_end_of_turn,
+    add_quantity_until_end_of_turn,
     add_quantity_until_end_of_turn_set, add_until_end_of_turn, add_until_end_of_turn_set,
     apply_modify_if_no_abilities, evaluate_layer7_stats, evaluate_recipient_quantity_delta,
     expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
     order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
-    resolve_linked_exile_stats, resolve_linked_exile_subtypes, validate_journal,
+    resolve_linked_exile_stats, resolve_linked_exile_subtypes, set_base_pt_until_end_of_turn,
+    validate_journal,
 };
 pub use predicates::{
     ExtendedObjectFilters, MatchContext, matches, matches_any, matches_source_facts,

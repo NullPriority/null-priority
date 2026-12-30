@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use super::context::{
     LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str,
-    exact_u16, exact_u64, is_version_one,
+    exact_u16, exact_u32, exact_u64, is_version_one, keyword_from_name,
 };
 use super::costs::{
     checked_mana_vector, fold_singleton_subtypes_all, parse_printed_mana_cost,
@@ -29,11 +29,19 @@ use crate::game::artifacts::cast_permissions::{
 use crate::game::artifacts::cost::{
     ExtendedManaCost, SpecialManaSymbol, parse_special_mana_symbol,
 };
-use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use crate::game::artifacts::object_predicate::{
+    ControllerRelation, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+};
 use crate::game::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
-use crate::game::artifacts::{AbilityKind, CardType, ManaColor, ManaCost};
+use crate::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor, ManaCost};
+use crate::game::effects::w9_static_permissions::{
+    HANDLER_ADDITIONAL_LAND_PLAY, HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
+    HANDLER_LAND_PLAY_OWN_GRAVEYARD, HANDLER_LIBRARY_TOP_VISIBILITY,
+    HANDLER_OPENING_HAND_BATTLEFIELD, LandPlayScope, LibraryTopScope, LibraryTopVisibility,
+    StaticActionPermission, validate_static_permission,
+};
 use crate::game::state::Zone;
 
 pub(crate) const REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: &str = "requires_complete_card_program";
@@ -93,6 +101,9 @@ const BESTOW_CAPABILITY_ID: &str = "casting.bestow.fixed_mana";
 
 const FIXED_PUBLIC_ALT_COST_HANDLER_ID: &str = "casting.alternative-cost.fixed-public.v1";
 const FIXED_PUBLIC_ALT_COST_CAPABILITY: &str = "casting.alternative_cost.fixed_public";
+const FIXED_TAP_ADDITIONAL_COST_CAPABILITY: &str = "casting.additional_cost.fixed_tap";
+const WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY: &str =
+    "casting.alternative_cost.white_and_four_flying_taps";
 
 const CONVOKE_HANDLER_ID: &str = "casting.payment.convoke.v1";
 const CONVOKE_CAPABILITY: &str = "casting.payment.convoke";
@@ -133,6 +144,21 @@ const INTRINSIC_COUNTER_PROHIBITION_TEMPLATE: &str = "intrinsic-spell-counter-pr
 const INTRINSIC_COUNTER_PROHIBITION_CAPABILITY: &str = "stack.counter.prohibition.intrinsic";
 
 const OVERLOAD_CAPABILITY: &str = "casting.alternative_cost.overload_fixed_mana";
+
+const ACTION_PERMISSION_EVENT: &str = "action.permission";
+const LIBRARY_TOP_VISIBILITY_CAPABILITY: &str = "library.visibility.top.static";
+const ADDITIONAL_LAND_PLAY_CAPABILITY: &str = "land.play.additional.static";
+const ADDITIONAL_LAND_PLAY_ALL_PLAYERS_CAPABILITY: &str = "land.play.additional.all_players";
+const OPENING_HAND_BATTLEFIELD_CAPABILITY: &str = "game.opening_hand.battlefield";
+const LAND_PLAY_OWN_GRAVEYARD_CAPABILITY: &str = "land.play.from_own_graveyard";
+
+const STATIC_ACTION_PERMISSION_HANDLERS: &[&str] = &[
+    HANDLER_LIBRARY_TOP_VISIBILITY,
+    HANDLER_ADDITIONAL_LAND_PLAY,
+    HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
+    HANDLER_OPENING_HAND_BATTLEFIELD,
+    HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+];
 
 const CAST_PERMISSION_HANDLERS: &[&str] = &[
     FLASH_CAST_PERMISSION_HANDLER_ID,
@@ -527,11 +553,12 @@ pub fn lower_cast_permission(
         NONMANA_MORPH_HANDLER_ID => Err(LoweringError::native(
             "Nonmana Morph requires nonmana additional-cost support on CastPermission::Morph",
         )),
-        VARIABLE_X_MORPH_HANDLER_ID
-        | VARIABLE_X_MEGAMORPH_HANDLER_ID
-        | VARIABLE_X_DISGUISE_HANDLER_ID => Err(LoweringError::native(format!(
-            "Variable-X face-down handler {first_id:?} is not yet represented on CastPermission"
-        ))),
+        VARIABLE_X_MORPH_HANDLER_ID | VARIABLE_X_MEGAMORPH_HANDLER_ID => {
+            Err(LoweringError::native(format!(
+                "Variable-X face-down handler {first_id:?} is not yet represented on CastPermission"
+            )))
+        }
+        VARIABLE_X_DISGUISE_HANDLER_ID => super::face_down::lower_disguise(ability),
         CONVOKE_HANDLER_ID => lower_simple_payment_keyword(
             ability,
             CONVOKE_HANDLER_ID,
@@ -581,6 +608,155 @@ pub fn lower_cast_permission(
         CAST_FROM_EXILE_HANDLER_ID => lower_cast_from_exile(ability),
         _ => Ok(None),
     }
+}
+
+fn wrap_static_action_permission(
+    permission: StaticActionPermission,
+) -> LoweringResult<Option<StaticActionPermission>> {
+    validate_static_permission(permission)
+        .map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(Some(permission))
+}
+
+/// Return one source-verified `StaticActionPermission` for the 5 closed
+/// static `action.permission` handler families, or `Ok(None)` for unrelated abilities
+/// and `schema_version < 6`.
+pub fn lower_static_action_permission(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<StaticActionPermission>> {
+    if ctx.schema_version < 6 {
+        return Ok(None);
+    }
+    let matching: Vec<&Value> = ability
+        .handlers
+        .iter()
+        .filter(|row| {
+            row.get("handler_id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| STATIC_ACTION_PERMISSION_HANDLERS.contains(&id))
+        })
+        .collect();
+    if matching.is_empty() {
+        return Ok(None);
+    }
+    let first_id = matching[0]
+        .get("handler_id")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (expected_zone, required_cap): (&str, &str) = match first_id {
+        HANDLER_LIBRARY_TOP_VISIBILITY => ("battlefield", LIBRARY_TOP_VISIBILITY_CAPABILITY),
+        HANDLER_ADDITIONAL_LAND_PLAY => ("battlefield", ADDITIONAL_LAND_PLAY_CAPABILITY),
+        HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS => {
+            ("battlefield", ADDITIONAL_LAND_PLAY_ALL_PLAYERS_CAPABILITY)
+        }
+        HANDLER_OPENING_HAND_BATTLEFIELD => ("hand", OPENING_HAND_BATTLEFIELD_CAPABILITY),
+        HANDLER_LAND_PLAY_OWN_GRAVEYARD => ("battlefield", LAND_PLAY_OWN_GRAVEYARD_CAPABILITY),
+        _ => return Ok(None),
+    };
+    let Some(checked) = closed_carrier(
+        ability,
+        STATIC_ACTION_PERMISSION_HANDLERS,
+        Some(ACTION_PERMISSION_EVENT),
+        Some(expected_zone),
+        &[required_cap],
+    )?
+    else {
+        return Ok(None);
+    };
+    let expected_keys: &[&str] = match first_id {
+        HANDLER_LIBRARY_TOP_VISIBILITY => {
+            &["event", "handler_id", "schema_version", "scope", "visibility"]
+        }
+        HANDLER_ADDITIONAL_LAND_PLAY | HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS => {
+            &["amount", "event", "handler_id", "schema_version"]
+        }
+        HANDLER_OPENING_HAND_BATTLEFIELD => &[
+            "event",
+            "handler_id",
+            "permission",
+            "requires_complete_card_program",
+            "schema_version",
+        ],
+        HANDLER_LAND_PLAY_OWN_GRAVEYARD => {
+            &["event", "handler_id", "permission", "schema_version"]
+        }
+        _ => return Ok(None),
+    };
+    if !has_exact_keys(checked, expected_keys)
+        || !is_version_one(&checked["schema_version"])
+        || exact_str(&checked["event"], first_id)? != ACTION_PERMISSION_EVENT
+        || exact_str(&checked["handler_id"], first_id)? != first_id
+    {
+        return Err(LoweringError::native(format!(
+            "{first_id} requires a closed v1 action.permission carrier"
+        )));
+    }
+
+    let permission = match first_id {
+        HANDLER_LIBRARY_TOP_VISIBILITY => {
+            let scope = match exact_str(&checked["scope"], "library-top-visibility scope")? {
+                "controller" => LibraryTopScope::Controller,
+                "all_players" => LibraryTopScope::AllPlayers,
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "library-top-visibility scope {other:?} is outside the closed family"
+                    )));
+                }
+            };
+            let visibility = match exact_str(
+                &checked["visibility"],
+                "library-top-visibility visibility",
+            )? {
+                "controller" => LibraryTopVisibility::Controller,
+                "public" => LibraryTopVisibility::Public,
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "library-top-visibility visibility {other:?} is outside the closed family"
+                    )));
+                }
+            };
+            StaticActionPermission::LibraryTopVisibility { scope, visibility }
+        }
+        HANDLER_ADDITIONAL_LAND_PLAY | HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS => {
+            let amount = exact_u32(&checked["amount"], "additional-land-play amount")?;
+            let scope = if first_id == HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS {
+                LandPlayScope::AllPlayers
+            } else {
+                LandPlayScope::Controller
+            };
+            StaticActionPermission::AdditionalLandPlay { scope, amount }
+        }
+        HANDLER_OPENING_HAND_BATTLEFIELD => {
+            let perm_name =
+                exact_str(&checked["permission"], "opening-hand-battlefield permission")?;
+            if perm_name != "opening_hand_battlefield" {
+                return Err(LoweringError::native(format!(
+                    "opening-hand-battlefield permission {perm_name:?} is outside the closed family"
+                )));
+            }
+            let requires_complete_card_program = exact_bool(
+                &checked["requires_complete_card_program"],
+                "opening-hand-battlefield requires_complete_card_program",
+            )?;
+            StaticActionPermission::OpeningHandBattlefield {
+                requires_complete_card_program,
+            }
+        }
+        HANDLER_LAND_PLAY_OWN_GRAVEYARD => {
+            let perm_name =
+                exact_str(&checked["permission"], "land-play-own-graveyard permission")?;
+            if perm_name != "land_play_from_own_graveyard" {
+                return Err(LoweringError::native(format!(
+                    "land-play-own-graveyard permission {perm_name:?} is outside the closed family"
+                )));
+            }
+            StaticActionPermission::LandPlayOwnGraveyard
+        }
+        _ => return Ok(None),
+    };
+
+    wrap_static_action_permission(permission)
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,6 +1395,74 @@ fn is_unqualified_land_query(value: &Value) -> bool {
         && query["include_phased_out"].as_bool() == Some(false)
 }
 
+fn unqualified_spell_query_card_type(value: &Value) -> Option<Option<CardType>> {
+    const QUERY_KEYS: &[&str] = &[
+        "colors_all",
+        "colors_any",
+        "controller",
+        "exclude_ref",
+        "excluded_types",
+        "include_phased_out",
+        "keywords_all",
+        "known_to_actor",
+        "owner",
+        "subtypes_all",
+        "supertypes_all",
+        "tapped",
+        "token",
+        "types_all",
+        "types_any",
+        "zones",
+    ];
+    let query = value.as_object()?;
+    if !has_exact_keys(query, QUERY_KEYS) {
+        return None;
+    }
+    let excluded_is_land = query["excluded_types"]
+        .as_array()
+        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("land"));
+    let empty_arrays = [
+        "colors_all",
+        "colors_any",
+        "keywords_all",
+        "subtypes_all",
+        "supertypes_all",
+        "types_any",
+        "zones",
+    ]
+    .iter()
+    .all(|key| query[*key].as_array().is_some_and(Vec::is_empty));
+    let null_fields = [
+        "controller",
+        "exclude_ref",
+        "known_to_actor",
+        "owner",
+        "tapped",
+        "token",
+    ]
+    .iter()
+    .all(|key| query[*key].is_null());
+    if !excluded_is_land
+        || !empty_arrays
+        || !null_fields
+        || query["include_phased_out"].as_bool() != Some(false)
+    {
+        return None;
+    }
+    let types_all = query["types_all"].as_array()?;
+    match types_all.as_slice() {
+        [] => Some(None),
+        [raw_type] => {
+            let card_type = card_type_from_name(raw_type.as_str()?)?;
+            if card_type == CardType::Land {
+                return None;
+            }
+            Some(Some(card_type))
+        }
+        _ => None,
+    }
+}
+
 fn lower_library_top_action(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
     let Some(checked) = closed_carrier(
         ability,
@@ -1249,22 +1493,33 @@ fn lower_library_top_action(ability: &AbilityIR) -> LoweringResult<Option<Abilit
     let spell_queries = checked["spell_queries"].as_array().ok_or_else(|| {
         LoweringError::native("library-top-action spell_queries must be an array")
     })?;
-    if !spell_queries.is_empty() {
-        return Err(LoweringError::native(
-            "library-top-action with spell_queries requires top_of_library_cast_origin runtime hook",
-        ));
-    }
     let land_queries = checked["land_queries"].as_array().ok_or_else(|| {
         LoweringError::native("library-top-action land_queries must be an array")
     })?;
-    if land_queries.len() != 1 || !is_unqualified_land_query(&land_queries[0]) {
-        return Err(LoweringError::native(
-            "library-top-action supports only a single unqualified land query",
-        ));
-    }
-    wrap_permission(CastPermission::PlayFromTopOfLibrary {
-        filter: TopOfLibraryFilter::Lands,
-    })
+    let filter = match (land_queries.as_slice(), spell_queries.as_slice()) {
+        ([land], []) if is_unqualified_land_query(land) => TopOfLibraryFilter::Lands,
+        ([land], [spell])
+            if is_unqualified_land_query(land)
+                && unqualified_spell_query_card_type(spell) == Some(None) =>
+        {
+            TopOfLibraryFilter::Any
+        }
+        ([], [spell]) => match unqualified_spell_query_card_type(spell) {
+            Some(None) => TopOfLibraryFilter::Nonland,
+            Some(Some(card_type)) => TopOfLibraryFilter::CardType { card_type },
+            None => {
+                return Err(LoweringError::native(
+                    "library-top-action supports only unqualified land, any, nonland, or single-type spell queries",
+                ));
+            }
+        },
+        _ => {
+            return Err(LoweringError::native(
+                "library-top-action supports only unqualified land, any, nonland, or single-type spell queries",
+            ));
+        }
+    };
+    wrap_permission(CastPermission::PlayFromTopOfLibrary { filter })
 }
 
 fn lower_declare_attackers_restriction(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
@@ -1552,22 +1807,44 @@ fn lower_affinity_v2(
         .to_ascii_lowercase();
     let queries = payment["queries_any"]
         .as_array()
-        .filter(|arr| arr.len() == 1)
+        .filter(|arr| !arr.is_empty() && arr.len() <= MAX_ANY_OF_BRANCHES)
         .ok_or_else(|| {
-            LoweringError::native(
-                "Typed Affinity lowering requires a single characteristic query",
-            )
+            LoweringError::native(format!(
+                "Typed Affinity lowering requires 1..={MAX_ANY_OF_BRANCHES} characteristic queries"
+            ))
         })?;
-    let query_val = fold_singleton_subtypes_all(&queries[0])?;
-    let predicate = lower_object_predicate(
-        &query_val,
-        &[Zone::Battlefield],
-        ControllerRelation::ContextController,
-        false,
-        ctx.schema_version,
-        false,
-        false,
-    )?;
+    let predicate = if queries.len() == 1 {
+        let query_val = fold_singleton_subtypes_all(&queries[0])?;
+        lower_object_predicate(
+            &query_val,
+            &[Zone::Battlefield],
+            ControllerRelation::ContextController,
+            false,
+            ctx.schema_version,
+            false,
+            false,
+        )?
+    } else {
+        let mut branches = Vec::with_capacity(queries.len());
+        for query in queries {
+            let query_val = fold_singleton_subtypes_all(query)?;
+            branches.push(lower_object_predicate(
+                &query_val,
+                &[Zone::Battlefield],
+                ControllerRelation::ContextController,
+                false,
+                ctx.schema_version,
+                false,
+                false,
+            )?);
+        }
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            any_of: branches,
+            ..ObjectPredicate::default()
+        }
+    };
     wrap_permission(CastPermission::Affinity { quality, predicate })
 }
 
@@ -2215,6 +2492,13 @@ fn lower_alt_object_cost(
                 "owner",
                 "hand",
             ),
+            ("return_one_to_owner_hand", "return_cards") => (
+                SelectedOperation::ReturnToOwnerHand,
+                PayerAccess::ControlledBattlefield,
+                SourceRelation::Eligible,
+                "controller",
+                "battlefield",
+            ),
             _ => {
                 return Err(LoweringError::native(format!(
                     "Alternative cast cost operation {operation_str:?} is not yet represented on CastPermission"
@@ -2259,6 +2543,259 @@ fn lower_alt_object_cost(
     Ok(term)
 }
 
+fn validate_alternative_cast_condition(
+    raw_cond: &Map<String, Value>,
+    condition: &AlternativeCastCondition,
+) -> LoweringResult<()> {
+    let version = raw_cond.get("schema_version").unwrap_or(&Value::Null);
+    match condition {
+        AlternativeCastCondition::ControlledCommander => {
+            if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(2)
+                || !has_exact_keys(
+                    raw_cond,
+                    &[
+                        "schema_version",
+                        "kind",
+                        "basic_land_type",
+                        "opponent_basic_land_type",
+                    ],
+                )
+                || !raw_cond["basic_land_type"].is_null()
+                || !raw_cond["opponent_basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native(
+                    "controlled_commander condition requires schema_version 2 with null land fields",
+                ));
+            }
+        }
+        AlternativeCastCondition::ControlsBasicLandType { .. } => {
+            if !is_version_one(version)
+                || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+            {
+                return Err(LoweringError::native(
+                    "controls_basic_land_type condition requires schema_version 1 with non-empty basic_land_type",
+                ));
+            }
+            condition.validate().map_err(LoweringError::native)?;
+        }
+        AlternativeCastCondition::LandPair { .. } => {
+            if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(2)
+                || !has_exact_keys(
+                    raw_cond,
+                    &[
+                        "schema_version",
+                        "kind",
+                        "basic_land_type",
+                        "opponent_basic_land_type",
+                    ],
+                )
+            {
+                return Err(LoweringError::native(
+                    "land_pair condition requires schema_version 2 with non-empty basic_land_type and opponent_basic_land_type",
+                ));
+            }
+            condition.validate().map_err(LoweringError::native)?;
+        }
+        AlternativeCastCondition::MinimumBattlefieldCreatures { .. } => {
+            if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(7)
+                || !has_exact_keys(
+                    raw_cond,
+                    &[
+                        "schema_version",
+                        "kind",
+                        "basic_land_type",
+                        "minimum_creature_count",
+                    ],
+                )
+                || !raw_cond["basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native(
+                    "minimum_battlefield_creatures condition requires schema_version 7 with null basic_land_type and positive minimum_creature_count",
+                ));
+            }
+            condition.validate().map_err(LoweringError::native)?;
+        }
+        AlternativeCastCondition::AtLeastFourAttackingCreatures
+        | AlternativeCastCondition::AtLeastThreeAttackingCreatures
+        | AlternativeCastCondition::ExactlyOneAttackingCreature => {
+            if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(5)
+                || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+                || !raw_cond["basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native(
+                    "Attacking-creature trap condition requires schema_version 5 with null basic_land_type",
+                ));
+            }
+        }
+        AlternativeCastCondition::OpponentGainedLife
+        | AlternativeCastCondition::OpponentDrewThree
+        | AlternativeCastCondition::OpponentCastThreeSpells
+        | AlternativeCastCondition::OpponentCreatureArrivals
+        | AlternativeCastCondition::OpponentLandArrivals => {
+            if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(4)
+                || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+                || !raw_cond["basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native(
+                    "Opponent-history trap condition requires schema_version 4 with null basic_land_type",
+                ));
+            }
+        }
+        AlternativeCastCondition::Always
+        | AlternativeCastCondition::OpponentLostLife
+        | AlternativeCastCondition::ControllerCastAnotherSpell
+        | AlternativeCastCondition::NotYourTurn
+        | AlternativeCastCondition::YourTurn
+        | AlternativeCastCondition::Freerunning => {
+            if !is_version_one(version)
+                || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+                || !raw_cond["basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native(
+                    "Native alternative cast cost requires a closed v1 condition with null basic_land_type",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn lower_alt_fixed_tap_cost(
+    ability: &AbilityIR,
+    raw_cost: &Value,
+) -> LoweringResult<SelectedCost> {
+    if !has_capability(ability, FIXED_TAP_ADDITIONAL_COST_CAPABILITY) {
+        return Err(LoweringError::native(
+            "Alternative cast fixed_tap cost requires casting.additional_cost.fixed_tap capability",
+        ));
+    }
+    let desc = raw_cost.as_object().ok_or_else(|| {
+        LoweringError::native("Alternative cast fixed_tap cost descriptor must be an object")
+    })?;
+    let version = desc
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            LoweringError::native("Alternative cast fixed_tap cost requires integer schema_version")
+        })?;
+    let expected_keys: &[&str] = match version {
+        1 => &["schema_version", "kind", "count", "permanent_types"],
+        4 => &[
+            "schema_version",
+            "kind",
+            "count",
+            "permanent_types",
+            "keywords_all",
+        ],
+        _ => {
+            return Err(LoweringError::native(format!(
+                "Alternative cast fixed_tap schema_version {version} is not yet represented on CastPermission"
+            )));
+        }
+    };
+    if !has_exact_keys(desc, expected_keys)
+        || exact_str(&desc["kind"], "alternative cast fixed_tap kind")? != "fixed_tap"
+    {
+        return Err(LoweringError::native(
+            "Alternative cast fixed_tap descriptor fields are malformed",
+        ));
+    }
+    let count = exact_u16(&desc["count"], "alternative cast fixed_tap count")?;
+    if count == 0 {
+        return Err(LoweringError::native(
+            "Alternative cast fixed_tap cost requires a positive count",
+        ));
+    }
+    let raw_types = desc["permanent_types"].as_array().ok_or_else(|| {
+        LoweringError::native("Alternative cast fixed_tap permanent_types must be an array")
+    })?;
+    if raw_types.is_empty() {
+        return Err(LoweringError::native(
+            "Alternative cast fixed_tap permanent_types must be non-empty",
+        ));
+    }
+    let mut seen_types = BTreeSet::new();
+    let mut parsed_types = Vec::with_capacity(raw_types.len());
+    for raw_type in raw_types {
+        let name = exact_str(raw_type, "alternative cast fixed_tap permanent_types entry")?;
+        if name.trim() != name || name.to_ascii_lowercase() != name || !seen_types.insert(name) {
+            return Err(LoweringError::native(format!(
+                "Alternative cast fixed_tap permanent type {name:?} must be unique canonical lowercase"
+            )));
+        }
+        let card_type = card_type_from_name(name).ok_or_else(|| {
+            LoweringError::native(format!(
+                "Unsupported alternative cast fixed_tap permanent type {name:?}"
+            ))
+        })?;
+        if !matches!(
+            card_type,
+            CardType::Artifact
+                | CardType::Battle
+                | CardType::Creature
+                | CardType::Enchantment
+                | CardType::Land
+                | CardType::Planeswalker
+        ) {
+            return Err(LoweringError::native(format!(
+                "Alternative cast fixed_tap permanent type {name:?} is not a permanent card type"
+            )));
+        }
+        parsed_types.push(card_type);
+    }
+
+    let mut keywords_all = Vec::new();
+    if version == 4 {
+        if !has_capability(ability, WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY) {
+            return Err(LoweringError::native(
+                "Flying tap alternative cost lacks casting.alternative_cost.white_and_four_flying_taps capability",
+            ));
+        }
+        if count != 4 || parsed_types.as_slice() != [CardType::Creature] {
+            return Err(LoweringError::native(
+                "Flying tap alternative cost requires four controlled creatures with flying",
+            ));
+        }
+        let raw_keywords = desc["keywords_all"].as_array().ok_or_else(|| {
+            LoweringError::native("Alternative cast fixed_tap keywords_all must be an array")
+        })?;
+        if raw_keywords.len() != 1 || raw_keywords[0].as_str() != Some("flying") {
+            return Err(LoweringError::native(
+                "Flying tap alternative cost requires keywords_all ['flying']",
+            ));
+        }
+        let kw = keyword_from_name("flying").ok_or_else(|| {
+            LoweringError::native("Unsupported alternative cast fixed_tap keyword \"flying\"")
+        })?;
+        debug_assert_eq!(kw, Keyword::Flying);
+        keywords_all.push(kw);
+    }
+
+    let (types_all, types_any) = if parsed_types.len() == 1 {
+        (parsed_types, Vec::new())
+    } else {
+        (Vec::new(), parsed_types)
+    };
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Any,
+        types_all,
+        types_any,
+        keywords_all,
+        ..ObjectPredicate::default()
+    };
+    let term = SelectedCost {
+        operation: SelectedOperation::Tap,
+        access: PayerAccess::ControlledBattlefield,
+        source_relation: SourceRelation::Eligible,
+        count,
+        predicate: Some(predicate),
+    };
+    term.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(term)
+}
+
 fn lower_alternative_with_object_cost(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -2268,11 +2805,25 @@ fn lower_alternative_with_object_cost(
     condition: AlternativeCastCondition,
     additional_costs: &[Value],
 ) -> LoweringResult<Option<AbilityKind>> {
-    if !is_version_one(raw_alt.get("schema_version").unwrap_or(&Value::Null))
+    let alt_sv = raw_alt.get("schema_version").and_then(Value::as_u64);
+    let cost_kind = additional_costs
+        .first()
+        .and_then(|item| item.get("kind"))
+        .and_then(Value::as_str);
+    let cost_sv = additional_costs
+        .first()
+        .and_then(|item| item.get("schema_version"))
+        .and_then(Value::as_u64);
+    let version_ok = matches!(
+        (alt_sv, cost_kind, cost_sv),
+        (Some(1), Some("zone_change"), Some(1))
+            | (Some(4), Some("fixed_tap"), Some(4))
+            | (Some(5), Some("fixed_tap"), Some(1))
+    );
+    if !version_ok
         || kind_str != Some("plain")
         || additional_costs.len() != 1
         || ctx.schema_version < 6
-        || !is_version_one(raw_cond.get("schema_version").unwrap_or(&Value::Null))
     {
         return Err(LoweringError::native(
             "Alternative cast cost with additional_costs is not yet represented on CastPermission",
@@ -2314,18 +2865,20 @@ fn lower_alternative_with_object_cost(
             "mana_requirements",
             "additional_costs",
         ],
-    ) || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
-        || !raw_cond["basic_land_type"].is_null()
-    {
+    ) {
         return Err(LoweringError::native(
             "Native alternative cast cost requires a closed v1 descriptor",
         ));
     }
+    validate_alternative_cast_condition(raw_cond, &condition)?;
     if !matches!(
         condition,
         AlternativeCastCondition::Always
             | AlternativeCastCondition::NotYourTurn
             | AlternativeCastCondition::YourTurn
+            | AlternativeCastCondition::ControlledCommander
+            | AlternativeCastCondition::ControlsBasicLandType { .. }
+            | AlternativeCastCondition::LandPair { .. }
     ) {
         return Err(LoweringError::native(
             "Plain alternative cost has an unsupported condition",
@@ -2348,7 +2901,38 @@ fn lower_alternative_with_object_cost(
         require_matching_ordinary_cost_text(cost_text, parsed, label)?;
         parsed
     };
-    let object_cost = lower_alt_object_cost(ctx, &additional_costs[0])?;
+    if alt_sv == Some(4)
+        && (condition != AlternativeCastCondition::Always
+            || mana
+                != ManaCost {
+                    generic: 0,
+                    colored: [1, 0, 0, 0, 0, 0],
+                })
+    {
+        return Err(LoweringError::native(
+            "Flying tap alternative cost v4 requires always condition and {W} mana cost",
+        ));
+    }
+    if alt_sv == Some(5)
+        && (!raw_alt["cost_text"].is_null()
+            || !matches!(
+                condition,
+                AlternativeCastCondition::ControlsBasicLandType { .. }
+            ))
+    {
+        return Err(LoweringError::native(
+            "Alternative cast fixed_tap v5 requires null cost_text and controls_basic_land_type condition",
+        ));
+    }
+    let object_cost = match cost_kind {
+        Some("zone_change") => lower_alt_object_cost(ctx, &additional_costs[0])?,
+        Some("fixed_tap") => lower_alt_fixed_tap_cost(ability, &additional_costs[0])?,
+        _ => {
+            return Err(LoweringError::native(
+                "Alternative cast cost with additional_costs is not yet represented on CastPermission",
+            ));
+        }
+    };
     wrap_permission(CastPermission::AlternateCostWithObjectCost {
         mana,
         object_cost,
@@ -2377,13 +2961,94 @@ fn lower_alternative_fixed_mana(
         }
         Some("not_your_turn") => AlternativeCastCondition::NotYourTurn,
         Some("your_turn") => AlternativeCastCondition::YourTurn,
+        Some("controlled_commander") => AlternativeCastCondition::ControlledCommander,
+        Some("controls_basic_land_type") => {
+            let subtype = raw_cond
+                .get("basic_land_type")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "controls_basic_land_type condition requires a non-empty basic_land_type string",
+                    )
+                })?
+                .to_string();
+            AlternativeCastCondition::ControlsBasicLandType { subtype }
+        }
+        Some("land_pair") => {
+            let basic_land_type = raw_cond
+                .get("basic_land_type")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && s.trim() == *s)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "land_pair condition requires a non-empty trimmed basic_land_type string",
+                    )
+                })?
+                .to_string();
+            let opponent_basic_land_type = raw_cond
+                .get("opponent_basic_land_type")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && s.trim() == *s)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "land_pair condition requires a non-empty trimmed opponent_basic_land_type string",
+                    )
+                })?
+                .to_string();
+            AlternativeCastCondition::LandPair {
+                basic_land_type,
+                opponent_basic_land_type,
+            }
+        }
+        Some("freerunning") => AlternativeCastCondition::Freerunning,
+        Some("minimum_battlefield_creatures") => {
+            let raw_count = raw_cond
+                .get("minimum_creature_count")
+                .unwrap_or(&Value::Null);
+            let count = exact_u64(
+                raw_count,
+                "minimum_battlefield_creatures minimum_creature_count",
+            )?;
+            let minimum_creature_count = u32::try_from(count).map_err(|_| {
+                LoweringError::native(
+                    "minimum_battlefield_creatures minimum_creature_count exceeds u32",
+                )
+            })?;
+            if minimum_creature_count == 0 {
+                return Err(LoweringError::native(
+                    "minimum_battlefield_creatures minimum_creature_count must be positive",
+                ));
+            }
+            AlternativeCastCondition::MinimumBattlefieldCreatures {
+                minimum_creature_count,
+            }
+        }
+        Some("at_least_four_attacking_creatures") => {
+            AlternativeCastCondition::AtLeastFourAttackingCreatures
+        }
+        Some("at_least_three_attacking_creatures") => {
+            AlternativeCastCondition::AtLeastThreeAttackingCreatures
+        }
+        Some("exactly_one_attacking_creature") => {
+            AlternativeCastCondition::ExactlyOneAttackingCreature
+        }
+        Some("opponent_gained_life") => AlternativeCastCondition::OpponentGainedLife,
+        Some("opponent_drew_three") => AlternativeCastCondition::OpponentDrewThree,
+        Some("opponent_cast_three_spells") => AlternativeCastCondition::OpponentCastThreeSpells,
+        Some("opponent_creature_arrivals") => AlternativeCastCondition::OpponentCreatureArrivals,
+        Some("opponent_land_arrivals") => AlternativeCastCondition::OpponentLandArrivals,
         other => {
             return Err(LoweringError::native(format!(
                 "Alternative cast cost condition {other:?} is outside AlternativeCastCondition"
             )));
         }
     };
-    if !matches!(kind_str, Some("spectacle" | "plain" | "surge")) {
+    if !matches!(
+        kind_str,
+        Some("spectacle" | "plain" | "surge" | "freerunning")
+    ) {
         return Err(LoweringError::native(format!(
             "Alternative cast cost kind {kind_str:?} is outside the closed family"
         )));
@@ -2404,9 +3069,7 @@ fn lower_alternative_fixed_mana(
             additional_costs,
         );
     }
-    if matches!(raw_alt.get("cost_text"), None | Some(Value::Null))
-        || !is_version_one(raw_cond.get("schema_version").unwrap_or(&Value::Null))
-    {
+    if matches!(raw_alt.get("cost_text"), None | Some(Value::Null)) {
         return Err(LoweringError::native(
             "Alternative cast cost requires fixed ordinary cost_text and v1 condition",
         ));
@@ -2449,13 +3112,12 @@ fn lower_alternative_fixed_mana(
             "additional_costs",
         ],
     ) || !is_version_one(&raw_alt["schema_version"])
-        || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
-        || !raw_cond["basic_land_type"].is_null()
     {
         return Err(LoweringError::native(
             "Native alternative cast cost requires fixed ordinary mana only",
         ));
     }
+    validate_alternative_cast_condition(raw_cond, &condition)?;
 
     let kind_name = kind_str.expect("checked Some");
     if kind_name == "spectacle" && condition != AlternativeCastCondition::OpponentLostLife {
@@ -2468,12 +3130,29 @@ fn lower_alternative_fixed_mana(
             "Surge alternative cost requires controller_cast_another_spell",
         ));
     }
+    if kind_name == "freerunning" && condition != AlternativeCastCondition::Freerunning {
+        return Err(LoweringError::native(
+            "Freerunning alternative cost requires freerunning condition",
+        ));
+    }
     if kind_name == "plain"
         && !matches!(
             condition,
             AlternativeCastCondition::Always
                 | AlternativeCastCondition::NotYourTurn
                 | AlternativeCastCondition::YourTurn
+                | AlternativeCastCondition::ControlledCommander
+                | AlternativeCastCondition::ControlsBasicLandType { .. }
+                | AlternativeCastCondition::LandPair { .. }
+                | AlternativeCastCondition::MinimumBattlefieldCreatures { .. }
+                | AlternativeCastCondition::AtLeastFourAttackingCreatures
+                | AlternativeCastCondition::AtLeastThreeAttackingCreatures
+                | AlternativeCastCondition::ExactlyOneAttackingCreature
+                | AlternativeCastCondition::OpponentGainedLife
+                | AlternativeCastCondition::OpponentDrewThree
+                | AlternativeCastCondition::OpponentCastThreeSpells
+                | AlternativeCastCondition::OpponentCreatureArrivals
+                | AlternativeCastCondition::OpponentLandArrivals
         )
     {
         return Err(LoweringError::native(
@@ -3031,6 +3710,110 @@ mod tests {
                 permission: CastPermission::Affinity { quality, .. }
             }) if quality == "artifacts"
         ));
+
+        let empty_q = || {
+            json!({
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": [],
+                "types_any": [],
+                "zones": []
+            })
+        };
+        let mut q_artifact = empty_q();
+        q_artifact["types_all"] = json!(["artifact"]);
+        let mut q_legendary = empty_q();
+        q_legendary["supertypes_all"] = json!(["legendary"]);
+        let mut q_saga = empty_q();
+        q_saga["subtypes_all"] = json!(["saga"]);
+        let aff_v2_multi = static_ability(
+            "static:front:n1:affinity",
+            "cast.cost",
+            "stack",
+            Some(AFFINITY_V2_TEMPLATE_ID),
+            1,
+            0,
+            text.len() as u64,
+            &[AFFINITY_V2_CAPABILITY],
+            json!({
+                "handler_id": AFFINITY_V2_HANDLER_ID,
+                "schema_version": 2,
+                "event": "cast.cost",
+                "payment": {
+                    "schema_version": 2,
+                    "quality": "historic permanents",
+                    "queries_any": [q_artifact, q_legendary, q_saga]
+                }
+            }),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::Affinity { quality, predicate },
+        }) = lower_cast_permission(&ctx, &aff_v2_multi).unwrap()
+        else {
+            panic!("expected Affinity for multi-query typed Affinity v2");
+        };
+        assert_eq!(quality, "historic permanents");
+        assert_eq!(predicate.zones, vec![Zone::Battlefield]);
+        assert_eq!(predicate.controller, ControllerRelation::ContextController);
+        assert_eq!(predicate.any_of.len(), 3);
+        assert_eq!(predicate.any_of[0].types_all, vec![CardType::Artifact]);
+        assert_eq!(predicate.any_of[1].legendary, Some(true));
+        assert_eq!(predicate.any_of[2].subtypes_any, vec!["saga".to_string()]);
+
+        let aff_v2_empty = static_ability(
+            "static:front:n1:affinity",
+            "cast.cost",
+            "stack",
+            Some(AFFINITY_V2_TEMPLATE_ID),
+            1,
+            0,
+            text.len() as u64,
+            &[AFFINITY_V2_CAPABILITY],
+            json!({
+                "handler_id": AFFINITY_V2_HANDLER_ID,
+                "schema_version": 2,
+                "event": "cast.cost",
+                "payment": {
+                    "schema_version": 2,
+                    "quality": "historic permanents",
+                    "queries_any": []
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &aff_v2_empty).is_err());
+
+        let aff_v2_overflow = static_ability(
+            "static:front:n1:affinity",
+            "cast.cost",
+            "stack",
+            Some(AFFINITY_V2_TEMPLATE_ID),
+            1,
+            0,
+            text.len() as u64,
+            &[AFFINITY_V2_CAPABILITY],
+            json!({
+                "handler_id": AFFINITY_V2_HANDLER_ID,
+                "schema_version": 2,
+                "event": "cast.cost",
+                "payment": {
+                    "schema_version": 2,
+                    "quality": "too many",
+                    "queries_any": vec![empty_q(); MAX_ANY_OF_BRANCHES + 1]
+                }
+            }),
+        );
+        assert!(lower_cast_permission(&ctx, &aff_v2_overflow).is_err());
     }
 
     #[test]
@@ -4317,7 +5100,7 @@ mod tests {
         assert_eq!(pred.zones, vec![Zone::Hand]);
         assert_eq!(pred.colors_all, vec![ManaColor::Red]);
 
-        // Tier C fail-closed: return_one_to_owner_hand, Shoal (sv=2), FoW (sv=3/len=2), Sephara (sv=4), Foil (sv=11)
+        // Tier A: return_one_to_owner_hand (Gush / Daze / Borderposts)
         let (rec, prog, ab) = make_alt(
             "You may return an Island you control to its owner's hand rather than pay this spell's mana cost.",
             1,
@@ -4333,7 +5116,30 @@ mod tests {
                 "predicate": make_pred("battlefield", "controller", json!(["land"]), json!(["island"]), json!([]))
             }]),
         );
-        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for return_one_to_owner_hand");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(condition, AlternativeCastCondition::Always);
+        assert_eq!(object_cost.operation, SelectedOperation::ReturnToOwnerHand);
+        assert_eq!(object_cost.access, PayerAccess::ControlledBattlefield);
+        assert_eq!(object_cost.source_relation, SourceRelation::Eligible);
+        assert_eq!(object_cost.count, 1);
+        let pred = object_cost.predicate.unwrap();
+        assert_eq!(pred.zones, vec![Zone::Battlefield]);
+        assert_eq!(pred.controller, ControllerRelation::Any);
+        assert_eq!(pred.types_all, vec![CardType::Land]);
+        assert_eq!(pred.subtypes_all, vec!["island".to_string()]);
+
+        // Tier C fail-closed: Shoal (sv=2), FoW (sv=3/len=2), Sephara (sv=4), Foil (sv=11)
 
         let (rec, prog, ab) = make_alt(
             "You may exile a white card with mana value X from your hand rather than pay this spell's mana cost.",
@@ -4436,5 +5242,1171 @@ mod tests {
             }]),
         );
         assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+    }
+
+    #[test]
+    fn lowers_static_action_permissions_and_fails_closed() {
+        let text = "Static action permission test line.";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let len = text.len() as u64;
+
+        let make = |zone: &str, caps: &[&str], handler: Value| {
+            static_ability(
+                "static:front:n1",
+                ACTION_PERMISSION_EVENT,
+                zone,
+                None,
+                1,
+                0,
+                len,
+                caps,
+                handler,
+            )
+        };
+
+        // 1. library-top-visibility (all 3 admitted corpus shapes)
+        for (scope_str, vis_str, expected_scope, expected_vis) in [
+            (
+                "controller",
+                "controller",
+                LibraryTopScope::Controller,
+                LibraryTopVisibility::Controller,
+            ),
+            (
+                "controller",
+                "public",
+                LibraryTopScope::Controller,
+                LibraryTopVisibility::Public,
+            ),
+            (
+                "all_players",
+                "public",
+                LibraryTopScope::AllPlayers,
+                LibraryTopVisibility::Public,
+            ),
+        ] {
+            let ab = make(
+                "battlefield",
+                &[LIBRARY_TOP_VISIBILITY_CAPABILITY],
+                json!({
+                    "event": "action.permission",
+                    "handler_id": HANDLER_LIBRARY_TOP_VISIBILITY,
+                    "schema_version": 1,
+                    "scope": scope_str,
+                    "visibility": vis_str
+                }),
+            );
+            assert_eq!(
+                lower_static_action_permission(&ctx_v6, &ab).unwrap(),
+                Some(StaticActionPermission::LibraryTopVisibility {
+                    scope: expected_scope,
+                    visibility: expected_vis,
+                })
+            );
+            // schema_version < 6 returns Ok(None)
+            assert_eq!(lower_static_action_permission(&ctx_v5, &ab).unwrap(), None);
+        }
+
+        // 2. additional-land-play (amount 1 and amount 2)
+        for amount in [1u32, 2u32] {
+            let ab = make(
+                "battlefield",
+                &[ADDITIONAL_LAND_PLAY_CAPABILITY],
+                json!({
+                    "amount": amount,
+                    "event": "action.permission",
+                    "handler_id": HANDLER_ADDITIONAL_LAND_PLAY,
+                    "schema_version": 1
+                }),
+            );
+            assert_eq!(
+                lower_static_action_permission(&ctx_v6, &ab).unwrap(),
+                Some(StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::Controller,
+                    amount,
+                })
+            );
+        }
+
+        // 3. additional-land-play.all-players
+        let all_lands_ab = make(
+            "battlefield",
+            &[ADDITIONAL_LAND_PLAY_ALL_PLAYERS_CAPABILITY],
+            json!({
+                "amount": 1,
+                "event": "action.permission",
+                "handler_id": HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            lower_static_action_permission(&ctx_v6, &all_lands_ab).unwrap(),
+            Some(StaticActionPermission::AdditionalLandPlay {
+                scope: LandPlayScope::AllPlayers,
+                amount: 1,
+            })
+        );
+
+        // 4. opening-hand-battlefield (active_zone = hand)
+        let leyline_ab = make(
+            "hand",
+            &[OPENING_HAND_BATTLEFIELD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_OPENING_HAND_BATTLEFIELD,
+                "permission": "opening_hand_battlefield",
+                "requires_complete_card_program": true,
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            lower_static_action_permission(&ctx_v6, &leyline_ab).unwrap(),
+            Some(StaticActionPermission::OpeningHandBattlefield {
+                requires_complete_card_program: true,
+            })
+        );
+
+        // 5. land-play-own-graveyard
+        let crucible_ab = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard",
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            lower_static_action_permission(&ctx_v6, &crucible_ab).unwrap(),
+            Some(StaticActionPermission::LandPlayOwnGraveyard)
+        );
+
+        // Unrelated handler returns Ok(None)
+        let unrelated = make(
+            "battlefield",
+            &["unrelated.cap"],
+            json!({
+                "event": "action.permission",
+                "handler_id": "permission.action.other.v1",
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            lower_static_action_permission(&ctx_v6, &unrelated).unwrap(),
+            None
+        );
+
+        // Fail-closed rejections:
+        // - validate_static_permission: all_players + controller visibility
+        let bad_vis = make(
+            "battlefield",
+            &[LIBRARY_TOP_VISIBILITY_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LIBRARY_TOP_VISIBILITY,
+                "schema_version": 1,
+                "scope": "all_players",
+                "visibility": "controller"
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_vis).is_err());
+
+        // - unknown scope / visibility
+        let bad_scope = make(
+            "battlefield",
+            &[LIBRARY_TOP_VISIBILITY_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LIBRARY_TOP_VISIBILITY,
+                "schema_version": 1,
+                "scope": "opponent",
+                "visibility": "public"
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_scope).is_err());
+
+        // - validate_static_permission: amount == 0, negative, string, overflow
+        for bad_amount in [json!(0), json!(-1), json!("1"), json!(4294967296u64)] {
+            let ab = make(
+                "battlefield",
+                &[ADDITIONAL_LAND_PLAY_CAPABILITY],
+                json!({
+                    "amount": bad_amount,
+                    "event": "action.permission",
+                    "handler_id": HANDLER_ADDITIONAL_LAND_PLAY,
+                    "schema_version": 1
+                }),
+            );
+            assert!(lower_static_action_permission(&ctx_v6, &ab).is_err());
+        }
+
+        // - validate_static_permission: requires_complete_card_program == false
+        let bad_leyline_flag = make(
+            "hand",
+            &[OPENING_HAND_BATTLEFIELD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_OPENING_HAND_BATTLEFIELD,
+                "permission": "opening_hand_battlefield",
+                "requires_complete_card_program": false,
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_leyline_flag).is_err());
+
+        // - wrong active_zone for opening-hand-battlefield
+        let bad_leyline_zone = make(
+            "battlefield",
+            &[OPENING_HAND_BATTLEFIELD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_OPENING_HAND_BATTLEFIELD,
+                "permission": "opening_hand_battlefield",
+                "requires_complete_card_program": true,
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_leyline_zone).is_err());
+
+        // - wrong permission string for opening-hand-battlefield and land-play-own-graveyard
+        let bad_leyline_perm = make(
+            "hand",
+            &[OPENING_HAND_BATTLEFIELD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_OPENING_HAND_BATTLEFIELD,
+                "permission": "wrong_perm",
+                "requires_complete_card_program": true,
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_leyline_perm).is_err());
+
+        let bad_gy_perm = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_any_graveyard",
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_gy_perm).is_err());
+
+        // - extra key, missing key, wrong descriptor schema_version, missing capability, wrong event
+        let extra_key = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard",
+                "schema_version": 1,
+                "extra": true
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &extra_key).is_err());
+
+        let missing_key = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard"
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &missing_key).is_err());
+
+        let bad_ver = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard",
+                "schema_version": 2
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_ver).is_err());
+
+        let missing_cap = make(
+            "battlefield",
+            &[],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard",
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &missing_cap).is_err());
+
+        let bad_event = make(
+            "battlefield",
+            &[LAND_PLAY_OWN_GRAVEYARD_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": HANDLER_LAND_PLAY_OWN_GRAVEYARD,
+                "permission": "land_play_from_own_graveyard",
+                "schema_version": 1
+            }),
+        );
+        assert!(lower_static_action_permission(&ctx_v6, &bad_event).is_err());
+
+        // - multi-handler carrier (Radha, Heart of Keld) fails closed
+        let mut multi_ab = make(
+            "battlefield",
+            &[LIBRARY_TOP_VISIBILITY_CAPABILITY, LIBRARY_TOP_ACTION_CAPABILITY],
+            json!({
+                "event": "action.permission",
+                "handler_id": HANDLER_LIBRARY_TOP_VISIBILITY,
+                "schema_version": 1,
+                "scope": "controller",
+                "visibility": "controller"
+            }),
+        );
+        multi_ab.handlers.push(json!({
+            "event": "action.permission",
+            "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+            "schema_version": 1,
+            "land_queries": [],
+            "spell_queries": []
+        }));
+        assert!(lower_static_action_permission(&ctx_v6, &multi_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_controlled_commander_and_controls_basic_land_type_conditions() {
+        let make_alt_cond = |line: &str, cond: Value, cost_text: Value, additional_costs: Value| {
+            let rec = base_record("oid", line);
+            let prog = base_program("oid", line, vec![]);
+            let ab = static_ability(
+                "static:front:n1",
+                "cast.cost",
+                "all",
+                None,
+                1,
+                0,
+                line.chars().count() as u64,
+                &[FIXED_PUBLIC_ALT_COST_CAPABILITY],
+                json!({
+                    "handler_id": FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "alternative_cost": {
+                        "schema_version": 1,
+                        "ability_id": "ab1",
+                        "line_index": 0,
+                        "oracle_line": line,
+                        "kind": "plain",
+                        "condition": cond,
+                        "cost_text": cost_text,
+                        "mana_requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                        "additional_costs": additional_costs
+                    }
+                }),
+            );
+            (rec, prog, ab)
+        };
+
+        // Deadly Rollick: controlled_commander (corpus v2 payload with null land fields)
+        let (rec, prog, ab) = make_alt_cond(
+            "If you control a commander, you may cast this spell without paying its mana cost.",
+            json!({
+                "schema_version": 2,
+                "kind": "controlled_commander",
+                "basic_land_type": null,
+                "opponent_basic_land_type": null
+            }),
+            json!("{0}"),
+            json!([]),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana { mana, condition },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternativeFixedMana for Deadly Rollick");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(condition, AlternativeCastCondition::ControlledCommander);
+
+        // controlled_commander with wrong schema_version (v1) fails closed
+        let (rec, prog, ab) = make_alt_cond(
+            "If you control a commander, you may cast this spell without paying its mana cost.",
+            json!({
+                "schema_version": 1,
+                "kind": "controlled_commander",
+                "basic_land_type": null
+            }),
+            json!("{0}"),
+            json!([]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        // Snuff Out condition: controls_basic_land_type: "Swamp" (fixed mana path)
+        let (rec, prog, ab) = make_alt_cond(
+            "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost.",
+            json!({
+                "schema_version": 1,
+                "kind": "controls_basic_land_type",
+                "basic_land_type": "Swamp"
+            }),
+            json!("{0}"),
+            json!([]),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana { mana, condition },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternativeFixedMana for controls_basic_land_type");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(
+            condition,
+            AlternativeCastCondition::ControlsBasicLandType {
+                subtype: "Swamp".to_string(),
+            }
+        );
+
+        // controls_basic_land_type on lower_alternative_with_object_cost path
+        let (rec, prog, ab) = make_alt_cond(
+            "If you control a Swamp, you may sacrifice a creature rather than pay this spell's mana cost.",
+            json!({
+                "schema_version": 1,
+                "kind": "controls_basic_land_type",
+                "basic_land_type": "swamp"
+            }),
+            Value::Null,
+            json!([{
+                "schema_version": 1,
+                "kind": "zone_change",
+                "operation": "sacrifice_one",
+                "count": 1,
+                "choice_field": "sacrifice_cards",
+                "predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": "$actor",
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": true,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "zones": ["battlefield"]
+                }
+            }]),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for controls_basic_land_type");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(object_cost.operation, SelectedOperation::Sacrifice);
+        assert_eq!(
+            condition,
+            AlternativeCastCondition::ControlsBasicLandType {
+                subtype: "swamp".to_string(),
+            }
+        );
+
+        // Empty / whitespace-only basic_land_type rejected
+        for bad_land in ["", "   "] {
+            let (rec, prog, ab) = make_alt_cond(
+                "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost.",
+                json!({
+                    "schema_version": 1,
+                    "kind": "controls_basic_land_type",
+                    "basic_land_type": bad_land
+                }),
+                json!("{0}"),
+                json!([]),
+            );
+            assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        }
+
+        // Mogg Salvage condition: land_pair (mountain / island)
+        let (rec, prog, ab) = make_alt_cond(
+            "If an opponent controls an Island and you control a Mountain, you may cast this spell without paying its mana cost.",
+            json!({
+                "schema_version": 2,
+                "kind": "land_pair",
+                "basic_land_type": "mountain",
+                "opponent_basic_land_type": "island"
+            }),
+            json!("{0}"),
+            json!([]),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana { mana, condition },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternativeFixedMana for Mogg Salvage land_pair");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(
+            condition,
+            AlternativeCastCondition::LandPair {
+                basic_land_type: "mountain".to_string(),
+                opponent_basic_land_type: "island".to_string(),
+            }
+        );
+
+        // land_pair with wrong schema_version (v1) rejected
+        let (rec, prog, ab) = make_alt_cond(
+            "If an opponent controls an Island and you control a Mountain, you may cast this spell without paying its mana cost.",
+            json!({
+                "schema_version": 1,
+                "kind": "land_pair",
+                "basic_land_type": "mountain",
+                "opponent_basic_land_type": "island"
+            }),
+            json!("{0}"),
+            json!([]),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        // land_pair with empty / whitespace-only / untrimmed land types rejected
+        for (basic, opponent) in [
+            ("", "island"),
+            ("   ", "island"),
+            (" mountain ", "island"),
+            ("mountain", ""),
+            ("mountain", "   "),
+            ("mountain", " island "),
+        ] {
+            let (rec, prog, ab) = make_alt_cond(
+                "If an opponent controls an Island and you control a Mountain, you may cast this spell without paying its mana cost.",
+                json!({
+                    "schema_version": 2,
+                    "kind": "land_pair",
+                    "basic_land_type": basic,
+                    "opponent_basic_land_type": opponent
+                }),
+                json!("{0}"),
+                json!([]),
+            );
+            assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        }
+    }
+
+    #[test]
+    fn lowers_aurelias_vindicator_disguise_variable_x_and_keeps_morph_fail_closed() {
+        let text = "Disguise {X}{3}{W}";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let disguise_var_x = static_ability(
+            "static:front:n1",
+            "disguise.action",
+            "all",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &["casting.disguise.variable_x"],
+            json!({
+                "handler_id": VARIABLE_X_DISGUISE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "disguise.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "disguise",
+                    "requirements": mana_json(3, 1, 0, 0, 0, 0, 0),
+                    "x_symbols": 1
+                }
+            }),
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &disguise_var_x).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Disguise {
+                    mana: ManaCost {
+                        generic: 3,
+                        colored: [1, 0, 0, 0, 0, 0],
+                    },
+                    extended_mana: Some(ExtendedManaCost {
+                        symbols: vec![],
+                        x_count: 1,
+                    }),
+                },
+            })
+        );
+
+        let morph_var_x = static_ability(
+            "static:front:n1",
+            "morph.action",
+            "all",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &["casting.morph.variable_x"],
+            json!({
+                "handler_id": VARIABLE_X_MORPH_HANDLER_ID,
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 4,
+                    "requirements": mana_json(0, 0, 0, 0, 1, 0, 0),
+                    "x_symbols": 1
+                }
+            }),
+        );
+        assert!(
+            lower_cast_permission(&ctx, &morph_var_x)
+                .unwrap_err()
+                .message
+                .contains("Variable-X")
+        );
+
+        let megamorph_var_x = static_ability(
+            "static:front:n1",
+            "megamorph.action",
+            "all",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &["casting.megamorph.variable_x"],
+            json!({
+                "handler_id": VARIABLE_X_MEGAMORPH_HANDLER_ID,
+                "schema_version": 1,
+                "event": "megamorph.action",
+                "requires_complete_card_program": true,
+                "face_down_method": {
+                    "schema_version": 4,
+                    "method": "megamorph",
+                    "requirements": mana_json(0, 0, 0, 0, 1, 0, 0),
+                    "x_symbols": 1
+                }
+            }),
+        );
+        assert!(
+            lower_cast_permission(&ctx, &megamorph_var_x)
+                .unwrap_err()
+                .message
+                .contains("Variable-X")
+        );
+
+        let nonmana_morph = static_ability(
+            "static:front:n1",
+            "morph.action",
+            "all",
+            None,
+            1,
+            0,
+            text.chars().count() as u64,
+            &["casting.morph.fixed_nonmana"],
+            json!({
+                "handler_id": NONMANA_MORPH_HANDLER_ID,
+                "schema_version": 1,
+                "event": "morph.action",
+                "requires_complete_card_program": true,
+                "morph": {
+                    "schema_version": 3,
+                    "requirements": mana_json(0, 0, 0, 0, 0, 0, 0)
+                }
+            }),
+        );
+        assert!(
+            lower_cast_permission(&ctx, &nonmana_morph)
+                .unwrap_err()
+                .message
+                .contains("Nonmana Morph")
+        );
+    }
+
+    #[test]
+    fn lowers_unqualified_library_top_spell_queries_and_rejects_qualified() {
+        let text = "You may play lands and cast spells from the top of your library.";
+        let rec = base_record("oid", text);
+        let prog = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let mk_query = |types_all: Value, excluded_types: Value, subtypes_all: Value, keywords_all: Value| {
+            json!({
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": excluded_types,
+                "include_phased_out": false,
+                "keywords_all": keywords_all,
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": subtypes_all,
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": types_all,
+                "types_any": [],
+                "zones": []
+            })
+        };
+        let land_q = mk_query(json!(["land"]), json!([]), json!([]), json!([]));
+        let nonland_q = mk_query(json!([]), json!(["land"]), json!([]), json!([]));
+        let creature_q = mk_query(json!(["creature"]), json!(["land"]), json!([]), json!([]));
+        let artifact_q = mk_query(json!(["artifact"]), json!(["land"]), json!([]), json!([]));
+
+        let mk_ab = |land_queries: Value, spell_queries: Value| {
+            static_ability(
+                "static:front:n1",
+                "action.permission",
+                "battlefield",
+                Some("play-and-cast-library-top-v1"),
+                1,
+                0,
+                text.len() as u64,
+                &[LIBRARY_TOP_ACTION_CAPABILITY],
+                json!({
+                    "event": "action.permission",
+                    "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+                    "land_queries": land_queries,
+                    "schema_version": 1,
+                    "spell_queries": spell_queries
+                }),
+            )
+        };
+
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([land_q.clone()]), json!([nonland_q.clone()])))
+                .unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::Any
+                }
+            })
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([nonland_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::Nonland
+                }
+            })
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([creature_q.clone()]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::CardType {
+                        card_type: CardType::Creature
+                    }
+                }
+            })
+        );
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([artifact_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::CardType {
+                        card_type: CardType::Artifact
+                    }
+                }
+            })
+        );
+
+        // Fail-closed: land + creature combo, subtype filter, keyword filter, instant/sorcery
+        assert!(lower_cast_permission(&ctx, &mk_ab(json!([land_q]), json!([creature_q]))).is_err());
+        let dragon_q = mk_query(json!([]), json!(["land"]), json!(["dragon"]), json!([]));
+        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([dragon_q]))).is_err());
+        let flash_q = mk_query(json!([]), json!(["land"]), json!([]), json!(["flash"]));
+        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([flash_q]))).is_err());
+        let mut inst_sorc_q = mk_query(json!([]), json!(["land"]), json!([]), json!([]));
+        inst_sorc_q["types_any"] = json!(["instant", "sorcery"]);
+        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([inst_sorc_q]))).is_err());
+    }
+
+    #[test]
+    fn lowers_alternative_cost_fixed_tap_v1_and_v4_and_rejects_malformed() {
+        let rally_line = "If you control a Plains, you may tap an untapped creature you control rather than pay this spell's mana cost.";
+        let rec = base_record("oid", rally_line);
+        let prog = base_program("oid", rally_line, vec![]);
+        let rally_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            rally_line.chars().count() as u64,
+            &[FIXED_TAP_ADDITIONAL_COST_CAPABILITY, FIXED_PUBLIC_ALT_COST_CAPABILITY],
+            json!({
+                "handler_id": FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "requires_complete_card_program": true,
+                "alternative_cost": {
+                    "schema_version": 5,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": rally_line,
+                    "kind": "plain",
+                    "condition": {
+                        "schema_version": 1,
+                        "kind": "controls_basic_land_type",
+                        "basic_land_type": "plains"
+                    },
+                    "cost_text": null,
+                    "mana_requirements": mana_json(0, 0, 0, 0, 0, 0, 0),
+                    "additional_costs": [{
+                        "schema_version": 1,
+                        "kind": "fixed_tap",
+                        "count": 1,
+                        "permanent_types": ["creature"]
+                    }]
+                }
+            }),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &rally_ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for Ramosian Rally");
+        };
+        assert_eq!(mana, ZERO_MANA);
+        assert_eq!(
+            condition,
+            AlternativeCastCondition::ControlsBasicLandType {
+                subtype: "plains".to_string(),
+            }
+        );
+        assert_eq!(object_cost.operation, SelectedOperation::Tap);
+        assert_eq!(object_cost.access, PayerAccess::ControlledBattlefield);
+        assert_eq!(object_cost.source_relation, SourceRelation::Eligible);
+        assert_eq!(object_cost.count, 1);
+        let pred = object_cost.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert!(pred.keywords_all.is_empty());
+
+        let sephara_line = "You may pay {W} and tap four untapped creatures you control with flying rather than pay this spell's mana cost.";
+        let rec = base_record("oid", sephara_line);
+        let prog = base_program("oid", sephara_line, vec![]);
+        let sephara_ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            None,
+            1,
+            0,
+            sephara_line.chars().count() as u64,
+            &[
+                FIXED_TAP_ADDITIONAL_COST_CAPABILITY,
+                FIXED_PUBLIC_ALT_COST_CAPABILITY,
+                WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY,
+            ],
+            json!({
+                "handler_id": FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "requires_complete_card_program": true,
+                "alternative_cost": {
+                    "schema_version": 4,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": sephara_line,
+                    "kind": "plain",
+                    "condition": {
+                        "schema_version": 1,
+                        "kind": "always",
+                        "basic_land_type": null
+                    },
+                    "cost_text": "{W}",
+                    "mana_requirements": mana_json(0, 1, 0, 0, 0, 0, 0),
+                    "additional_costs": [{
+                        "schema_version": 4,
+                        "kind": "fixed_tap",
+                        "count": 4,
+                        "permanent_types": ["creature"],
+                        "keywords_all": ["flying"]
+                    }]
+                }
+            }),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission:
+                CastPermission::AlternateCostWithObjectCost {
+                    mana,
+                    object_cost,
+                    condition,
+                },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &sephara_ab).unwrap()
+        else {
+            panic!("expected AlternateCostWithObjectCost for Sephara");
+        };
+        assert_eq!(
+            mana,
+            ManaCost {
+                generic: 0,
+                colored: [1, 0, 0, 0, 0, 0],
+            }
+        );
+        assert_eq!(condition, AlternativeCastCondition::Always);
+        assert_eq!(object_cost.operation, SelectedOperation::Tap);
+        assert_eq!(object_cost.count, 4);
+        let pred = object_cost.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(pred.keywords_all, vec![Keyword::Flying]);
+
+        // Missing white_and_four_flying_taps capability fails closed
+        let mut no_cap_sephara = sephara_ab;
+        no_cap_sephara.capability_dependencies = vec![
+            FIXED_TAP_ADDITIONAL_COST_CAPABILITY.to_string(),
+            FIXED_PUBLIC_ALT_COST_CAPABILITY.to_string(),
+        ];
+        assert!(
+            lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &no_cap_sephara).is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_w7ab_alternative_cast_conditions() {
+        let make_alt = |line: &str, ac_kind: &str, cond: Value, cost_text: &str, mana_req: Value| {
+            let rec = base_record("oid", line);
+            let prog = base_program("oid", line, vec![]);
+            let ab = static_ability(
+                "static:front:n1",
+                "cast.cost",
+                "all",
+                None,
+                1,
+                0,
+                line.chars().count() as u64,
+                &[FIXED_PUBLIC_ALT_COST_CAPABILITY],
+                json!({
+                    "handler_id": FIXED_PUBLIC_ALT_COST_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "alternative_cost": {
+                        "schema_version": 1,
+                        "ability_id": "ab1",
+                        "line_index": 0,
+                        "oracle_line": line,
+                        "kind": ac_kind,
+                        "condition": cond,
+                        "cost_text": cost_text,
+                        "mana_requirements": mana_req,
+                        "additional_costs": []
+                    }
+                }),
+            );
+            (rec, prog, ab)
+        };
+
+        // Blasphemous Edict: minimum_battlefield_creatures (v7)
+        let (rec, prog, ab) = make_alt(
+            "You may pay {B} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield.",
+            "plain",
+            json!({
+                "schema_version": 7,
+                "kind": "minimum_battlefield_creatures",
+                "basic_land_type": null,
+                "minimum_creature_count": 13
+            }),
+            "{B}",
+            mana_json(0, 0, 0, 1, 0, 0, 0),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana { mana, condition },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternativeFixedMana for Blasphemous Edict");
+        };
+        assert_eq!(
+            mana,
+            ManaCost {
+                generic: 0,
+                colored: [0, 0, 1, 0, 0, 0],
+            }
+        );
+        assert_eq!(
+            condition,
+            AlternativeCastCondition::MinimumBattlefieldCreatures {
+                minimum_creature_count: 13,
+            }
+        );
+
+        // Adjacent rejects for minimum_battlefield_creatures
+        for bad_cond in [
+            json!({
+                "schema_version": 6,
+                "kind": "minimum_battlefield_creatures",
+                "basic_land_type": null,
+                "minimum_creature_count": 13
+            }),
+            json!({
+                "schema_version": 7,
+                "kind": "minimum_battlefield_creatures",
+                "basic_land_type": null,
+                "minimum_creature_count": 0
+            }),
+            json!({
+                "schema_version": 7,
+                "kind": "minimum_battlefield_creatures",
+                "basic_land_type": "Swamp",
+                "minimum_creature_count": 13
+            }),
+        ] {
+            let (rec, prog, ab) = make_alt(
+                "You may pay {B} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield.",
+                "plain",
+                bad_cond,
+                "{B}",
+                mana_json(0, 0, 0, 1, 0, 0, 0),
+            );
+            assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        }
+
+        // Merciless Harlequin: freerunning (v1, kind == "freerunning")
+        let (rec, prog, ab) = make_alt(
+            "Freerunning {1}{B} (You may cast this spell for its freerunning cost if you dealt combat damage to a player this turn with an Assassin or commander.)",
+            "freerunning",
+            json!({
+                "schema_version": 1,
+                "kind": "freerunning",
+                "basic_land_type": null
+            }),
+            "{1}{B}",
+            mana_json(1, 0, 0, 1, 0, 0, 0),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana { mana, condition },
+        }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+        else {
+            panic!("expected AlternativeFixedMana for Freerunning");
+        };
+        assert_eq!(
+            mana,
+            ManaCost {
+                generic: 1,
+                colored: [0, 0, 1, 0, 0, 0],
+            }
+        );
+        assert_eq!(condition, AlternativeCastCondition::Freerunning);
+
+        // Freerunning under kind == "plain" fails closed; Prowl stays honest fail-closed.
+        let (rec, prog, ab) = make_alt(
+            "Freerunning {1}{B}",
+            "plain",
+            json!({"schema_version": 1, "kind": "freerunning", "basic_land_type": null}),
+            "{1}{B}",
+            mana_json(1, 0, 0, 1, 0, 0, 0),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        let (rec, prog, ab) = make_alt(
+            "Prowl {3}{U}",
+            "prowl",
+            json!({"schema_version": 1, "kind": "prowl", "basic_land_type": null}),
+            "{3}{U}",
+            mana_json(3, 0, 1, 0, 0, 0, 0),
+        );
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+
+        // Live Trap conditions (v5 attacking, v4 opponent-history)
+        for (cond_kind, sv, expected) in [
+            (
+                "at_least_four_attacking_creatures",
+                5,
+                AlternativeCastCondition::AtLeastFourAttackingCreatures,
+            ),
+            (
+                "at_least_three_attacking_creatures",
+                5,
+                AlternativeCastCondition::AtLeastThreeAttackingCreatures,
+            ),
+            (
+                "exactly_one_attacking_creature",
+                5,
+                AlternativeCastCondition::ExactlyOneAttackingCreature,
+            ),
+            (
+                "opponent_gained_life",
+                4,
+                AlternativeCastCondition::OpponentGainedLife,
+            ),
+            (
+                "opponent_drew_three",
+                4,
+                AlternativeCastCondition::OpponentDrewThree,
+            ),
+            (
+                "opponent_cast_three_spells",
+                4,
+                AlternativeCastCondition::OpponentCastThreeSpells,
+            ),
+            (
+                "opponent_creature_arrivals",
+                4,
+                AlternativeCastCondition::OpponentCreatureArrivals,
+            ),
+            (
+                "opponent_land_arrivals",
+                4,
+                AlternativeCastCondition::OpponentLandArrivals,
+            ),
+        ] {
+            let (rec, prog, ab) = make_alt(
+                "Trap alternate cost line.",
+                "plain",
+                json!({
+                    "schema_version": sv,
+                    "kind": cond_kind,
+                    "basic_land_type": null
+                }),
+                "{0}",
+                mana_json(0, 0, 0, 0, 0, 0, 0),
+            );
+            let Some(AbilityKind::CastPermission {
+                permission: CastPermission::AlternativeFixedMana { condition, .. },
+            }) = lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap()
+            else {
+                panic!("expected AlternativeFixedMana for {cond_kind}");
+            };
+            assert_eq!(condition, expected);
+
+            // Wrong schema_version fails closed.
+            let (rec, prog, ab) = make_alt(
+                "Trap alternate cost line.",
+                "plain",
+                json!({
+                    "schema_version": sv - 1,
+                    "kind": cond_kind,
+                    "basic_land_type": null
+                }),
+                "{0}",
+                mana_json(0, 0, 0, 0, 0, 0, 0),
+            );
+            assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
+        }
     }
 }

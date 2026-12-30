@@ -416,6 +416,9 @@ impl ActivationSpec {
                 "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
+        if self.cost.exile_source {
+            return Err("unsupported mana activation cost");
+        }
         if self.is_tap_sacrifice_mana()
             || (self.timing == ActivationTiming::Priority
                 && self.cost.tap_source
@@ -444,6 +447,36 @@ impl ActivationSpec {
             && self.spend_restriction.is_none()
             && matches!(&self.result, ActivationResult::Mana(_))
             && self.requirements.has_only_mana_self_damage()
+    }
+
+    /// True when this activation is a priority battlefield tap-source mana ability
+    /// whose sole requirement is a `PublicCondition` (no counter payment, usage limit,
+    /// alternate price option, attachment rule, or self-damage).
+    ///
+    /// Note: `actions::activation::battlefield_available` evaluates
+    /// `activation_requirements::holds` -> `layers::public_condition_holds` before
+    /// offering, announcing, or funding; `activate_mana` pays `life_payment` via
+    /// `events::pay_activation_life`; `basic_fixed_mana` requires
+    /// `requirements.is_empty()` so conditional mana is never reversible/ignorable.
+    /// Cross-step condition re-checking during multi-source funding plans must also
+    /// be added in `events::mana_production::prepare_mana_production` before
+    /// removing the lowering gate in `lowering/activations.rs:4616`.
+    pub fn is_conditional_mana(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldController
+            && self.timing == ActivationTiming::Priority
+            && self.cost.tap_source
+            && !self.cost.sacrifice_source
+            && !self.cost.exile_source
+            && !self.cost.costs_mana()
+            && self.cost.loyalty_delta.is_none()
+            && self.cost.crew_power.is_none()
+            && matches!(&self.result, ActivationResult::Mana(_))
+            && self.requirements.condition.is_some()
+            && self.requirements.source_counter.is_none()
+            && !self.requirements.has_limits()
+            && self.requirements.price_options.is_empty()
+            && self.requirements.attachment.is_none()
+            && self.requirements.mana_self_damage.is_none()
     }
 
     pub fn validate(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
@@ -475,7 +508,8 @@ impl ActivationSpec {
         }) || !matches!(self.result, ActivationResult::Stack)
             && (supplemental.is_some()
                 || (!self.requirements.is_empty()
-                    && !self.requirements.has_only_mana_self_damage()))
+                    && !self.requirements.has_only_mana_self_damage()
+                    && !self.is_conditional_mana()))
         {
             return Err(
                 "Supplemental activation prices require an ordinary authored stack ability",
@@ -1207,9 +1241,7 @@ mod tests {
             access: ActivationAccess::BattlefieldController,
             timing: ActivationTiming::Priority,
             cost: tap_only,
-            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
-                vec![ManaColor::Colorless],
-            ))),
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
             spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
             requirements: ActivationRequirements::default(),
         };
@@ -1243,5 +1275,238 @@ mod tests {
             ..powerstone
         };
         assert!(non_mana_restricted.validate(None).is_err());
+    }
+
+    #[test]
+    fn conditional_mana_admits_condition_only_and_rejects_unexecuted_shapes() {
+        use crate::game::artifacts::activation_requirements::{
+            ActivationPriceOption, ActivationUseLimit, AttachmentActivation, PriceOptionId,
+            SourceCounterCost,
+        };
+        use crate::game::artifacts::cost::ObjectCost;
+        use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition};
+        use crate::game::artifacts::CounterKind;
+
+        let artifact_condition = PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            minimum: 3,
+        };
+
+        // Mox Opal shape: {T}: Add one mana of any color. Activate only if condition.
+        let mox_opal = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                ManaColor::ALL[..5].to_vec(),
+            ))),
+            spend_restriction: None,
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition.clone()),
+                ..ActivationRequirements::default()
+            },
+        };
+        assert!(mox_opal.is_conditional_mana());
+        assert!(mox_opal.validate(None).is_ok());
+
+        // Spire of Industry shape: {T}, Pay 1 life: Add one mana of any color if condition.
+        let spire = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                life_payment: 1,
+                ..base_cost()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(spire.is_conditional_mana());
+        assert!(spire.validate(None).is_ok());
+
+        // FixedBundle conditional tap (e.g. Tainted Isle / Shrine of the Forsaken Gods shape).
+        let fixed_cond = ActivationSpec {
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2])),
+            ..mox_opal.clone()
+        };
+        assert!(fixed_cond.is_conditional_mana());
+        assert!(fixed_cond.validate(None).is_ok());
+
+        // Adjacent rejects: any additional requirement field that activate_mana does not pay/record.
+        let with_counter = ActivationSpec {
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition.clone()),
+                source_counter: Some(SourceCounterCost {
+                    counter: CounterKind::Charge,
+                    amount: 1,
+                }),
+                ..ActivationRequirements::default()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!with_counter.is_conditional_mana());
+        assert!(with_counter.validate(None).is_err());
+
+        let with_limit = ActivationSpec {
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition.clone()),
+                limit: Some(ActivationUseLimit::OncePerTurn),
+                ..ActivationRequirements::default()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!with_limit.is_conditional_mana());
+        assert!(with_limit.validate(None).is_err());
+
+        let with_price_option = ActivationSpec {
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition.clone()),
+                price_options: vec![ActivationPriceOption {
+                    id: PriceOptionId(0),
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    life: 0,
+                    snow: 0,
+                }],
+                ..ActivationRequirements::default()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!with_price_option.is_conditional_mana());
+        assert!(with_price_option.validate(None).is_err());
+
+        let with_attachment = ActivationSpec {
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition.clone()),
+                attachment: Some(AttachmentActivation::Equip),
+                ..ActivationRequirements::default()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!with_attachment.is_conditional_mana());
+        assert!(with_attachment.validate(None).is_err());
+
+        let with_self_damage = ActivationSpec {
+            requirements: ActivationRequirements {
+                condition: Some(artifact_condition),
+                mana_self_damage: Some(1),
+                ..ActivationRequirements::default()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!with_self_damage.is_conditional_mana());
+        assert!(with_self_damage.validate(None).is_err());
+
+        // Adjacent rejects: non-tap, sacrifice, exile, mana cost, sorcery timing.
+        let untap_cond = ActivationSpec {
+            cost: base_cost(),
+            ..mox_opal.clone()
+        };
+        assert!(!untap_cond.is_conditional_mana());
+        assert!(untap_cond.validate(None).is_err());
+
+        let sac_cond = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                sacrifice_source: true,
+                ..base_cost()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!sac_cond.is_conditional_mana());
+        assert!(sac_cond.validate(None).is_err());
+
+        let exile_cond = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!exile_cond.is_conditional_mana());
+        assert!(exile_cond.validate(None).is_err());
+
+        let priced_cond = ActivationSpec {
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                tap_source: true,
+                ..base_cost()
+            },
+            ..mox_opal.clone()
+        };
+        assert!(!priced_cond.is_conditional_mana());
+        assert!(priced_cond.validate(None).is_err());
+
+        let sorcery_cond = ActivationSpec {
+            timing: ActivationTiming::Sorcery,
+            ..mox_opal.clone()
+        };
+        assert!(!sorcery_cond.is_conditional_mana());
+        assert!(sorcery_cond.validate(None).is_err());
+
+        // Plain tap + exile_source mana must fail closed (events::mana_production never exiles).
+        let exile_mana = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                exile_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(exile_mana.validate(None).is_err());
+
+        // Supplemental object costs (Ashnod's Altar / Phyrexian Tower) remain rejected on mana.
+        let supplemental_sac = CostSpec {
+            objects: vec![ObjectCost::Sacrifice {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        let ashnods_altar = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: base_cost(),
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2])),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(ashnods_altar.validate(Some(&supplemental_sac)).is_err());
+        let phyrexian_tower = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 2, 0, 0, 0])),
+            ..ashnods_altar
+        };
+        assert!(phyrexian_tower.validate(Some(&supplemental_sac)).is_err());
+        assert!(mox_opal.validate(Some(&supplemental_sac)).is_err());
     }
 }

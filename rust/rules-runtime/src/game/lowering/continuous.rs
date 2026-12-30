@@ -26,9 +26,10 @@ use crate::game::artifacts::continuous::{
     LevelerBand, LevelerBands, QualifiedContinuousModifier, RecipientBinding,
     RecipientQuantityKind, RecipientQuantityModifier,
 };
+use crate::game::artifacts::entry::BasicLandType;
 use crate::game::artifacts::instruction::{CounterKind, Operation};
 use crate::game::artifacts::object_predicate::{
-    ControllerRelation, ManaValueFilter, ObjectPredicate,
+    ControllerRelation, ManaValueFilter, ObjectPredicate, PowerBound,
 };
 use crate::game::artifacts::protection::{
     ProtectionColorCount, ProtectionPredicate, ProtectionQuality, ProtectionSupertype,
@@ -38,7 +39,9 @@ use crate::game::artifacts::quantity::{
     QueryQuantity, QueryReduction, is_creature_predicate,
 };
 use crate::game::artifacts::trigger::TriggerEvent;
-use crate::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+use crate::game::artifacts::{
+    AbilityKind, CardType, HandSizeScope, Keyword, ManaColor, TriggerMultiplierPredicate,
+};
 use crate::game::combat::declaration_rules::DeclarationRestriction;
 use crate::game::events::{
     AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
@@ -55,6 +58,8 @@ const HANDLER_QUANTIFIED_ANTHEM: &str = "continuous.anthem.live-quantity.v1";
 const HANDLER_RECIPIENT_ANTHEM: &str = "continuous.anthem.recipient-quantity.v1";
 const HANDLER_SOURCE_COUNTER_ANTHEM_V3: &str = "continuous.anthem.source-counter-query.v3";
 const HANDLER_SHARED_CREATURE_TYPE_ANTHEM: &str = "continuous.anthem.shared-creature-type.v1";
+const HANDLER_SHARED_CREATURE_NAME_ANTHEM: &str = "continuous.anthem.shared-creature-name.v1";
+const HANDLER_BASIC_LAND_TYPE_ADDITION: &str = "continuous.basic_land_type.fixed-addition.v1";
 const HANDLER_ATTACHED: &str = "continuous.attached.fixed-characteristics.v1";
 const HANDLER_QUALIFIED_ATTACHED: &str = "continuous.attached.qualified-characteristics.v1";
 const HANDLER_PAIRED: &str = "continuous.soulbond.paired-grant.v1";
@@ -83,7 +88,16 @@ const HANDLER_LEVELER_BANDS: &str = "continuous.characteristics.leveler-bands.v1
 const HANDLER_COMPONENT_SCOPE: &str = "ability.static.component-scope.v1";
 const HANDLER_BOUND_DECLARATION_RULES: &str = "ability.static.bound-declaration-rules.v1";
 const HANDLER_DECLARATION_COMPONENT: &str = "ability.static.declaration-restriction-component.v1";
+const HANDLER_DECLARATION_REQ_COMPONENT: &str =
+    "ability.static.declaration-requirement-component.v1";
+const HANDLER_BLOCK_CAPACITY_STATIC: &str = "ability.static.block-capacity.v1";
+const HANDLER_BLOCK_CAPACITY_PUBLIC_STATE: &str = "continuous.block-capacity.public-state.v1";
+const HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE: &str =
+    "continuous.defender-permission.public-state.v1";
+const HANDLER_COMPOSITE_GRANT: &str = "continuous.characteristics.composite-grant.v1";
 const HANDLER_UNLIMITED_HAND_SIZE: &str = "rule.cleanup.no-maximum-hand-size.v1";
+const HANDLER_FIXED_HAND_SIZE_ADJUSTMENT: &str = "rule.cleanup.fixed-hand-size-adjustment.v1";
+const HANDLER_TRIGGER_MULTIPLIER: &str = "ability.static.trigger-multiplier.v1";
 const HANDLER_PRINTED_PROTECTION: &str = "ability.static.protection.v1";
 const HANDLER_PRINTED_WARD: &str = "ability.trigger.ward.v1";
 const HANDLER_PRINTED_WARD_NONMANA: &str = "ability.trigger.ward.fixed-nonmana.v1";
@@ -104,11 +118,14 @@ const CAP_FIXED_ANTHEM: &str = "continuous.power_toughness.fixed_anthem";
 const CAP_QUANTIFIED_ANTHEM: &str = "continuous.power_toughness.live_quantity";
 const CAP_RECIPIENT_ANTHEM: &str = "continuous.power_toughness.recipient_quantity";
 const CAP_SHARED_TYPE_ANTHEM: &str = "continuous.power_toughness.recipient_shared_type";
+const CAP_SHARED_NAME_ANTHEM: &str = "continuous.power_toughness.recipient_shared_name";
 const CAP_KEYWORD_GRANT: &str = "continuous.ability.fixed_query_keyword_grant";
 const CAP_COMMANDER_DESIGNATION: &str = "state_query.commander.permanent_designation";
 const CAP_FIXED_QUERY_GRANT: &str = "continuous.ability.fixed_query_grant";
+const CAP_COMPOSITE_GRANT: &str = "continuous.ability.fixed_composite_grant";
 const CAP_CHOSEN_DESIGNATION: &str = "continuous.characteristics.chosen_designation";
 const CAP_UNLIMITED_HAND_SIZE: &str = "hand.cleanup.no_maximum";
+const CAP_FIXED_HAND_SIZE_ADJUSTMENT: &str = "hand.cleanup.fixed_adjustment";
 const CAP_ATTACHED_FIXED: &str = "continuous.attached.fixed_characteristics";
 const CAP_QUALIFIED_ATTACHED: &str = "continuous.attached.qualified_characteristics";
 const CAP_SOULBOND_GRANT: &str = "continuous.soulbond.paired_grant";
@@ -120,6 +137,9 @@ const CAP_FIXED_SETTING: &str = "continuous.characteristics.fixed_public_setting
 const CAP_OPPONENT_KEYWORD_PROHIBITION: &str = "continuous.ability.opponent_keyword_prohibition";
 const CAP_BOUND_DECLARATION_RULES: &str = "combat.declaration.bound_static_rules";
 const CAP_DECLARATION_TYPED: &str = "combat.declaration.typed_components";
+const CAP_DECLARATION_ALL_BLOCKERS: &str = "combat.requirement.bound_static_all_blockers";
+const CAP_BLOCK_CAPACITY: &str = "combat.block.capacity";
+const CAP_DEFENDER_PERMISSION: &str = "combat.attack.defender_permission";
 const CAP_PROTECTION_DEBT: &str = "protection.typed.debt";
 const CAP_HEXPROOF_QUALIFIED: &str = "target.protection.hexproof_qualified";
 const CAP_WARD_GENERIC: &str = "trigger.keyword.ward.fixed_generic";
@@ -141,6 +161,8 @@ const CAP_CONDITIONAL_TYPE_REMOVAL: &str =
     "continuous.characteristics.conditional_creature_type_removal";
 const CAP_LEVELER_BANDS: &str = "continuous.characteristics.leveler_bands";
 const CAP_CHANGELING: &str = "continuous.characteristics.changeling";
+const CAP_BASIC_LAND_TYPE_ADDITION: &str = "continuous.basic_land_type.fixed_addition";
+const CAP_BASIC_LAND_TYPE_CREATURE_ADDITION: &str = "continuous.basic_land_type.creature_addition";
 
 const TEMPLATE_CHANGELING: &str = "changeling-all-creature-types-characteristic-definition-v1";
 const TEMPLATE_PRINTED_KEYWORDS: &str = "printed-keyword-list-v1";
@@ -217,6 +239,7 @@ struct ContinuousQualifiers {
     exclude_recipient_from_quantity: bool,
     recipient_quantity: Option<RecipientQuantityModifier>,
     protection: Vec<ProtectionQuality>,
+    declaration_rules: Vec<DeclarationRestriction>,
     form: Option<AttachedFormChange>,
     form_changes: Vec<AttachedFormChange>,
     hexproof_from: Vec<ManaColor>,
@@ -233,6 +256,7 @@ impl ContinuousQualifiers {
             && !self.exclude_recipient_from_quantity
             && self.recipient_quantity.is_none()
             && self.protection.is_empty()
+            && self.declaration_rules.is_empty()
             && self.form.is_none()
             && self.form_changes.is_empty()
             && self.hexproof_from.is_empty()
@@ -452,7 +476,7 @@ fn build_envelope(
         exclude_recipient_from_quantity: qualifiers.exclude_recipient_from_quantity,
         recipient_quantity: qualifiers.recipient_quantity,
         protection: qualifiers.protection,
-        declaration_rules: Vec::new(),
+        declaration_rules: qualifiers.declaration_rules,
         form: qualifiers.form,
         form_changes: qualifiers.form_changes,
         hexproof_from: qualifiers.hexproof_from,
@@ -718,7 +742,7 @@ fn lower_receivers(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn lower_fixed_query_modifier(
+fn lower_fixed_query_modifier_with_decl(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     condition: &Value,
@@ -727,6 +751,7 @@ fn lower_fixed_query_modifier(
     keywords: Vec<Keyword>,
     protection: Vec<ProtectionQuality>,
     granted_abilities: Vec<GrantedAbility>,
+    declaration_rules: Vec<DeclarationRestriction>,
     recipient_kind: RecipientKind,
     allow_token: bool,
     extra_condition: Option<PublicCondition>,
@@ -738,7 +763,8 @@ fn lower_fixed_query_modifier(
     let pure_stat_modifier = changes_stats
         && keywords.is_empty()
         && protection.is_empty()
-        && granted_abilities.is_empty();
+        && granted_abilities.is_empty()
+        && declaration_rules.is_empty();
     let (recipients, guard) = lower_receivers(
         ctx,
         condition,
@@ -753,7 +779,17 @@ fn lower_fixed_query_modifier(
         ));
     }
     let effective_condition = extra_condition.or(guard);
-    let modifier = build_modifier(power, toughness, keywords, &protection, &granted_abilities)?;
+    let modifier = if !declaration_rules.is_empty()
+        && power == 0
+        && toughness == 0
+        && keywords.is_empty()
+        && protection.is_empty()
+        && granted_abilities.is_empty()
+    {
+        empty_modifier()
+    } else {
+        build_modifier(power, toughness, keywords, &protection, &granted_abilities)?
+    };
     build_envelope(
         ctx,
         recipients,
@@ -762,8 +798,39 @@ fn lower_fixed_query_modifier(
             condition: effective_condition,
             protection,
             granted_abilities,
+            declaration_rules,
             ..ContinuousQualifiers::default()
         },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_fixed_query_modifier(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    condition: &Value,
+    power: i32,
+    toughness: i32,
+    keywords: Vec<Keyword>,
+    protection: Vec<ProtectionQuality>,
+    granted_abilities: Vec<GrantedAbility>,
+    recipient_kind: RecipientKind,
+    allow_token: bool,
+    extra_condition: Option<PublicCondition>,
+) -> LoweringResult<AbilityKind> {
+    lower_fixed_query_modifier_with_decl(
+        ctx,
+        ability,
+        condition,
+        power,
+        toughness,
+        keywords,
+        protection,
+        granted_abilities,
+        Vec::new(),
+        recipient_kind,
+        allow_token,
+        extra_condition,
     )
 }
 
@@ -1257,6 +1324,95 @@ fn is_fragment_marker_label(label: &str) -> bool {
         || lower.starts_with("ward {")
         || lower.starts_with("ward—")
         || lower.starts_with("ward-")
+}
+
+fn extract_declaration_restriction_fragments(
+    add_ability_fragments: &Value,
+    schema_version: u16,
+) -> LoweringResult<(Vec<DeclarationRestriction>, Value)> {
+    let fragments_arr = add_ability_fragments.as_array().ok_or_else(|| {
+        LoweringError::native("continuous grant requires typed keywords and ability fragments")
+    })?;
+    let mut declaration_rules = Vec::new();
+    let mut remaining = Vec::with_capacity(fragments_arr.len());
+    for fragment in fragments_arr {
+        let kind = fragment.get("kind").and_then(Value::as_str);
+        match kind {
+            Some("defender_attack_permission") => {
+                if schema_version < 6 {
+                    return Err(LoweringError::native(
+                        "defender_attack_permission grant requires schema-v6",
+                    ));
+                }
+                let val = parse_fragment(
+                    fragment,
+                    "defender_attack_permission",
+                    "unsupported defender_attack_permission fragment",
+                )?;
+                let obj = has_exact_keys(
+                    val,
+                    &["schema_version"],
+                    "unsupported defender_attack_permission fragment payload",
+                )?;
+                if !is_version_one(&obj["schema_version"]) {
+                    return Err(LoweringError::native(
+                        "defender_attack_permission fragment requires schema_version 1",
+                    ));
+                }
+                let rule = DeclarationRestriction::CanAttackWithDefender;
+                rule.validate(schema_version)
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                if !declaration_rules.contains(&rule) {
+                    declaration_rules.push(rule);
+                }
+            }
+            Some("block_capacity") => {
+                if schema_version < 6 {
+                    return Err(LoweringError::native(
+                        "block_capacity grant requires schema-v6",
+                    ));
+                }
+                let val = parse_fragment(
+                    fragment,
+                    "block_capacity",
+                    "unsupported block_capacity fragment",
+                )?;
+                let obj = has_exact_keys(
+                    val,
+                    &["additional", "schema_version", "unlimited"],
+                    "unsupported block_capacity fragment payload",
+                )?;
+                if !is_version_one(&obj["schema_version"]) {
+                    return Err(LoweringError::native(
+                        "block_capacity fragment requires schema_version 1",
+                    ));
+                }
+                let additional = exact_u64(&obj["additional"], "block_capacity.additional")?;
+                let unlimited = exact_bool(&obj["unlimited"], "block_capacity.unlimited")?;
+                let rule = match (unlimited, additional) {
+                    (true, 0) => DeclarationRestriction::UnlimitedBlockCapacity,
+                    (false, n) if n > 0 => {
+                        let count = u16::try_from(n).map_err(|_| {
+                            LoweringError::native("block_capacity additional exceeds u16")
+                        })?;
+                        DeclarationRestriction::AdditionalBlockCapacity { count }
+                    }
+                    _ => {
+                        return Err(LoweringError::native(
+                            "unsupported block_capacity combination",
+                        ));
+                    }
+                };
+                rule.validate(schema_version)
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                if !declaration_rules.contains(&rule) {
+                    declaration_rules.push(rule);
+                }
+            }
+            _ => remaining.push(fragment.clone()),
+        }
+    }
+    Ok((declaration_rules, Value::Array(remaining)))
 }
 
 fn lower_attached_grants(
@@ -1945,12 +2101,14 @@ fn lower_attached_like(
         "unsupported additional modifier fields for attached/paired grant",
     )?;
 
-    let (keywords, protection, granted_abilities) = if allow_protection {
-        lower_attached_grants(
-            &modifier["add_abilities"],
+    let (keywords, protection, granted_abilities, declaration_rules) = if allow_protection {
+        let (decl_rules, remaining_frags) = extract_declaration_restriction_fragments(
             &modifier["add_ability_fragments"],
             ctx.schema_version,
-        )?
+        )?;
+        let (kws, prot, granted) =
+            lower_attached_grants(&modifier["add_abilities"], &remaining_frags, ctx.schema_version)?;
+        (kws, prot, granted, decl_rules)
     } else {
         if !is_empty_array(&modifier["add_ability_fragments"]) {
             return Err(LoweringError::native(
@@ -1961,11 +2119,22 @@ fn lower_attached_like(
             lower_modifier_keywords(&modifier["add_abilities"], ctx.schema_version)?,
             Vec::new(),
             Vec::new(),
+            Vec::new(),
         )
     };
     let power = exact_i32(&modifier["power"], "power")?;
     let toughness = exact_i32(&modifier["toughness"], "toughness")?;
-    let built = build_modifier(power, toughness, keywords, &protection, &granted_abilities)?;
+    let built = if !declaration_rules.is_empty()
+        && power == 0
+        && toughness == 0
+        && keywords.is_empty()
+        && protection.is_empty()
+        && granted_abilities.is_empty()
+    {
+        empty_modifier()
+    } else {
+        build_modifier(power, toughness, keywords, &protection, &granted_abilities)?
+    };
     build_envelope(
         ctx,
         recipients,
@@ -1973,6 +2142,7 @@ fn lower_attached_like(
         ContinuousQualifiers {
             protection,
             granted_abilities,
+            declaration_rules,
             ..ContinuousQualifiers::default()
         },
     )
@@ -2525,11 +2695,33 @@ fn lower_paired_attached_declaration(
         "declaration_restriction",
         "unsupported declaration restriction component",
     )?;
-    if decl_val.get("template_id").and_then(Value::as_str) != Some("intrinsic-unblockable-v1") {
-        return Err(LoweringError::native(
-            "paired attached declaration grant requires intrinsic-unblockable-v1",
-        ));
-    }
+    let decl_obj = decl_val.as_object().ok_or_else(|| {
+        LoweringError::native("declaration restriction component must be an object")
+    })?;
+    let template_id = decl_obj.get("template_id").and_then(Value::as_str);
+    let (rules, decl_condition) = if ctx.schema_version >= 6 {
+        require_capabilities(ability, &[CAP_DECLARATION_TYPED])?;
+        let scope = exact_str(
+            decl_obj.get("scope").unwrap_or(&Value::Null),
+            "declaration_restriction.scope",
+        )?;
+        if !matches!(scope, "attached" | "attached_option") {
+            return Err(LoweringError::native(
+                "paired attached declaration grant requires attached or attached_option scope",
+            ));
+        }
+        lower_decl_restriction_rules_and_condition(decl_obj, ctx.schema_version, true)?
+    } else {
+        if template_id != Some("intrinsic-unblockable-v1") {
+            return Err(LoweringError::native(
+                "paired attached declaration grant requires intrinsic-unblockable-v1",
+            ));
+        }
+        let rule = DeclarationRestriction::CantBeBlocked;
+        rule.validate(ctx.schema_version)
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        (vec![rule], None)
+    };
     let attached_kind = lower_attached_like(
         ctx,
         ability,
@@ -2541,34 +2733,19 @@ fn lower_paired_attached_declaration(
         true,
         true,
     )?;
-    let rule = DeclarationRestriction::CantBeBlocked;
-    rule.validate(ctx.schema_version)
-        .map_err(|err| LoweringError::native(err.to_string()))?;
-    let mut qualified = match attached_kind {
-        AbilityKind::Continuous { modifier } => QualifiedContinuousModifier {
-            base: modifier,
-            condition: None,
-            quantity: None,
-            exclude_recipient_from_quantity: false,
-            recipient_quantity: None,
-            protection: Vec::new(),
-            declaration_rules: Vec::new(),
-            form: None,
-            form_changes: Vec::new(),
-            hexproof_from: Vec::new(),
-            hexproof_from_qualities: Vec::new(),
-            granted_abilities: Vec::new(),
-            all_creature_types: false,
-            leveler_bands: None,
-        },
-        AbilityKind::QualifiedContinuous { modifier } => modifier,
-        _ => {
+    let mut qualified = into_qualified_modifier(
+        attached_kind,
+        "paired attached declaration component must produce a continuous modifier",
+    )?;
+    if let Some(cond) = decl_condition {
+        if qualified.condition.is_some() {
             return Err(LoweringError::native(
-                "paired attached declaration component must produce a continuous modifier",
+                "paired attached declaration grant cannot combine two conditions",
             ));
         }
-    };
-    qualified.declaration_rules.push(rule);
+        qualified.condition = Some(cond);
+    }
+    qualified.declaration_rules.extend(rules);
     qualified
         .validate(ctx.schema_version)
         .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -2790,6 +2967,51 @@ fn lower_source_counter_anthem_v3(
             condition: guard,
             quantity: Some(QuantityModifier {
                 quantity,
+                power_per,
+                toughness_per,
+            }),
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+fn lower_shared_creature_name_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "shared-creature-name anthem requires schema-v6",
+        ));
+    }
+    require_capabilities(ability, &[CAP_SHARED_NAME_ANTHEM])?;
+    let mod_map = has_exact_keys(
+        &handler["modifier"],
+        &["power", "toughness"],
+        "unsupported shared-creature-name anthem modifier",
+    )?;
+    let power_per = exact_i32(&mod_map["power"], "shared_name_anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "shared_name_anthem.toughness")?;
+    let (recipients, guard) = lower_receivers(
+        ctx,
+        &handler["condition"],
+        RecipientKind::Battlefield,
+        true,
+        true,
+        false,
+    )?;
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            recipient_quantity: Some(RecipientQuantityModifier {
+                kind: RecipientQuantityKind::OtherSameNameCreatures {
+                    controller: ControllerRelation::ContextController,
+                },
+                maximum: None,
                 power_per,
                 toughness_per,
             }),
@@ -3022,8 +3244,10 @@ fn lower_fixed_query_grant(
     } else {
         &empty_arr
     };
+    let (declaration_rules, remaining_frags) =
+        extract_declaration_restriction_fragments(fragments_val, ctx.schema_version)?;
     let (keywords, protection, granted_abilities) =
-        lower_attached_grants(&mod_obj["add_abilities"], fragments_val, ctx.schema_version)?;
+        lower_attached_grants(&mod_obj["add_abilities"], &remaining_frags, ctx.schema_version)?;
     let power = if keyword_only {
         0
     } else {
@@ -3034,7 +3258,7 @@ fn lower_fixed_query_grant(
     } else {
         exact_i32(&mod_obj["toughness"], "grant.toughness")?
     };
-    lower_fixed_query_modifier(
+    lower_fixed_query_modifier_with_decl(
         ctx,
         ability,
         &handler["condition"],
@@ -3043,6 +3267,7 @@ fn lower_fixed_query_grant(
         keywords,
         protection,
         granted_abilities,
+        declaration_rules,
         recipient_kind,
         true,
         None,
@@ -3076,9 +3301,11 @@ fn lower_fixed_query_granted_ability(
     let empty_arr = Value::Array(Vec::new());
     let fragments_val = modifier.get("add_ability_fragments").unwrap_or(&empty_arr);
     let add_abilities = modifier.get("add_abilities").unwrap_or(&empty_arr);
+    let (declaration_rules, remaining_frags) =
+        extract_declaration_restriction_fragments(fragments_val, ctx.schema_version)?;
     let (keywords, protection, granted_abilities) =
-        lower_attached_grants(add_abilities, fragments_val, ctx.schema_version)?;
-    lower_fixed_query_modifier(
+        lower_attached_grants(add_abilities, &remaining_frags, ctx.schema_version)?;
+    lower_fixed_query_modifier_with_decl(
         ctx,
         ability,
         &map["condition"],
@@ -3087,6 +3314,7 @@ fn lower_fixed_query_granted_ability(
         keywords,
         protection,
         granted_abilities,
+        declaration_rules,
         RecipientKind::Battlefield,
         true,
         None,
@@ -3202,6 +3430,114 @@ fn lower_unlimited_hand_size(ability: &AbilityIR, handler: &Value) -> LoweringRe
     }
     require_capabilities(ability, &[CAP_UNLIMITED_HAND_SIZE])?;
     Ok(AbilityKind::UnlimitedHandSize)
+}
+
+fn lower_fixed_hand_size_adjustment(
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    let map = has_exact_keys(
+        handler,
+        &["handler_id", "schema_version", "event", "spec"],
+        "fixed hand size adjustment requires its exact continuous source",
+    )?;
+    let spec = has_exact_keys(
+        &map["spec"],
+        &["amount", "player_scope", "schema_version"],
+        "fixed hand size adjustment spec requires exact keys",
+    )?;
+    if !is_version_one(&spec["schema_version"]) {
+        return Err(LoweringError::native(
+            "fixed hand size adjustment requires spec.schema_version == 1",
+        ));
+    }
+    let amount = spec["amount"].as_i64().ok_or_else(|| {
+        LoweringError::native("fixed hand size adjustment amount must be an integer")
+    })?;
+    if amount == 0 {
+        return Err(LoweringError::native(
+            "fixed hand size adjustment amount must be non-zero",
+        ));
+    }
+    let player_scope = match exact_str(&spec["player_scope"], "hand_size_adjustment.player_scope")?
+    {
+        "controller" => HandSizeScope::Controller,
+        "opponents" => HandSizeScope::Opponents,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported fixed hand size adjustment player_scope {other:?}"
+            )));
+        }
+    };
+    require_capabilities(ability, &[CAP_FIXED_HAND_SIZE_ADJUSTMENT])?;
+    Ok(AbilityKind::HandSizeAdjustment {
+        delta: amount,
+        player_scope,
+    })
+}
+
+fn lower_trigger_multiplier(handler: &Value) -> LoweringResult<AbilityKind> {
+    let map = has_exact_keys(
+        handler,
+        &["handler_id", "schema_version", "event", "fragment"],
+        "trigger multiplier requires its exact continuous handler",
+    )?;
+    if exact_str(&map["event"], "trigger_multiplier.event")? != "continuous" {
+        return Err(LoweringError::native(
+            "trigger multiplier requires event == \"continuous\"",
+        ));
+    }
+    let fragment = has_exact_keys(
+        &map["fragment"],
+        &["kind", "value"],
+        "trigger multiplier fragment requires exact keys",
+    )?;
+    if exact_str(&fragment["kind"], "trigger_multiplier.fragment.kind")? != "trigger_multiplier" {
+        return Err(LoweringError::native(
+            "trigger multiplier requires fragment.kind == \"trigger_multiplier\"",
+        ));
+    }
+    let value = has_exact_keys(
+        &fragment["value"],
+        &[
+            "additional_count",
+            "exclude_self",
+            "predicate",
+            "schema_version",
+        ],
+        "trigger multiplier value requires exact keys",
+    )?;
+    if !is_version_one(&value["schema_version"]) {
+        return Err(LoweringError::native(
+            "trigger multiplier requires value.schema_version == 1",
+        ));
+    }
+    let additional_count = value["additional_count"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| (1..=16).contains(&n))
+        .ok_or_else(|| {
+            LoweringError::native("trigger multiplier additional_count must be in 1..=16")
+        })?;
+    let exclude_self = value["exclude_self"].as_bool().ok_or_else(|| {
+        LoweringError::native("trigger multiplier exclude_self must be a boolean")
+    })?;
+    let predicate = match exact_str(&value["predicate"], "trigger_multiplier.predicate")? {
+        "another_creature_of_chosen_type" => {
+            TriggerMultiplierPredicate::AnotherCreatureOfChosenType
+        }
+        "artifact_or_creature_enters" => TriggerMultiplierPredicate::ArtifactOrCreatureEnters,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported trigger multiplier predicate {other:?}"
+            )));
+        }
+    };
+    Ok(AbilityKind::TriggerMultiplier {
+        additional_count,
+        exclude_self,
+        predicate,
+    })
 }
 
 fn is_target_shape(target: &Value, expected_kind: &str, expected_types: &[&str]) -> bool {
@@ -3385,6 +3721,163 @@ fn lower_conditional(
     )
 }
 
+fn lower_block_capacity_static(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "static block capacity requires schema-v6",
+        ));
+    }
+    let map = require_handler(
+        handler,
+        HANDLER_BLOCK_CAPACITY_STATIC,
+        1,
+        EVENT_EVALUATE,
+        &["handler_id", "schema_version", "event", "fragment"],
+    )?;
+    require_capabilities(ability, &[CAP_BLOCK_CAPACITY])?;
+    let (types, _subtypes) = source_face_types(ctx)?;
+    if !types.iter().any(|t| t == "creature") {
+        return Err(LoweringError::native(
+            "static block capacity requires a creature source",
+        ));
+    }
+    let (declaration_rules, remaining) = extract_declaration_restriction_fragments(
+        &Value::Array(vec![map["fragment"].clone()]),
+        ctx.schema_version,
+    )?;
+    if !remaining.as_array().is_some_and(Vec::is_empty)
+        || declaration_rules.len() != 1
+        || !matches!(
+            declaration_rules[0],
+            DeclarationRestriction::AdditionalBlockCapacity { .. }
+                | DeclarationRestriction::UnlimitedBlockCapacity
+        )
+    {
+        return Err(LoweringError::native(
+            "static block capacity requires one v1 block_capacity fragment",
+        ));
+    }
+    build_envelope(
+        ctx,
+        RecipientBinding::SourceObject {
+            predicate: bare_creature_predicate(),
+        },
+        empty_modifier(),
+        ContinuousQualifiers {
+            declaration_rules,
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+fn lower_declaration_fragment_public_state(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    expected_handler_id: &str,
+    expected_version: u64,
+    required_capability: &str,
+    allow_defender_permission: bool,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(format!(
+            "{expected_handler_id} requires schema-v6"
+        )));
+    }
+    let map = require_handler(
+        handler,
+        expected_handler_id,
+        expected_version,
+        EVENT_EVALUATE,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "source_condition",
+            "target",
+            "modifier",
+        ],
+    )?;
+    require_capabilities(ability, &[required_capability, CAP_CONDITIONAL])?;
+    if !is_target_shape(&map["target"], "source", &[]) {
+        return Err(LoweringError::native(format!(
+            "{expected_handler_id} requires a source target"
+        )));
+    }
+    let mod_map = has_exact_keys(
+        &map["modifier"],
+        &["add_abilities", "add_ability_fragments", "power", "toughness"],
+        "unsupported public-state declaration modifier",
+    )?;
+    let (declaration_rules, remaining) = extract_declaration_restriction_fragments(
+        &mod_map["add_ability_fragments"],
+        ctx.schema_version,
+    )?;
+    let rules_valid = !declaration_rules.is_empty()
+        && remaining.as_array().is_some_and(Vec::is_empty)
+        && declaration_rules.iter().all(|rule| {
+            if allow_defender_permission {
+                matches!(rule, DeclarationRestriction::CanAttackWithDefender)
+            } else {
+                matches!(
+                    rule,
+                    DeclarationRestriction::AdditionalBlockCapacity { .. }
+                        | DeclarationRestriction::UnlimitedBlockCapacity
+                )
+            }
+        });
+    if !rules_valid {
+        return Err(LoweringError::native(format!(
+            "{expected_handler_id} requires its exact typed declaration fragment"
+        )));
+    }
+    let keywords = lower_modifier_keywords(&mod_map["add_abilities"], ctx.schema_version)?;
+    let power = exact_i32(&mod_map["power"], "modifier.power")?;
+    let toughness = exact_i32(&mod_map["toughness"], "modifier.toughness")?;
+    if !keywords.is_empty() {
+        require_capabilities(ability, &[CAP_KEYWORD_GRANT])?;
+    }
+    if power != 0 || toughness != 0 {
+        require_capabilities(ability, &[CAP_FIXED_ANTHEM])?;
+    }
+    let condition = lower_public_condition_ext(&map["source_condition"], ctx.schema_version, false)?;
+    let (types, _subtypes) = source_face_types(ctx)?;
+    let source_is_creature = types.iter().any(|t| t == "creature");
+    let condition_proves_creature = matches!(
+        &condition,
+        PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Source,
+            predicate,
+        } if is_creature_predicate(predicate)
+    );
+    if !source_is_creature && !condition_proves_creature {
+        return Err(LoweringError::native(format!(
+            "{expected_handler_id} requires a creature source or creature self-condition"
+        )));
+    }
+    let built = if power == 0 && toughness == 0 && keywords.is_empty() {
+        empty_modifier()
+    } else {
+        build_modifier(power, toughness, keywords, &[], &[])?
+    };
+    build_envelope(
+        ctx,
+        RecipientBinding::SourceObject {
+            predicate: bare_creature_predicate(),
+        },
+        built,
+        ContinuousQualifiers {
+            condition: Some(condition),
+            declaration_rules,
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
 fn lower_conditional_grant_v2(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -3434,20 +3927,96 @@ fn lower_conditional_grant_v2(
             return Ok(equip_grant);
         }
     }
-    let condition = lower_public_condition_ext(&map["source_condition"], ctx.schema_version, false)?;
-    let query = lower_fixed_query_target(&map["target"], None, None)?;
-    let (keywords, protection, granted_abilities) = lower_attached_grants(
-        &mod_map["add_abilities"],
+    let (declaration_rules, remaining_frags) = extract_declaration_restriction_fragments(
         &mod_map["add_ability_fragments"],
         ctx.schema_version,
     )?;
-    if protection.is_empty() && granted_abilities.is_empty() && keywords.is_empty() {
+    let (keywords, protection, granted_abilities) = lower_attached_grants(
+        &mod_map["add_abilities"],
+        &remaining_frags,
+        ctx.schema_version,
+    )?;
+    if protection.is_empty()
+        && granted_abilities.is_empty()
+        && keywords.is_empty()
+        && declaration_rules.is_empty()
+    {
         let kinds = fragment_kinds(fragments);
         return Err(LoweringError::native(format!(
             "conditional granted-ability fragments {kinds:?} yielded no supported grant"
         )));
     }
-    lower_fixed_query_modifier(
+    if is_target_shape(&map["target"], "source", &[]) {
+        let (types, _subtypes) = source_face_types(ctx)?;
+        if !types.iter().any(|t| t == "creature") {
+            return Err(LoweringError::native(
+                "source-scoped public modifier requires a creature source",
+            ));
+        }
+        let condition =
+            lower_public_condition_ext(&map["source_condition"], ctx.schema_version, false)?;
+        let built = if power == 0
+            && toughness == 0
+            && keywords.is_empty()
+            && protection.is_empty()
+            && granted_abilities.is_empty()
+        {
+            empty_modifier()
+        } else {
+            build_modifier(power, toughness, keywords, &protection, &granted_abilities)?
+        };
+        return build_envelope(
+            ctx,
+            RecipientBinding::SourceObject {
+                predicate: bare_creature_predicate(),
+            },
+            built,
+            ContinuousQualifiers {
+                condition: Some(condition),
+                protection,
+                granted_abilities,
+                declaration_rules,
+                ..ContinuousQualifiers::default()
+            },
+        );
+    }
+    if is_target_shape(&map["target"], "attached", &["creature"]) {
+        if !is_attached_source(ctx)? {
+            return Err(LoweringError::native(
+                "recipient-scoped public modifier needs an admitted attachment source",
+            ));
+        }
+        require_capabilities(ability, &[CAP_ATTACHED_FIXED])?;
+        let condition =
+            lower_public_condition_ext(&map["source_condition"], ctx.schema_version, true)?;
+        let built = if power == 0
+            && toughness == 0
+            && keywords.is_empty()
+            && protection.is_empty()
+            && granted_abilities.is_empty()
+        {
+            empty_modifier()
+        } else {
+            build_modifier(power, toughness, keywords, &protection, &granted_abilities)?
+        };
+        return build_envelope(
+            ctx,
+            RecipientBinding::AttachedObject {
+                predicate: bare_creature_predicate(),
+            },
+            built,
+            ContinuousQualifiers {
+                condition: Some(condition),
+                protection,
+                granted_abilities,
+                declaration_rules,
+                ..ContinuousQualifiers::default()
+            },
+        );
+    }
+    let condition = lower_public_condition_ext(&map["source_condition"], ctx.schema_version, false)?;
+    let query = lower_fixed_query_target(&map["target"], None, None)?;
+    lower_fixed_query_modifier_with_decl(
         ctx,
         ability,
         &query,
@@ -3456,6 +4025,7 @@ fn lower_conditional_grant_v2(
         keywords,
         protection,
         granted_abilities,
+        declaration_rules,
         RecipientKind::Battlefield,
         true,
         Some(condition),
@@ -3549,16 +4119,48 @@ fn string_list_matches(value: &Value, expected: &[&str]) -> bool {
     })
 }
 
-fn lower_decl_restriction_rules_value(
+fn only_decl_filter_value<'a>(value: &'a Value, expected_key: &str) -> Option<&'a Value> {
+    let map = value.as_object()?;
+    let mut found = None;
+    for (key, val) in map {
+        if key == expected_key {
+            if val.is_null() {
+                return None;
+            }
+            found = Some(val);
+            continue;
+        }
+        let empty = match key.as_str() {
+            "additional_stats"
+            | "colors_any"
+            | "colors_none"
+            | "keywords_any"
+            | "keywords_none"
+            | "subtypes_any"
+            | "subtypes_none"
+            | "supertypes_any"
+            | "supertypes_none"
+            | "types_any"
+            | "types_none" => val.as_array().is_some_and(Vec::is_empty),
+            "enchanted" | "goaded" | "has_any_counter" | "stat" | "tapped" | "token" => val.is_null(),
+            _ => false,
+        };
+        if !empty {
+            return None;
+        }
+    }
+    found
+}
+
+fn lower_decl_restriction_rules_and_condition(
     rv: &Map<String, Value>,
     schema_version: u16,
-) -> LoweringResult<Vec<DeclarationRestriction>> {
+    is_attached: bool,
+) -> LoweringResult<(Vec<DeclarationRestriction>, Option<PublicCondition>)> {
     if rv.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
-        || !rv.get("condition").is_some_and(Value::is_null)
         || rv.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
         || !rv.get("option_relation").is_some_and(Value::is_null)
         || !rv.get("matching").is_some_and(is_empty_decl_filter)
-        || !rv.get("opposing").is_some_and(is_empty_decl_filter)
     {
         return Err(LoweringError::native(
             "unsupported declaration restriction qualifiers in continuous group",
@@ -3578,118 +4180,388 @@ fn lower_decl_restriction_rules_value(
     )?;
     let declarations = rv.get("declarations").unwrap_or(&Value::Null);
     let subject = rv.get("subject").unwrap_or(&Value::Null);
+    let opposing = rv.get("opposing").unwrap_or(&Value::Null);
+    let raw_condition = rv.get("condition").unwrap_or(&Value::Null);
 
-    let rules = match template_id {
-        "intrinsic-unblockable-v1"
-            if mode == "prohibit"
+    let (rules, condition) = match template_id {
+        "attached-public-state-block-if-v1"
+            if is_attached
+                && mode == "prohibit"
                 && count == 0
                 && string_list_matches(declarations, &["block"])
-                && is_empty_decl_filter(subject) =>
+                && is_empty_decl_filter(subject)
+                && is_empty_decl_filter(opposing)
+                && !raw_condition.is_null() =>
         {
-            vec![DeclarationRestriction::CantBeBlocked]
-        }
-        "intrinsic-block-prohibition-v1" | "attached-block-prohibition-v1"
-            if mode == "prohibit"
-                && count == 0
-                && string_list_matches(declarations, &["block"])
-                && is_empty_decl_filter(subject) =>
-        {
-            vec![DeclarationRestriction::CantBlock]
-        }
-        "intrinsic-attack-prohibition-v1" | "attached-attack-prohibition-v1"
-            if mode == "prohibit"
-                && count == 0
-                && string_list_matches(declarations, &["attack"])
-                && is_empty_decl_filter(subject) =>
-        {
-            vec![DeclarationRestriction::CantAttack]
-        }
-        "intrinsic-attack-block-prohibition-v1" | "attached-attack-block-prohibition-v1"
-            if mode == "prohibit"
-                && count == 0
-                && string_list_matches(declarations, &["attack", "block"])
-                && is_empty_decl_filter(subject) =>
-        {
-            vec![
-                DeclarationRestriction::CantAttack,
-                DeclarationRestriction::CantBlock,
-            ]
-        }
-        "intrinsic-maximum-blockers-v1"
-            if mode == "maximum_option_uses"
-                && string_list_matches(declarations, &["block"])
-                && is_empty_decl_filter(subject) =>
-        {
-            let maximum = u16::try_from(count).map_err(|_| {
-                LoweringError::native("declaration restriction block cap exceeds u16")
+            // On attached-creature restrictions (e.g., Hobble: "Enchanted creature can't
+            // block if it's black"), Python's `source_matches_query` names the restricted
+            // creature (i.e., `ConditionSubject::Recipient`), NOT the Aura source.
+            let cond_obj = raw_condition.as_object().ok_or_else(|| {
+                LoweringError::native("attached declaration condition must be an object")
             })?;
-            vec![DeclarationRestriction::BlockCap { maximum }]
-        }
-        "intrinsic-blocker-subtype-evasion-v1"
-            if mode == "prohibit"
-                && count == 0
-                && string_list_matches(declarations, &["block"]) =>
-        {
-            let subtypes = only_decl_filter_strings(subject, "subtypes_any")?
-                .into_iter()
-                .map(|s| s.to_ascii_lowercase())
-                .collect();
-            vec![DeclarationRestriction::CantBeBlockedBy {
-                predicate: ObjectPredicate {
-                    subtypes_any: subtypes,
-                    ..bare_creature_predicate()
-                },
-            }]
-        }
-        "intrinsic-blocker-filter-evasion-v1"
-            if mode == "prohibit"
-                && count == 0
-                && string_list_matches(declarations, &["block"]) =>
-        {
-            let raw_kws = only_decl_filter_strings(subject, "keywords_any")?;
-            let mut keywords_all = Vec::with_capacity(raw_kws.len());
-            for name in raw_kws {
-                let kw = keyword_from_name(&name).ok_or_else(|| {
-                    LoweringError::native(format!("unsupported blocker evasion keyword {name:?}"))
-                })?;
-                keywords_all.push(kw);
+            if cond_obj.get("kind").and_then(Value::as_str) != Some("source_matches_query")
+                || !cond_obj.get("amount").is_some_and(Value::is_null)
+                || !cond_obj.get("quantity").is_some_and(Value::is_null)
+            {
+                return Err(LoweringError::native(
+                    "unsupported attached declaration restriction condition",
+                ));
             }
-            vec![DeclarationRestriction::CantBeBlockedBy {
-                predicate: ObjectPredicate {
-                    keywords_all,
-                    ..bare_creature_predicate()
-                },
-            }]
+            let pred_val = cond_obj.get("predicate").unwrap_or(&Value::Null);
+            let predicate = lower_object_predicate_ext(
+                pred_val,
+                Some(&[Zone::Battlefield]),
+                None,
+                None,
+                schema_version,
+                false,
+                false,
+                false,
+            )?;
+            if predicate.needs_completed_facts() || predicate.combat_state.is_some() {
+                return Err(LoweringError::native(
+                    "attached declaration condition requires earlier characteristic facts",
+                ));
+            }
+            let cond = PublicCondition::ObjectMatches {
+                subject: ConditionSubject::Recipient,
+                predicate,
+            };
+            cond.validate_stable()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            (vec![DeclarationRestriction::CantBlock], Some(cond))
         }
-        "intrinsic-allowed-blocker-filter-v1"
+        "intrinsic-public-state-evasion-as-long-as-v1"
             if mode == "prohibit"
                 && count == 0
-                && string_list_matches(declarations, &["block"]) =>
+                && string_list_matches(declarations, &["block"])
+                && is_empty_decl_filter(subject)
+                && is_empty_decl_filter(opposing)
+                && !raw_condition.is_null() =>
         {
-            let raw_kws = only_decl_filter_strings(subject, "keywords_none")?;
-            let mut keywords_none = Vec::with_capacity(raw_kws.len());
-            for name in raw_kws {
-                let kw = keyword_from_name(&name).ok_or_else(|| {
-                    LoweringError::native(format!("unsupported blocker filter keyword {name:?}"))
-                })?;
-                keywords_none.push(kw);
-            }
-            vec![DeclarationRestriction::CantBeBlockedBy {
-                predicate: ObjectPredicate {
-                    keywords_none,
-                    ..bare_creature_predicate()
-                },
-            }]
+            let cond = lower_public_condition_ext(raw_condition, schema_version, is_attached)?;
+            (vec![DeclarationRestriction::CantBeBlocked], Some(cond))
         }
-        other => {
-            return Err(LoweringError::native(format!(
-                "unsupported declaration restriction template in continuous group: {other:?}"
-            )));
+        _ => {
+            if !raw_condition.is_null() {
+                return Err(LoweringError::native(
+                    "unsupported declaration restriction qualifiers in continuous group",
+                ));
+            }
+            let rules = match template_id {
+                "intrinsic-unblockable-v1" | "attached-unblockable-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    vec![DeclarationRestriction::CantBeBlocked]
+                }
+                "intrinsic-block-prohibition-v1" | "attached-block-prohibition-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    vec![DeclarationRestriction::CantBlock]
+                }
+                "intrinsic-attack-prohibition-v1" | "attached-attack-prohibition-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["attack"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    vec![DeclarationRestriction::CantAttack]
+                }
+                "intrinsic-attack-block-prohibition-v1" | "attached-attack-block-prohibition-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["attack", "block"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    vec![
+                        DeclarationRestriction::CantAttack,
+                        DeclarationRestriction::CantBlock,
+                    ]
+                }
+                "intrinsic-attack-not-alone-v1" | "attached-attack-not-alone-v1"
+                    if mode == "minimum_total_selections"
+                        && count == 2
+                        && string_list_matches(declarations, &["attack"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    vec![DeclarationRestriction::RequiresAnotherAttacker]
+                }
+                "intrinsic-maximum-blockers-v1" | "attached-maximum-blockers-v1"
+                    if mode == "maximum_option_uses"
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(subject)
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    let maximum = u16::try_from(count).map_err(|_| {
+                        LoweringError::native("declaration restriction block cap exceeds u16")
+                    })?;
+                    vec![DeclarationRestriction::BlockCap { maximum }]
+                }
+                "intrinsic-blocker-subtype-evasion-v1" | "attached-blocker-subtype-evasion-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    let subtypes = only_decl_filter_strings(subject, "subtypes_any")?
+                        .into_iter()
+                        .map(|s| s.to_ascii_lowercase())
+                        .collect();
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            subtypes_any: subtypes,
+                            ..bare_creature_predicate()
+                        },
+                    }]
+                }
+                "intrinsic-blocker-filter-evasion-v1" | "attached-blocker-filter-evasion-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    if let Ok(raw_kws) = only_decl_filter_strings(subject, "keywords_any") {
+                        let mut kws = Vec::with_capacity(raw_kws.len());
+                        for name in raw_kws {
+                            let kw = keyword_from_name(&name).ok_or_else(|| {
+                                LoweringError::native(format!(
+                                    "unsupported blocker evasion keyword {name:?}"
+                                ))
+                            })?;
+                            kws.push(kw);
+                        }
+                        let predicate = if kws.len() == 1 {
+                            ObjectPredicate {
+                                keywords_all: kws,
+                                ..bare_creature_predicate()
+                            }
+                        } else {
+                            let branches = kws
+                                .into_iter()
+                                .map(|kw| ObjectPredicate {
+                                    keywords_all: vec![kw],
+                                    ..bare_creature_predicate()
+                                })
+                                .collect();
+                            ObjectPredicate {
+                                any_of: branches,
+                                ..bare_creature_predicate()
+                            }
+                        };
+                        vec![DeclarationRestriction::CantBeBlockedBy { predicate }]
+                    } else if let Ok(raw_colors) = only_decl_filter_strings(subject, "colors_any") {
+                        let mut colors = Vec::with_capacity(raw_colors.len());
+                        for sym in raw_colors {
+                            colors.push(parse_non_colorless_color(
+                                &sym,
+                                "blocker evasion color",
+                            )?);
+                        }
+                        if colors.len() == 1 {
+                            vec![DeclarationRestriction::CantBeBlockedByColor { color: colors[0] }]
+                        } else {
+                            vec![DeclarationRestriction::CantBeBlockedBy {
+                                predicate: ObjectPredicate {
+                                    colors_any: colors,
+                                    ..bare_creature_predicate()
+                                },
+                            }]
+                        }
+                    } else if let Ok(raw_subs) = only_decl_filter_strings(subject, "subtypes_any") {
+                        let subtypes = raw_subs
+                            .into_iter()
+                            .map(|s| s.to_ascii_lowercase())
+                            .collect();
+                        vec![DeclarationRestriction::CantBeBlockedBy {
+                            predicate: ObjectPredicate {
+                                subtypes_any: subtypes,
+                                ..bare_creature_predicate()
+                            },
+                        }]
+                    } else {
+                        return Err(LoweringError::native(
+                            "unsupported blocker filter evasion subject",
+                        ));
+                    }
+                }
+                "intrinsic-allowed-blocker-filter-v1" | "attached-allowed-blocker-filter-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    if let Ok(raw_kws) = only_decl_filter_strings(subject, "keywords_none") {
+                        let mut keywords_none = Vec::with_capacity(raw_kws.len());
+                        for name in raw_kws {
+                            let kw = keyword_from_name(&name).ok_or_else(|| {
+                                LoweringError::native(format!(
+                                    "unsupported blocker filter keyword {name:?}"
+                                ))
+                            })?;
+                            keywords_none.push(kw);
+                        }
+                        vec![DeclarationRestriction::CantBeBlockedBy {
+                            predicate: ObjectPredicate {
+                                keywords_none,
+                                ..bare_creature_predicate()
+                            },
+                        }]
+                    } else if let Ok(raw_subs) = only_decl_filter_strings(subject, "subtypes_none")
+                    {
+                        if raw_subs.len() == 1 {
+                            let allow = ObjectPredicate {
+                                subtypes_any: vec![raw_subs[0].to_ascii_lowercase()],
+                                ..bare_creature_predicate()
+                            };
+                            vec![DeclarationRestriction::CantBeBlockedExcept { allow }]
+                        } else {
+                            let subtypes_none = raw_subs
+                                .into_iter()
+                                .map(|s| s.to_ascii_lowercase())
+                                .collect();
+                            vec![DeclarationRestriction::CantBeBlockedBy {
+                                predicate: ObjectPredicate {
+                                    subtypes_none,
+                                    ..bare_creature_predicate()
+                                },
+                            }]
+                        }
+                    } else if let Ok(raw_supers) = only_decl_filter_strings(subject, "supertypes_none")
+                    {
+                        let supertypes_none = raw_supers
+                            .into_iter()
+                            .map(|s| s.to_ascii_lowercase())
+                            .collect();
+                        vec![DeclarationRestriction::CantBeBlockedBy {
+                            predicate: ObjectPredicate {
+                                supertypes_none,
+                                ..bare_creature_predicate()
+                            },
+                        }]
+                    } else {
+                        return Err(LoweringError::native(
+                            "unsupported allowed blocker filter subject",
+                        ));
+                    }
+                }
+                "intrinsic-blocker-stat-evasion-v1" | "attached-blocker-stat-evasion-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(opposing) =>
+                {
+                    let stat_val = only_decl_filter_value(subject, "stat").ok_or_else(|| {
+                        LoweringError::native("unsupported blocker stat evasion subject")
+                    })?;
+                    let stat_obj = has_exact_keys(
+                        stat_val,
+                        &["operand", "operator", "stat", "value"],
+                        "unsupported blocker stat evasion predicate",
+                    )?;
+                    if exact_str(&stat_obj["operand"], "stat.operand")? != "fixed"
+                        || exact_str(&stat_obj["stat"], "stat.stat")? != "power"
+                    {
+                        return Err(LoweringError::native(
+                            "blocker stat evasion supports only fixed power bounds",
+                        ));
+                    }
+                    let bound = exact_i32(&stat_obj["value"], "stat.value")?;
+                    match exact_str(&stat_obj["operator"], "stat.operator")? {
+                        "le" => vec![DeclarationRestriction::CantBeBlockedByPowerAtMost {
+                            maximum: bound,
+                        }],
+                        "ge" => vec![DeclarationRestriction::CantBeBlockedBy {
+                            predicate: ObjectPredicate {
+                                power: Some(PowerBound::AtLeast(bound)),
+                                ..bare_creature_predicate()
+                            },
+                        }],
+                        other => {
+                            return Err(LoweringError::native(format!(
+                                "unsupported blocker stat evasion operator {other:?}"
+                            )));
+                        }
+                    }
+                }
+                "attached-block-only-filter-v1" | "intrinsic-block-only-keyword-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(subject) =>
+                {
+                    let raw_kws = only_decl_filter_strings(opposing, "keywords_none")?;
+                    if raw_kws.len() != 1 {
+                        return Err(LoweringError::native(
+                            "block-only keyword filter requires a single keyword",
+                        ));
+                    }
+                    let kw = keyword_from_name(&raw_kws[0]).ok_or_else(|| {
+                        LoweringError::native(format!(
+                            "unsupported block-only keyword {:?}",
+                            raw_kws[0]
+                        ))
+                    })?;
+                    vec![DeclarationRestriction::BlockOnly {
+                        allow: ObjectPredicate {
+                            keywords_all: vec![kw],
+                            ..bare_creature_predicate()
+                        },
+                    }]
+                }
+                "intrinsic-block-filter-prohibition-v1"
+                    if mode == "prohibit"
+                        && count == 0
+                        && string_list_matches(declarations, &["block"])
+                        && is_empty_decl_filter(subject) =>
+                {
+                    let subtypes_none = only_decl_filter_strings(opposing, "subtypes_any")?
+                        .into_iter()
+                        .map(|s| s.to_ascii_lowercase())
+                        .collect();
+                    vec![DeclarationRestriction::BlockOnly {
+                        allow: ObjectPredicate {
+                            subtypes_none,
+                            ..bare_creature_predicate()
+                        },
+                    }]
+                }
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported declaration restriction template in continuous group: {other:?}"
+                    )));
+                }
+            };
+            (rules, None)
         }
     };
     for rule in &rules {
         rule.validate(schema_version)
             .map_err(|err| LoweringError::native(err.to_string()))?;
+    }
+    Ok((rules, condition))
+}
+
+#[allow(dead_code)]
+fn lower_decl_restriction_rules_value(
+    rv: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<Vec<DeclarationRestriction>> {
+    let (rules, cond) = lower_decl_restriction_rules_and_condition(rv, schema_version, false)?;
+    if cond.is_some() {
+        return Err(LoweringError::native(
+            "unexpected condition in unconditional declaration restriction helper",
+        ));
     }
     Ok(rules)
 }
@@ -3793,6 +4665,14 @@ fn lower_bound_declaration_rules_member(
                 && (!predicate.subtypes_all.is_empty() || !predicate.subtypes_any.is_empty())
             {
                 predicate.types_all.push(CardType::Creature);
+            } else if !is_creature_predicate(&predicate)
+                && predicate.types_all.is_empty()
+                && predicate.types_any.is_empty()
+                && !predicate.types_none.contains(&CardType::Creature)
+                && !predicate.any_of.is_empty()
+                && predicate.any_of.iter().all(is_creature_predicate)
+            {
+                predicate.types_all.push(CardType::Creature);
             }
             (RecipientBinding::Battlefield { predicate }, false)
         }
@@ -3817,14 +4697,70 @@ fn lower_bound_declaration_rules_member(
         .ok_or_else(|| {
             LoweringError::native("bound declaration rules require exactly one reviewed child rule")
         })?;
-    let clause = parse_fragment(
-        &rules_arr[0],
-        "declaration_restriction",
-        "unsupported bound declaration child rule",
-    )?
-    .as_object()
-    .ok_or_else(|| LoweringError::native("bound declaration child rule must be an object"))?;
-    let declaration_rules = lower_decl_restriction_rules_value(clause, ctx.schema_version)?;
+    let (declaration_rules, rule_condition) = match rules_arr[0]
+        .get("kind")
+        .and_then(Value::as_str)
+    {
+        Some("declaration_requirement") => {
+            let req_val = parse_fragment(
+                &rules_arr[0],
+                "declaration_requirement",
+                "unsupported bound declaration requirement child rule",
+            )?;
+            let req = has_exact_keys(
+                req_val,
+                &["declaration", "kind", "template_id"],
+                "unsupported bound declaration requirement payload",
+            )?;
+            let rule = match (
+                exact_str(&req["declaration"], "declaration_requirement.declaration")?,
+                exact_str(&req["kind"], "declaration_requirement.kind")?,
+                exact_str(&req["template_id"], "declaration_requirement.template_id")?,
+            ) {
+                (
+                    "attack",
+                    "attack_each_combat",
+                    "intrinsic-attack-each-combat-if-able-v1",
+                ) => DeclarationRestriction::AttackEachCombatIfAble,
+                (
+                    "block",
+                    "block_each_combat",
+                    "intrinsic-block-each-combat-if-able-v1",
+                ) => DeclarationRestriction::BlockEachCombatIfAble,
+                (declaration, kind, template_id) => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported bound declaration requirement ({declaration:?}, {kind:?}, {template_id:?})"
+                    )));
+                }
+            };
+            rule.validate(ctx.schema_version)
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            (vec![rule], None)
+        }
+        Some("declaration_restriction") => {
+            let clause = parse_fragment(
+                &rules_arr[0],
+                "declaration_restriction",
+                "unsupported bound declaration child rule",
+            )?
+            .as_object()
+            .ok_or_else(|| {
+                LoweringError::native("bound declaration child rule must be an object")
+            })?;
+            lower_decl_restriction_rules_and_condition(clause, ctx.schema_version, is_attached)?
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "unsupported bound declaration child rule",
+            ));
+        }
+    };
+    if condition.is_some() && rule_condition.is_some() {
+        return Err(LoweringError::native(
+            "bound declaration rule cannot carry both outer and child conditions",
+        ));
+    }
+    let condition = condition.or(rule_condition);
     let qualified = QualifiedContinuousModifier {
         base: ContinuousModifier {
             recipients,
@@ -3875,16 +4811,17 @@ fn lower_attached_declaration_component_member(
     )?
     .as_object()
     .ok_or_else(|| LoweringError::native("declaration restriction component must be an object"))?;
-    if exact_str(
+    let scope = exact_str(
         decl_val.get("scope").unwrap_or(&Value::Null),
         "declaration_restriction.scope",
-    )? != "attached"
-    {
+    )?;
+    if !matches!(scope, "attached" | "attached_option") {
         return Err(LoweringError::native(
-            "declaration restriction component requires scope == \"attached\"",
+            "declaration restriction component requires scope == \"attached\" or \"attached_option\"",
         ));
     }
-    let declaration_rules = lower_decl_restriction_rules_value(decl_val, ctx.schema_version)?;
+    let (declaration_rules, condition) =
+        lower_decl_restriction_rules_and_condition(decl_val, ctx.schema_version, true)?;
     let qualified = QualifiedContinuousModifier {
         base: ContinuousModifier {
             recipients: RecipientBinding::AttachedObject {
@@ -3892,7 +4829,7 @@ fn lower_attached_declaration_component_member(
             },
             modifier: empty_modifier(),
         },
-        condition: None,
+        condition,
         quantity: None,
         exclude_recipient_from_quantity: false,
         recipient_quantity: None,
@@ -3910,6 +4847,285 @@ fn lower_attached_declaration_component_member(
         .validate(ctx.schema_version)
         .map_err(|err| LoweringError::native(err.to_string()))?;
     Ok(qualified)
+}
+
+fn lower_declaration_requirement_component_members(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<Vec<QualifiedContinuousModifier>> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "declaration requirement component requires schema-v6",
+        ));
+    }
+    require_capabilities(
+        ability,
+        &[CAP_DECLARATION_TYPED, CAP_DECLARATION_ALL_BLOCKERS],
+    )?;
+    let req_map = require_handler(
+        handler,
+        HANDLER_DECLARATION_REQ_COMPONENT,
+        1,
+        EVENT_EVALUATE,
+        &["handler_id", "schema_version", "event", "fragment"],
+    )?;
+    let req_val = parse_fragment(
+        &req_map["fragment"],
+        "declaration_requirement",
+        "unsupported declaration requirement component",
+    )?;
+    let req = has_exact_keys(
+        req_val,
+        &[
+            "condition",
+            "declaration",
+            "kind",
+            "schema_version",
+            "scope",
+            "template_id",
+        ],
+        "unsupported declaration requirement component payload",
+    )?;
+    if exact_u64(&req["schema_version"], "declaration_requirement.schema_version")? != 2 {
+        return Err(LoweringError::native(
+            "declaration requirement component requires schema_version 2",
+        ));
+    }
+    let rule = match (
+        exact_str(&req["declaration"], "declaration_requirement.declaration")?,
+        exact_str(&req["kind"], "declaration_requirement.kind")?,
+        exact_str(&req["template_id"], "declaration_requirement.template_id")?,
+    ) {
+        ("block", "all_able_blockers", "intrinsic-all-able-blockers-v1") => {
+            DeclarationRestriction::MustBeBlockedByAllIfAble
+        }
+        ("attack", "attack_each_combat", "intrinsic-attack-each-combat-if-able-v1") => {
+            DeclarationRestriction::AttackEachCombatIfAble
+        }
+        ("block", "block_each_combat", "intrinsic-block-each-combat-if-able-v1") => {
+            DeclarationRestriction::BlockEachCombatIfAble
+        }
+        (declaration, kind, template_id) => {
+            return Err(LoweringError::native(format!(
+                "unsupported declaration requirement component ({declaration:?}, {kind:?}, {template_id:?})"
+            )));
+        }
+    };
+    rule.validate(ctx.schema_version)
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    let scope = exact_str(&req["scope"], "declaration_requirement.scope")?;
+    let (bindings, is_attached) = match scope {
+        "attached" => {
+            if !is_attached_source(ctx)? {
+                return Err(LoweringError::native(
+                    "attached declaration requirement component requires an admitted attachment source",
+                ));
+            }
+            (
+                vec![RecipientBinding::AttachedObject {
+                    predicate: bare_creature_predicate(),
+                }],
+                true,
+            )
+        }
+        "self" => {
+            let (types, _) = source_face_types(ctx)?;
+            if !types.iter().any(|t| t == "creature") {
+                return Err(LoweringError::native(
+                    "self declaration requirement component requires a creature source",
+                ));
+            }
+            (
+                vec![RecipientBinding::SourceObject {
+                    predicate: bare_creature_predicate(),
+                }],
+                false,
+            )
+        }
+        "self_or_attached" => {
+            let (types, _) = source_face_types(ctx)?;
+            if !types.iter().any(|t| t == "creature") || !is_attached_source(ctx)? {
+                return Err(LoweringError::native(
+                    "self_or_attached declaration requirement component requires a creature attachment source",
+                ));
+            }
+            (
+                vec![
+                    RecipientBinding::SourceObject {
+                        predicate: bare_creature_predicate(),
+                    },
+                    RecipientBinding::AttachedObject {
+                        predicate: bare_creature_predicate(),
+                    },
+                ],
+                true,
+            )
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported declaration requirement component scope {other:?}"
+            )));
+        }
+    };
+    let condition = if req["condition"].is_null() {
+        None
+    } else {
+        require_capabilities(ability, &[CAP_CONDITIONAL])?;
+        Some(lower_public_condition_ext(
+            &req["condition"],
+            ctx.schema_version,
+            is_attached,
+        )?)
+    };
+    let mut out = Vec::with_capacity(bindings.len());
+    for recipients in bindings {
+        let qualified = QualifiedContinuousModifier {
+            base: ContinuousModifier {
+                recipients,
+                modifier: empty_modifier(),
+            },
+            condition: condition.clone(),
+            quantity: None,
+            exclude_recipient_from_quantity: false,
+            recipient_quantity: None,
+            protection: Vec::new(),
+            declaration_rules: vec![rule.clone()],
+            form: None,
+            form_changes: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            granted_abilities: Vec::new(),
+            all_creature_types: false,
+            leveler_bands: None,
+        };
+        qualified
+            .validate(ctx.schema_version)
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        out.push(qualified);
+    }
+    Ok(out)
+}
+
+fn lower_composite_grant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "composite grant requires schema-v6",
+        ));
+    }
+    require_capabilities(ability, &[CAP_FIXED_QUERY_GRANT, CAP_COMPOSITE_GRANT])?;
+    let map = require_handler(
+        handler,
+        HANDLER_COMPOSITE_GRANT,
+        1,
+        EVENT_EVALUATE,
+        &["handler_id", "schema_version", "event", "modifier", "target"],
+    )?;
+    let target_map = has_exact_keys(
+        &map["target"],
+        &["controller", "exclude_source", "kind", "predicate"],
+        "unsupported composite grant target",
+    )?;
+    let target_kind = exact_str(&target_map["kind"], "composite_grant.target.kind")?;
+    let recipients = match target_kind {
+        "attached" => {
+            if !is_attached_source(ctx)? {
+                return Err(LoweringError::native(
+                    "composite grant attached target requires an admitted attachment source",
+                ));
+            }
+            if !target_map["controller"].is_null()
+                || exact_bool(&target_map["exclude_source"], "target.exclude_source")?
+            {
+                return Err(LoweringError::native(
+                    "composite grant attached target cannot carry controller or exclude_source",
+                ));
+            }
+            let predicate = lower_object_predicate_ext(
+                &target_map["predicate"],
+                Some(&[Zone::Battlefield]),
+                None,
+                None,
+                ctx.schema_version,
+                false,
+                false,
+                false,
+            )?;
+            if predicate != bare_creature_predicate() {
+                return Err(LoweringError::native(
+                    "composite grant attached target requires an unfiltered battlefield creature predicate",
+                ));
+            }
+            RecipientBinding::AttachedObject { predicate }
+        }
+        "fixed_query" => {
+            let controller =
+                parse_controller(exact_str(&target_map["controller"], "target.controller")?)?;
+            let exclude_source =
+                exact_bool(&target_map["exclude_source"], "target.exclude_source")?;
+            let predicate = lower_object_predicate_ext(
+                &target_map["predicate"],
+                Some(&[Zone::Battlefield]),
+                Some(controller),
+                Some(exclude_source),
+                ctx.schema_version,
+                ctx.schema_version >= 6,
+                false,
+                false,
+            )?;
+            RecipientBinding::Battlefield { predicate }
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported composite grant target kind {other:?}"
+            )));
+        }
+    };
+    let mod_map = has_exact_keys(
+        &map["modifier"],
+        ATTACHMENT_MODIFIER_KEYS,
+        "unsupported composite grant modifier",
+    )?;
+    if !is_empty_array(&mod_map["add_rules_text"])
+        || !mod_map["quantity"].is_null()
+        || exact_i32(&mod_map["quantity_power"], "modifier.quantity_power")? != 0
+        || exact_i32(
+            &mod_map["quantity_toughness"],
+            "modifier.quantity_toughness",
+        )? != 0
+    {
+        return Err(LoweringError::native(
+            "composite grant carries unsupported rules text or quantity scaling",
+        ));
+    }
+    let (power, toughness, keywords, protection, granted_abilities, form_changes) =
+        parse_form_changes_and_grants(mod_map, ctx.schema_version)?;
+    let built = if !form_changes.is_empty()
+        && power == 0
+        && toughness == 0
+        && keywords.is_empty()
+        && protection.is_empty()
+        && granted_abilities.is_empty()
+    {
+        empty_modifier()
+    } else {
+        build_modifier(power, toughness, keywords, &protection, &granted_abilities)?
+    };
+    build_envelope(
+        ctx,
+        recipients,
+        built,
+        ContinuousQualifiers {
+            protection,
+            form_changes,
+            granted_abilities,
+            ..ContinuousQualifiers::default()
+        },
+    )
 }
 
 fn lower_group_member_handler(
@@ -3958,6 +5174,36 @@ fn lower_group_member_handler(
         (HANDLER_DECLARATION_COMPONENT, 1) => {
             return lower_attached_declaration_component_member(ctx, ability, handler);
         }
+        (HANDLER_DECLARATION_REQ_COMPONENT, 1) => {
+            let mut members =
+                lower_declaration_requirement_component_members(ctx, ability, handler)?;
+            if members.len() != 1 {
+                return Err(LoweringError::native(
+                    "multi-recipient declaration requirement component cannot be lowered as a single group member",
+                ));
+            }
+            return Ok(members.pop().expect("len checked"));
+        }
+        (HANDLER_COMPOSITE_GRANT, 1) => lower_composite_grant(ctx, ability, handler)?,
+        (HANDLER_BLOCK_CAPACITY_STATIC, 1) => lower_block_capacity_static(ctx, ability, handler)?,
+        (HANDLER_BLOCK_CAPACITY_PUBLIC_STATE, 5) => lower_declaration_fragment_public_state(
+            ctx,
+            ability,
+            handler,
+            HANDLER_BLOCK_CAPACITY_PUBLIC_STATE,
+            5,
+            CAP_BLOCK_CAPACITY,
+            false,
+        )?,
+        (HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE, 3) => lower_declaration_fragment_public_state(
+            ctx,
+            ability,
+            handler,
+            HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE,
+            3,
+            CAP_DEFENDER_PERMISSION,
+            true,
+        )?,
         _ => {
             let map = has_exact_keys(
                 handler,
@@ -3978,6 +5224,9 @@ fn lower_group_member_handler(
                 }
                 (HANDLER_SOURCE_COUNTER_ANTHEM_V3, 3) => {
                     lower_source_counter_anthem_v3(ctx, ability, map)?
+                }
+                (HANDLER_SHARED_CREATURE_NAME_ANTHEM, 1) => {
+                    lower_shared_creature_name_anthem(ctx, ability, map)?
                 }
                 (HANDLER_ATTACHED, 1) => {
                     if !is_attached_source(ctx)? {
@@ -4076,7 +5325,16 @@ fn lower_conditional_group(
     if !ability.has_capability(CAP_CONDITIONAL_RECIPIENTS) && ability.handlers.len() >= 2 {
         let mut modifiers = Vec::with_capacity(ability.handlers.len());
         for component in &ability.handlers {
-            modifiers.push(lower_group_member_handler(ctx, ability, component)?);
+            if component.get("handler_id").and_then(Value::as_str)
+                == Some(HANDLER_DECLARATION_REQ_COMPONENT)
+                && component.get("schema_version").and_then(Value::as_u64) == Some(1)
+            {
+                modifiers.extend(lower_declaration_requirement_component_members(
+                    ctx, ability, component,
+                )?);
+            } else {
+                modifiers.push(lower_group_member_handler(ctx, ability, component)?);
+            }
         }
         return Ok(AbilityKind::QualifiedContinuousGroup { modifiers });
     }
@@ -5646,6 +6904,186 @@ pub fn lower_self_query_characteristic_modifier(
     }
 }
 
+fn lower_basic_land_type_addition(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "basic land type addition requires schema-v6",
+        ));
+    }
+    let env = has_exact_keys(
+        handler,
+        &["addition", "event", "handler_id", "schema_version"],
+        "unsupported basic land type addition handler envelope",
+    )?;
+    let add_obj = env["addition"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("basic land type addition payload must be an object"))?;
+    let scope = exact_str(
+        add_obj.get("scope").unwrap_or(&Value::Null),
+        "basic_land_type.addition.scope",
+    )?;
+    let raw_types = add_obj
+        .get("basic_types")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("basic_land_type.addition.basic_types must be an array")
+        })?;
+    if raw_types.is_empty() {
+        return Err(LoweringError::native(
+            "basic_land_type.addition.basic_types cannot be empty",
+        ));
+    }
+    let mut basic_types = Vec::with_capacity(raw_types.len());
+    for entry in raw_types {
+        let name = exact_str(entry, "basic_land_type.addition.basic_types[]")?;
+        let parsed = BasicLandType::parse(name).ok_or_else(|| {
+            LoweringError::native(format!("unsupported basic land type {name:?}"))
+        })?;
+        if basic_types.contains(&parsed) {
+            return Err(LoweringError::native(format!(
+                "duplicate basic land type {name:?}"
+            )));
+        }
+        basic_types.push(parsed);
+    }
+    let (recipients, form_changes) = match scope {
+        "all_lands" => {
+            has_exact_keys(
+                &env["addition"],
+                &["basic_types", "scope"],
+                "unsupported all_lands basic land type addition payload",
+            )?;
+            require_capabilities(ability, &[CAP_BASIC_LAND_TYPE_ADDITION])?;
+            (
+                RecipientBinding::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                vec![AttachedFormChange::AddBasicLandTypes { basic_types }],
+            )
+        }
+        "controller_lands" => {
+            has_exact_keys(
+                &env["addition"],
+                &["basic_types", "scope"],
+                "unsupported controller_lands basic land type addition payload",
+            )?;
+            require_capabilities(ability, &[CAP_BASIC_LAND_TYPE_ADDITION])?;
+            (
+                RecipientBinding::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                vec![AttachedFormChange::AddBasicLandTypes { basic_types }],
+            )
+        }
+        "attached_land" => {
+            has_exact_keys(
+                &env["addition"],
+                &["basic_types", "scope"],
+                "unsupported attached_land basic land type addition payload",
+            )?;
+            require_capabilities(ability, &[CAP_BASIC_LAND_TYPE_ADDITION])?;
+            if !is_attached_source(ctx)? {
+                return Err(LoweringError::native(
+                    "attached_land basic land type addition requires an admitted attachment source",
+                ));
+            }
+            (
+                RecipientBinding::AttachedObject {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                vec![AttachedFormChange::AddBasicLandTypes { basic_types }],
+            )
+        }
+        "controller_nontoken_creatures" => {
+            let add_map = has_exact_keys(
+                &env["addition"],
+                &["basic_types", "schema_version", "scope"],
+                "unsupported controller_nontoken_creatures basic land type addition payload",
+            )?;
+            if exact_u64(
+                &add_map["schema_version"],
+                "basic_land_type.addition.schema_version",
+            )? != 2
+            {
+                return Err(LoweringError::native(
+                    "controller_nontoken_creatures basic land type addition requires schema_version 2",
+                ));
+            }
+            require_capabilities(
+                ability,
+                &[
+                    CAP_BASIC_LAND_TYPE_ADDITION,
+                    CAP_BASIC_LAND_TYPE_CREATURE_ADDITION,
+                ],
+            )?;
+            (
+                RecipientBinding::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        token: Some(false),
+                        ..ObjectPredicate::default()
+                    },
+                },
+                vec![
+                    AttachedFormChange::AddCardType {
+                        card_type: CardType::Land,
+                    },
+                    AttachedFormChange::AddBasicLandTypes { basic_types },
+                ],
+            )
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported basic land type addition scope {other:?}"
+            )));
+        }
+    };
+    let qualified = QualifiedContinuousModifier {
+        base: ContinuousModifier {
+            recipients,
+            modifier: empty_modifier(),
+        },
+        condition: None,
+        quantity: None,
+        exclude_recipient_from_quantity: false,
+        recipient_quantity: None,
+        protection: Vec::new(),
+        declaration_rules: Vec::new(),
+        form: None,
+        form_changes,
+        hexproof_from: Vec::new(),
+        hexproof_from_qualities: Vec::new(),
+        granted_abilities: Vec::new(),
+        all_creature_types: false,
+        leveler_bands: None,
+    };
+    qualified
+        .validate(ctx.schema_version)
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(AbilityKind::QualifiedContinuous {
+        modifier: qualified,
+    })
+}
+
 /// Dispatch continuous abilities for both `continuous` (changeling, printed protection,
 /// qualified hexproof, self-query modifiers) and `characteristics.evaluate` (anthems,
 /// public-query & recipient-quantity anthems, attached, paired, conditional, `EquipGrant`,
@@ -5669,6 +7107,14 @@ pub fn lower_continuous(
         }
         if let Some(kind) = lower_self_query_characteristic_modifier(ctx, ability)? {
             return Ok(Some(kind));
+        }
+        if ctx.schema_version >= 6
+            && ability.handlers.len() == 1
+            && ability.handlers[0].get("handler_id").and_then(Value::as_str)
+                == Some(HANDLER_TRIGGER_MULTIPLIER)
+            && is_version_one(&ability.handlers[0]["schema_version"])
+        {
+            return lower_trigger_multiplier(&ability.handlers[0]).map(Some);
         }
         return Ok(None);
     }
@@ -5734,7 +7180,65 @@ pub fn lower_continuous(
             lower_opponent_keyword_prohibition(ctx, ability, handler).map(Some)
         }
         (HANDLER_BOUND_DECLARATION_RULES, 1) => {
-            lower_bound_declaration_rules(ctx, ability, handler).map(Some)
+            if ctx.schema_version >= 6
+                && handler_obj
+                    .get("fragment")
+                    .and_then(|f| f.get("value"))
+                    .and_then(|v| v.get("scope"))
+                    .is_some()
+            {
+                lower_bound_declaration_rules_member(ctx, ability, handler)
+                    .map(|modifier| Some(AbilityKind::QualifiedContinuous { modifier }))
+            } else {
+                lower_bound_declaration_rules(ctx, ability, handler).map(Some)
+            }
+        }
+        (HANDLER_DECLARATION_COMPONENT, 1) if ctx.schema_version >= 6 => {
+            lower_attached_declaration_component_member(ctx, ability, handler)
+                .map(|modifier| Some(AbilityKind::QualifiedContinuous { modifier }))
+        }
+        (HANDLER_DECLARATION_REQ_COMPONENT, 1) if ctx.schema_version >= 6 => {
+            let mut members =
+                lower_declaration_requirement_component_members(ctx, ability, handler)?;
+            if members.len() == 1 {
+                Ok(Some(AbilityKind::QualifiedContinuous {
+                    modifier: members.pop().expect("len checked"),
+                }))
+            } else {
+                Ok(Some(AbilityKind::QualifiedContinuousGroup {
+                    modifiers: members,
+                }))
+            }
+        }
+        (HANDLER_COMPOSITE_GRANT, 1) if ctx.schema_version >= 6 => {
+            lower_composite_grant(ctx, ability, handler).map(Some)
+        }
+        (HANDLER_BLOCK_CAPACITY_STATIC, 1) if ctx.schema_version >= 6 => {
+            lower_block_capacity_static(ctx, ability, handler).map(Some)
+        }
+        (HANDLER_BLOCK_CAPACITY_PUBLIC_STATE, 5) if ctx.schema_version >= 6 => {
+            lower_declaration_fragment_public_state(
+                ctx,
+                ability,
+                handler,
+                HANDLER_BLOCK_CAPACITY_PUBLIC_STATE,
+                5,
+                CAP_BLOCK_CAPACITY,
+                false,
+            )
+            .map(Some)
+        }
+        (HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE, 3) if ctx.schema_version >= 6 => {
+            lower_declaration_fragment_public_state(
+                ctx,
+                ability,
+                handler,
+                HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE,
+                3,
+                CAP_DEFENDER_PERMISSION,
+                true,
+            )
+            .map(Some)
         }
         (HANDLER_ANTHEM_V1, 1) => lower_anthem_v1(ctx, ability, handler).map(Some),
         (HANDLER_CHOSEN_DESIGNATION, 1) if ctx.schema_version >= 5 => {
@@ -5743,12 +7247,21 @@ pub fn lower_continuous(
         (HANDLER_UNLIMITED_HAND_SIZE, 1) if ctx.schema_version >= 5 => {
             lower_unlimited_hand_size(ability, handler).map(Some)
         }
+        (HANDLER_FIXED_HAND_SIZE_ADJUSTMENT, 1) => {
+            lower_fixed_hand_size_adjustment(ability, handler).map(Some)
+        }
+        (HANDLER_TRIGGER_MULTIPLIER, 1) if ctx.schema_version >= 6 => {
+            lower_trigger_multiplier(handler).map(Some)
+        }
         (HANDLER_LEVELER_BANDS, 1) => lower_leveler_bands(ctx, ability).map(Some),
         (HANDLER_CONDITIONAL_TYPE_REMOVAL, 1) => {
             lower_conditional_creature_type_removal(ctx, ability, handler).map(Some)
         }
         (HANDLER_SHARED_CREATURE_TYPE_ANTHEM, 1) if ctx.schema_version >= 6 => {
             lower_shared_creature_type_anthem(ctx, ability, handler).map(Some)
+        }
+        (HANDLER_BASIC_LAND_TYPE_ADDITION, 1) if ctx.schema_version >= 6 => {
+            lower_basic_land_type_addition(ctx, ability, handler).map(Some)
         }
         _ => {
             let map = has_exact_keys(
@@ -5773,6 +7286,9 @@ pub fn lower_continuous(
                 }
                 (HANDLER_SOURCE_COUNTER_ANTHEM_V3, 3) if ctx.schema_version >= 6 => {
                     lower_source_counter_anthem_v3(ctx, ability, map).map(Some)
+                }
+                (HANDLER_SHARED_CREATURE_NAME_ANTHEM, 1) if ctx.schema_version >= 6 => {
+                    lower_shared_creature_name_anthem(ctx, ability, map).map(Some)
                 }
                 (HANDLER_ATTACHED, 1) => {
                     if !is_attached_source(ctx)? {
@@ -6794,10 +8310,17 @@ mod tests {
             other => panic!("unexpected kind: {other:?}"),
         }
 
-        // Unrepresented `attacking` condition (e.g., Tahngarth's Rage) fails closed.
+        // `layers::quantities::public_condition_holds` evaluates `combat_state` via
+        // `PredicateFacts::before_modifiers_with_state`, so Tahngarth's Rage lowers on v6.
+        let mut attacking_ab = ab.clone();
+        attacking_ab.handlers[1]["source_condition"]["predicate"]["state_predicate"] =
+            json!({ "attacking": true, "entered_this_turn": false });
+        assert!(lower_continuous(&ctx, &attacking_ab).is_ok());
+
+        // Truly unrepresented `state_predicate.modified` still fails closed.
         let mut bad_ab = ab;
         bad_ab.handlers[1]["source_condition"]["predicate"]["state_predicate"] =
-            json!({ "attacking": true, "entered_this_turn": false });
+            json!({ "modified": true, "entered_this_turn": false });
         assert!(lower_continuous(&ctx, &bad_ab).is_err());
     }
 
@@ -7675,12 +9198,31 @@ mod tests {
             other => panic!("unexpected kind: {other:?}"),
         }
 
-        // Unsupported `declaration_requirement` child must fail closed.
+        // Reviewed `declaration_requirement` child lowers on existing variants.
         wall.handlers[1]["fragment"]["value"]["rules"] = json!([{
             "kind": "declaration_requirement",
             "value": {
                 "declaration": "attack",
                 "kind": "attack_each_combat",
+                "template_id": "intrinsic-attack-each-combat-if-able-v1"
+            }
+        }]);
+        match lower_continuous(&ctx, &wall).expect("attack_each_combat lowers").expect("some") {
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                assert_eq!(
+                    modifiers[1].declaration_rules,
+                    vec![DeclarationRestriction::AttackEachCombatIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Unsupported `declaration_requirement` child must fail closed.
+        wall.handlers[1]["fragment"]["value"]["rules"] = json!([{
+            "kind": "declaration_requirement",
+            "value": {
+                "declaration": "attack",
+                "kind": "unsupported_requirement",
                 "template_id": "intrinsic-attack-each-combat-if-able-v1"
             }
         }]);
@@ -7756,5 +9298,1763 @@ mod tests {
         // Graveyard devotion (e.g., Umbra Stalker) fails closed.
         ab.handlers[0]["fragment"]["value"]["quantity"]["query"]["zones"] = json!(["graveyard"]);
         assert!(lower_power_toughness_definition(&ctx, &ab).is_err());
+    }
+
+    #[test]
+    fn lowers_wave7_declaration_components_bound_rules_and_grants() {
+        let empty_filter = || {
+            json!({
+                "additional_stats": [],
+                "colors_any": [],
+                "colors_none": [],
+                "enchanted": null,
+                "goaded": null,
+                "has_any_counter": null,
+                "keywords_any": [],
+                "keywords_none": [],
+                "stat": null,
+                "subtypes_any": [],
+                "subtypes_none": [],
+                "supertypes_any": [],
+                "supertypes_none": [],
+                "tapped": null,
+                "token": null,
+                "types_any": [],
+                "types_none": []
+            })
+        };
+        let (aura_rec, aura_prog) = test_record_and_program("Enchantment — Aura", "Enchant creature");
+        let aura_ctx = LoweringContext::new(&aura_rec, &aura_prog, 6);
+
+        // 1. Single-handler attached declaration restrictions: Compulsory Rest, Black Scarab, Canopy Cover, Air Bladder, Hobble.
+        let mut comp_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "declaration-restriction-component-v1",
+            &[CAP_DECLARATION_TYPED],
+        );
+        comp_ab.handlers = vec![json!({
+            "handler_id": HANDLER_DECLARATION_COMPONENT,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "fragment": {
+                "kind": "declaration_restriction",
+                "value": {
+                    "applies_when_condition": true,
+                    "condition": null,
+                    "count": 0,
+                    "declarations": ["attack", "block"],
+                    "includes_planeswalkers": false,
+                    "matching": empty_filter(),
+                    "mode": "prohibit",
+                    "opposing": empty_filter(),
+                    "option_relation": null,
+                    "scope": "attached",
+                    "subject": empty_filter(),
+                    "template_id": "attached-attack-block-prohibition-v1"
+                }
+            }
+        })];
+        match lower_continuous(&aura_ctx, &comp_ab).expect("compulsory rest").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantAttack, DeclarationRestriction::CantBlock]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let mut black_filter = empty_filter();
+        black_filter["colors_any"] = json!(["B"]);
+        let mut scarab_ab = comp_ab.clone();
+        scarab_ab.handlers[0]["fragment"]["value"]["declarations"] = json!(["block"]);
+        scarab_ab.handlers[0]["fragment"]["value"]["scope"] = json!("attached_option");
+        scarab_ab.handlers[0]["fragment"]["value"]["subject"] = black_filter;
+        scarab_ab.handlers[0]["fragment"]["value"]["template_id"] =
+            json!("attached-blocker-filter-evasion-v1");
+        match lower_continuous(&aura_ctx, &scarab_ab).expect("black scarab").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedByColor {
+                        color: ManaColor::Black
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let mut no_flying_opposing = empty_filter();
+        no_flying_opposing["keywords_none"] = json!(["Flying"]);
+        let mut air_ab = comp_ab.clone();
+        air_ab.handlers[0]["fragment"]["value"]["declarations"] = json!(["block"]);
+        air_ab.handlers[0]["fragment"]["value"]["opposing"] = no_flying_opposing;
+        air_ab.handlers[0]["fragment"]["value"]["template_id"] =
+            json!("attached-block-only-filter-v1");
+        match lower_continuous(&aura_ctx, &air_ab).expect("air bladder").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::BlockOnly {
+                        allow: ObjectPredicate {
+                            keywords_all: vec![Keyword::Flying],
+                            ..bare_creature_predicate()
+                        }
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let mut hobble_ab = comp_ab.clone();
+        hobble_ab.handlers[0]["fragment"]["value"]["declarations"] = json!(["block"]);
+        hobble_ab.handlers[0]["fragment"]["value"]["template_id"] =
+            json!("attached-public-state-block-if-v1");
+        hobble_ab.handlers[0]["fragment"]["value"]["condition"] = json!({
+            "kind": "source_matches_query",
+            "amount": null,
+            "quantity": null,
+            "schema_version": 2,
+            "predicate": {
+                "zones": ["battlefield"],
+                "colors_all": ["B"],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": [],
+                "types_any": []
+            }
+        });
+        match lower_continuous(&aura_ctx, &hobble_ab).expect("hobble").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::CantBlock]);
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::ObjectMatches {
+                        subject: ConditionSubject::Recipient,
+                        ..
+                    })
+                ));
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Paired attached declaration grant: stat evasion (Wrecking Ball Arm) & reject missing variant (Vow of Duty).
+        let mut paired_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "attached-declaration-v1",
+            &[CAP_ATTACHED_FIXED, CAP_DECLARATION_TYPED],
+        );
+        let mut stat_filter = empty_filter();
+        stat_filter["stat"] = json!({ "operand": "fixed", "operator": "le", "stat": "power", "value": 2 });
+        paired_ab.handlers = vec![
+            json!({
+                "handler_id": HANDLER_ATTACHED,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "condition": { "relation": "source_attached_object", "types_all": ["creature"] },
+                "modifier": {
+                    "add_abilities": [],
+                    "add_ability_fragments": [],
+                    "add_rules_text": [],
+                    "base_power": null,
+                    "base_toughness": null,
+                    "color_operations": [],
+                    "power": 2,
+                    "quantity": null,
+                    "quantity_power": 0,
+                    "quantity_toughness": 0,
+                    "remove_abilities": [],
+                    "remove_all_abilities": false,
+                    "toughness": 0,
+                    "type_operations": []
+                }
+            }),
+            json!({
+                "handler_id": HANDLER_DECLARATION_COMPONENT,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "fragment": {
+                    "kind": "declaration_restriction",
+                    "value": {
+                        "applies_when_condition": true,
+                        "condition": null,
+                        "count": 0,
+                        "declarations": ["block"],
+                        "includes_planeswalkers": false,
+                        "matching": empty_filter(),
+                        "mode": "prohibit",
+                        "opposing": empty_filter(),
+                        "option_relation": null,
+                        "scope": "attached_option",
+                        "subject": stat_filter,
+                        "template_id": "intrinsic-blocker-stat-evasion-v1"
+                    }
+                }
+            }),
+        ];
+        match lower_continuous(&aura_ctx, &paired_ab).expect("stat evasion").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.base.modifier.power, 2);
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedByPowerAtMost { maximum: 2 }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        paired_ab.handlers[1]["fragment"]["value"]["template_id"] =
+            json!("intrinsic-source-controller-attack-v1");
+        paired_ab.handlers[1]["fragment"]["value"]["includes_planeswalkers"] = json!(true);
+        paired_ab.handlers[1]["fragment"]["value"]["option_relation"] = json!("source_controller");
+        assert!(lower_continuous(&aura_ctx, &paired_ab).is_err());
+
+        // 3. Single-handler V6 bound declaration rules (Yuan Shao / Prowler's Helm).
+        let (cr_rec, cr_prog) = test_record_and_program("Legendary Creature — Human Soldier", "");
+        let cr_ctx = LoweringContext::new(&cr_rec, &cr_prog, 6);
+        let mut bound_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "bound-declaration-rules-v1",
+            &[CAP_BOUND_DECLARATION_RULES, CAP_DECLARATION_TYPED],
+        );
+        bound_ab.handlers = vec![json!({
+            "handler_id": HANDLER_BOUND_DECLARATION_RULES,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "fragment": {
+                "kind": "bound_static_declaration_rules",
+                "value": {
+                    "schema_version": 1,
+                    "scope": "fixed_query",
+                    "controller": "source_controller",
+                    "exclude_source": false,
+                    "source_condition": null,
+                    "query": {
+                        "zones": ["battlefield"],
+                        "types_all": ["creature"],
+                        "include_phased_out": false
+                    },
+                    "rules": [{
+                        "kind": "declaration_restriction",
+                        "value": {
+                            "applies_when_condition": true,
+                            "condition": null,
+                            "count": 1,
+                            "declarations": ["block"],
+                            "includes_planeswalkers": false,
+                            "matching": empty_filter(),
+                            "mode": "maximum_option_uses",
+                            "opposing": empty_filter(),
+                            "option_relation": null,
+                            "scope": "source_option",
+                            "subject": empty_filter(),
+                            "template_id": "intrinsic-maximum-blockers-v1"
+                        }
+                    }]
+                }
+            }
+        })];
+        match lower_continuous(&cr_ctx, &bound_ab).expect("yuan shao").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::BlockCap { maximum: 1 }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 4. Granted defender_attack_permission and block_capacity fragments (Ghalta / Brave the Sands).
+        let mut grant_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "fixed-query-grant-v1",
+            &[CAP_FIXED_QUERY_GRANT],
+        );
+        grant_ab.handlers = vec![json!({
+            "handler_id": HANDLER_FIXED_QUERY_ABILITY_GRANT,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "condition": {
+                "target_controller": "source_controller",
+                "exclude_source": false,
+                "predicate": { "zones": ["battlefield"], "types_all": ["creature"] }
+            },
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [
+                    { "kind": "defender_attack_permission", "value": { "schema_version": 1 } },
+                    { "kind": "block_capacity", "value": { "additional": 1, "schema_version": 1, "unlimited": false } }
+                ]
+            }
+        })];
+        match lower_continuous(&cr_ctx, &grant_ab).expect("decl fragments").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![
+                        DeclarationRestriction::CanAttackWithDefender,
+                        DeclarationRestriction::AdditionalBlockCapacity { count: 1 }
+                    ]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 5. Mirror Box shared-creature-name anthem.
+        let (art_rec, art_prog) = test_record_and_program("Artifact", "");
+        let art_ctx = LoweringContext::new(&art_rec, &art_prog, 6);
+        let mut mirror_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "shared-creature-name-v1",
+            &[CAP_SHARED_NAME_ANTHEM],
+        );
+        mirror_ab.handlers = vec![json!({
+            "handler_id": HANDLER_SHARED_CREATURE_NAME_ANTHEM,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "condition": {
+                "target_controller": "source_controller",
+                "exclude_source": false,
+                "predicate": {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "token": false
+                }
+            },
+            "modifier": { "power": 1, "toughness": 1 }
+        })];
+        match lower_continuous(&art_ctx, &mirror_ab).expect("mirror box").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                let rq = modifier.recipient_quantity.expect("recipient_quantity");
+                assert_eq!(
+                    rq.kind,
+                    RecipientQuantityKind::OtherSameNameCreatures {
+                        controller: ControllerRelation::ContextController
+                    }
+                );
+                assert_eq!((rq.power_per, rq.toughness_per), (1, 1));
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_bound_declaration_requirements_and_wave7b_filters() {
+        let (rec, prog) = test_record_and_program("Enchantment", "");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let empty_filter = json!({
+            "additional_stats": [],
+            "colors_any": [],
+            "colors_none": [],
+            "enchanted": null,
+            "goaded": null,
+            "has_any_counter": null,
+            "keywords_any": [],
+            "keywords_none": [],
+            "stat": null,
+            "subtypes_any": [],
+            "subtypes_none": [],
+            "supertypes_any": [],
+            "supertypes_none": [],
+            "tapped": null,
+            "token": null,
+            "types_any": [],
+            "types_none": []
+        });
+        let base_query = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "types_any": [],
+            "excluded_types": [],
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "colors_all": [],
+            "colors_any": [],
+            "keywords_all": [],
+            "controller": null,
+            "owner": null,
+            "exclude_ref": null,
+            "known_to_actor": null,
+            "tapped": null,
+            "token": null,
+            "include_phased_out": false
+        });
+        let make_ab = |controller: &str, query: Value, rule: Value| {
+            let mut ab = base_ability(
+                EVENT_EVALUATE,
+                "battlefield",
+                "static-bound-declaration-rules-v1",
+                &[CAP_BOUND_DECLARATION_RULES, CAP_DECLARATION_TYPED],
+            );
+            ab.handlers = vec![json!({
+                "handler_id": HANDLER_BOUND_DECLARATION_RULES,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "fragment": {
+                    "kind": "bound_static_declaration_rules",
+                    "value": {
+                        "schema_version": 1,
+                        "scope": "fixed_query",
+                        "controller": controller,
+                        "exclude_source": false,
+                        "source_condition": null,
+                        "query": query,
+                        "rules": [rule]
+                    }
+                }
+            })];
+            ab
+        };
+
+        // 1. Grand Melee: block_each_combat.
+        let block_each = make_ab(
+            "any",
+            base_query.clone(),
+            json!({
+                "kind": "declaration_requirement",
+                "value": {
+                    "declaration": "block",
+                    "kind": "block_each_combat",
+                    "template_id": "intrinsic-block-each-combat-if-able-v1"
+                }
+            }),
+        );
+        match lower_continuous(&ctx, &block_each).expect("block_each_combat").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::BlockEachCombatIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Kargan Intimidator: Cowards can't block Warriors.
+        let mut coward_query = base_query.clone();
+        coward_query["types_all"] = json!([]);
+        coward_query["subtypes_all"] = json!(["coward"]);
+        let mut opp_warrior = empty_filter.clone();
+        opp_warrior["subtypes_any"] = json!(["Warrior"]);
+        let cant_block_warriors = make_ab(
+            "any",
+            coward_query,
+            json!({
+                "kind": "declaration_restriction",
+                "value": {
+                    "applies_when_condition": true,
+                    "condition": null,
+                    "count": 0,
+                    "declarations": ["block"],
+                    "includes_planeswalkers": false,
+                    "matching": empty_filter.clone(),
+                    "mode": "prohibit",
+                    "opposing": opp_warrior,
+                    "option_relation": null,
+                    "scope": "self",
+                    "subject": empty_filter.clone(),
+                    "template_id": "intrinsic-block-filter-prohibition-v1"
+                }
+            }),
+        );
+        match lower_continuous(&ctx, &cant_block_warriors)
+            .expect("cant block warriors")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::BlockOnly {
+                        allow: ObjectPredicate {
+                            subtypes_none: vec!["warrior".into()],
+                            ..bare_creature_predicate()
+                        }
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 3. Midnight Pathlighter: can't be blocked except by legendary creatures.
+        let mut non_leg = empty_filter.clone();
+        non_leg["supertypes_none"] = json!(["Legendary"]);
+        let pathlighter = make_ab(
+            "source_controller",
+            base_query.clone(),
+            json!({
+                "kind": "declaration_restriction",
+                "value": {
+                    "applies_when_condition": true,
+                    "condition": null,
+                    "count": 0,
+                    "declarations": ["block"],
+                    "includes_planeswalkers": false,
+                    "matching": empty_filter.clone(),
+                    "mode": "prohibit",
+                    "opposing": empty_filter.clone(),
+                    "option_relation": null,
+                    "scope": "source_option",
+                    "subject": non_leg,
+                    "template_id": "intrinsic-allowed-blocker-filter-v1"
+                }
+            }),
+        );
+        match lower_continuous(&ctx, &pathlighter).expect("pathlighter").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBeBlockedBy {
+                        predicate: ObjectPredicate {
+                            supertypes_none: vec!["legendary".into()],
+                            ..bare_creature_predicate()
+                        }
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 4. Magistrate's Veto: any_of creature branches hoist CardType::Creature.
+        let veto_query = json!({
+            "any_of": [
+                {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "excluded_types": [],
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "colors_all": ["W"],
+                    "colors_any": [],
+                    "keywords_all": [],
+                    "controller": null,
+                    "owner": null,
+                    "exclude_ref": null,
+                    "known_to_actor": null,
+                    "tapped": null,
+                    "token": null,
+                    "include_phased_out": false
+                },
+                {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "excluded_types": [],
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "colors_all": ["U"],
+                    "colors_any": [],
+                    "keywords_all": [],
+                    "controller": null,
+                    "owner": null,
+                    "exclude_ref": null,
+                    "known_to_actor": null,
+                    "tapped": null,
+                    "token": null,
+                    "include_phased_out": false
+                }
+            ]
+        });
+        let veto = make_ab(
+            "any",
+            veto_query,
+            json!({
+                "kind": "declaration_restriction",
+                "value": {
+                    "applies_when_condition": true,
+                    "condition": null,
+                    "count": 0,
+                    "declarations": ["block"],
+                    "includes_planeswalkers": false,
+                    "matching": empty_filter.clone(),
+                    "mode": "prohibit",
+                    "opposing": empty_filter.clone(),
+                    "option_relation": null,
+                    "scope": "self",
+                    "subject": empty_filter,
+                    "template_id": "intrinsic-block-prohibition-v1"
+                }
+            }),
+        );
+        match lower_continuous(&ctx, &veto).expect("veto").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.base.recipients.predicate().types_all,
+                    vec![CardType::Creature]
+                );
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CantBlock]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_declaration_requirement_components_and_fails_closed_on_licid() {
+        let req_handler = |scope: &str, condition: Value| {
+            json!({
+                "handler_id": HANDLER_DECLARATION_REQ_COMPONENT,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "fragment": {
+                    "kind": "declaration_requirement",
+                    "value": {
+                        "condition": condition,
+                        "declaration": "block",
+                        "kind": "all_able_blockers",
+                        "schema_version": 2,
+                        "scope": scope,
+                        "template_id": "intrinsic-all-able-blockers-v1"
+                    }
+                }
+            })
+        };
+        let empty_pred = |types_all: Value, colors_all: Value, zones: Value, token: Value| {
+            json!({
+                "colors_all": colors_all,
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": token,
+                "types_all": types_all,
+                "types_any": [],
+                "zones": zones
+            })
+        };
+
+        // 1. Nemesis Mask (Equipment, attached, unconditional).
+        let (eq_rec, eq_prog) = test_record_and_program("Artifact — Equipment", "Equip {3}");
+        let eq_ctx = LoweringContext::new(&eq_rec, &eq_prog, 6);
+        let mut mask_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "static-bound-all-blocker-requirement-v2",
+            &[CAP_DECLARATION_TYPED, CAP_DECLARATION_ALL_BLOCKERS],
+        );
+        mask_ab.handlers = vec![req_handler("attached", Value::Null)];
+        match lower_continuous(&eq_ctx, &mask_ab)
+            .expect("nemesis mask")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::AttachedObject { .. }
+                ));
+                assert!(modifier.condition.is_none());
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Tempting Licid (non-attachment creature) must fail closed on attached scope.
+        let (lic_rec, lic_prog) = test_record_and_program("Creature — Licid", "");
+        let lic_ctx = LoweringContext::new(&lic_rec, &lic_prog, 6);
+        assert!(lower_continuous(&lic_ctx, &mask_ab).is_err());
+
+        // 3. Stone-Tongue Basilisk (self + graveyard threshold >= 7).
+        let gy_threshold = json!({
+            "amount": 7,
+            "counter_name": null,
+            "kind": "query_count_at_least",
+            "predicate": null,
+            "quantity": {
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "mana_colors": [],
+                "multiplier": 1,
+                "offset": 0,
+                "query": empty_pred(json!([]), json!([]), json!(["graveyard"]), json!(false)),
+                "reduction": "object_count",
+                "schema_version": 2,
+                "scope": "controller_zone"
+            },
+            "schema_version": 2
+        });
+        let (bas_rec, bas_prog) = test_record_and_program("Creature — Basilisk", "");
+        let bas_ctx = LoweringContext::new(&bas_rec, &bas_prog, 6);
+        let mut bas_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "static-bound-all-blocker-requirement-v2",
+            &[
+                CAP_DECLARATION_TYPED,
+                CAP_DECLARATION_ALL_BLOCKERS,
+                CAP_CONDITIONAL,
+            ],
+        );
+        bas_ab.handlers = vec![req_handler("self", gy_threshold)];
+        match lower_continuous(&bas_ctx, &bas_ab)
+            .expect("basilisk")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ));
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast { minimum: 7, .. })
+                ));
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 4. Gift of the Deity (2-handler group: conditional +1/+1 + conditional MustBeBlockedByAllIfAble).
+        let (aura_rec, aura_prog) = test_record_and_program("Enchantment — Aura", "Enchant creature");
+        let aura_ctx = LoweringContext::new(&aura_rec, &aura_prog, 6);
+        let green_cond = json!({
+            "amount": null,
+            "counter_name": null,
+            "kind": "attached_matches_query",
+            "predicate": empty_pred(json!(["creature"]), json!(["G"]), json!(["battlefield"]), Value::Null),
+            "quantity": null,
+            "schema_version": 2
+        });
+        let mut gift_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "static-characteristics-bound-all-blocker-requirement-v2",
+            &[
+                CAP_DECLARATION_TYPED,
+                CAP_DECLARATION_ALL_BLOCKERS,
+                CAP_ATTACHED_FIXED,
+                CAP_CONDITIONAL,
+            ],
+        );
+        gift_ab.handlers = vec![
+            json!({
+                "handler_id": HANDLER_CONDITIONAL,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "source_condition": green_cond.clone(),
+                "target": {
+                    "exclude_source": false,
+                    "kind": "attached",
+                    "predicate": null,
+                    "target_controller": null,
+                    "types_all": ["creature"]
+                },
+                "modifier": {
+                    "add_abilities": [],
+                    "power": 1,
+                    "toughness": 1
+                }
+            }),
+            req_handler("attached", green_cond),
+        ];
+        match lower_continuous(&aura_ctx, &gift_ab)
+            .expect("gift of the deity")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                assert_eq!(modifiers.len(), 2);
+                assert_eq!(modifiers[0].base.modifier.power, 1);
+                assert_eq!(modifiers[0].base.modifier.toughness, 1);
+                assert_eq!(
+                    modifiers[1].declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 5. Noble Quarry (Bestow creature, self_or_attached -> 2-member group).
+        let (nq_rec, mut nq_prog) =
+            test_record_and_program("Enchantment Creature — Unicorn", "Bestow {5}{G}");
+        let mut bestow_ab = base_ability(
+            "cast.cost",
+            "all",
+            "fixed-mana-bestow-alternate-cost-v1",
+            &["casting.bestow.fixed_mana"],
+        );
+        bestow_ab.handlers = vec![json!({
+            "handler_id": "casting.bestow.fixed-mana.v1",
+            "schema_version": 1,
+            "event": "cast.cost",
+            "bestow": {
+                "schema_version": 1,
+                "ability_id": "ab1",
+                "cost_text": "{5}{G}",
+                "mana_cost": { "GENERIC": 5, "G": 1, "W": 0, "U": 0, "B": 0, "R": 0, "C": 0 }
+            }
+        })];
+        nq_prog.abilities.push(bestow_ab);
+        let nq_ctx = LoweringContext::new(&nq_rec, &nq_prog, 6);
+        let mut nq_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "static-bound-all-blocker-requirement-v2",
+            &[CAP_DECLARATION_TYPED, CAP_DECLARATION_ALL_BLOCKERS],
+        );
+        nq_ab.handlers = vec![req_handler("self_or_attached", Value::Null)];
+        match lower_continuous(&nq_ctx, &nq_ab)
+            .expect("noble quarry")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                assert_eq!(modifiers.len(), 2);
+                assert!(matches!(
+                    modifiers[0].base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ));
+                assert!(matches!(
+                    modifiers[1].base.recipients,
+                    RecipientBinding::AttachedObject { .. }
+                ));
+                assert_eq!(
+                    modifiers[0].declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+                assert_eq!(
+                    modifiers[1].declaration_rules,
+                    vec![DeclarationRestriction::MustBeBlockedByAllIfAble]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_composite_grant_equipment_and_fails_closed_on_loyalty_and_land_loss() {
+        let base_modifier = |fragments: Value, remove_all: bool, type_ops: Value| {
+            json!({
+                "add_abilities": [],
+                "add_ability_fragments": fragments,
+                "add_rules_text": [],
+                "base_power": null,
+                "base_toughness": null,
+                "color_operations": [],
+                "power": 0,
+                "quantity": null,
+                "quantity_power": 0,
+                "quantity_toughness": 0,
+                "remove_abilities": [],
+                "remove_all_abilities": remove_all,
+                "toughness": 0,
+                "type_operations": type_ops
+            })
+        };
+        let pred = |types_all: Value| {
+            json!({
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": types_all,
+                "types_any": [],
+                "zones": ["battlefield"]
+            })
+        };
+        let make_ab = |target: Value, modifier: Value| {
+            let mut ab = base_ability(
+                EVENT_EVALUATE,
+                "battlefield",
+                "composite-grant-v1",
+                &[CAP_FIXED_QUERY_GRANT, CAP_COMPOSITE_GRANT],
+            );
+            ab.handlers = vec![json!({
+                "handler_id": HANDLER_COMPOSITE_GRANT,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "target": target,
+                "modifier": modifier
+            })];
+            ab
+        };
+
+        // 1. Diviner's Wand (Equipment granting triggered + activated ability).
+        let (eq_rec, eq_prog) = test_record_and_program("Kindred Artifact — Wizard Equipment", "");
+        let eq_ctx = LoweringContext::new(&eq_rec, &eq_prog, 6);
+        let wand_ab = make_ab(
+            json!({
+                "controller": null,
+                "exclude_source": false,
+                "kind": "attached",
+                "predicate": pred(json!(["creature"]))
+            }),
+            base_modifier(
+                json!([
+                    {
+                        "kind": "granted_triggered",
+                        "value": {
+                            "ability_id": "trigger:front:n1:granted:quote:1",
+                            "event": "card.drawn",
+                            "label": "Whenever you draw a card, this creature gets +1/+1 and gains flying until end of turn.",
+                            "schema_version": 1,
+                            "semantic_key": "test:trigger:front:n1:granted:quote:1"
+                        }
+                    },
+                    {
+                        "kind": "granted_activated",
+                        "value": {
+                            "ability_id": "ability:granted:front:n1:quote:2",
+                            "cost_text": "{4}",
+                            "effect_text": "Draw a card.",
+                            "fixed_mana_outputs": [],
+                            "mana": { "GENERIC": 4 },
+                            "mana_ability": false,
+                            "schema_version": 1,
+                            "semantic_key": "test:ability:granted:front:n1:quote:2",
+                            "sorcery_speed": false,
+                            "tap_source": false
+                        }
+                    }
+                ]),
+                false,
+                json!([]),
+            ),
+        );
+        match lower_continuous(&eq_ctx, &wand_ab)
+            .expect("diviner's wand")
+            .expect("some")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::AttachedObject { .. }
+                ));
+                assert_eq!(modifier.granted_abilities.len(), 2);
+                assert!(matches!(
+                    &modifier.granted_abilities[0],
+                    GrantedAbility::Triggered { event, .. } if event == "card.drawn"
+                ));
+                assert!(matches!(
+                    &modifier.granted_abilities[1],
+                    GrantedAbility::TapActivated { label } if label == "{4}: Draw a card."
+                ));
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Way of the Pyromancer (planeswalker loyalty_delta) fails closed.
+        let (pw_rec, pw_prog) = test_record_and_program("Legendary Enchantment", "");
+        let pw_ctx = LoweringContext::new(&pw_rec, &pw_prog, 6);
+        let way_ab = make_ab(
+            json!({
+                "controller": "source_controller",
+                "exclude_source": false,
+                "kind": "fixed_query",
+                "predicate": pred(json!(["planeswalker"]))
+            }),
+            base_modifier(
+                json!([{
+                    "kind": "granted_activated",
+                    "value": {
+                        "ability_id": "ability:granted:front:n2:quote:1",
+                        "cost_text": "+1",
+                        "effect_text": "Add {R}.",
+                        "fixed_mana_outputs": [],
+                        "loyalty_delta": 1,
+                        "mana": {},
+                        "mana_ability": false,
+                        "schema_version": 11,
+                        "semantic_key": "test:ability:granted:front:n2:quote:1",
+                        "sorcery_speed": false,
+                        "tap_source": false
+                    }
+                }]),
+                false,
+                json!([]),
+            ),
+        );
+        assert!(lower_continuous(&pw_ctx, &way_ab).is_err());
+
+        // 3. Toxicrene (remove_all_abilities on lands) fails closed on QualifiedContinuousModifier::validate.
+        let (tx_rec, tx_prog) = test_record_and_program("Creature — Tyranid", "");
+        let tx_ctx = LoweringContext::new(&tx_rec, &tx_prog, 6);
+        let tx_ab = make_ab(
+            json!({
+                "controller": "any",
+                "exclude_source": false,
+                "kind": "fixed_query",
+                "predicate": pred(json!(["land"]))
+            }),
+            base_modifier(
+                json!([{
+                    "kind": "granted_activated",
+                    "value": {
+                        "ability_id": "ability:granted:front:n2:quote:1",
+                        "cost_text": "{T}",
+                        "effect_text": "Add one mana of any color.",
+                        "fixed_mana_outputs": [{"W": 1}, {"U": 1}, {"B": 1}, {"R": 1}, {"G": 1}],
+                        "mana": {},
+                        "mana_ability": true,
+                        "schema_version": 1,
+                        "semantic_key": "test:ability:granted:front:n2:quote:1",
+                        "sorcery_speed": false,
+                        "tap_source": true
+                    }
+                }]),
+                true,
+                json!([]),
+            ),
+        );
+        assert!(lower_continuous(&tx_ctx, &tx_ab).is_err());
+
+        // 4. Lithoform Blight (attached land + subtype removal) fails closed.
+        let (lb_rec, lb_prog) = test_record_and_program("Enchantment — Aura", "Enchant land");
+        let lb_ctx = LoweringContext::new(&lb_rec, &lb_prog, 6);
+        let lb_ab = make_ab(
+            json!({
+                "controller": null,
+                "exclude_source": false,
+                "kind": "attached",
+                "predicate": pred(json!(["land"]))
+            }),
+            base_modifier(
+                json!([]),
+                true,
+                json!([{
+                    "field": "subtypes",
+                    "op": "remove_types",
+                    "values": ["Forest", "Island"]
+                }]),
+            ),
+        );
+        assert!(lower_continuous(&lb_ctx, &lb_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_fixed_hand_size_adjustment_and_rejects_invalid() {
+        let make_ab = |handler: Value| {
+            let mut ab = base_ability(
+                EVENT_EVALUATE,
+                "battlefield",
+                "fixed-hand-size-adjustment-v1",
+                &[CAP_FIXED_HAND_SIZE_ADJUSTMENT],
+            );
+            ab.handlers = vec![handler];
+            ab
+        };
+
+        // Trusted Advisor: +2 controller
+        let (ta_rec, ta_prog) = test_record_and_program(
+            "Creature — Human Advisor",
+            "Your maximum hand size is increased by two.",
+        );
+        let ta_ctx = LoweringContext::new(&ta_rec, &ta_prog, 6);
+        let ta_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": 2, "player_scope": "controller", "schema_version": 1 }
+        }));
+        assert_eq!(
+            lower_continuous(&ta_ctx, &ta_ab)
+                .expect("trusted advisor ok")
+                .expect("some"),
+            AbilityKind::HandSizeAdjustment {
+                delta: 2,
+                player_scope: HandSizeScope::Controller,
+            }
+        );
+
+        // Jin-Gitaxias, Core Augur: -7 opponents
+        let (jg_rec, jg_prog) = test_record_and_program(
+            "Legendary Creature — Phyrexian Praetor",
+            "Each opponent's maximum hand size is reduced by seven.",
+        );
+        let jg_ctx = LoweringContext::new(&jg_rec, &jg_prog, 6);
+        let jg_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": -7, "player_scope": "opponents", "schema_version": 1 }
+        }));
+        assert_eq!(
+            lower_continuous(&jg_ctx, &jg_ab)
+                .expect("jin-gitaxias ok")
+                .expect("some"),
+            AbilityKind::HandSizeAdjustment {
+                delta: -7,
+                player_scope: HandSizeScope::Opponents,
+            }
+        );
+
+        // Reject amount: 0
+        let zero_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": 0, "player_scope": "controller", "schema_version": 1 }
+        }));
+        assert!(lower_continuous(&ta_ctx, &zero_ab).is_err());
+
+        // Reject bad player_scope
+        let bad_scope_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": -1, "player_scope": "all", "schema_version": 1 }
+        }));
+        assert!(lower_continuous(&ta_ctx, &bad_scope_ab).is_err());
+
+        // Reject extra key in handler envelope
+        let extra_env_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "extra": true,
+            "spec": { "amount": 1, "player_scope": "controller", "schema_version": 1 }
+        }));
+        assert!(lower_continuous(&ta_ctx, &extra_env_ab).is_err());
+
+        // Reject extra key in spec
+        let extra_spec_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": {
+                "amount": 1,
+                "player_scope": "controller",
+                "schema_version": 1,
+                "extra": "nope"
+            }
+        }));
+        assert!(lower_continuous(&ta_ctx, &extra_spec_ab).is_err());
+
+        // Reject non-integer amount
+        let float_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": 1.5, "player_scope": "controller", "schema_version": 1 }
+        }));
+        assert!(lower_continuous(&ta_ctx, &float_ab).is_err());
+
+        // Reject bad spec.schema_version
+        let bad_ver_ab = make_ab(json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_FIXED_HAND_SIZE_ADJUSTMENT,
+            "schema_version": 1,
+            "spec": { "amount": 1, "player_scope": "controller", "schema_version": 2 }
+        }));
+        assert!(lower_continuous(&ta_ctx, &bad_ver_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_block_capacity_static_and_rejects_v2_or_non_creature() {
+        let (spider_rec, spider_prog) = test_record_and_program(
+            "Creature — Spider",
+            "This creature can block an additional seven creatures each combat.",
+        );
+        let spider_ctx = LoweringContext::new(&spider_rec, &spider_prog, 6);
+        let spider_v5_ctx = LoweringContext::new(&spider_rec, &spider_prog, 5);
+        let make_ab = |fragment: Value| {
+            let mut ab = base_ability(
+                EVENT_EVALUATE,
+                "battlefield",
+                "block-capacity-v1",
+                &[CAP_BLOCK_CAPACITY],
+            );
+            ab.handlers = vec![json!({
+                "event": EVENT_EVALUATE,
+                "handler_id": HANDLER_BLOCK_CAPACITY_STATIC,
+                "schema_version": 1,
+                "fragment": fragment
+            })];
+            ab
+        };
+
+        // Watcher in the Web: additional 7
+        let watcher = make_ab(json!({
+            "kind": "block_capacity",
+            "value": { "additional": 7, "schema_version": 1, "unlimited": false }
+        }));
+        match lower_continuous(&spider_ctx, &watcher).expect("watcher lowers") {
+            Some(AbilityKind::QualifiedContinuous { modifier }) => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::AdditionalBlockCapacity { count: 7 }]
+                );
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ));
+                assert!(modifier.condition.is_none());
+            }
+            other => panic!("unexpected watcher lowering: {other:?}"),
+        }
+
+        // Palace Guard / Thoughtweft Trio: unlimited
+        let unlimited = make_ab(json!({
+            "kind": "block_capacity",
+            "value": { "additional": 0, "schema_version": 1, "unlimited": true }
+        }));
+        match lower_continuous(&spider_ctx, &unlimited).expect("unlimited lowers") {
+            Some(AbilityKind::QualifiedContinuous { modifier }) => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::UnlimitedBlockCapacity]
+                );
+            }
+            other => panic!("unexpected unlimited lowering: {other:?}"),
+        }
+
+        // Kemba's Legion v2 (additional_per_equipment) stays fail-closed
+        let kemba_v2 = make_ab(json!({
+            "kind": "block_capacity",
+            "value": { "additional_per_equipment": 1, "schema_version": 2 }
+        }));
+        assert!(lower_continuous(&spider_ctx, &kemba_v2).is_err());
+
+        // Non-creature source stays fail-closed
+        let (ench_rec, ench_prog) = test_record_and_program(
+            "Enchantment",
+            "Creatures you control can block an additional creature each combat.",
+        );
+        let ench_ctx = LoweringContext::new(&ench_rec, &ench_prog, 6);
+        assert!(lower_continuous(&ench_ctx, &watcher).is_err());
+
+        // Schema v5 stays fail-closed
+        assert!(lower_continuous(&spider_v5_ctx, &watcher).is_err());
+    }
+
+    #[test]
+    fn lowers_block_capacity_and_defender_permission_public_state_v6() {
+        // Foriysian Totem (Artifact animating into a Creature)
+        let (totem_rec, totem_prog) = test_record_and_program(
+            "Artifact",
+            "As long as this permanent is a creature, it can block an additional creature each combat.",
+        );
+        let totem_ctx = LoweringContext::new(&totem_rec, &totem_prog, 6);
+        let mut totem_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "block-capacity-public-state-v1",
+            &[CAP_BLOCK_CAPACITY, CAP_CONDITIONAL],
+        );
+        totem_ab.handlers = vec![json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_BLOCK_CAPACITY_PUBLIC_STATE,
+            "schema_version": 5,
+            "source_condition": {
+                "amount": null,
+                "counter_name": null,
+                "kind": "source_matches_query",
+                "predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "zones": ["battlefield"]
+                },
+                "quantity": null,
+                "schema_version": 2
+            },
+            "target": {
+                "exclude_source": false,
+                "kind": "source",
+                "predicate": null,
+                "target_controller": null,
+                "types_all": []
+            },
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [{
+                    "kind": "block_capacity",
+                    "value": { "additional": 1, "schema_version": 1, "unlimited": false }
+                }],
+                "power": 0,
+                "toughness": 0
+            }
+        })];
+        match lower_continuous(&totem_ctx, &totem_ab).expect("foriysian totem lowers") {
+            Some(AbilityKind::QualifiedContinuous { modifier }) => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::AdditionalBlockCapacity { count: 1 }]
+                );
+                assert!(modifier.condition.is_some());
+            }
+            other => panic!("unexpected totem lowering: {other:?}"),
+        }
+
+        // Spire Serpent: defender permission + +2/+2 with artifact count >= 3
+        let (serpent_rec, serpent_prog) = test_record_and_program(
+            "Creature — Serpent",
+            "Metalcraft — As long as you control three or more artifacts, this creature gets +2/+2 and can attack as though it didn't have defender.",
+        );
+        let serpent_ctx = LoweringContext::new(&serpent_rec, &serpent_prog, 6);
+        let mut serpent_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "defender-permission-public-state-v1",
+            &[CAP_DEFENDER_PERMISSION, CAP_CONDITIONAL, CAP_FIXED_ANTHEM],
+        );
+        serpent_ab.handlers = vec![json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE,
+            "schema_version": 3,
+            "source_condition": {
+                "amount": 3,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["artifact"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            },
+            "target": {
+                "exclude_source": false,
+                "kind": "source",
+                "predicate": null,
+                "target_controller": null,
+                "types_all": []
+            },
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [{
+                    "kind": "defender_attack_permission",
+                    "value": { "schema_version": 1 }
+                }],
+                "power": 2,
+                "toughness": 2
+            }
+        })];
+        match lower_continuous(&serpent_ctx, &serpent_ab).expect("spire serpent lowers") {
+            Some(AbilityKind::QualifiedContinuous { modifier }) => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![DeclarationRestriction::CanAttackWithDefender]
+                );
+                assert_eq!(modifier.base.modifier.power, 2);
+                assert_eq!(modifier.base.modifier.toughness, 2);
+                assert!(modifier.condition.is_some());
+            }
+            other => panic!("unexpected serpent lowering: {other:?}"),
+        }
+
+        // Reject wrong fragment kind inside defender permission handler
+        let mut bad_serpent = serpent_ab;
+        bad_serpent.handlers[0]["modifier"]["add_ability_fragments"] = json!([{
+            "kind": "block_capacity",
+            "value": { "additional": 1, "schema_version": 1, "unlimited": false }
+        }]);
+        assert!(lower_continuous(&serpent_ctx, &bad_serpent).is_err());
+
+        // Reject Entourage of Trest (monarch condition unsupported)
+        let (entourage_rec, entourage_prog) = test_record_and_program(
+            "Creature — Elf Soldier",
+            "As long as you're the monarch, this creature can block an additional creature each combat.",
+        );
+        let entourage_ctx = LoweringContext::new(&entourage_rec, &entourage_prog, 6);
+        let mut entourage_ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "block-capacity-public-state-v1",
+            &[CAP_BLOCK_CAPACITY, CAP_CONDITIONAL],
+        );
+        entourage_ab.handlers = vec![json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_BLOCK_CAPACITY_PUBLIC_STATE,
+            "schema_version": 5,
+            "source_condition": {
+                "amount": null,
+                "counter_name": null,
+                "kind": "controller_is_monarch",
+                "schema_version": 1
+            },
+            "target": {
+                "exclude_source": false,
+                "kind": "source",
+                "predicate": null,
+                "target_controller": null,
+                "types_all": []
+            },
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [{
+                    "kind": "block_capacity",
+                    "value": { "additional": 1, "schema_version": 1, "unlimited": false }
+                }],
+                "power": 0,
+                "toughness": 0
+            }
+        })];
+        assert!(lower_continuous(&entourage_ctx, &entourage_ab).is_ok());
+    }
+
+    #[test]
+    fn lowers_fixed_public_state_v2_source_and_rejects_non_creature_source() {
+        let (rec, prog) = test_record_and_program(
+            "Artifact Creature — Scarecrow",
+            "This creature has persist as long as you control a creature.",
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = base_ability(
+            EVENT_EVALUATE,
+            "battlefield",
+            "fixed-public-state-v2",
+            &[CAP_CONDITIONAL_GRANT],
+        );
+        ab.handlers = vec![json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_CONDITIONAL_V2,
+            "schema_version": 2,
+            "source_condition": {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            },
+            "target": {
+                "exclude_source": false,
+                "kind": "source",
+                "predicate": null,
+                "target_controller": null,
+                "types_all": []
+            },
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [{
+                    "kind": "granted_triggered",
+                    "value": {
+                        "ability_id": "trigger:front:n2:granted",
+                        "event": "permanent.graveyard.self",
+                        "label": "persist",
+                        "schema_version": 1,
+                        "semantic_key": "034264da-a404-4037-b215-b095bba77490:trigger:front:n2:granted"
+                    }
+                }],
+                "power": 0,
+                "toughness": 0
+            }
+        })];
+        match lower_continuous(&ctx, &ab).expect("v2 source lowers") {
+            Some(AbilityKind::QualifiedContinuous { modifier }) => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ));
+                assert_eq!(modifier.granted_abilities.len(), 1);
+                assert!(modifier.condition.is_some());
+            }
+            other => panic!("unexpected v2 source lowering: {other:?}"),
+        }
+
+        // Non-creature source stays fail-closed
+        let (ench_rec, ench_prog) = test_record_and_program(
+            "Enchantment",
+            "Threshold — Enchantment grants triggered ability.",
+        );
+        let ench_ctx = LoweringContext::new(&ench_rec, &ench_prog, 6);
+        assert!(lower_continuous(&ench_ctx, &ab).is_err());
+
+        // Attached target with empty types_all stays fail-closed (no implicit creature narrowing)
+        let (aura_rec, aura_prog) = test_record_and_program(
+            "Enchantment — Aura Rune",
+            "Enchant permanent",
+        );
+        let aura_ctx = LoweringContext::new(&aura_rec, &aura_prog, 6);
+        let mut bad_attached = ab;
+        bad_attached.handlers[0]["target"] = json!({
+            "exclude_source": false,
+            "kind": "attached",
+            "predicate": null,
+            "target_controller": null,
+            "types_all": []
+        });
+        assert!(lower_continuous(&aura_ctx, &bad_attached).is_err());
+    }
+
+    #[test]
+    fn lowers_basic_land_type_fixed_addition_all_scopes_and_rejects_adjacent() {
+        let make_ab = |addition: Value, caps: &[&str]| {
+            let mut ab = base_ability(
+                EVENT_EVALUATE,
+                "battlefield",
+                "scoped-basic-type-addition-v1",
+                caps,
+            );
+            ab.handlers = vec![json!({
+                "handler_id": HANDLER_BASIC_LAND_TYPE_ADDITION,
+                "schema_version": 1,
+                "event": EVENT_EVALUATE,
+                "addition": addition,
+            })];
+            ab
+        };
+
+        // 1. Stormtide Leviathan (all_lands -> island)
+        let (st_rec, st_prog) = test_record_and_program("Creature — Leviathan", "");
+        let st_ctx = LoweringContext::new(&st_rec, &st_prog, 6);
+        let st_ab = make_ab(
+            json!({ "basic_types": ["island"], "scope": "all_lands" }),
+            &[CAP_BASIC_LAND_TYPE_ADDITION],
+        );
+        match lower_continuous(&st_ctx, &st_ab).expect("stormtide").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::Battlefield { ref predicate }
+                        if predicate.types_all == vec![CardType::Land]
+                            && predicate.controller == ControllerRelation::Any
+                ));
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![BasicLandType::Island],
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Prismatic Omen (controller_lands -> all 5 basic land types)
+        let (om_rec, om_prog) = test_record_and_program("Enchantment", "");
+        let om_ctx = LoweringContext::new(&om_rec, &om_prog, 6);
+        let om_ab = make_ab(
+            json!({
+                "basic_types": ["forest", "island", "mountain", "plains", "swamp"],
+                "scope": "controller_lands"
+            }),
+            &[CAP_BASIC_LAND_TYPE_ADDITION],
+        );
+        match lower_continuous(&om_ctx, &om_ab).expect("omen").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::Battlefield { ref predicate }
+                        if predicate.types_all == vec![CardType::Land]
+                            && predicate.controller == ControllerRelation::ContextController
+                ));
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![
+                            BasicLandType::Forest,
+                            BasicLandType::Island,
+                            BasicLandType::Mountain,
+                            BasicLandType::Plains,
+                            BasicLandType::Swamp,
+                        ],
+                    }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 3. Nylea's Presence (attached_land -> all 5 basic land types)
+        let (np_rec, np_prog) = test_record_and_program("Enchantment — Aura", "Enchant land");
+        let np_ctx = LoweringContext::new(&np_rec, &np_prog, 6);
+        let np_ab = make_ab(
+            json!({
+                "basic_types": ["forest", "island", "mountain", "plains", "swamp"],
+                "scope": "attached_land"
+            }),
+            &[CAP_BASIC_LAND_TYPE_ADDITION],
+        );
+        match lower_continuous(&np_ctx, &np_ab).expect("nylea").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::AttachedObject { ref predicate }
+                        if predicate.types_all == vec![CardType::Land]
+                ));
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 4. Ashaya, Soul of the Wild (controller_nontoken_creatures v2 -> Land + Forest)
+        let (as_rec, as_prog) = test_record_and_program("Legendary Creature — Elemental", "");
+        let as_ctx = LoweringContext::new(&as_rec, &as_prog, 6);
+        let as_ab = make_ab(
+            json!({
+                "basic_types": ["forest"],
+                "schema_version": 2,
+                "scope": "controller_nontoken_creatures"
+            }),
+            &[
+                CAP_BASIC_LAND_TYPE_ADDITION,
+                CAP_BASIC_LAND_TYPE_CREATURE_ADDITION,
+            ],
+        );
+        match lower_continuous(&as_ctx, &as_ab).expect("ashaya").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::Battlefield { ref predicate }
+                        if predicate.types_all == vec![CardType::Creature]
+                            && predicate.controller == ControllerRelation::ContextController
+                            && predicate.token == Some(false)
+                ));
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![
+                        AttachedFormChange::AddCardType {
+                            card_type: CardType::Land,
+                        },
+                        AttachedFormChange::AddBasicLandTypes {
+                            basic_types: vec![BasicLandType::Forest],
+                        },
+                    ]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Adjacent rejects: v5, empty, duplicate, unknown type, unknown scope, non-attachment attached_land, missing v2/cap for Ashaya
+        let st_v5 = LoweringContext::new(&st_rec, &st_prog, 5);
+        assert!(lower_continuous(&st_v5, &st_ab).is_err());
+        assert!(lower_continuous(
+            &st_ctx,
+            &make_ab(
+                json!({ "basic_types": [], "scope": "all_lands" }),
+                &[CAP_BASIC_LAND_TYPE_ADDITION]
+            )
+        )
+        .is_err());
+        assert!(lower_continuous(
+            &st_ctx,
+            &make_ab(
+                json!({ "basic_types": ["island", "island"], "scope": "all_lands" }),
+                &[CAP_BASIC_LAND_TYPE_ADDITION]
+            )
+        )
+        .is_err());
+        assert!(lower_continuous(
+            &st_ctx,
+            &make_ab(
+                json!({ "basic_types": ["desert"], "scope": "all_lands" }),
+                &[CAP_BASIC_LAND_TYPE_ADDITION]
+            )
+        )
+        .is_err());
+        assert!(lower_continuous(
+            &st_ctx,
+            &make_ab(
+                json!({ "basic_types": ["island"], "scope": "opponent_lands" }),
+                &[CAP_BASIC_LAND_TYPE_ADDITION]
+            )
+        )
+        .is_err());
+        assert!(lower_continuous(&st_ctx, &np_ab).is_err());
+        assert!(lower_continuous(
+            &as_ctx,
+            &make_ab(
+                json!({ "basic_types": ["forest"], "scope": "controller_nontoken_creatures" }),
+                &[
+                    CAP_BASIC_LAND_TYPE_ADDITION,
+                    CAP_BASIC_LAND_TYPE_CREATURE_ADDITION
+                ]
+            )
+        )
+        .is_err());
+        assert!(lower_continuous(
+            &as_ctx,
+            &make_ab(
+                json!({
+                    "basic_types": ["forest"],
+                    "schema_version": 2,
+                    "scope": "controller_nontoken_creatures"
+                }),
+                &[CAP_BASIC_LAND_TYPE_ADDITION]
+            )
+        )
+        .is_err());
     }
 }

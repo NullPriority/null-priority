@@ -69,8 +69,8 @@ pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::counter_stack;
 use execution::{Work, drive, run_response};
 pub(crate) use placement::{
-    ProvisionalCast, begin_cast_placement, equivalent_trigger_order, public_stack_card,
-    trigger_order_previews,
+    ProvisionalCast, begin_cast_placement, copy_stack_item, equivalent_trigger_order,
+    public_stack_card, trigger_order_previews,
 };
 pub use placement::stack_note;
 use replies::{ReplyCompleteness, validate_reply};

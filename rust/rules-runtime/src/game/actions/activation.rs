@@ -69,11 +69,17 @@ impl From<ActivationUseLimit> for ActivationLimitWindow {
             ActivationUseLimit::SorceryTiming => Self::SorceryOnly,
             ActivationUseLimit::YourTurnBeforeAttackers => Self::YourTurnBeforeAttackers,
             ActivationUseLimit::YourUpkeepOnly => Self::YourUpkeepOnly,
-            ActivationUseLimit::ExhaustOnce => Self::ExhaustOnce,
+            ActivationUseLimit::ExhaustOnce | ActivationUseLimit::OncePerObject => {
+                Self::ExhaustOnce
+            }
         }
     }
 }
 
+/// Note: for `ActivationLimitWindow::ExhaustOnce`, `uses_this_turn` alone does
+/// not reflect `Card::PACKED_EXHAUST_USED` (per-object exhaust persists across
+/// turns). Callers must also gate via `exhaust_activation_permitted` /
+/// `state.activation_exhausted`.
 pub(super) fn activation_limit_permits(
     window: ActivationLimitWindow,
     uses_this_turn: u32,
@@ -96,6 +102,73 @@ pub(super) fn activation_limit_permits(
                 && !in_combat_phase
         }
     }
+}
+
+fn has_exhaust_once_limit(spec: &ActivationSpec) -> bool {
+    spec.requirements
+        .all_limits()
+        .any(|limit| {
+            matches!(
+                limit,
+                ActivationUseLimit::ExhaustOnce | ActivationUseLimit::OncePerObject
+            )
+        })
+}
+
+fn exhaust_activation_permitted(
+    state: &State,
+    schema_version: u16,
+    source: ObjectRef,
+    ability: &crate::game::artifacts::AbilityId,
+    spec: &ActivationSpec,
+) -> bool {
+    !has_exhaust_once_limit(spec)
+        || (schema_version >= 6 && !state.activation_exhausted(source, ability))
+}
+
+fn record_activation_usage(
+    state: &mut State,
+    schema_version: u16,
+    source: ObjectRef,
+    ability: &crate::game::artifacts::AbilityId,
+    spec: &ActivationSpec,
+    is_battlefield_loyalty: bool,
+) -> Result<(), Error> {
+    if has_exhaust_once_limit(spec) {
+        if schema_version < 6 {
+            return Err(reject(
+                "Exhaust activation limit requires schema version 6",
+            ));
+        }
+        if state.activation_exhausted(source, ability) {
+            return Err(reject(
+                "Exhaust activation limit already used for this permanent",
+            ));
+        }
+        state.record_exhaust_activation(source, ability)?;
+        return Ok(());
+    }
+    let usage_cap = spec.requirements.usage_cap();
+    if let Some(cap) = match (is_battlefield_loyalty, usage_cap) {
+        (true, Some(cap)) => Some(cap.min(1)),
+        (true, None) => Some(1),
+        (false, cap) => cap,
+    } {
+        if cap == 2
+            && !activation_limit_permits(
+                ActivationLimitWindow::TwicePerTurn,
+                state.activation_uses_this_turn(source, ability),
+                None,
+                false,
+            )
+        {
+            return Err(reject(
+                "Twice-per-turn activation limit already reached this turn",
+            ));
+        }
+        state.record_activation_use_with_limit(source, ability, cap)?;
+    }
+    Ok(())
 }
 
 /// Shared control-duration test for attack declarations and tap-symbol costs.
@@ -240,6 +313,15 @@ fn battlefield_available(
     )? {
         return Ok(false);
     }
+    if !exhaust_activation_permitted(
+        state,
+        catalog.schema_version(),
+        card.reference(),
+        ability,
+        spec,
+    ) {
+        return Ok(false);
+    }
     if spec.requirements.mana_self_damage == Some(0) {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -255,6 +337,9 @@ fn battlefield_available(
                 .map_err(Error::from)?
                 .is_none())
     {
+        return Ok(false);
+    }
+    if state.synthetic_token_form(card.reference()).is_some() {
         return Ok(false);
     }
     let def = definition(catalog, card)?;
@@ -325,9 +410,10 @@ pub(super) fn available(
         )? {
             return Ok(false);
         }
-        // `state::objects::record_activation_use` requires a battlefield object;
-        // fail closed for off-battlefield usage caps until State tracks them.
-        if spec.requirements.usage_cap().is_some() {
+        // `state::objects::record_activation_use` and `record_exhaust_activation`
+        // require a battlefield object; fail closed for off-battlefield usage caps
+        // and exhaust limits until State tracks them.
+        if spec.requirements.usage_cap().is_some() || has_exhaust_once_limit(spec) {
             return Ok(false);
         }
         if spec.requirements.mana_self_damage.is_some() {
@@ -573,11 +659,48 @@ pub(crate) fn validate_paid_activation_price(
     let paid = entry.paid_cost.as_ref();
     let choice = paid.and_then(|receipt| receipt.activation_price);
     let AbilityKind::Activated { activation } = &ability.kind else {
-        return if choice.is_none() {
-            Ok(())
-        } else {
-            Err(invalid())
-        };
+        if let Some(choice) = choice {
+            let paid = paid.ok_or_else(invalid)?;
+            if !ability
+                .costs
+                .as_ref()
+                .is_some_and(crate::game::artifacts::cost::CostSpec::has_announced_x_life)
+            {
+                return Err(invalid());
+            }
+            let required = paid
+                .validate_life_payment_receipt(ability.costs.as_ref())
+                .map_err(|_| invalid())?;
+            let Some(event_id) = choice.life_payment else {
+                return Err(invalid());
+            };
+            if required == 0 || choice.option.0 != 0 {
+                return Err(invalid());
+            }
+            if !entry
+                .action_announcement
+                .is_some_and(|announced| event_id.0 < announced.0)
+            {
+                return Err(invalid());
+            }
+            let valid_event = crate::game::events::event_at(state, event_id).is_some_and(|event| {
+                match &event.kind {
+                    EventKind::LifeChanged { seat, delta } => {
+                        *seat == paid.payer && *delta < 0 && delta.unsigned_abs() == required
+                    }
+                    EventKind::LifeLost { seat, amount, .. } => {
+                        *seat == paid.payer && *amount == required
+                    }
+                    _ => false,
+                }
+            });
+            return if valid_event { Ok(()) } else { Err(invalid()) };
+        }
+        if let Some(paid) = paid {
+            paid.validate_life_payment_receipt(ability.costs.as_ref())
+                .map_err(|_| invalid())?;
+        }
+        return Ok(());
     };
     if !has_price_options(activation) {
         return if choice.is_none() {
@@ -801,6 +924,9 @@ fn lookup_activation<'a>(
     let card = state
         .object(source)
         .map_err(|_| reject("Activation source is stale"))?;
+    if state.synthetic_token_form(card.reference()).is_some() {
+        return Err(reject("Ability is no longer available"));
+    }
     let def = definition(catalog, card)?;
     let ability = def
         .abilities
@@ -830,6 +956,16 @@ fn activate_mana(
     let card = state
         .object(source)
         .map_err(|_| reject("Activation source is stale"))?;
+    let has_exhaust_once = has_exhaust_once_limit(spec);
+    if has_exhaust_once
+        && !exhaust_activation_permitted(state, catalog.schema_version(), source, &ability.id, spec)
+    {
+        return Err(reject(if catalog.schema_version() < 6 {
+            "Exhaust activation limit requires schema version 6"
+        } else {
+            "Exhaust activation limit already used for this permanent"
+        }));
+    }
     let modes = available_mana_modes(state, catalog, player, source, output)?;
     let (mode, bundle) = read_mana_mode(player, &modes, selection)?;
     let paid_input = if spec.cost.costs_mana() {
@@ -869,6 +1005,9 @@ fn activate_mana(
         paid_input,
         true,
     )?;
+    if has_exhaust_once {
+        state.record_exhaust_activation(source, &ability.id)?;
+    }
     Ok(match event {
         Some(event) => ActionOutcome::complete(event),
         None => ActionOutcome {
@@ -1046,35 +1185,16 @@ fn commit_stack_source_costs(
             commit_counters(state, prepared)?;
         }
     }
-    let has_exhaust_once = spec
-        .requirements
-        .all_limits()
-        .any(|limit| limit == ActivationUseLimit::ExhaustOnce);
-    let usage_cap = spec
-        .requirements
-        .usage_cap()
-        .or_else(|| has_exhaust_once.then_some(1));
     let is_battlefield_loyalty =
         spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec);
-    if let Some(cap) = match (is_battlefield_loyalty, usage_cap) {
-        (true, Some(cap)) => Some(cap.min(1)),
-        (true, None) => Some(1),
-        (false, cap) => cap,
-    } {
-        if cap == 2
-            && !activation_limit_permits(
-                ActivationLimitWindow::TwicePerTurn,
-                state.activation_uses_this_turn(source, &ability.id),
-                None,
-                false,
-            )
-        {
-            return Err(reject(
-                "Twice-per-turn activation limit already reached this turn",
-            ));
-        }
-        state.record_activation_use_with_limit(source, &ability.id, cap)?;
-    }
+    record_activation_usage(
+        state,
+        catalog.schema_version(),
+        source,
+        &ability.id,
+        spec,
+        is_battlefield_loyalty,
+    )?;
     if catalog.schema_version() >= 3 && spec.access == ActivationAccess::BattlefieldController {
         state
             .mark_permanent_activation(source)
@@ -1217,7 +1337,14 @@ fn activate_stack(
         effective: catalog.schema_version() >= 4 && !targets.is_empty(),
         ..DepartureDemand::default()
     };
-    super::object_payment::commit_life_payments(state, catalog, actor, source, ability)?;
+    super::object_payment::commit_life_payments(
+        state,
+        catalog,
+        actor,
+        source,
+        ability,
+        &declaration,
+    )?;
     let source_payment =
         commit_source_departure(state, catalog, actor, source, ability, spec, &demand)?;
     let objects =
@@ -1739,5 +1866,153 @@ mod tests {
         );
         assert!(activation_limit_permits(ActivationLimitWindow::ExhaustOnce, 0, Some(own_main_empty), false));
         assert!(!activation_limit_permits(ActivationLimitWindow::ExhaustOnce, 1, Some(own_main_empty), false));
+    }
+
+    #[test]
+    fn exhaust_once_records_packed_sentinel_persists_roundtrip_and_resets_on_zone_change() {
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let mut exhaust_spec = loyalty_spec(0);
+        exhaust_spec.cost.loyalty_delta = None;
+        exhaust_spec.requirements = ActivationRequirements {
+            limit: Some(ActivationUseLimit::ExhaustOnce),
+            ..ActivationRequirements::default()
+        };
+        assert!(has_exhaust_once_limit(&exhaust_spec));
+
+        let mut extra_exhaust_spec = loyalty_spec(0);
+        extra_exhaust_spec.cost.loyalty_delta = None;
+        extra_exhaust_spec.requirements = ActivationRequirements {
+            limit: Some(ActivationUseLimit::YourTurnOnly),
+            extra_limits: vec![ActivationUseLimit::ExhaustOnce],
+            ..ActivationRequirements::default()
+        };
+        assert!(has_exhaust_once_limit(&extra_exhaust_spec));
+
+        let mut turn_spec = loyalty_spec(0);
+        turn_spec.cost.loyalty_delta = None;
+        turn_spec.requirements = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            ..ActivationRequirements::default()
+        };
+        assert!(!has_exhaust_once_limit(&turn_spec));
+
+        let mut state = State::empty(
+            "exhaust-once-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let permanent = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-exhaust-card".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert permanent");
+        let ability_id = "exhaust-ability".to_string();
+
+        // ExhaustOnce requires schema version 6+ (matching snapshot validation).
+        assert!(!exhaust_activation_permitted(
+            &state,
+            5,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+        ));
+        assert!(record_activation_usage(
+            &mut state,
+            5,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+            false,
+        )
+        .is_err());
+        assert!(!state.activation_exhausted(permanent, &ability_id));
+
+        // Permitted on schema v6 before use; recording writes PACKED_EXHAUST_USED
+        // (not a turn-scoped count).
+        assert!(exhaust_activation_permitted(
+            &state,
+            6,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+        ));
+        record_activation_usage(
+            &mut state,
+            6,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+            false,
+        )
+        .expect("record exhaust");
+        assert!(state.activation_exhausted(permanent, &ability_id));
+        assert_eq!(state.activation_uses_this_turn(permanent, &ability_id), 0);
+        assert!(!exhaust_activation_permitted(
+            &state,
+            6,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+        ));
+        assert!(record_activation_usage(
+            &mut state,
+            6,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+            false,
+        )
+        .is_err());
+
+        // Save/reopen round-trip preserves per-object exhaust state.
+        let encoded = serde_json::to_string(&state).expect("serialize state");
+        let reopened: State = serde_json::from_str(&encoded).expect("deserialize state");
+        assert!(reopened.activation_exhausted(permanent, &ability_id));
+        assert!(!exhaust_activation_permitted(
+            &reopened,
+            6,
+            permanent,
+            &ability_id,
+            &exhaust_spec,
+        ));
+
+        // Zone change creates a new incarnation and resets exhaust state.
+        let grave = state
+            .move_object(permanent, Zone::Graveyard, None)
+            .expect("move to graveyard");
+        let returned = state
+            .move_object(grave, Zone::Battlefield, Some(SeatId(0)))
+            .expect("return to battlefield");
+        assert!(!state.activation_exhausted(returned, &ability_id));
+        assert!(exhaust_activation_permitted(
+            &state,
+            6,
+            returned,
+            &ability_id,
+            &exhaust_spec,
+        ));
+        record_activation_usage(
+            &mut state,
+            6,
+            returned,
+            &ability_id,
+            &exhaust_spec,
+            false,
+        )
+        .expect("record exhaust on new incarnation");
+        assert!(state.activation_exhausted(returned, &ability_id));
     }
 }

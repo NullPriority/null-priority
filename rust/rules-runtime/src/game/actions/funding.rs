@@ -153,6 +153,7 @@ impl FundingStep {
         let paid_tap = state
             .object(self.source)
             .ok()
+            .filter(|card| state.synthetic_token_form(card.reference()).is_none())
             .and_then(|card| definition(catalog, card).ok())
             .and_then(|def| {
                 def.abilities
@@ -200,6 +201,9 @@ pub(super) fn discover(
         let card = state
             .card(id)
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Battlefield object is missing"))?;
+        if state.synthetic_token_form(card.reference()).is_some() {
+            continue;
+        }
         let definition = definition(catalog, card)?;
         let source = card.reference();
         let mut modes = Vec::new();

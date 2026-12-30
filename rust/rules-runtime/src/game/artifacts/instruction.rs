@@ -133,6 +133,11 @@ pub enum CounterKind {
     Healing,
     Tide,
     Fade,
+    Depletion,
+    Slumber,
+    Coin,
+    Bounty,
+    Slime,
     Keyword(CounterKeyword),
 }
 
@@ -186,6 +191,11 @@ impl CounterKind {
             Self::Healing => "healing",
             Self::Tide => "tide",
             Self::Fade => "fade",
+            Self::Depletion => "depletion",
+            Self::Slumber => "slumber",
+            Self::Coin => "coin",
+            Self::Bounty => "bounty",
+            Self::Slime => "slime",
             Self::Keyword(keyword) => keyword.name(),
         }
     }
@@ -239,6 +249,11 @@ impl CounterKind {
             "healing" => Some(Self::Healing),
             "tide" => Some(Self::Tide),
             "fade" => Some(Self::Fade),
+            "depletion" => Some(Self::Depletion),
+            "slumber" => Some(Self::Slumber),
+            "coin" => Some(Self::Coin),
+            "bounty" => Some(Self::Bounty),
+            "slime" => Some(Self::Slime),
             _ => CounterKeyword::from_name(name).map(Self::Keyword),
         }
     }
@@ -348,6 +363,7 @@ pub enum CopySpecOrigin {
     #[default]
     Target,
     GraveyardTarget,
+    Source,
 }
 
 /// Duration for `copy_spec.temporary_keywords`.
@@ -528,6 +544,24 @@ impl LinkedReturnDestination {
     }
 }
 
+/// Replacement destination for a countered physical spell card (CR 701.5a).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CounterTargetDestination {
+    #[default]
+    Graveyard,
+    Exile,
+    OwnerHand,
+    OwnerLibraryTop,
+    OwnerLibraryBottom,
+}
+
+impl CounterTargetDestination {
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::Graveyard
+    }
+}
+
 /// Cost offered in `Operation::OfferOptionalPayment`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -663,6 +697,31 @@ pub enum PublicZoneSeatScope {
 pub enum PublicZoneRelationAxis {
     Controller,
     Owner,
+}
+
+/// Source object copied by `Operation::CopyStackItem` (CR 707.10).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum StackCopySource {
+    Target { slot: u8 },
+    EventSpellCopySource,
+    ActivationCopySource,
+    DeclaredAttackCopySource,
+}
+
+/// Target selection policy for `Operation::CopyStackItem` (CR 707.10c).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackCopyTargetMode {
+    #[default]
+    Retarget,
+    RetainTargetsOnly,
+}
+
+impl StackCopyTargetMode {
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::Retarget
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -898,6 +957,8 @@ pub enum Operation {
     },
     CounterStackTarget {
         target: u8,
+        #[serde(default, skip_serializing_if = "CounterTargetDestination::is_default")]
+        destination: CounterTargetDestination,
     },
     AttachSource {
         target: u8,
@@ -1017,6 +1078,8 @@ pub enum Operation {
     CounterStackFollowup {
         target: u8,
         body: Vec<Operation>,
+        #[serde(default, skip_serializing_if = "CounterTargetDestination::is_default")]
+        destination: CounterTargetDestination,
     },
     PlacePlayerCounters {
         recipient: RecipientRef,
@@ -1050,6 +1113,55 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<u8>,
     },
+    AddSourceTypesUntilEndOfTurn {
+        types: Vec<CardType>,
+    },
+    /// CR 702.79a (Persist) / CR 702.93a (Undying): return the departed source
+    /// card from its owner's graveyard under its owner's control with one
+    /// `entry_counter` if its captured departure snapshot had zero of that
+    /// counter and its zone-change counter still matches.
+    DeathReturnWithCounter {
+        entry_counter: CounterKind,
+    },
+    /// CR 701.44 (Amass): if controller controls no Army, create a 0/0 black
+    /// Army creature token; choose an Army they control, add `subtype` if
+    /// absent, and put `amount` +1/+1 counters on it.
+    Amass {
+        amount: AmountExpr,
+        subtype: String,
+    },
+    /// CR 701.30 (Populate): choose a creature token you control and create a
+    /// token copy of it.
+    Populate,
+    /// CR 707.10: copy a spell or activated/triggered ability on the stack.
+    CopyStackItem {
+        source: StackCopySource,
+        #[serde(default, skip_serializing_if = "StackCopyTargetMode::is_default")]
+        target_mode: StackCopyTargetMode,
+    },
+    /// CR 702.26: phase out the targeted permanent.
+    PhaseOutPermanent {
+        target: u8,
+    },
+    /// CR 701.38: goad the targeted creature permanent until the goader's next
+    /// turn (or for the rest of the game when `rest_of_game` is true).
+    Goad {
+        target: u8,
+        #[serde(default, skip_serializing_if = "is_false")]
+        rest_of_game: bool,
+    },
+    /// CR 701.29: detain the targeted permanent until the controller's next turn.
+    Detain {
+        target: u8,
+    },
+    /// CR 701.60: suspect the targeted creature permanent (grants menace and
+    /// prevents blocking until no longer suspected or it leaves the battlefield).
+    Suspect {
+        target: u8,
+    },
+    /// CR 701.34: manifest the top card of the controller's library face down
+    /// as a 2/2 creature permanent.
+    ManifestTop,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1257,9 +1369,9 @@ impl Operation {
                     ));
                 }
                 validate_nonzero_mana_cost(*price, "optional mana payment cost must be non-zero")?;
-                if then_body.is_empty() {
+                if then_body.is_empty() && else_body.is_empty() {
                     return Err(invalid_artifact(
-                        "optional mana payment requires a non-empty then body",
+                        "optional mana payment requires a non-empty then or else body",
                     ));
                 }
                 for op in then_body.iter().chain(else_body) {
@@ -1348,9 +1460,9 @@ impl Operation {
                     ));
                 }
                 cost.validate()?;
-                if then_body.is_empty() {
+                if then_body.is_empty() && else_body.is_empty() {
                     return Err(invalid_artifact(
-                        "optional payment requires a non-empty then body",
+                        "optional payment requires a non-empty then or else body",
                     ));
                 }
                 for op in then_body.iter().chain(else_body) {
@@ -1539,7 +1651,7 @@ impl Operation {
             } => {
                 validate_positive_amount_expr(amount, "mana amount must be positive")?;
                 match recipient {
-                    None | Some(RecipientRef::Controller) => Ok(()),
+                    None | Some(RecipientRef::Controller | RecipientRef::ContextPlayer) => Ok(()),
                     Some(_) => Err(invalid_artifact(
                         "add mana recipient must be controller or context_player",
                     )),
@@ -1578,7 +1690,50 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::SoulbondChoice
+            Self::AddSourceTypesUntilEndOfTurn { types } => {
+                if types.is_empty() {
+                    return Err(invalid_artifact(
+                        "add_source_types_until_end_of_turn requires at least one card type",
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                for card_type in types {
+                    if !seen.insert(*card_type) {
+                        return Err(invalid_artifact(
+                            "add_source_types_until_end_of_turn contains duplicate card type",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::DeathReturnWithCounter { entry_counter } => {
+                if !matches!(
+                    entry_counter,
+                    CounterKind::PlusOnePlusOne | CounterKind::MinusOneMinusOne
+                ) {
+                    return Err(invalid_artifact(
+                        "death_return_with_counter requires +1/+1 or -1/-1 entry counter",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Amass { amount, subtype } => {
+                amount.validate()?;
+                if subtype.is_empty() || subtype.trim() != subtype {
+                    return Err(invalid_artifact(
+                        "amass requires a non-empty trimmed creature subtype",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Populate
+            | Self::CopyStackItem { .. }
+            | Self::PhaseOutPermanent { .. }
+            | Self::Goad { .. }
+            | Self::Detain { .. }
+            | Self::Suspect { .. }
+            | Self::ManifestTop
+            | Self::SoulbondChoice
             | Self::UntapTarget { .. }
             | Self::UntapSource
             | Self::AdditionalLandPlay
@@ -1674,7 +1829,17 @@ impl Operation {
             | Self::Proliferate
             | Self::GainControl { .. }
             | Self::AddMana { .. }
-            | Self::ChooseOption { .. } => true,
+            | Self::ChooseOption { .. }
+            | Self::AddSourceTypesUntilEndOfTurn { .. }
+            | Self::DeathReturnWithCounter { .. }
+            | Self::Amass { .. }
+            | Self::Populate
+            | Self::CopyStackItem { .. }
+            | Self::PhaseOutPermanent { .. }
+            | Self::Goad { .. }
+            | Self::Detain { .. }
+            | Self::Suspect { .. }
+            | Self::ManifestTop => true,
             Self::CreateToken {
                 recipient,
                 tapped,
@@ -1697,6 +1862,9 @@ impl Operation {
                 .requires_v6()
                     || recipient.as_ref().is_some_and(RecipientRef::requires_v6)
             }
+            Self::CounterStackTarget { destination, .. } => {
+                *destination != CounterTargetDestination::Graveyard
+            }
             Self::AddCounters { kind, .. } | Self::AddSourceCounters { kind, .. } => {
                 super::quantity::counter_requires_v6(*kind)
             }
@@ -1715,7 +1883,9 @@ impl Operation {
             Self::LifeBatch { batch } => {
                 matches!(
                     batch.losers,
-                    RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+                    RecipientRef::Controller
+                        | RecipientRef::AnnouncedTarget { .. }
+                        | RecipientRef::TargetController { .. }
                 ) || batch.losers.requires_v6()
                     || match &batch.gain {
                         CompanionGain::None => false,
@@ -1850,15 +2020,28 @@ impl Operation {
             | Self::Regenerate { target }
             | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
-            | Self::CounterStackTarget { target }
+            | Self::CounterStackTarget { target, .. }
             | Self::AttachSource { target }
             | Self::ControlledAttachmentSet { target }
-            | Self::CreateTokenCopy { target, .. }
             | Self::ModifyTarget { target, .. }
             | Self::MoveToOwnerLibrary { target, .. }
             | Self::ProhibitNextUntap { target, .. }
             | Self::CounterStackFollowup { target, .. }
-            | Self::GainControl { target, .. } => Some(usize::from(*target)),
+            | Self::GainControl { target, .. }
+            | Self::PhaseOutPermanent { target }
+            | Self::Goad { target, .. }
+            | Self::Detain { target }
+            | Self::Suspect { target } => Some(usize::from(*target)),
+            Self::CopyStackItem {
+                source: StackCopySource::Target { slot },
+                ..
+            } => Some(usize::from(*slot)),
+            Self::CreateTokenCopy { target, origin, .. } => match origin {
+                CopySpecOrigin::Source => None,
+                CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => {
+                    Some(usize::from(*target))
+                }
+            },
             Self::ReanimateTargets { targets, .. } | Self::ExileTargets { targets } => {
                 targets.first().copied().map(usize::from)
             }
@@ -1884,6 +2067,13 @@ impl Operation {
             Self::Library {
                 instruction: super::library::LibraryInstruction::Explore { target },
             } => target.map(usize::from),
+            Self::Library {
+                instruction:
+                    super::library::LibraryInstruction::Mill {
+                        player: super::library::MillPlayer::Target { slot },
+                        ..
+                    },
+            } => Some(usize::from(*slot)),
             Self::ChooseCardsApnap { selection } => selection.players.announced_slot(),
             Self::OfferOptionalManaPayment { payer, .. }
             | Self::OfferOptionalPayment { payer, .. } => payer.announced_slot(),
@@ -1896,7 +2086,8 @@ impl Operation {
             }
             Self::DestructionBatch { batch } => batch.recipients.announced_slot(),
             Self::LifeBatch { batch } => match batch.losers {
-                RecipientRef::AnnouncedTarget { slot } => Some(usize::from(slot)),
+                RecipientRef::AnnouncedTarget { slot }
+                | RecipientRef::TargetController { slot } => Some(usize::from(slot)),
                 _ => None,
             },
             Self::GainLifeAmount { recipient, .. }
@@ -1977,7 +2168,8 @@ impl Operation {
                 mode: DamagePreventionMode::Amount { amount },
                 ..
             }
-            | Self::AddMana { amount, .. } => (Some(amount), None),
+            | Self::AddMana { amount, .. }
+            | Self::Amass { amount, .. } => (Some(amount), None),
             Self::AllocatedDamage { allocation }
                 if !matches!(allocation, AllocatedDamage::MultiKickerEach { .. }) =>
             {
@@ -2039,6 +2231,13 @@ impl Operation {
             | Self::ChooseOption {
                 player: RecipientRef::TargetController { slot },
                 ..
+            }
+            | Self::LifeBatch {
+                batch:
+                    LifeBatch {
+                        losers: RecipientRef::TargetController { slot },
+                        ..
+                    },
             } => Some(usize::from(*slot)),
             _ => None,
         }
@@ -2254,6 +2453,27 @@ mod tests {
         assert_eq!(copy.target_controller_slot(), Some(0));
         assert!(copy.validate().is_ok());
 
+        let source_copy = Operation::CreateTokenCopy {
+            target: 0,
+            amount: AmountExpr::Fixed(1),
+            recipient: Some(RecipientRef::Controller),
+            tapped: false,
+            attacking: false,
+            cleanup: None,
+            origin: CopySpecOrigin::Source,
+            copy_exception: None,
+            temporary_keywords: Vec::new(),
+            keyword_duration: None,
+        };
+        assert!(source_copy.requires_v6());
+        assert_eq!(source_copy.target_slot(), None);
+        assert!(source_copy.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&source_copy).unwrap())
+                .unwrap(),
+            source_copy
+        );
+
         let reanimate_multi = Operation::ReanimateTargets {
             targets: vec![0, 1],
             tapped: true,
@@ -2337,7 +2557,7 @@ mod tests {
         assert!(madness_zero.requires_v6());
         assert!(madness_zero.validate().is_ok());
 
-        // Optional mana payment requires a non-zero cost and non-empty then_body.
+        // Optional mana payment requires a non-zero cost and at least one non-empty branch.
         let payment = Operation::OfferOptionalManaPayment {
             payer: RecipientRef::Controller,
             price: ManaCost {
@@ -2352,6 +2572,17 @@ mod tests {
         assert!(Operation::OfferOptionalManaPayment {
             payer: RecipientRef::Controller,
             price: ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            },
+            then_body: Vec::new(),
+            else_body: vec![Operation::SacrificeSource],
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: ManaCost {
                 generic: 0,
                 colored: [0; 6],
             },
@@ -2360,7 +2591,7 @@ mod tests {
         }
         .validate()
         .is_err());
-        assert!(Operation::OfferOptionalManaPayment {
+        let empty_mana_payment_err = Operation::OfferOptionalManaPayment {
             payer: RecipientRef::Controller,
             price: ManaCost {
                 generic: 1,
@@ -2370,7 +2601,41 @@ mod tests {
             else_body: Vec::new(),
         }
         .validate()
-        .is_err());
+        .unwrap_err();
+        assert_eq!(
+            empty_mana_payment_err.detail,
+            "optional mana payment requires a non-empty then or else body"
+        );
+
+        // Optional non-mana payment requires at least one non-empty branch.
+        assert!(Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::PayLife { amount: 2 },
+            then_body: Vec::new(),
+            else_body: vec![Operation::SacrificeSource],
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::PayLife { amount: 2 },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: Vec::new(),
+        }
+        .validate()
+        .is_ok());
+        let empty_optional_payment_err = Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::PayLife { amount: 2 },
+            then_body: Vec::new(),
+            else_body: Vec::new(),
+        }
+        .validate()
+        .unwrap_err();
+        assert_eq!(
+            empty_optional_payment_err.detail,
+            "optional payment requires a non-empty then or else body"
+        );
 
         // Conditional propagates v6 requirement from PriorZonePermanentCard.
         let v6_cond = Operation::Conditional {
@@ -2533,6 +2798,25 @@ mod tests {
     }
 
     #[test]
+    fn wave7m_named_counter_kinds_roundtrip_name_for_name_and_serde() {
+        let cases = [
+            (CounterKind::Depletion, "depletion"),
+            (CounterKind::Slumber, "slumber"),
+            (CounterKind::Coin, "coin"),
+            (CounterKind::Bounty, "bounty"),
+            (CounterKind::Slime, "slime"),
+        ];
+        for (kind, name) in cases {
+            assert_eq!(kind.name(), name);
+            assert_eq!(CounterKind::for_name(name), Some(kind));
+            assert!(crate::game::artifacts::quantity::counter_requires_v6(kind));
+            let json = serde_json::to_value(kind).unwrap();
+            assert_eq!(json, serde_json::Value::String(name.to_string()));
+            assert_eq!(serde_json::from_value::<CounterKind>(json).unwrap(), kind);
+        }
+    }
+
+    #[test]
     fn wave4_operations_serde_v6_and_validation() {
         let roundtrip = |op: Operation| {
             assert!(op.requires_v6());
@@ -2637,6 +2921,7 @@ mod tests {
                     amount: 2,
                     target: 0,
                 }],
+                destination: CounterTargetDestination::Graveyard,
             },
             Operation::PlacePlayerCounters {
                 recipient: RecipientRef::Opponents,
@@ -2757,6 +3042,7 @@ mod tests {
                 amount: 1,
                 target: 0,
             }],
+            destination: CounterTargetDestination::Graveyard,
         }
         .uses_damage_source());
         assert_eq!(
@@ -2800,5 +3086,229 @@ mod tests {
                 selection: PublicZoneSelection::BattlefieldCreaturesToHand,
             }
         );
+    }
+
+    #[test]
+    fn add_source_types_until_end_of_turn_serde_v6_and_validation() {
+        let op = Operation::AddSourceTypesUntilEndOfTurn {
+            types: vec![CardType::Artifact, CardType::Creature],
+        };
+        assert!(op.requires_v6());
+        assert!(!op.requires_v4());
+        assert!(!op.requires_v5());
+        assert_eq!(op.target_slot(), None);
+        assert!(!op.uses_damage_source());
+        assert!(op.validate().is_ok());
+
+        let json = serde_json::to_value(&op).unwrap();
+        assert_eq!(json["op"], "add_source_types_until_end_of_turn");
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), op);
+
+        assert!(Operation::AddSourceTypesUntilEndOfTurn { types: Vec::new() }
+            .validate()
+            .is_err());
+        assert!(Operation::AddSourceTypesUntilEndOfTurn {
+            types: vec![CardType::Creature, CardType::Creature],
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn copy_stack_item_and_phase_out_permanent_serde_v6_and_targets() {
+        let copy_targeted = Operation::CopyStackItem {
+            source: StackCopySource::Target { slot: 1 },
+            target_mode: StackCopyTargetMode::Retarget,
+        };
+        assert!(copy_targeted.requires_v6());
+        assert!(!copy_targeted.requires_v4());
+        assert!(!copy_targeted.requires_v5());
+        assert_eq!(copy_targeted.target_slot(), Some(1));
+        assert_eq!(copy_targeted.target_slots(), vec![1]);
+        assert!(!copy_targeted.uses_damage_source());
+        assert!(copy_targeted.validate().is_ok());
+        assert!(StackCopyTargetMode::Retarget.is_default());
+        assert!(!StackCopyTargetMode::RetainTargetsOnly.is_default());
+
+        let json = serde_json::to_value(&copy_targeted).unwrap();
+        assert_eq!(json["op"], "copy_stack_item");
+        assert!(json.get("target_mode").is_none());
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), copy_targeted);
+
+        let copy_event = Operation::CopyStackItem {
+            source: StackCopySource::EventSpellCopySource,
+            target_mode: StackCopyTargetMode::RetainTargetsOnly,
+        };
+        assert!(copy_event.requires_v6());
+        assert_eq!(copy_event.target_slot(), None);
+        assert!(copy_event.target_slots().is_empty());
+        assert!(copy_event.validate().is_ok());
+        let json = serde_json::to_value(&copy_event).unwrap();
+        assert_eq!(json["target_mode"], "retain_targets_only");
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), copy_event);
+
+        for source in [
+            StackCopySource::ActivationCopySource,
+            StackCopySource::DeclaredAttackCopySource,
+        ] {
+            let op = Operation::CopyStackItem {
+                source,
+                target_mode: StackCopyTargetMode::Retarget,
+            };
+            assert!(op.requires_v6());
+            assert_eq!(op.target_slot(), None);
+            assert!(op.validate().is_ok());
+            assert_eq!(
+                serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(),
+                op
+            );
+        }
+
+        let phase_out = Operation::PhaseOutPermanent { target: 2 };
+        assert!(phase_out.requires_v6());
+        assert!(!phase_out.requires_v4());
+        assert!(!phase_out.requires_v5());
+        assert_eq!(phase_out.target_slot(), Some(2));
+        assert_eq!(phase_out.target_slots(), vec![2]);
+        assert!(!phase_out.uses_damage_source());
+        assert!(phase_out.validate().is_ok());
+        let json = serde_json::to_value(&phase_out).unwrap();
+        assert_eq!(json["op"], "phase_out_permanent");
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), phase_out);
+
+        assert!(serde_json::from_value::<Operation>(serde_json::json!({
+            "op": "copy_stack_item",
+            "source": { "target": { "slot": 0, "extra": true } }
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<Operation>(serde_json::json!({
+            "op": "phase_out_permanent",
+            "target": 0,
+            "extra": true
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn goad_detain_suspect_manifest_top_serde_v6_and_targets() {
+        let goad_default = Operation::Goad {
+            target: 0,
+            rest_of_game: false,
+        };
+        assert!(goad_default.requires_v6());
+        assert!(!goad_default.requires_v4());
+        assert!(!goad_default.requires_v5());
+        assert_eq!(goad_default.target_slot(), Some(0));
+        assert_eq!(goad_default.target_slots(), vec![0]);
+        assert!(!goad_default.uses_damage_source());
+        assert!(goad_default.validate().is_ok());
+
+        let json = serde_json::to_value(&goad_default).unwrap();
+        assert_eq!(json["op"], "goad");
+        assert!(json.get("rest_of_game").is_none());
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), goad_default);
+
+        let goad_perm = Operation::Goad {
+            target: 1,
+            rest_of_game: true,
+        };
+        assert!(goad_perm.requires_v6());
+        assert_eq!(goad_perm.target_slot(), Some(1));
+        assert!(goad_perm.validate().is_ok());
+        let json = serde_json::to_value(&goad_perm).unwrap();
+        assert_eq!(json["rest_of_game"], true);
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), goad_perm);
+
+        for (op, op_name, target) in [
+            (Operation::Detain { target: 2 }, "detain", 2),
+            (Operation::Suspect { target: 3 }, "suspect", 3),
+        ] {
+            assert!(op.requires_v6());
+            assert!(!op.requires_v4());
+            assert!(!op.requires_v5());
+            assert_eq!(op.target_slot(), Some(target));
+            assert_eq!(op.target_slots(), vec![target]);
+            assert!(!op.uses_damage_source());
+            assert!(op.validate().is_ok());
+            let json = serde_json::to_value(&op).unwrap();
+            assert_eq!(json["op"], op_name);
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+
+        let manifest = Operation::ManifestTop;
+        assert!(manifest.requires_v6());
+        assert!(!manifest.requires_v4());
+        assert!(!manifest.requires_v5());
+        assert_eq!(manifest.target_slot(), None);
+        assert!(manifest.target_slots().is_empty());
+        assert!(!manifest.uses_damage_source());
+        assert!(manifest.validate().is_ok());
+        let json = serde_json::to_value(&manifest).unwrap();
+        assert_eq!(json["op"], "manifest_top");
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), manifest);
+
+        for bad in [
+            serde_json::json!({ "op": "goad", "target": 0, "extra": true }),
+            serde_json::json!({ "op": "detain", "target": 0, "extra": true }),
+            serde_json::json!({ "op": "suspect", "target": 0, "extra": true }),
+        ] {
+            assert!(serde_json::from_value::<Operation>(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn life_batch_target_controller_requires_v6_and_exposes_target_slots() {
+        let tc_life = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers: RecipientRef::TargetController { slot: 0 },
+                gain: CompanionGain::None,
+            },
+        };
+        assert!(tc_life.requires_v6());
+        assert!(!tc_life.requires_v4());
+        assert!(!tc_life.requires_v5());
+        assert_eq!(tc_life.target_slot(), Some(0));
+        assert_eq!(tc_life.target_slots(), vec![0]);
+        assert_eq!(tc_life.target_controller_slot(), Some(0));
+        assert!(tc_life.validate().is_ok());
+
+        let tc_life_drain = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::TargetController { slot: 2 },
+                gain: CompanionGain::Simultaneous {
+                    amount: AmountExpr::Fixed(3),
+                    recipient: RecipientRef::Controller,
+                },
+            },
+        };
+        assert!(tc_life_drain.requires_v6());
+        assert_eq!(tc_life_drain.target_slot(), Some(2));
+        assert_eq!(tc_life_drain.target_slots(), vec![2]);
+        assert_eq!(tc_life_drain.target_controller_slot(), Some(2));
+        assert!(tc_life_drain.validate().is_ok());
+
+        let announced_life = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::AnnouncedTarget { slot: 1 },
+                gain: CompanionGain::None,
+            },
+        };
+        assert!(announced_life.requires_v6());
+        assert_eq!(announced_life.target_slot(), Some(1));
+        assert_eq!(announced_life.target_controller_slot(), None);
+
+        let opp_life = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::Opponents,
+                gain: CompanionGain::None,
+            },
+        };
+        assert!(!opp_life.requires_v6());
+        assert_eq!(opp_life.target_slot(), None);
+        assert_eq!(opp_life.target_controller_slot(), None);
     }
 }

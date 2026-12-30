@@ -25,8 +25,9 @@ use std::collections::BTreeMap;
 use super::invalid_state;
 use crate::game::artifacts::{CardDefinition, CardType, Catalog, CounterKind};
 use crate::game::events::{
-    self, CounterAmountUpdate, CounterDirection, CounterReceipt, EventId, PreparedCounters,
-    ResolvedCounterLeg, ZoneContinuation, ZoneOptions, ZoneProgress, ZoneProposal,
+    self, CounterAmountUpdate, CounterDirection, CounterReceipt, DepartureDemand, EventId,
+    PreparedCounters, ResolvedCounterLeg, ZoneContinuation, ZoneOptions, ZoneProgress,
+    ZoneProposal,
 };
 use crate::game::state::{
     ExileLink, ExileLinkLifetime, FaceState, ObjectRef, SeatId, State, Zone,
@@ -379,6 +380,7 @@ pub(crate) fn exile_defeated_siege_for_cast(
     }
     let proposal = ZoneProposal::for_object(state, battle, Zone::Exile, Some(owner))
         .map_err(|error| invalid_state(error.to_string()))?;
+    let demands = BTreeMap::from([(proposal.object, DepartureDemand::default())]);
     let options = ZoneOptions {
         cause,
         ..ZoneOptions::default()
@@ -391,9 +393,8 @@ pub(crate) fn exile_defeated_siege_for_cast(
             return Ok(SiegeDefeatOutcome::AwaitingZoneReplacement { continuation });
         }
     };
-    let arrivals =
-        events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
-            .map_err(|error| invalid_state(error.to_string()))?;
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| invalid_state(error.to_string()))?;
     let Some(exiled_arrival) = arrivals
         .iter()
         .find(|arrival| arrival.destination == Zone::Exile)
@@ -472,9 +473,10 @@ pub(crate) fn resolve_siege_optional_cast_choice(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::entry::IntrinsicCounterType;
     use crate::game::artifacts::{
-        CardDefinition, CardProvenance, ManaColor, ManaCost, fixture_catalog_v6_with_tokens,
-        fixture_catalog_with_tokens,
+        AbilityKind, CardDefinition, CardProvenance, EntryRule, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6_with_tokens, fixture_catalog_with_tokens,
     };
     use crate::game::scheduler::Step;
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
@@ -507,7 +509,26 @@ mod tests {
                 colored: [1, 0, 0, 0, 0, 0],
             }),
             aura_enchant: None,
-            abilities: vec![],
+            abilities: vec![
+                fixture_ability(
+                    format!("{SIEGE_ID}:spell"),
+                    AbilityKind::Spell,
+                    vec![],
+                    vec![],
+                ),
+                fixture_ability(
+                    format!("{SIEGE_ID}:entry:defense"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: CounterKind::Defense,
+                            amount: 3,
+                            required_type: Some(IntrinsicCounterType::Battle),
+                        },
+                    },
+                    vec![],
+                    vec![],
+                ),
+            ],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),
@@ -540,7 +561,12 @@ mod tests {
                 colored: [0, 0, 0, 0, 1, 0],
             }),
             aura_enchant: None,
-            abilities: vec![],
+            abilities: vec![fixture_ability(
+                format!("{BEAR_ID}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),
@@ -552,11 +578,11 @@ mod tests {
     }
 
     fn make_state(v6: bool, players: usize, cards: Vec<FixtureCard>) -> (Catalog, State) {
-        let defs = vec![siege_def(), bear_def()];
         let catalog = if v6 {
-            fixture_catalog_v6_with_tokens(defs, vec![]).unwrap()
+            fixture_catalog_v6_with_tokens(vec![siege_def(), bear_def()], vec![]).unwrap()
         } else {
-            fixture_catalog_with_tokens(defs, vec![]).unwrap()
+            // Schema v3 catalogs reject CardType::Battle definitions at validation time.
+            fixture_catalog_with_tokens(vec![bear_def()], vec![]).unwrap()
         };
         let mut fixture_players = Vec::with_capacity(players);
         for (seat, label) in ["Alice", "Bob", "Carol"].iter().take(players).enumerate() {
@@ -753,11 +779,17 @@ mod tests {
         let (v5_catalog, mut v5_state) = make_state(
             false,
             2,
-            vec![battlefield_card(SIEGE_ID, ALICE, ALICE)],
+            vec![battlefield_card(BEAR_ID, ALICE, ALICE)],
         );
-        let v5_siege = battle_ref(&v5_state, ALICE, SIEGE_ID);
-        assert!(eligible_battle_protectors(&v5_state, &v5_catalog, v5_siege).is_err());
-        assert!(exile_defeated_siege_for_cast(&mut v5_state, &v5_catalog, v5_siege, None).is_err());
+        let v5_obj = battle_ref(&v5_state, ALICE, BEAR_ID);
+        let protector_err = eligible_battle_protectors(&v5_state, &v5_catalog, v5_obj)
+            .unwrap_err()
+            .to_string();
+        assert!(protector_err.contains("schema 6"), "{protector_err}");
+        let exile_err = exile_defeated_siege_for_cast(&mut v5_state, &v5_catalog, v5_obj, None)
+            .unwrap_err()
+            .to_string();
+        assert!(exile_err.contains("schema 6"), "{exile_err}");
 
         let (v6_catalog, mut v6_state) = make_state(
             true,

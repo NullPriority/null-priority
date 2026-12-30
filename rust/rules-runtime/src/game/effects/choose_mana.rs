@@ -475,7 +475,7 @@ mod tests {
                     definition: SOURCE_ID.into(),
                     owner: CONTROLLER,
                     controller: CONTROLLER,
-                    zone: Zone::Stack,
+                    zone: Zone::Hand,
                     tapped: false,
                     commander: false,
                 }],
@@ -485,6 +485,7 @@ mod tests {
         let entry = StackEntry {
             id: StackId(1),
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             note: None,
             public_announcement: None,

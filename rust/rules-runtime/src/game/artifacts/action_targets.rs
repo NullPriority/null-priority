@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ObjectPredicate;
 use super::cost::CostSlotId;
-use super::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction};
+use super::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
 use crate::game::state::{SeatId, Zone};
 
 pub(super) fn is_false(value: &bool) -> bool {
@@ -694,8 +694,8 @@ impl CastCostModifier {
         if self.generic_reduction > 0 && self.generic_increase > 0 {
             return Err("cast cost modifiers cannot both reduce and increase cost");
         }
-        if self.applies_to_self && self.quantity.is_none() {
-            return Err("self cast reductions require one admitted quantity");
+        if self.applies_to_self && self.quantity.is_none() && self.condition.is_none() {
+            return Err("self cast reductions require one admitted quantity or condition");
         }
         if let Some(condition) = &self.condition {
             condition
@@ -719,16 +719,31 @@ impl CastCostModifier {
                 // A spell being cast is not on the battlefield yet, so source
                 // counters are only readable for ambient battlefield modifiers.
                 QueryDomain::SourceCounter { .. } => !self.applies_to_self,
-                // TurnHistory is not yet evaluated in layers::read_quantity_wide,
+                // These turn-history metrics read journal events emitted live
+                // without requiring SpellCast.facts.
+                QueryDomain::TurnHistory(metric) => match metric {
+                    TurnMetric::OpponentsAttacked
+                    | TurnMetric::SpellsCast { .. }
+                    | TurnMetric::CardsDrawn { .. }
+                    | TurnMetric::LifeGained { .. }
+                    | TurnMetric::LifeLost { .. } => true,
+                    // actions.rs currently emits EventKind::SpellCast with facts: None,
+                    // so typed spell-history metrics fail closed in read_turn_history.
+                    TurnMetric::NoncreatureSpellsCast { .. }
+                    | TurnMetric::InstantOrSorcerySpellsCast { .. } => false,
+                },
                 // AttachedToSource has no receiver on cast, and Library is hidden.
-                QueryDomain::TurnHistory(_)
-                | QueryDomain::AttachedToSource
-                | QueryDomain::Library { .. } => false,
+                QueryDomain::AttachedToSource | QueryDomain::Library { .. } => false,
             };
             if !domain_ok
                 || !matches!(
                     quantity.reduction,
-                    QueryReduction::Count | QueryReduction::Sum(_)
+                    QueryReduction::Count
+                        | QueryReduction::Sum(_)
+                        | QueryReduction::Maximum(_)
+                        | QueryReduction::MaximumManaValue
+                        | QueryReduction::DistinctTypes
+                        | QueryReduction::DistinctColors
                 )
             {
                 return Err("cast cost modifier quantity requires an admitted stable domain");
@@ -1086,9 +1101,9 @@ mod tests {
 
     #[test]
     fn cast_cost_modifier_condition_and_quantity_domains_validate() {
-        use crate::game::artifacts::ManaColor;
         use crate::game::artifacts::instruction::CounterKind;
-        use crate::game::artifacts::quantity::{TurnMetric, ZoneScope};
+        use crate::game::artifacts::quantity::{EffectiveStat, TurnMetric, ZoneScope};
+        use crate::game::artifacts::{CardType, ManaColor};
 
         let base = CastCostModifier {
             predicate: ObjectPredicate {
@@ -1128,6 +1143,14 @@ mod tests {
             ..base.clone()
         };
         assert!(self_no_qty.validate().is_err());
+
+        let self_cond_only = CastCostModifier {
+            applies_to_self: true,
+            condition: Some(PublicCondition::ControllerControlsOwnCommander),
+            ..base.clone()
+        };
+        assert!(self_cond_only.validate().is_ok());
+        assert!(self_cond_only.requires_v6());
 
         let bf_qty = QueryQuantity {
             domain: QueryDomain::Battlefield,
@@ -1193,18 +1216,139 @@ mod tests {
         };
         assert!(self_counter.validate().is_err());
 
-        let turn_history = CastCostModifier {
-            quantity: Some(QueryQuantity {
-                domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
-                    scope: ZoneScope::Controller,
+        for metric in [
+            TurnMetric::OpponentsAttacked,
+            TurnMetric::SpellsCast {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::CardsDrawn {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::LifeGained {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::LifeLost {
+                scope: ZoneScope::Opponent,
+            },
+        ] {
+            let turn_history = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
                 }),
-                predicate: ObjectPredicate::default(),
+                applies_to_self: false,
+                ..base.clone()
+            };
+            assert!(turn_history.validate().is_ok());
+            assert!(turn_history.requires_v6());
+        }
+
+        for metric in [
+            TurnMetric::NoncreatureSpellsCast {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::InstantOrSorcerySpellsCast {
+                scope: ZoneScope::Controller,
+            },
+        ] {
+            let turn_history_typed = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                }),
+                applies_to_self: false,
+                ..base.clone()
+            };
+            assert!(turn_history_typed.validate().is_err());
+        }
+
+        let bf_creatures = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        for stat in [EffectiveStat::Power, EffectiveStat::Toughness] {
+            let max_stat = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: bf_creatures.clone(),
+                    reduction: QueryReduction::Maximum(stat),
+                }),
+                applies_to_self: true,
+                ..base.clone()
+            };
+            assert!(max_stat.validate().is_ok());
+        }
+
+        let max_non_creature = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: battlefield_creature(),
+                reduction: QueryReduction::Maximum(EffectiveStat::Power),
+            }),
+            applies_to_self: true,
+            ..base.clone()
+        };
+        assert!(max_non_creature.validate().is_err());
+
+        let distinct_types_gy = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::DistinctTypes,
+            }),
+            applies_to_self: true,
+            ..base.clone()
+        };
+        assert!(distinct_types_gy.validate().is_ok());
+        assert!(distinct_types_gy.requires_v6());
+
+        let distinct_colors_bf = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: battlefield_creature(),
+                reduction: QueryReduction::DistinctColors,
+            }),
+            applies_to_self: true,
+            ..base.clone()
+        };
+        assert!(distinct_colors_bf.validate().is_ok());
+        assert!(distinct_colors_bf.requires_v6());
+
+        for reduction in [
+            QueryReduction::Minimum(EffectiveStat::Power),
+            QueryReduction::DistinctSubtypes,
+            QueryReduction::MaximumNameCount,
+        ] {
+            let rejected = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: bf_creatures.clone(),
+                    reduction,
+                }),
+                applies_to_self: false,
+                ..base.clone()
+            };
+            assert!(rejected.validate().is_err());
+        }
+
+        let attached_mod = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::AttachedToSource,
+                predicate: battlefield_creature(),
                 reduction: QueryReduction::Count,
             }),
             applies_to_self: false,
             ..base.clone()
         };
-        assert!(turn_history.validate().is_err());
+        assert!(attached_mod.validate().is_err());
 
         let library_mod = CastCostModifier {
             quantity: Some(QueryQuantity {
@@ -1221,5 +1365,24 @@ mod tests {
             ..base
         };
         assert!(library_mod.validate().is_err());
+    }
+
+    #[test]
+    fn cast_cost_modifier_maximum_mana_value_requires_v6() {
+        let base = CastCostModifier {
+            predicate: ObjectPredicate::default(),
+            generic_reduction: 1,
+            generic_increase: 0,
+            affected_controller: AffectedSpellController::SourceController,
+            condition: None,
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: battlefield_creature(),
+                reduction: QueryReduction::MaximumManaValue,
+            }),
+            applies_to_self: true,
+        };
+        assert!(base.validate().is_ok());
+        assert!(base.requires_v6());
     }
 }

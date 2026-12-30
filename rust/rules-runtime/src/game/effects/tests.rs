@@ -140,6 +140,7 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         previous_effect_result: None,
         action_announcement: None,
         counter_target_snapshot: None,
+        is_copy: false,
         ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
@@ -1597,6 +1598,7 @@ fn begin_triggered_resolution(
         previous_effect_result: None,
         action_announcement: None,
         counter_target_snapshot: None,
+        is_copy: false,
         ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
@@ -1754,10 +1756,18 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
         assert!(!wrong_type.validate_for_pack(6));
     }
 
-    // Blocked predefined token profiles stay explicitly recorded and fail closed.
+    // Blood and Junk are now real v6 StackAbility predefined tokens; Banana and Lotus stay Blocked.
     for profile in [
         "one_tap_sac_discard_draw_card_v1",
         "tap_sac_exile_top_play_this_turn_v1",
+    ] {
+        let spec = predefined_token_by_profile(profile).unwrap();
+        assert_eq!(spec.min_version, 6);
+        assert!(matches!(spec.kind, PredefinedTokenKind::StackAbility));
+    }
+    for profile in [
+        "tap_sac_red_or_green_gain_two_life_v1",
+        "tap_sac_three_of_one_color_v1",
     ] {
         let spec = predefined_token_by_profile(profile).unwrap();
         assert_eq!(spec.min_version, 6);
@@ -1937,6 +1947,7 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
         previous_effect_result: None,
         action_announcement: None,
         counter_target_snapshot: None,
+        is_copy: false,
         ward_payment: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,

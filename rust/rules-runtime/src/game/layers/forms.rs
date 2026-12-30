@@ -5,16 +5,21 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 use super::definition;
+use super::predicates::{MatchContext, PredicateFacts};
 use crate::game::artifacts::continuous::{
     AttachedFormChange, QualifiedContinuousModifier, RecipientBinding,
 };
+use crate::game::artifacts::object_predicate::ObjectPredicate;
 use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor};
 use crate::game::attachments::current_object_attachment;
-use crate::game::state::{AttachmentEffect, Card, FaceDownForm, State, Zone};
+use crate::game::state::{
+    AttachmentEffect, Card, FaceDownForm, ObjectRef, SeatId, State, SyntheticTokenForm, Zone,
+};
 use crate::game::wire::{Error, ErrorCode};
 
 pub(super) struct EarlyFacts<'a> {
     pub printed: Option<&'a CardDefinition>,
+    pub synthetic_name: Option<String>,
     pub types: Cow<'a, [CardType]>,
     pub subtypes: Cow<'a, [String]>,
     pub colors: Cow<'a, [ManaColor]>,
@@ -127,6 +132,7 @@ impl<'a> EarlyFacts<'a> {
         let all_creature_types = has_all_creature_types_cda(printed, false);
         Self {
             printed: Some(printed),
+            synthetic_name: None,
             types: Cow::Borrowed(&printed.card_types),
             subtypes: Cow::Borrowed(&printed.subtypes),
             colors,
@@ -144,9 +150,28 @@ impl<'a> EarlyFacts<'a> {
     pub(super) fn face_down(form: FaceDownForm) -> Self {
         Self {
             printed: None,
+            synthetic_name: None,
             types: Cow::Borrowed(&[CardType::Creature]),
             subtypes: Cow::Borrowed(&[]),
             colors: Cow::Borrowed(&[]),
+            legendary: false,
+            snow: false,
+            world: false,
+            basic: false,
+            all_creature_types: false,
+            base_override: Some(form.base_power_toughness()),
+            ability_loss_at: None,
+            removed_keywords: Vec::new(),
+        }
+    }
+
+    pub(super) fn synthetic_token(form: &SyntheticTokenForm) -> Self {
+        Self {
+            printed: None,
+            synthetic_name: Some(form.name()),
+            types: Cow::Borrowed(form.card_types()),
+            subtypes: Cow::Owned(form.subtypes()),
+            colors: Cow::Borrowed(form.colors()),
             legendary: false,
             snow: false,
             world: false,
@@ -194,8 +219,11 @@ impl<'a> EarlyFacts<'a> {
         self.printed.map_or(0, super::facts::printed_mana_value)
     }
 
-    pub(super) fn name(&self) -> &'a str {
-        self.printed.map_or("", |printed| printed.name.as_str())
+    pub(super) fn name(&self) -> &str {
+        self.synthetic_name
+            .as_deref()
+            .or_else(|| self.printed.map(|p| p.name.as_str()))
+            .unwrap_or("")
     }
 }
 
@@ -286,13 +314,98 @@ pub fn apply_color_remove(colors: &mut Vec<ManaColor>, removed: &[ManaColor]) {
 
 enum FormEdit<'a> {
     Attached(&'a AttachedFormChange),
+    GlobalLandType {
+        controller: SeatId,
+        source: ObjectRef,
+        predicate: &'a ObjectPredicate,
+        changes: &'a [AttachedFormChange],
+    },
     RemoveCreature,
+}
+
+fn apply_attached_form_change<'a>(
+    facts: &mut EarlyFacts<'a>,
+    timestamp: u64,
+    change: &'a AttachedFormChange,
+) -> Result<(), Error> {
+    match change {
+        AttachedFormChange::CreatureForm {
+            subtype,
+            color,
+            base_power,
+            base_toughness,
+        } => {
+            facts.types = Cow::Borrowed(&[CardType::Creature]);
+            facts.subtypes = Cow::Borrowed(std::slice::from_ref(subtype));
+            facts.all_creature_types = false;
+            if let Some(color) = color {
+                facts.colors = Cow::Borrowed(std::slice::from_ref(color));
+            }
+            facts.base_override = Some((*base_power, *base_toughness));
+            facts.ability_loss_at = Some(timestamp);
+        }
+        AttachedFormChange::AddCreatureSubtype { subtype } => {
+            if facts.types.contains(&CardType::Creature)
+                || facts.types.contains(&CardType::Kindred)
+            {
+                apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(subtype));
+            }
+        }
+        AttachedFormChange::AddColor { color } => {
+            apply_color_add(facts.colors.to_mut(), std::slice::from_ref(color))?;
+        }
+        AttachedFormChange::SetColors { colors } => {
+            apply_color_set(facts.colors.to_mut(), colors)?;
+        }
+        AttachedFormChange::AddCardType { card_type } => {
+            apply_type_add(facts.types.to_mut(), std::slice::from_ref(card_type));
+        }
+        AttachedFormChange::SetCardTypes { card_types } => {
+            apply_type_set(facts.types.to_mut(), card_types);
+            if !facts.types.contains(&CardType::Creature)
+                && !facts.types.contains(&CardType::Kindred)
+            {
+                facts.all_creature_types = false;
+            }
+        }
+        AttachedFormChange::RemoveAllAbilities => {
+            facts.ability_loss_at = Some(timestamp);
+        }
+        AttachedFormChange::RemoveKeywords { keywords } => {
+            facts.removed_keywords.push((timestamp, keywords.as_slice()));
+        }
+        AttachedFormChange::SetBasePowerToughness {
+            base_power,
+            base_toughness,
+        } => {
+            facts.base_override = Some((*base_power, *base_toughness));
+        }
+        AttachedFormChange::AllCreatureTypes => {
+            facts.all_creature_types = true;
+        }
+        AttachedFormChange::AddBasicLandTypes { basic_types } => {
+            for &basic_type in basic_types {
+                let subtype = basic_type.as_str().to_string();
+                apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(&subtype));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn early_facts<'a>(
     state: &State,
     catalog: &'a Catalog,
     card: &Card,
+) -> Result<EarlyFacts<'a>, Error> {
+    early_facts_inner(state, catalog, card, true)
+}
+
+fn early_facts_inner<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    card: &Card,
+    apply_global_land_types: bool,
 ) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
     let mut facts = if card.face_down {
@@ -312,18 +425,77 @@ pub(super) fn early_facts<'a>(
             | FaceDownForm::Cloak
             | FaceDownForm::Megamorph => EarlyFacts::face_down(form),
         }
+    } else if let Some(form) = state.synthetic_token_form(reference) {
+        if catalog.schema_version() < 6 {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "synthetic token characteristics require schema version 6",
+            ));
+        }
+        EarlyFacts::synthetic_token(form)
     } else {
         EarlyFacts::printed(definition(catalog, card)?)
     };
     if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
         return Ok(facts);
     }
-    if let Some(additional_type) = state
-        .copied_token_form(reference)
-        .and_then(|form| form.additional_type)
-        && !facts.types.contains(&additional_type)
+    if !card.face_down
+        && let Some(form) = state.copied_token_form(reference)
     {
-        facts.types.to_mut().push(additional_type);
+        if let Some(additional_type) = form.additional_type
+            && !facts.types.contains(&additional_type)
+        {
+            facts.types.to_mut().push(additional_type);
+        }
+        if let Some(exc) = &form.exception {
+            if let Some(name) = &exc.name {
+                facts.synthetic_name = Some(name.clone());
+            }
+            if !exc.add_card_types.is_empty() {
+                apply_type_add(facts.types.to_mut(), &exc.add_card_types);
+            }
+            if let Some(next_creature_subtypes) = &exc.set_creature_subtypes {
+                let subtypes = facts.subtypes.to_mut();
+                subtypes.retain(|subtype| is_non_creature_subtype(subtype));
+                apply_subtype_add(subtypes, next_creature_subtypes);
+            }
+            if !exc.add_subtypes.is_empty() {
+                apply_subtype_add(facts.subtypes.to_mut(), &exc.add_subtypes);
+            }
+            if let Some(colors) = &exc.set_colors {
+                apply_color_set(facts.colors.to_mut(), colors)?;
+            }
+            if !exc.add_colors.is_empty() {
+                apply_color_add(facts.colors.to_mut(), &exc.add_colors)?;
+            }
+            match (exc.power, exc.toughness) {
+                (Some(power), Some(toughness)) => {
+                    facts.base_override = Some((power, toughness));
+                }
+                (Some(power), None) => {
+                    let toughness = facts
+                        .base_override
+                        .map(|(_, t)| t)
+                        .or_else(|| facts.printed.and_then(|p| p.toughness));
+                    if let Some(toughness) = toughness {
+                        facts.base_override = Some((power, toughness));
+                    }
+                }
+                (None, Some(toughness)) => {
+                    let power = facts
+                        .base_override
+                        .map(|(p, _)| p)
+                        .or_else(|| facts.printed.and_then(|p| p.power));
+                    if let Some(power) = power {
+                        facts.base_override = Some((power, toughness));
+                    }
+                }
+                (None, None) => {}
+            }
+            if exc.remove_legendary {
+                facts.legendary = false;
+            }
+        }
     }
 
     if let Some(printed) = facts.printed
@@ -385,62 +557,89 @@ pub(super) fn early_facts<'a>(
             }
         }
     }
+    if apply_global_land_types {
+        for source in state
+            .battlefield()
+            .filter(|source| !source.phased_out && !source.face_down)
+        {
+            if !source.attachments.is_empty()
+                && early_facts_inner(state, catalog, source, false)?
+                    .ability_loss_at
+                    .is_some()
+            {
+                continue;
+            }
+            let owner = definition(catalog, source)?;
+            let timestamp = source.timestamp;
+            let controller = source.controller;
+            let source_ref = source.reference();
+            let push_global = |edits: &mut Vec<(u64, FormEdit<'a>)>,
+                               modifier: &'a QualifiedContinuousModifier| {
+                let RecipientBinding::Battlefield { predicate } = &modifier.base.recipients else {
+                    return;
+                };
+                if modifier.condition.is_some()
+                    || modifier.quantity.is_some()
+                    || modifier.recipient_quantity.is_some()
+                    || !modifier
+                        .form_changes
+                        .iter()
+                        .any(AttachedFormChange::adds_basic_land_types)
+                {
+                    return;
+                }
+                edits.push((
+                    timestamp,
+                    FormEdit::GlobalLandType {
+                        controller,
+                        source: source_ref,
+                        predicate,
+                        changes: &modifier.form_changes,
+                    },
+                ));
+            };
+            for ability in &owner.abilities {
+                if !super::modifiers::leveler_ability_active(source, owner, &ability.id) {
+                    continue;
+                }
+                match &ability.kind {
+                    AbilityKind::QualifiedContinuous { modifier } => {
+                        push_global(&mut edits, modifier);
+                    }
+                    AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                        for modifier in modifiers {
+                            push_global(&mut edits, modifier);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     edits.sort_by_key(|(timestamp, _)| *timestamp);
     for (timestamp, edit) in edits {
         match edit {
-            FormEdit::Attached(AttachedFormChange::CreatureForm {
-                subtype,
-                color,
-                base_power,
-                base_toughness,
-            }) => {
-                facts.types = Cow::Borrowed(&[CardType::Creature]);
-                facts.subtypes = Cow::Borrowed(std::slice::from_ref(subtype));
-                facts.all_creature_types = false;
-                if let Some(color) = color {
-                    facts.colors = Cow::Borrowed(std::slice::from_ref(color));
+            FormEdit::Attached(change) => {
+                apply_attached_form_change(&mut facts, timestamp, change)?;
+            }
+            FormEdit::GlobalLandType {
+                controller,
+                source,
+                predicate,
+                changes,
+            } => {
+                let matches = PredicateFacts::before_modifiers(card, &facts).matches(
+                    predicate,
+                    MatchContext {
+                        controller,
+                        source: Some(source),
+                    },
+                );
+                if matches {
+                    for change in changes {
+                        apply_attached_form_change(&mut facts, timestamp, change)?;
+                    }
                 }
-                facts.base_override = Some((*base_power, *base_toughness));
-                facts.ability_loss_at = Some(timestamp);
-            }
-            FormEdit::Attached(AttachedFormChange::AddCreatureSubtype { subtype }) => {
-                if facts.types.contains(&CardType::Creature)
-                    || facts.types.contains(&CardType::Kindred)
-                {
-                    apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(subtype));
-                }
-            }
-            FormEdit::Attached(AttachedFormChange::AddColor { color }) => {
-                apply_color_add(facts.colors.to_mut(), std::slice::from_ref(color))?;
-            }
-            FormEdit::Attached(AttachedFormChange::SetColors { colors }) => {
-                apply_color_set(facts.colors.to_mut(), colors)?;
-            }
-            FormEdit::Attached(AttachedFormChange::AddCardType { card_type }) => {
-                apply_type_add(facts.types.to_mut(), std::slice::from_ref(card_type));
-            }
-            FormEdit::Attached(AttachedFormChange::SetCardTypes { card_types }) => {
-                apply_type_set(facts.types.to_mut(), card_types);
-                if !facts.types.contains(&CardType::Creature)
-                    && !facts.types.contains(&CardType::Kindred)
-                {
-                    facts.all_creature_types = false;
-                }
-            }
-            FormEdit::Attached(AttachedFormChange::RemoveAllAbilities) => {
-                facts.ability_loss_at = Some(timestamp);
-            }
-            FormEdit::Attached(AttachedFormChange::RemoveKeywords { keywords }) => {
-                facts.removed_keywords.push((timestamp, keywords.as_slice()));
-            }
-            FormEdit::Attached(AttachedFormChange::SetBasePowerToughness {
-                base_power,
-                base_toughness,
-            }) => {
-                facts.base_override = Some((*base_power, *base_toughness));
-            }
-            FormEdit::Attached(AttachedFormChange::AllCreatureTypes) => {
-                facts.all_creature_types = true;
             }
             FormEdit::RemoveCreature => {
                 if facts.types.contains(&CardType::Creature) {
@@ -459,6 +658,14 @@ pub(super) fn early_facts<'a>(
                     });
                 }
             }
+        }
+    }
+    for effect in &state.continuous_effects {
+        if effect.target == reference && !effect.added_card_types.is_empty() {
+            apply_type_add(facts.types.to_mut(), &effect.added_card_types);
+        }
+        if effect.target == reference && !effect.added_subtypes.is_empty() {
+            apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
         }
     }
     Ok(facts)
@@ -941,5 +1148,656 @@ mod tests {
         assert_eq!(colors, vec![ManaColor::Blue]);
         apply_color_set(&mut colors, &[ManaColor::Red, ManaColor::Red]).unwrap();
         assert_eq!(colors, vec![ManaColor::Red]);
+    }
+
+    fn copy_test_def(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        legendary: bool,
+        subtypes: Vec<&str>,
+        colors: Vec<ManaColor>,
+        power: Option<i32>,
+        toughness: Option<i32>,
+    ) -> CardDefinition {
+        use crate::game::artifacts::{AbilityDefinition, CardProvenance, ManaCost};
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            world: false,
+            legendary,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(str::to_owned).collect(),
+            power,
+            toughness,
+            keywords: Vec::new(),
+            color_identity: colors.clone(),
+            colors,
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:fixture:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: "a".repeat(64),
+                rulings_source_hash: "b".repeat(64),
+                card_program_fingerprint: "c".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn copy_test_state_and_catalog() -> (State, Catalog) {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let legend = copy_test_def(
+            "92000000-0000-0000-0000-000000000001",
+            "Original Legend",
+            vec![CardType::Creature],
+            true,
+            vec!["Equipment", "Human", "Wizard"],
+            vec![ManaColor::Blue],
+            Some(2),
+            Some(3),
+        );
+        let relic = copy_test_def(
+            "92000000-0000-0000-0000-000000000002",
+            "Test Relic",
+            vec![CardType::Artifact],
+            true,
+            vec!["Vehicle"],
+            Vec::new(),
+            None,
+            None,
+        );
+        let catalog = fixture_catalog_v6(vec![legend, relic]).unwrap();
+        let state = State::empty(
+            "forms-copy-exception-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        (state, catalog)
+    }
+
+    fn insert_bf_card(
+        state: &mut State,
+        def_id: &str,
+        seat: crate::game::state::SeatId,
+    ) -> crate::game::state::ObjectRef {
+        use crate::game::state::{FixtureCard, ObjectKind};
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: def_id.into(),
+                    owner: seat,
+                    controller: seat,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn copied_token_exception_name_and_copyable_values_override_early_facts_and_characteristics() {
+        use crate::game::artifacts::instruction::TokenCopyException;
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = copy_test_state_and_catalog();
+        let seat = SeatId(0);
+        let legend = insert_bf_card(&mut state, "92000000-0000-0000-0000-000000000001", seat);
+        let relic = insert_bf_card(&mut state, "92000000-0000-0000-0000-000000000002", seat);
+
+        // Case A: full named copy exception (Mishra's Warform style) across Layer 1 fields.
+        let warform_exc = TokenCopyException {
+            name: Some("Mishra's Warform".into()),
+            add_card_types: vec![CardType::Creature],
+            add_subtypes: vec!["Warform".into()],
+            add_keywords: vec![Keyword::Flying],
+            set_colors: Some(vec![ManaColor::Red]),
+            add_colors: vec![ManaColor::Black],
+            power: Some(4),
+            toughness: Some(4),
+            remove_legendary: true,
+            ..TokenCopyException::default()
+        };
+        let warform = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog,
+                seat,
+                seat,
+                relic,
+                false,
+                None,
+                Some(warform_exc),
+            )
+            .unwrap();
+        let early = early_facts(&state, &catalog, state.object(warform).unwrap()).unwrap();
+        assert_eq!(early.name(), "Mishra's Warform");
+        assert!(!early.legendary);
+        assert!(!early.has_supertype("legendary"));
+        assert!(early.has_type(CardType::Artifact));
+        assert!(early.has_type(CardType::Creature));
+        assert!(early.has_subtype("Vehicle"));
+        assert!(early.has_subtype("Warform"));
+        assert_eq!(
+            early.colors.as_ref(),
+            &[ManaColor::Red, ManaColor::Black][..]
+        );
+        assert_eq!(early.base_override, Some((4, 4)));
+
+        let facts = current_characteristics(&state, &catalog, warform)
+            .unwrap()
+            .unwrap();
+        assert_eq!(facts.name, "Mishra's Warform");
+        assert!(!facts.legendary);
+        assert_eq!(facts.power, Some(4));
+        assert_eq!(facts.toughness, Some(4));
+        assert!(facts.keywords.contains(&Keyword::Flying));
+        assert_eq!(facts.colors, vec![ManaColor::Red, ManaColor::Black]);
+        assert!(facts.types.contains(&CardType::Artifact));
+        assert!(facts.types.contains(&CardType::Creature));
+        assert!(facts.subtypes.iter().any(|s| s == "Vehicle"));
+        assert!(facts.subtypes.iter().any(|s| s == "Warform"));
+
+        // Case B: renamed legendary copy with set_creature_subtypes and partial P/T override.
+        let renamed_exc = TokenCopyException {
+            name: Some("Renamed Legend".into()),
+            set_creature_subtypes: Some(vec!["Balloon".into()]),
+            power: Some(1),
+            ..TokenCopyException::default()
+        };
+        let renamed = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog,
+                seat,
+                seat,
+                legend,
+                false,
+                None,
+                Some(renamed_exc),
+            )
+            .unwrap();
+        let renamed_early =
+            early_facts(&state, &catalog, state.object(renamed).unwrap()).unwrap();
+        assert_eq!(renamed_early.name(), "Renamed Legend");
+        assert!(renamed_early.legendary);
+        assert!(renamed_early.has_supertype("legendary"));
+        assert!(renamed_early.has_subtype("Equipment"));
+        assert!(!renamed_early.has_subtype("Human"));
+        assert!(!renamed_early.has_subtype("Wizard"));
+        assert!(renamed_early.has_subtype("Balloon"));
+        assert_eq!(renamed_early.base_override, Some((1, 3)));
+
+        let original_facts = current_characteristics(&state, &catalog, legend)
+            .unwrap()
+            .unwrap();
+        let renamed_facts = current_characteristics(&state, &catalog, renamed)
+            .unwrap()
+            .unwrap();
+        assert_eq!(original_facts.name, "Original Legend");
+        assert_eq!(renamed_facts.name, "Renamed Legend");
+        assert!(original_facts.legendary && renamed_facts.legendary);
+        assert_ne!(original_facts.name, renamed_facts.name);
+        assert_eq!((renamed_facts.power, renamed_facts.toughness), (Some(1), Some(3)));
+    }
+
+    #[test]
+    fn copied_token_without_name_exception_preserves_original_name_and_legendary() {
+        use crate::game::artifacts::instruction::TokenCopyException;
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = copy_test_state_and_catalog();
+        let seat = SeatId(0);
+        let legend = insert_bf_card(&mut state, "92000000-0000-0000-0000-000000000001", seat);
+
+        // Plain copy with no exception preserves name and legendary status (legend rule matches).
+        let plain_copy = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog, seat, seat, legend, false, None, None,
+            )
+            .unwrap();
+        let plain_early =
+            early_facts(&state, &catalog, state.object(plain_copy).unwrap()).unwrap();
+        assert_eq!(plain_early.name(), "Original Legend");
+        assert!(plain_early.legendary);
+        let plain_facts = current_characteristics(&state, &catalog, plain_copy)
+            .unwrap()
+            .unwrap();
+        assert_eq!(plain_facts.name, "Original Legend");
+        assert!(plain_facts.legendary);
+
+        // Copy with additional_type and non-name exception still preserves original name and legendary.
+        let subtype_only_exc = TokenCopyException {
+            add_subtypes: vec!["Construct".into()],
+            ..TokenCopyException::default()
+        };
+        let typed_copy = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog,
+                seat,
+                seat,
+                legend,
+                false,
+                Some(CardType::Artifact),
+                Some(subtype_only_exc),
+            )
+            .unwrap();
+        let typed_early =
+            early_facts(&state, &catalog, state.object(typed_copy).unwrap()).unwrap();
+        assert_eq!(typed_early.name(), "Original Legend");
+        assert!(typed_early.legendary);
+        assert!(typed_early.has_type(CardType::Artifact));
+        assert!(typed_early.has_subtype("Construct"));
+    }
+
+    #[test]
+    fn add_basic_land_types_applies_globally_attached_and_with_ashaya() {
+        use crate::game::artifacts::entry::BasicLandType;
+        use crate::game::artifacts::object_predicate::ControllerRelation;
+        use crate::game::artifacts::{
+            AbilityDefinition, CardProvenance, ContinuousModifier, fixture_catalog_v6,
+        };
+        use crate::game::layers::{CharacteristicFacts, Modifier, current_characteristics};
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind, SeatId};
+
+        let has_subtype = |facts: &CharacteristicFacts, subtype: &str| {
+            facts
+                .subtypes
+                .iter()
+                .any(|actual| actual.eq_ignore_ascii_case(subtype))
+        };
+
+        let make_land_type_ability =
+            |id: &str, recipients: RecipientBinding, form_changes: Vec<AttachedFormChange>| {
+                AbilityDefinition {
+                    id: id.into(),
+                    kind: AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients,
+                                modifier: Modifier {
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes,
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                }
+            };
+        let prov = || CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        };
+        let spell_ab = |id: &str, targets: Vec<crate::game::artifacts::TargetRequirement>| {
+            AbilityDefinition {
+                id: format!("{id}:fixture:spell"),
+                kind: AbilityKind::Spell,
+                targets,
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }
+        };
+        let cost_2 = || {
+            Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 0, 0],
+            })
+        };
+
+        let ashaya = CardDefinition {
+            id: "93000000-0000-0000-0000-000000000001".into(),
+            name: "Ashaya".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: true,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Elemental".into()],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab("93000000-0000-0000-0000-000000000001", Vec::new()),
+                make_land_type_ability(
+                    "93000000-0000-0000-0000-000000000001:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            token: Some(false),
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![
+                        AttachedFormChange::AddCardType {
+                            card_type: CardType::Land,
+                        },
+                        AttachedFormChange::AddBasicLandTypes {
+                            basic_types: vec![BasicLandType::Forest],
+                        },
+                    ],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let stormtide = CardDefinition {
+            id: "93000000-0000-0000-0000-000000000002".into(),
+            name: "Stormtide".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Leviathan".into()],
+            power: Some(8),
+            toughness: Some(8),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Blue],
+            colors: vec![ManaColor::Blue],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab("93000000-0000-0000-0000-000000000002", Vec::new()),
+                make_land_type_ability(
+                    "93000000-0000-0000-0000-000000000002:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![BasicLandType::Island],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let omen = CardDefinition {
+            id: "93000000-0000-0000-0000-000000000003".into(),
+            name: "Omen".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab("93000000-0000-0000-0000-000000000003", Vec::new()),
+                make_land_type_ability(
+                    "93000000-0000-0000-0000-000000000003:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![
+                            BasicLandType::Forest,
+                            BasicLandType::Island,
+                            BasicLandType::Mountain,
+                            BasicLandType::Plains,
+                            BasicLandType::Swamp,
+                        ],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let mut plain_land = copy_test_def(
+            "93000000-0000-0000-0000-000000000004",
+            "Wastes",
+            vec![CardType::Land],
+            false,
+            vec!["Desert"],
+            Vec::new(),
+            None,
+            None,
+        );
+        plain_land.mana_cost = None;
+        plain_land.abilities = vec![crate::game::artifacts::fixture_ability(
+            "93000000-0000-0000-0000-000000000004:mana",
+            AbilityKind::Activated {
+                activation: crate::game::artifacts::ActivationSpec {
+                    access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                    timing: crate::game::artifacts::ActivationTiming::Priority,
+                    cost: crate::game::artifacts::ActivationCost {
+                        mana: crate::game::artifacts::ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: crate::game::artifacts::ActivationResult::Mana(
+                        crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                    ),
+                    spend_restriction: None,
+                    requirements: crate::game::artifacts::ActivationRequirements::default(),
+                },
+            },
+            Vec::new(),
+            Vec::new(),
+        )];
+        let bear = copy_test_def(
+            "93000000-0000-0000-0000-000000000005",
+            "Grizzly",
+            vec![CardType::Creature],
+            false,
+            vec!["Bear"],
+            vec![ManaColor::Green],
+            Some(2),
+            Some(2),
+        );
+        let enchant_land = crate::game::artifacts::AuraEnchant {
+            ability: "93000000-0000-0000-0000-000000000006:static:front:n1".into(),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let enchant_target = enchant_land.target_requirement();
+        let presence = CardDefinition {
+            id: "93000000-0000-0000-0000-000000000006".into(),
+            name: "Presence".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: Some(enchant_land),
+            abilities: vec![
+                spell_ab("93000000-0000-0000-0000-000000000006", vec![enchant_target]),
+                make_land_type_ability(
+                    "93000000-0000-0000-0000-000000000006:static:front:n2",
+                    RecipientBinding::AttachedObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![BasicLandType::Swamp, BasicLandType::Mountain],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+
+        let catalog =
+            fixture_catalog_v6(vec![ashaya, stormtide, omen, plain_land, bear, presence]).unwrap();
+        let mut state = State::empty(
+            "forms-basic-land-types".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+
+        let a_ashaya = insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000001", SeatId(0));
+        let a_stormtide =
+            insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000002", SeatId(0));
+        let a_land = insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000004", SeatId(0));
+        let b_land = insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000004", SeatId(1));
+        let a_bear = insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000005", SeatId(0));
+        let a_token = state
+            .insert_card(
+                FixtureCard {
+                    definition: "93000000-0000-0000-0000-000000000005".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Token,
+            )
+            .unwrap();
+        let _a_omen = insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000003", SeatId(0));
+        let b_presence =
+            insert_bf_card(&mut state, "93000000-0000-0000-0000-000000000006", SeatId(1));
+        state
+            .attach_to_object(b_presence, b_land)
+            .unwrap();
+
+        // Nontoken bear gets Land + Forest (Ashaya), Island (Stormtide), and all 5 basics (Omen).
+        let bear_facts = current_characteristics(&state, &catalog, a_bear)
+            .unwrap()
+            .unwrap();
+        assert!(bear_facts.has_type(CardType::Creature));
+        assert!(bear_facts.has_type(CardType::Land));
+        assert!(has_subtype(&bear_facts, "Bear"));
+        assert!(has_subtype(&bear_facts, "forest"));
+        assert!(has_subtype(&bear_facts, "island"));
+        assert!(has_subtype(&bear_facts, "plains"));
+
+        // Ashaya itself is a nontoken creature so it also becomes a Land.
+        let ashaya_facts = current_characteristics(&state, &catalog, a_ashaya)
+            .unwrap()
+            .unwrap();
+        assert!(ashaya_facts.has_type(CardType::Land));
+        assert!(has_subtype(&ashaya_facts, "forest"));
+
+        // Stormtide has later timestamp than Ashaya, so Ashaya turns Stormtide into a Land too.
+        let st_facts = current_characteristics(&state, &catalog, a_stormtide)
+            .unwrap()
+            .unwrap();
+        assert!(st_facts.has_type(CardType::Land));
+        assert!(has_subtype(&st_facts, "island"));
+
+        // Token creature is NOT affected by Ashaya or Omen or Stormtide.
+        let token_facts = current_characteristics(&state, &catalog, a_token)
+            .unwrap()
+            .unwrap();
+        assert!(!token_facts.has_type(CardType::Land));
+        assert!(!has_subtype(&token_facts, "forest"));
+
+        // Controller land keeps Desert and gains all 5 basic land types from Omen.
+        let a_land_facts = current_characteristics(&state, &catalog, a_land)
+            .unwrap()
+            .unwrap();
+        assert!(has_subtype(&a_land_facts, "Desert"));
+        for basic in ["plains", "island", "swamp", "mountain", "forest"] {
+            assert!(has_subtype(&a_land_facts, basic));
+        }
+
+        // Opponent land gets Island (Stormtide all_lands) + Swamp/Mountain (attached Presence), NOT Forest/Plains (A's Omen).
+        let b_land_facts = current_characteristics(&state, &catalog, b_land)
+            .unwrap()
+            .unwrap();
+        assert!(has_subtype(&b_land_facts, "Desert"));
+        assert!(has_subtype(&b_land_facts, "island"));
+        assert!(has_subtype(&b_land_facts, "swamp"));
+        assert!(has_subtype(&b_land_facts, "mountain"));
+        assert!(!has_subtype(&b_land_facts, "forest"));
+        assert!(!has_subtype(&b_land_facts, "plains"));
     }
 }

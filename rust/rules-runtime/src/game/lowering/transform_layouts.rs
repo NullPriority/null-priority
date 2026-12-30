@@ -211,6 +211,8 @@ pub enum MissingArtifactGap {
     LowerLinkedExileSetup,
     /// `Operation::ReturnLinkedExiled` lacks `transformed: bool` (currently ignored in lowering).
     ReturnLinkedExiledTransformed,
+    /// `reanimate` effect nodes with `transformed_entry: true` are not lowered yet (CR 712.14a).
+    ReanimateTransformedEntry,
     /// `lower_transform` only accepts `expected_transform_count: "$source.transform_count"`.
     TransformExpectedCountVariant,
     /// `artifacts::Keyword` lacks `"transform"` pseudo-keyword / layout tag contract.
@@ -225,12 +227,24 @@ pub enum MissingArtifactGap {
     KeywordCraft,
     /// Adventure spell resolution exile replacement + cast primary face from exile are not wired.
     AdventureExileCastLoop,
+    /// Omen spell resolution shuffle-into-library replacement (CR 715-style `layout: "adventure"`) is not wired.
+    OmenShuffleLoop,
+    /// Vengeance graveyard-only cast + exile replacement (`layout: "adventure"`) is not wired.
+    VengeanceGraveyardCast,
     /// `modal_dfc` land-play / spell-cast face choice is not wired in `actions/`.
     ModalDfcFaceChoice,
     /// `Battle — Siege` `ChooseSiegeMode` validation + defeat exile-and-cast-back trigger are incomplete.
     BattleSiegeRuntime,
     /// Saga `chapter_numbers` / `final_chapter` need per-face storage for DFC Sagas.
     SagaPerFaceChapters,
+    /// `grant_graveyard_adventure_permission` op lacks graveyard-adventure cast grant lowering.
+    GraveyardAdventurePermission,
+    /// `casting.alternative-cost.fixed-battlefield-grant.v1` lacks battlefield alternative-cost grant lowering.
+    AdventureBattlefieldGrant,
+    /// `rule.transform.opponent-designation.v1` lacks transform opponent-designation rule lowering.
+    TransformOpponentDesignation,
+    /// `exile_for_linked_loyalty_emblem` / `replacement.zone.entry.linked-loyalty-emblem.v1` lacks linked emblem lowering.
+    LinkedLoyaltyEmblem,
 }
 
 impl MissingArtifactGap {
@@ -244,6 +258,7 @@ impl MissingArtifactGap {
             Self::OperationFlip => "artifacts.operation.flip",
             Self::LowerLinkedExileSetup => "lowering.linked_exile_setup",
             Self::ReturnLinkedExiledTransformed => "artifacts.return_linked_exiled.transformed",
+            Self::ReanimateTransformedEntry => "artifacts.reanimate.transformed_entry",
             Self::TransformExpectedCountVariant => "lowering.transform.expected_count",
             Self::KeywordTransform => "artifacts.keyword.transform",
             Self::KeywordDayboundNightbound => "artifacts.keyword.daybound_nightbound",
@@ -251,9 +266,15 @@ impl MissingArtifactGap {
             Self::KeywordConvert => "artifacts.keyword.convert",
             Self::KeywordCraft => "artifacts.keyword.craft",
             Self::AdventureExileCastLoop => "runtime.adventure.exile_cast_loop",
+            Self::OmenShuffleLoop => "runtime.omen.shuffle_loop",
+            Self::VengeanceGraveyardCast => "runtime.vengeance.graveyard_cast",
             Self::ModalDfcFaceChoice => "runtime.modal_dfc.face_choice",
             Self::BattleSiegeRuntime => "runtime.battle_siege.defeat_cast",
             Self::SagaPerFaceChapters => "card_face.saga_chapters",
+            Self::GraveyardAdventurePermission => "lowering.adventure.graveyard_permission",
+            Self::AdventureBattlefieldGrant => "lowering.adventure.battlefield_grant",
+            Self::TransformOpponentDesignation => "lowering.transform.opponent_designation",
+            Self::LinkedLoyaltyEmblem => "lowering.modal_dfc.linked_loyalty_emblem",
         }
     }
 
@@ -281,6 +302,9 @@ impl MissingArtifactGap {
             Self::ReturnLinkedExiledTransformed => {
                 "add transformed: bool to Operation::ReturnLinkedExiled and reject/honor spec.transformed in lowering/instructions.rs"
             }
+            Self::ReanimateTransformedEntry => {
+                "add transformed_entry: bool handling for op \"reanimate\" graveyard-to-battlefield returns (CR 712.14a)"
+            }
             Self::TransformExpectedCountVariant => {
                 "support non-\"$source.transform_count\" expected_transform_count threshold variants in lower_transform"
             }
@@ -300,6 +324,12 @@ impl MissingArtifactGap {
             Self::AdventureExileCastLoop => {
                 "wire Adventure resolution exile replacement (ExileDesignationKind::Adventure) + cast primary face from exile (CR 715.3d)"
             }
+            Self::OmenShuffleLoop => {
+                "wire Omen spell resolution shuffle-into-owner's-library replacement for layout \"adventure\" Omen faces"
+            }
+            Self::VengeanceGraveyardCast => {
+                "wire Vengeance cast-only-from-graveyard + exile replacement for layout \"adventure\" Vengeance faces"
+            }
             Self::ModalDfcFaceChoice => {
                 "wire FaceState::{Front, Back} selection in land-play and cast-spell action paths (CR 712.11/712.12)"
             }
@@ -308,6 +338,18 @@ impl MissingArtifactGap {
             }
             Self::SagaPerFaceChapters => {
                 "store Saga chapter_numbers/final_chapter per face on CardFaceDefinition"
+            }
+            Self::GraveyardAdventurePermission => {
+                "lower grant_graveyard_adventure_permission for graveyard-castable Adventure faces"
+            }
+            Self::AdventureBattlefieldGrant => {
+                "lower casting.alternative-cost.fixed-battlefield-grant.v1 for battlefield Adventure cast grants"
+            }
+            Self::TransformOpponentDesignation => {
+                "lower rule.transform.opponent-designation.v1 for transform back-face opponent designations"
+            }
+            Self::LinkedLoyaltyEmblem => {
+                "lower exile_for_linked_loyalty_emblem and replacement.zone.entry.linked-loyalty-emblem.v1"
             }
         }
     }
@@ -329,9 +371,34 @@ const KNOWN_LAYOUT_META_TAGS: &[&str] = &[
     "more than meets the eye",
     "craft",
     "adventure",
+    "omen",
+    "vengeance",
     "flip",
     "saga",
+    "living metal",
 ];
+
+fn is_all_colors_cda(oracle_text: &str, face_name: &str) -> bool {
+    let name = face_name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    let expected = format!("{name} is all colors.");
+    oracle_text.lines().any(|line| line.trim() == expected)
+}
+
+fn is_exact_five_colors(colors: &[ManaColor]) -> bool {
+    colors.len() == 5
+        && [
+            ManaColor::White,
+            ManaColor::Blue,
+            ManaColor::Black,
+            ManaColor::Red,
+            ManaColor::Green,
+        ]
+        .iter()
+        .all(|c| colors.contains(c))
+}
 
 fn validate_face_slice(layout: TwoFaceLayout, faces: &[FaceIR], source: &str) -> LoweringResult<()> {
     if faces.len() != 2 {
@@ -712,6 +779,8 @@ pub fn extract_face_header(
 
     let is_saga = subtypes.iter().any(|s| s == "saga");
     let is_adventure = subtypes.iter().any(|s| s == "adventure");
+    let is_omen = subtypes.iter().any(|s| s == "omen");
+    let is_vengeance = subtypes.iter().any(|s| s == "vengeance");
     let is_aura = card_types.contains(&CardType::Enchantment) && subtypes.iter().any(|s| s == "aura");
     let is_vehicle =
         card_types.contains(&CardType::Artifact) && subtypes.iter().any(|s| s == "vehicle");
@@ -725,11 +794,12 @@ pub fn extract_face_header(
         )));
     }
 
-    // Adventure secondary face invariant (CR 715.2).
+    // Adventure-layout secondary face invariant (CR 715.2), including Omen and Vengeance
+    // cards emitted under Scryfall layout "adventure".
     if layout == TwoFaceLayout::Adventure && role == FaceRole::Secondary {
-        if !is_spell_form || !is_adventure {
+        if !is_spell_form || !(is_adventure || is_omen || is_vengeance) {
             return Err(LoweringError::native(format!(
-                "adventure secondary face {:?} must be an Instant or Sorcery with subtype \"adventure\"",
+                "adventure secondary face {:?} must be an Instant or Sorcery with subtype \"adventure\", \"omen\", or \"vengeance\"",
                 printed.face_id
             )));
         }
@@ -823,12 +893,18 @@ pub fn extract_face_header(
         }
         (TwoFaceLayout::Transform, FaceRole::Secondary, None) => {
             if !raw_colors.is_empty() {
-                return Err(LoweringError::native(format!(
-                    "transform secondary face {:?} carries colors {:?} without a color_indicator (CR 204.2)",
-                    printed.face_id, raw_colors
-                )));
+                let text = effective_oracle_text(printed, program_face);
+                if is_exact_five_colors(&raw_colors) && is_all_colors_cda(text, &printed.name) {
+                    raw_colors
+                } else {
+                    return Err(LoweringError::native(format!(
+                        "transform secondary face {:?} carries colors {:?} without a color_indicator (CR 204.2)",
+                        printed.face_id, raw_colors
+                    )));
+                }
+            } else {
+                Vec::new()
             }
-            Vec::new()
         }
         _ => raw_colors,
     };
@@ -1097,6 +1173,69 @@ pub fn check_two_face_keyword_closure(
     Ok(())
 }
 
+fn scan_effect_value_gaps(effect: &Value, gaps: &mut BTreeSet<MissingArtifactGap>) {
+    if let Some(op) = effect.get("op").and_then(Value::as_str) {
+        match op {
+            "linked_exile_return" => {
+                if effect.get("phase").and_then(Value::as_str) == Some("exile") {
+                    gaps.insert(MissingArtifactGap::LowerLinkedExileSetup);
+                }
+                if effect
+                    .get("spec")
+                    .and_then(|spec| spec.get("transformed"))
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    gaps.insert(MissingArtifactGap::ReturnLinkedExiledTransformed);
+                }
+            }
+            "reanimate" => {
+                if effect.get("transformed_entry").and_then(Value::as_bool) == Some(true) {
+                    gaps.insert(MissingArtifactGap::ReanimateTransformedEntry);
+                }
+            }
+            "return_transformed" => {
+                gaps.insert(MissingArtifactGap::ReanimateTransformedEntry);
+            }
+            "transform" => {
+                if let Some(expected) = effect.get("expected_transform_count") {
+                    if expected.as_str() != Some("$source.transform_count") {
+                        gaps.insert(MissingArtifactGap::TransformExpectedCountVariant);
+                    }
+                }
+            }
+            "flip" | "flip_source_permanent" => {
+                gaps.insert(MissingArtifactGap::OperationFlip);
+            }
+            "grant_graveyard_adventure_permission" => {
+                gaps.insert(MissingArtifactGap::GraveyardAdventurePermission);
+            }
+            "exile_for_linked_loyalty_emblem" => {
+                gaps.insert(MissingArtifactGap::LinkedLoyaltyEmblem);
+            }
+            _ => {}
+        }
+    }
+    for key in ["effects", "branches", "steps"] {
+        if let Some(children) = effect.get(key).and_then(Value::as_array) {
+            for child in children {
+                scan_effect_value_gaps(child, gaps);
+            }
+        }
+    }
+    for key in ["then", "else"] {
+        if let Some(child) = effect.get(key) {
+            if let Some(arr) = child.as_array() {
+                for item in arr {
+                    scan_effect_value_gaps(item, gaps);
+                }
+            } else {
+                scan_effect_value_gaps(child, gaps);
+            }
+        }
+    }
+}
+
 /// Inspect lowered/raw abilities across both faces for known instruction or
 /// handler gaps that still lack native `Operation` / `CardForm` support.
 fn scan_ability_gaps(
@@ -1124,43 +1263,26 @@ fn scan_ability_gaps(
     for ability in &program.abilities {
         for handler in &ability.handlers {
             if let Some(hid) = handler.get("handler_id").and_then(Value::as_str) {
-                if hid == "casting.cost.disturb.fixed-mana.v1"
-                    || hid == "replacement.zone.self-graveyard-exile.v1"
-                {
-                    gaps.insert(MissingArtifactGap::CastPermissionDisturb);
+                match hid {
+                    "casting.cost.disturb.fixed-mana.v1"
+                    | "replacement.zone.self-graveyard-exile.v1" => {
+                        gaps.insert(MissingArtifactGap::CastPermissionDisturb);
+                    }
+                    "casting.alternative-cost.fixed-battlefield-grant.v1" => {
+                        gaps.insert(MissingArtifactGap::AdventureBattlefieldGrant);
+                    }
+                    "rule.transform.opponent-designation.v1" => {
+                        gaps.insert(MissingArtifactGap::TransformOpponentDesignation);
+                    }
+                    "replacement.zone.entry.linked-loyalty-emblem.v1" => {
+                        gaps.insert(MissingArtifactGap::LinkedLoyaltyEmblem);
+                    }
+                    _ => {}
                 }
             }
         }
         for effect in &ability.effects {
-            let Some(op) = effect.get("op").and_then(Value::as_str) else {
-                continue;
-            };
-            match op {
-                "linked_exile_return" => {
-                    if effect.get("phase").and_then(Value::as_str) == Some("exile") {
-                        gaps.insert(MissingArtifactGap::LowerLinkedExileSetup);
-                    }
-                    if effect
-                        .get("spec")
-                        .and_then(|spec| spec.get("transformed"))
-                        .and_then(Value::as_bool)
-                        == Some(true)
-                    {
-                        gaps.insert(MissingArtifactGap::ReturnLinkedExiledTransformed);
-                    }
-                }
-                "transform" => {
-                    if let Some(expected) = effect.get("expected_transform_count") {
-                        if expected.as_str() != Some("$source.transform_count") {
-                            gaps.insert(MissingArtifactGap::TransformExpectedCountVariant);
-                        }
-                    }
-                }
-                "flip" => {
-                    gaps.insert(MissingArtifactGap::OperationFlip);
-                }
-                _ => {}
-            }
+            scan_effect_value_gaps(effect, gaps);
         }
     }
 }
@@ -1199,7 +1321,13 @@ pub fn audit_two_face_artifact_gaps(
         }
         TwoFaceLayout::Adventure => {
             gaps.insert(MissingArtifactGap::ValidateFaceStateScope);
-            gaps.insert(MissingArtifactGap::AdventureExileCastLoop);
+            if header.secondary.is_adventure {
+                gaps.insert(MissingArtifactGap::AdventureExileCastLoop);
+            } else if header.secondary.subtypes.iter().any(|s| s == "omen") {
+                gaps.insert(MissingArtifactGap::OmenShuffleLoop);
+            } else if header.secondary.subtypes.iter().any(|s| s == "vengeance") {
+                gaps.insert(MissingArtifactGap::VengeanceGraveyardCast);
+            }
         }
         TwoFaceLayout::Flip => {
             gaps.insert(MissingArtifactGap::CardFlippedStatus);
@@ -1669,6 +1797,8 @@ mod tests {
                 effects: vec![
                     json!({"op": "linked_exile_return", "phase": "exile", "binding_id": "b1", "spec": {}}),
                     json!({"op": "linked_exile_return", "phase": "return", "binding_id": "b1", "spec": {"transformed": true}}),
+                    json!({"op": "return_transformed", "card": "$source"}),
+                    json!({"effects": [{"op": "flip_source_permanent", "card": "$source.zone_object"}]}),
                     json!({"op": "transform", "expected_transform_count": "end_step_reward_counter_threshold"}),
                 ],
                 ..AbilityIR::default()
@@ -1685,6 +1815,8 @@ mod tests {
             MissingArtifactGap::BattleSiegeRuntime,
             MissingArtifactGap::LowerLinkedExileSetup,
             MissingArtifactGap::ReturnLinkedExiledTransformed,
+            MissingArtifactGap::ReanimateTransformedEntry,
+            MissingArtifactGap::OperationFlip,
             MissingArtifactGap::TransformExpectedCountVariant,
             MissingArtifactGap::KeywordTransform,
             MissingArtifactGap::CastPermissionDisturb,
@@ -1819,5 +1951,259 @@ mod tests {
             target_groups: vec![],
         };
         assert_eq!(resolve_face_stats(&creature, &[stat_def]).unwrap(), (None, Some(2)));
+    }
+
+    #[test]
+    fn adventure_layout_handles_omen_and_vengeance_secondary_faces() {
+        let dragon_front = FaceIR {
+            face_id: "Feral Deathgorger".to_string(),
+            name: "Feral Deathgorger".to_string(),
+            type_line: "Creature — Dragon".to_string(),
+            mana_cost: Some("{5}{B}".to_string()),
+            colors: vec!["B".to_string()],
+            power: Some("3".to_string()),
+            toughness: Some("5".to_string()),
+            ..FaceIR::default()
+        };
+        let omen_back = FaceIR {
+            face_id: "Dusk Sight".to_string(),
+            name: "Dusk Sight".to_string(),
+            type_line: "Sorcery — Omen".to_string(),
+            mana_cost: Some("{1}{B}".to_string()),
+            colors: vec!["B".to_string()],
+            oracle_text: "Draw a card. (Then shuffle this card into its owner's library.)".to_string(),
+            ..FaceIR::default()
+        };
+        let record = two_face_record("adventure", dragon_front.clone(), omen_back.clone(), vec!["B"], vec![]);
+        let program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&omen_back), empty_program_face(&dragon_front)],
+            abilities: vec![ability("Dusk Sight", "ab1", "resolve")],
+            ..CardProgram::default()
+        };
+        let (header, _) = extract_two_face_header(&LoweringContext::new(&record, &program, 6)).unwrap();
+        assert!(!header.secondary.is_adventure);
+        assert!(header.secondary.subtypes.iter().any(|s| s == "omen"));
+        let gaps = audit_two_face_artifact_gaps(&header, &program);
+        assert!(gaps.contains(&MissingArtifactGap::OmenShuffleLoop));
+        assert!(!gaps.contains(&MissingArtifactGap::AdventureExileCastLoop));
+
+        let vengeance_back = FaceIR {
+            face_id: "Dark Tutor".to_string(),
+            name: "Dark Tutor".to_string(),
+            type_line: "Sorcery — Vengeance".to_string(),
+            mana_cost: Some("{1}{B}{B}".to_string()),
+            colors: vec!["B".to_string()],
+            oracle_text: "(Cast only from your graveyard. Then exile it.)".to_string(),
+            ..FaceIR::default()
+        };
+        let v_record = two_face_record(
+            "adventure",
+            dragon_front.clone(),
+            vengeance_back.clone(),
+            vec!["B"],
+            vec![],
+        );
+        let v_program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&vengeance_back), empty_program_face(&dragon_front)],
+            abilities: vec![ability("Dark Tutor", "ab1", "resolve")],
+            ..CardProgram::default()
+        };
+        let (v_header, _) =
+            extract_two_face_header(&LoweringContext::new(&v_record, &v_program, 6)).unwrap();
+        let v_gaps = audit_two_face_artifact_gaps(&v_header, &v_program);
+        assert!(v_gaps.contains(&MissingArtifactGap::VengeanceGraveyardCast));
+        assert!(!v_gaps.contains(&MissingArtifactGap::AdventureExileCastLoop));
+    }
+
+    #[test]
+    fn transform_allows_all_colors_cda_and_compound_land_and_flags_transformed_entry() {
+        let saga_front = FaceIR {
+            face_id: "The Kami War".to_string(),
+            name: "The Kami War".to_string(),
+            type_line: "Enchantment — Saga".to_string(),
+            mana_cost: Some("{1}{W}{U}{B}{R}{G}".to_string()),
+            colors: vec!["B".to_string(), "G".to_string(), "R".to_string(), "U".to_string(), "W".to_string()],
+            ..FaceIR::default()
+        };
+        let all_colors_back = FaceIR {
+            face_id: "O-Kagachi Made Manifest".to_string(),
+            name: "O-Kagachi Made Manifest".to_string(),
+            type_line: "Enchantment Creature — Dragon Spirit".to_string(),
+            colors: vec!["B".to_string(), "G".to_string(), "R".to_string(), "U".to_string(), "W".to_string()],
+            power: Some("6".to_string()),
+            toughness: Some("6".to_string()),
+            oracle_text: "O-Kagachi Made Manifest is all colors.\nFlying, trample".to_string(),
+            ..FaceIR::default()
+        };
+        let record = two_face_record(
+            "transform",
+            saga_front.clone(),
+            all_colors_back.clone(),
+            vec!["B", "G", "R", "U", "W"],
+            vec!["Transform"],
+        );
+        let program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&all_colors_back), empty_program_face(&saga_front)],
+            abilities: vec![AbilityIR {
+                key: format!("{ORACLE_ID}:ab1"),
+                ability_id: "ab1".to_string(),
+                face_id: Some("O-Kagachi Made Manifest".to_string()),
+                effects: vec![json!({
+                    "op": "reanimate",
+                    "card": "$context.card",
+                    "controller": "$context.owner",
+                    "tapped": true,
+                    "transformed_entry": true
+                })],
+                ..AbilityIR::default()
+            }],
+            ..CardProgram::default()
+        };
+        let (header, _) = extract_two_face_header(&LoweringContext::new(&record, &program, 6)).unwrap();
+        assert_eq!(header.secondary.colors.len(), 5);
+        let gaps = audit_two_face_artifact_gaps(&header, &program);
+        assert!(gaps.contains(&MissingArtifactGap::ReanimateTransformedEntry));
+        assert!(gaps.contains(&MissingArtifactGap::SagaPerFaceChapters));
+
+        // Without the CDA sentence, colors without color_indicator still fail closed.
+        let mut bad_back = all_colors_back;
+        bad_back.oracle_text = "Flying, trample".to_string();
+        let bad_rec = two_face_record(
+            "transform",
+            saga_front.clone(),
+            bad_back.clone(),
+            vec!["B", "G", "R", "U", "W"],
+            vec!["Transform"],
+        );
+        let bad_prog = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&bad_back), empty_program_face(&saga_front)],
+            abilities: vec![ability("O-Kagachi Made Manifest", "ab1", "continuous")],
+            ..CardProgram::default()
+        };
+        assert!(
+            extract_two_face_header(&LoweringContext::new(&bad_rec, &bad_prog, 6))
+                .unwrap_err()
+                .message
+                .contains("without a color_indicator")
+        );
+
+        // Compound Artifact Land on transform secondary face is admitted under schema-v6.
+        let art_front = FaceIR {
+            face_id: "Thousand Moons Smithy".to_string(),
+            name: "Thousand Moons Smithy".to_string(),
+            type_line: "Legendary Artifact".to_string(),
+            mana_cost: Some("{2}{W}{W}".to_string()),
+            colors: vec!["W".to_string()],
+            ..FaceIR::default()
+        };
+        let land_back = FaceIR {
+            face_id: "Barracks of the Thousand".to_string(),
+            name: "Barracks of the Thousand".to_string(),
+            type_line: "Legendary Artifact Land".to_string(),
+            produced_mana: vec!["W".to_string()],
+            oracle_text: "{T}: Add {W}.".to_string(),
+            ..FaceIR::default()
+        };
+        let l_rec = two_face_record("transform", art_front.clone(), land_back.clone(), vec!["W"], vec!["Transform"]);
+        let l_prog = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&land_back), empty_program_face(&art_front)],
+            abilities: vec![ability("Barracks of the Thousand", "ab1", "activate")],
+            ..CardProgram::default()
+        };
+        let (l_header, _) = extract_two_face_header(&LoweringContext::new(&l_rec, &l_prog, 6)).unwrap();
+        assert!(l_header.secondary.is_land);
+        assert!(l_header.secondary.card_types.contains(&CardType::Artifact));
+    }
+
+    #[test]
+    fn scans_corpus_wave7_adventure_transform_and_mdfc_nested_gaps() {
+        let front = FaceIR {
+            face_id: "Front".to_string(),
+            name: "Front".to_string(),
+            type_line: "Creature — Human".to_string(),
+            mana_cost: Some("{1}{B}".to_string()),
+            colors: vec!["B".to_string()],
+            power: Some("2".to_string()),
+            toughness: Some("2".to_string()),
+            ..FaceIR::default()
+        };
+        let back = FaceIR {
+            face_id: "Back".to_string(),
+            name: "Back".to_string(),
+            type_line: "Sorcery — Adventure".to_string(),
+            mana_cost: Some("{1}{B}".to_string()),
+            colors: vec!["B".to_string()],
+            oracle_text: "Draw a card.".to_string(),
+            ..FaceIR::default()
+        };
+        let record = two_face_record("adventure", front.clone(), back.clone(), vec!["B"], vec![]);
+        let program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&front), empty_program_face(&back)],
+            abilities: vec![AbilityIR {
+                key: format!("{ORACLE_ID}:ab1"),
+                ability_id: "ab1".to_string(),
+                face_id: Some("Back".to_string()),
+                handlers: vec![
+                    json!({"handler_id": "casting.alternative-cost.fixed-battlefield-grant.v1"}),
+                    json!({"handler_id": "rule.transform.opponent-designation.v1"}),
+                    json!({"handler_id": "replacement.zone.entry.linked-loyalty-emblem.v1"}),
+                ],
+                effects: vec![
+                    json!({"then": {"op": "grant_graveyard_adventure_permission"}}),
+                    json!({"branches": [{"else": [{"op": "exile_for_linked_loyalty_emblem"}]}]}),
+                    json!({"steps": [{"op": "transform", "expected_transform_count": "$source.transform_count"}]}),
+                ],
+                ..AbilityIR::default()
+            }],
+            ..CardProgram::default()
+        };
+
+        let (header, _) =
+            extract_two_face_header(&LoweringContext::new(&record, &program, 6)).unwrap();
+        let gaps = audit_two_face_artifact_gaps(&header, &program);
+        for expected in [
+            MissingArtifactGap::GraveyardAdventurePermission,
+            MissingArtifactGap::AdventureBattlefieldGrant,
+            MissingArtifactGap::TransformOpponentDesignation,
+            MissingArtifactGap::LinkedLoyaltyEmblem,
+        ] {
+            assert!(gaps.contains(&expected), "missing expected gap {expected:?}");
+        }
+        // Adjacent reject: "$source.transform_count" must not trip TransformExpectedCountVariant.
+        assert!(!gaps.contains(&MissingArtifactGap::TransformExpectedCountVariant));
+
+        // Adjacent reject: unrelated ops/handlers must not trigger the new gaps.
+        let clean_program = CardProgram {
+            oracle_id: ORACLE_ID.to_string(),
+            faces: vec![empty_program_face(&front), empty_program_face(&back)],
+            abilities: vec![AbilityIR {
+                key: format!("{ORACLE_ID}:ab1"),
+                ability_id: "ab1".to_string(),
+                face_id: Some("Back".to_string()),
+                handlers: vec![json!({"handler_id": "unrelated.handler.v1"})],
+                effects: vec![json!({"then": [{"op": "draw_cards", "count": 1}]})],
+                ..AbilityIR::default()
+            }],
+            ..CardProgram::default()
+        };
+        let clean_gaps = audit_two_face_artifact_gaps(&header, &clean_program);
+        for forbidden in [
+            MissingArtifactGap::GraveyardAdventurePermission,
+            MissingArtifactGap::AdventureBattlefieldGrant,
+            MissingArtifactGap::TransformOpponentDesignation,
+            MissingArtifactGap::LinkedLoyaltyEmblem,
+            MissingArtifactGap::TransformExpectedCountVariant,
+        ] {
+            assert!(
+                !clean_gaps.contains(&forbidden),
+                "unexpected gap {forbidden:?}"
+            );
+        }
     }
 }

@@ -411,6 +411,7 @@ mod tests {
         StackEntry {
             id: StackId(1),
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             note: None,
             public_announcement: None,

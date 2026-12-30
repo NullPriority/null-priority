@@ -39,6 +39,7 @@ pub mod transform_layouts;
 pub mod triggers;
 pub mod w9_activation_granted;
 pub mod w9_bounce_exile_destroy;
+pub mod w9_cast_rules;
 pub mod w9_combat_extra;
 pub mod w9_copy_clone_phase;
 pub mod w9_copy_spec_mishra;
@@ -58,6 +59,21 @@ pub mod w9_search_library_emit;
 pub mod w9_token_fragments;
 pub mod w9_tokens_batch;
 pub mod w9_untap_rule;
+mod w7_inst_combat_tap;
+mod w7_inst_control_attach;
+mod w7_inst_counters;
+mod w7_inst_damage_combat;
+mod w7_inst_draw_hand;
+mod w7_inst_exile_phase;
+mod w7_inst_flow_special;
+mod w7_inst_graveyard_mill;
+mod w7_inst_life;
+mod w7_inst_mana;
+mod w7_inst_misc_tail;
+mod w7_inst_modal_choice;
+mod w7_inst_modifiers_pump;
+mod w7_inst_removal_sac;
+mod w7_inst_tokens_transform;
 
 pub use context::{
     AbilityFinding, CardProjection, CardStatus, LoweringContext, LoweringError, LoweringResult,
@@ -115,6 +131,27 @@ pub fn lower_card_record(
             return blocked(status, error.message, findings);
         }
     };
+
+    // Corpus shards (`corpus_enriched_jsonl`) omit `mana_cost` on `program.faces[0]`
+    // for single-face cards while keeping `record.mana_cost` populated. Backfill `{X}`
+    // here so `costs::lower_spell_cost` sees the printed `{X}` cost instead of silently
+    // returning `x_units = 0` and triggering a false mismatch in `finalize_card_definition`.
+    // All strict checks in `costs::lower_spell_cost` remain enforced verbatim.
+    let normalized_program: Option<CardProgram> = if record.faces.is_empty()
+        && program.faces.len() == 1
+        && program.faces[0].mana_cost.is_none()
+        && record
+            .mana_cost
+            .as_deref()
+            .is_some_and(|raw| raw.contains("{X}") || raw.contains("{x}"))
+    {
+        let mut cloned = program.clone();
+        cloned.faces[0].mana_cost = record.mana_cost.clone();
+        Some(cloned)
+    } else {
+        None
+    };
+    let program = normalized_program.as_ref().unwrap_or(program);
 
     let base_ctx = LoweringContext::new(record, program, schema_version);
     let mut abilities: Vec<AbilityDefinition> = Vec::new();
@@ -904,28 +941,63 @@ fn lower_single_ability<'a>(
             ));
         }
         if ability.event == "zone.change" {
-            if let Some(kind) = entry::lower_entry(&ctx, ability)? {
+            if let Some(kinds) = entry::lower_entry_rules(&ctx, ability)? {
                 if !ability.effects.is_empty() || ability.target_schema.is_some() {
                     return Err(LoweringError::native(
                         "entry rule cannot erase effects or targets",
                     ));
                 }
-                let pseudo_keywords = if matches!(
-                    &kind,
-                    AbilityKind::Entry {
-                        rule: crate::game::artifacts::entry::EntryRule::MadnessDiscard { .. }
+                let mut iter = kinds.into_iter();
+                if let Some(first) = iter.next() {
+                    let rest: Vec<AbilityKind> = iter.collect();
+                    if rest.is_empty() {
+                        let pseudo_keywords = if matches!(
+                            &first,
+                            AbilityKind::Entry {
+                                rule: crate::game::artifacts::entry::EntryRule::MadnessDiscard { .. }
+                            }
+                        ) {
+                            vec!["madness".to_string()]
+                        } else {
+                            Vec::new()
+                        };
+                        return Ok(AbilityOutcome::static_ability_with_pseudo(
+                            face_id,
+                            ability.key.clone(),
+                            first,
+                            pseudo_keywords,
+                        ));
                     }
-                ) {
-                    vec!["madness".to_string()]
-                } else {
-                    Vec::new()
-                };
-                return Ok(AbilityOutcome::static_ability_with_pseudo(
-                    face_id,
-                    ability.key.clone(),
-                    kind,
-                    pseudo_keywords,
-                ));
+                    let mut extra_abilities = Vec::with_capacity(1 + rest.len());
+                    for kind in std::iter::once(first).chain(rest) {
+                        let suffix = match &kind {
+                            AbilityKind::Entry {
+                                rule: crate::game::artifacts::entry::EntryRule::Tapped,
+                            } => "tapped",
+                            AbilityKind::Entry {
+                                rule: crate::game::artifacts::entry::EntryRule::Counters { .. },
+                            } => "counters",
+                            _ => "entry",
+                        };
+                        extra_abilities.push(make_ability(
+                            format!("{}:{suffix}", ability.key),
+                            kind,
+                            vec![],
+                            vec![],
+                            None,
+                            vec![],
+                            None,
+                        ));
+                    }
+                    return Ok(AbilityOutcome {
+                        face_id,
+                        ability: None,
+                        extra_abilities,
+                        keywords: vec![],
+                        pseudo_keywords: vec![],
+                        qualified_tags: vec![],
+                    });
+                }
             }
         }
     }
@@ -1289,6 +1361,20 @@ fn lower_single_ability<'a>(
                 ))
             })?
         }
+    } else if ability.event == "action.permission" {
+        if !v6 {
+            return Err(LoweringError::native("action.permission requires schema-v6"));
+        }
+        if let Some(permission) = cast_permissions::lower_static_action_permission(&ctx, ability)? {
+            return Ok(AbilityOutcome::static_ability(
+                face_id,
+                ability.key.clone(),
+                AbilityKind::StaticActionPermission { permission },
+            ));
+        }
+        return Err(LoweringError::native(
+            "unsupported ability envelope for event \"action.permission\"",
+        ));
     } else if ability.event == "cast.static.rule" {
         if !v6 {
             return Err(LoweringError::native("cast.static.rule requires schema-v6"));
@@ -1298,6 +1384,13 @@ fn lower_single_ability<'a>(
                 face_id,
                 vec![Keyword::SplitSecond],
                 vec![],
+            ));
+        }
+        if let Some(rule) = w9_cast_rules::lower_cast_static_rule(&ctx, ability)? {
+            return Ok(AbilityOutcome::static_ability(
+                face_id,
+                ability.key.clone(),
+                AbilityKind::CastStaticRule { rule },
             ));
         }
         return Err(LoweringError::native(
@@ -1374,16 +1467,8 @@ fn lower_single_ability<'a>(
         ));
     }
 
-    if matches!(
-        kind,
-        AbilityKind::Continuous { .. }
-            | AbilityKind::QualifiedContinuous { .. }
-            | AbilityKind::QualifiedContinuousGroup { .. }
-            | AbilityKind::DamageRule { .. }
-            | AbilityKind::CastCost { .. }
-            | AbilityKind::UnlimitedHandSize
-            | AbilityKind::UmbraArmor
-    ) && (!ability.effects.is_empty() || ability.target_schema.is_some())
+    if is_static_descriptor_kind(&kind)
+        && (!ability.effects.is_empty() || ability.target_schema.is_some())
     {
         return Err(LoweringError::native(
             "static descriptor cannot erase executable instructions or targets",
@@ -1471,9 +1556,15 @@ fn lower_single_ability<'a>(
         }
     }
 
-    let target_requirements: Vec<TargetRequirement> = match &ability.target_schema {
-        Some(schema) => targets::lower_targets(&ctx, schema)?,
-        None => Vec::new(),
+    let (target_requirements, target_groups): (
+        Vec<TargetRequirement>,
+        Vec<crate::game::artifacts::action_targets::TargetGroup>,
+    ) = match &ability.target_schema {
+        Some(schema) if should_lower_target_groups(v6, &kind, schema) => {
+            (Vec::new(), targets::lower_target_groups(&ctx, schema)?)
+        }
+        Some(schema) => (targets::lower_targets(&ctx, schema)?, Vec::new()),
+        None => (Vec::new(), Vec::new()),
     };
     let is_synthetic_crew = battles_vehicles::is_synthetic_crew_ability(&kind, ability);
     let mut lowered_instructions: Vec<Operation> = Vec::with_capacity(ability.effects.len());
@@ -1503,6 +1594,9 @@ fn lower_single_ability<'a>(
             derivatives,
         )?;
     } else {
+        lowered_instructions.push(Operation::AddSourceTypesUntilEndOfTurn {
+            types: vec![CardType::Artifact, CardType::Creature],
+        });
         pseudo_keywords.push("crew".to_string());
     }
 
@@ -1510,6 +1604,7 @@ fn lower_single_ability<'a>(
         if let AbilityKind::Triggered { event } = &kind {
             if event.soulbond_role().is_some() {
                 if !target_requirements.is_empty()
+                    || !target_groups.is_empty()
                     || cost.is_some()
                     || lowered_instructions.as_slice() != [Operation::SoulbondChoice]
                 {
@@ -1527,10 +1622,16 @@ fn lower_single_ability<'a>(
                 &lowered_instructions,
                 &mut pseudo_keywords,
             )?;
+            record_self_death_trigger_keywords(
+                ability,
+                event,
+                &lowered_instructions,
+                &mut pseudo_keywords,
+            );
         }
     }
 
-    let ability_def = make_ability(
+    let mut ability_def = make_ability(
         ability.key.clone(),
         kind,
         target_requirements,
@@ -1539,6 +1640,7 @@ fn lower_single_ability<'a>(
         vec![],
         None,
     );
+    ability_def.target_groups = target_groups;
     let mut outcome = AbilityOutcome::executable(face_id, ability_def, pseudo_keywords);
     outcome.extra_abilities = extra_abilities;
     if let Some(def) = outcome.ability.as_ref() {
@@ -1782,6 +1884,93 @@ fn finalize_card_definition(
     if expected_keywords.contains("regenerate") && evidence.has_regenerate {
         actual_keywords.insert("regenerate".to_string());
     }
+    if expected_keywords.contains("proliferate") && evidence.has_proliferate {
+        actual_keywords.insert("proliferate".to_string());
+    }
+    if expected_keywords.contains("bolster") && evidence.has_bolster {
+        actual_keywords.insert("bolster".to_string());
+    }
+    if expected_keywords.contains("cumulative upkeep") && evidence.has_cumulative_upkeep {
+        actual_keywords.insert("cumulative upkeep".to_string());
+    }
+    if expected_keywords.contains("blight") && evidence.has_blight {
+        actual_keywords.insert("blight".to_string());
+    }
+    if expected_keywords.contains("adapt") && evidence.has_adapt {
+        actual_keywords.insert("adapt".to_string());
+    }
+    if expected_keywords.contains("bloodthirst")
+        && abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::Entry {
+                    rule: crate::game::artifacts::entry::EntryRule::Bloodthirst { .. }
+                }
+            )
+        })
+    {
+        actual_keywords.insert("bloodthirst".to_string());
+    }
+    if expected_keywords.contains("sunburst")
+        && abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::Entry {
+                    rule: crate::game::artifacts::entry::EntryRule::Sunburst { .. }
+                }
+            )
+        })
+    {
+        actual_keywords.insert("sunburst".to_string());
+    }
+    if expected_keywords.contains("riot")
+        && abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::Entry {
+                    rule: crate::game::artifacts::entry::EntryRule::Riot { .. }
+                }
+            )
+        })
+    {
+        actual_keywords.insert("riot".to_string());
+    }
+    if expected_keywords.contains("firebending")
+        && abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SelfAttacked
+                }
+            ) && ability.instructions.iter().any(|op| {
+                matches!(
+                    op,
+                    Operation::AddMana {
+                        retain_until: crate::game::artifacts::ManaRetention::EndOfCombat,
+                        ..
+                    }
+                )
+            })
+        })
+    {
+        actual_keywords.insert("firebending".to_string());
+    }
+    if expected_keywords.contains("level up")
+        && abilities.iter().any(|ability| {
+            matches!(ability.kind, AbilityKind::Activated { .. })
+                && ability.instructions.iter().any(|op| {
+                    matches!(
+                        op,
+                        Operation::AddSourceCounters {
+                            kind: crate::game::artifacts::CounterKind::Level,
+                            count: 1,
+                        }
+                    )
+                })
+        })
+    {
+        actual_keywords.insert("level up".to_string());
+    }
     if expected_keywords.contains("heal")
         && expected_keywords.contains("regenerate")
         && actual_keywords.contains("regenerate")
@@ -1855,11 +2044,13 @@ fn finalize_card_definition(
     }
 
     // Reconcile nonfunctional CR 207.2c ability words only when the printed oracle text
-    // carries the `<word> [N] — ` ability-word label AND at least one non-spell ability lowered.
-    let has_non_spell_ability = abilities
-        .iter()
-        .any(|ability| !matches!(ability.kind, AbilityKind::Spell));
-    if has_non_spell_ability {
+    // carries the `<word> [N] — ` ability-word label AND a corresponding ability lowered
+    // (any non-spell ability, or the lowered `Spell` itself for instant/sorcery spell forms).
+    let has_ability_word_host = abilities.iter().any(|ability| {
+        !matches!(ability.kind, AbilityKind::Spell)
+            || (header.is_spell_form && matches!(ability.kind, AbilityKind::Spell))
+    });
+    if has_ability_word_host {
         for &word in NONFUNCTIONAL_ABILITY_WORDS {
             if expected_keywords.contains(word) && oracle_has_ability_word_label(record, word) {
                 actual_keywords.insert(word.to_string());
@@ -2359,6 +2550,59 @@ fn has_modes_key(schema: &Option<Value>) -> bool {
         .is_some_and(|obj| obj.contains_key("modes"))
 }
 
+fn schema_has_distinct_controllers(schema: &Value) -> bool {
+    let Some(map) = schema.as_object() else {
+        return false;
+    };
+    if map.contains_key("distinct_controllers") {
+        return true;
+    }
+    map.get("groups")
+        .and_then(Value::as_array)
+        .is_some_and(|groups| {
+            groups.iter().any(|group| {
+                group
+                    .as_object()
+                    .is_some_and(|g| g.contains_key("distinct_controllers"))
+            })
+        })
+}
+
+fn is_static_descriptor_kind(kind: &AbilityKind) -> bool {
+    matches!(
+        kind,
+        AbilityKind::Continuous { .. }
+            | AbilityKind::QualifiedContinuous { .. }
+            | AbilityKind::QualifiedContinuousGroup { .. }
+            | AbilityKind::DamageRule { .. }
+            | AbilityKind::CastCost { .. }
+            | AbilityKind::UnlimitedHandSize
+            | AbilityKind::HandSizeAdjustment { .. }
+            | AbilityKind::TriggerMultiplier { .. }
+            | AbilityKind::UmbraArmor
+    )
+}
+
+fn should_lower_target_groups(v6: bool, kind: &AbilityKind, schema: &Value) -> bool {
+    if !v6 {
+        return false;
+    }
+    if matches!(kind, AbilityKind::Spell)
+        && schema
+            .as_object()
+            .is_some_and(|map| map.contains_key("damage_allocation"))
+    {
+        return true;
+    }
+    let is_resolving = matches!(kind, AbilityKind::Spell | AbilityKind::Triggered { .. })
+        || matches!(
+            kind,
+            AbilityKind::Activated { activation }
+                if activation.result == crate::game::artifacts::activation::ActivationResult::Stack
+        );
+    is_resolving && schema_has_distinct_controllers(schema)
+}
+
 fn make_ability(
     id: String,
     kind: AbilityKind,
@@ -2413,6 +2657,43 @@ fn record_equip_token_trigger_keywords(
         }
     }
     Ok(())
+}
+
+fn is_self_put_into_graveyard_trigger(event: &TriggerEvent) -> bool {
+    matches!(
+        event,
+        TriggerEvent::Subscription(crate::game::events::Subscription {
+            source: crate::game::events::SourceRoster::Battlefield,
+            timing: crate::game::events::Timing::Zone {
+                transition: crate::game::events::ZoneTiming::PutIntoGraveyard,
+                subject: crate::game::events::SubjectRelation::Source,
+                ..
+            },
+            ..
+        })
+    )
+}
+
+fn record_self_death_trigger_keywords(
+    ability: &AbilityIR,
+    event: &TriggerEvent,
+    ops: &[Operation],
+    pseudo_keywords: &mut Vec<String>,
+) {
+    if !is_self_put_into_graveyard_trigger(event) || ops.is_empty() {
+        return;
+    }
+    if ability.has_capability("trigger.keyword.afterlife.fixed")
+        && ops.iter().any(|op| op.token_definition().is_some())
+        && !pseudo_keywords.iter().any(|tag| tag == "afterlife")
+    {
+        pseudo_keywords.push("afterlife".to_string());
+    }
+    if ability.has_capability("trigger.keyword.soulshift.fixed")
+        && !pseudo_keywords.iter().any(|tag| tag == "soulshift")
+    {
+        pseudo_keywords.push("soulshift".to_string());
+    }
 }
 
 fn cast_permission_keyword_for_ability(
@@ -2495,6 +2776,17 @@ const NONFUNCTIONAL_ABILITY_WORDS: &[&str] = &[
     "delirium",
     "ferocious",
     "seek out",
+    "bloodrush",
+    "chroma",
+    "corrupted",
+    "domain",
+    "fateful hour",
+    "hellbent",
+    "infusion",
+    "magecraft",
+    "spell mastery",
+    "undergrowth",
+    "vivid",
 ];
 
 fn is_basic_landwalk(keyword: Keyword) -> bool {
@@ -2558,6 +2850,11 @@ struct LoweredKeywordEvidence {
     has_explore: bool,
     has_fight: bool,
     has_regenerate: bool,
+    has_proliferate: bool,
+    has_bolster: bool,
+    has_cumulative_upkeep: bool,
+    has_blight: bool,
+    has_adapt: bool,
     created_token_subtypes: BTreeSet<String>,
 }
 
@@ -2594,6 +2891,34 @@ fn collect_lowered_keyword_evidence(
                         }
                         Operation::Regenerate { .. } | Operation::RegenerateSource => {
                             evidence.has_regenerate = true;
+                        }
+                        Operation::Proliferate => evidence.has_proliferate = true,
+                        Operation::Bolster { .. } => evidence.has_bolster = true,
+                        Operation::CumulativeUpkeep { .. } => evidence.has_cumulative_upkeep = true,
+                        Operation::OfferOptionalPayment {
+                            cost: crate::game::artifacts::instruction::OptionalPaymentCost::Blight { .. },
+                            ..
+                        } => evidence.has_blight = true,
+                        Operation::Conditional {
+                            condition:
+                                crate::game::artifacts::instruction_path::EffectCondition::PublicCondition(
+                                    crate::game::artifacts::quantity::PublicCondition::SourceCounterAtLeast {
+                                        counter: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                                        minimum: 1,
+                                    },
+                                ),
+                            then_body,
+                            else_body,
+                        } if then_body.is_empty()
+                            && matches!(
+                                else_body.as_slice(),
+                                [Operation::AddSourceCounters {
+                                    kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                                    count,
+                                }] if *count > 0
+                            ) =>
+                        {
+                            evidence.has_adapt = true;
                         }
                         _ => {}
                     }
@@ -5100,5 +5425,465 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn distinct_controllers_routes_through_target_groups_on_v6_only() {
+        let grasp_of_fate = json!({
+            "categories": ["permanent"],
+            "controller_relation": "opponent",
+            "count_parameter": {
+                "parameter": "any_number",
+                "schema_version": 2,
+                "selection": "up_to"
+            },
+            "distinct_controllers": true,
+            "retain_controller": true,
+            "types_none": ["land"],
+            "zones": ["battlefield"]
+        });
+        let run_away_together = json!({
+            "categories": ["permanent"],
+            "count": 2,
+            "distinct_controllers": true,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        });
+        let grouped_distinct = json!({
+            "groups": [run_away_together.clone()]
+        });
+
+        let spell = AbilityKind::Spell;
+        let triggered = AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        };
+        let stack_activated = AbilityKind::Activated {
+            activation: crate::game::artifacts::activation::ActivationSpec {
+                access: crate::game::artifacts::activation::ActivationAccess::BattlefieldController,
+                timing: crate::game::artifacts::activation::ActivationTiming::Priority,
+                cost: crate::game::artifacts::activation::ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                },
+                result: crate::game::artifacts::activation::ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: crate::game::artifacts::ActivationRequirements::default(),
+            },
+        };
+        let non_resolving = AbilityKind::UnlimitedHandSize;
+
+        for schema in [&grasp_of_fate, &run_away_together, &grouped_distinct] {
+            assert!(should_lower_target_groups(true, &spell, schema));
+            assert!(should_lower_target_groups(true, &triggered, schema));
+            assert!(should_lower_target_groups(true, &stack_activated, schema));
+            assert!(!should_lower_target_groups(true, &non_resolving, schema));
+            assert!(!should_lower_target_groups(false, &spell, schema));
+            assert!(!should_lower_target_groups(false, &triggered, schema));
+        }
+
+        let dummy_card = base_record("Run Away Together", "Instant", Some("{1}{U}"));
+        let dummy_prog = base_program();
+        let dummy_ability = AbilityIR::default();
+        let v6_ctx = LoweringContext::new(&dummy_card, &dummy_prog, 6)
+            .for_ability(&dummy_ability)
+            .expect("v6 ability context");
+        let groups = targets::lower_target_groups(&v6_ctx, &run_away_together)
+            .expect("v6 distinct_controllers lowers via target_groups");
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].distinct_controllers);
+
+        let v5_ctx = LoweringContext::new(&dummy_card, &dummy_prog, 5)
+            .for_ability(&dummy_ability)
+            .expect("v5 ability context");
+        assert!(
+            targets::lower_targets(&v5_ctx, &run_away_together).is_err(),
+            "v5 must stay strict for distinct_controllers"
+        );
+        assert!(
+            targets::lower_target_groups(&v5_ctx, &run_away_together).is_err(),
+            "v5 lower_target_groups must reject distinct_controllers"
+        );
+    }
+
+    #[test]
+    fn lowers_vivid_marsh_stacked_self_tapped_counter_entry_v2() {
+        use crate::game::artifacts::entry::EntryRule;
+        use crate::game::artifacts::instruction::CounterKind;
+
+        let card = base_record("Vivid Marsh", "Land", None);
+        let program = base_program();
+        let header = validate_header(&card, &program, 6).expect("parse header");
+        let base_ctx = LoweringContext::new(&card, &program, 6);
+        let ability = AbilityIR {
+            key: "a1".into(),
+            ability_id: "a1".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            trust_level: "trusted".into(),
+            coverage: vec!["current_ability_fragment_required".into()],
+            handlers: vec![json!({
+                "handler_id": "replacement.zone.self-tapped-counter-entry.v2",
+                "schema_version": 2,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "charge",
+                "amount": 2,
+                "optional": false
+            })],
+            ..AbilityIR::default()
+        };
+        let mut aura_enchant = None;
+        let mut implicit_spell_cost = None;
+        let mut derivatives = Vec::new();
+        let outcome = lower_single_ability(
+            &base_ctx,
+            &ability,
+            &header,
+            &mut aura_enchant,
+            &mut implicit_spell_cost,
+            &mut derivatives,
+        )
+        .expect("vivid marsh lowers cleanly");
+        assert!(outcome.ability.is_none());
+        assert_eq!(outcome.extra_abilities.len(), 2);
+        assert_eq!(outcome.extra_abilities[0].id, "a1:tapped");
+        assert_eq!(outcome.extra_abilities[1].id, "a1:counters");
+        assert_eq!(
+            outcome.extra_abilities[0].kind,
+            AbilityKind::Entry {
+                rule: EntryRule::Tapped,
+            }
+        );
+        assert_eq!(
+            outcome.extra_abilities[1].kind,
+            AbilityKind::Entry {
+                rule: EntryRule::Counters {
+                    counter: CounterKind::Charge,
+                    amount: 2,
+                },
+            }
+        );
+        assert_ne!(
+            EntryRule::Tapped.stacking_axis(),
+            EntryRule::Counters {
+                counter: CounterKind::Charge,
+                amount: 2,
+            }
+            .stacking_axis()
+        );
+    }
+
+    #[test]
+    fn hand_size_adjustment_guard_and_w7m_keyword_closures() {
+        use crate::game::artifacts::entry::EntryRule;
+        use crate::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+        use crate::game::artifacts::instruction_path::EffectCondition;
+        use crate::game::artifacts::object_predicate::ObjectPredicate;
+        use crate::game::artifacts::quantity::{AmountExpr, PublicCondition};
+        use crate::game::artifacts::{HandSizeScope, ManaRetention, RecipientRef};
+        use crate::game::events::{
+            Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
+        };
+
+        // 1. HandSizeAdjustment is treated as a static descriptor in mod.rs.
+        assert!(is_static_descriptor_kind(&AbilityKind::HandSizeAdjustment {
+            delta: 2,
+            player_scope: HandSizeScope::Controller,
+        }));
+        assert!(is_static_descriptor_kind(&AbilityKind::UnlimitedHandSize));
+        assert!(!is_static_descriptor_kind(&AbilityKind::Spell));
+
+        // 2. Entry-rule keyword closures (bloodthirst, sunburst, riot) fail closed without evidence.
+        let prog = base_program();
+        for (kw, entry_rule) in [
+            ("Bloodthirst", EntryRule::Bloodthirst { amount: 2 }),
+            (
+                "Sunburst",
+                EntryRule::Sunburst {
+                    counter: CounterKind::PlusOnePlusOne,
+                },
+            ),
+            ("Riot", EntryRule::Riot { amount: 1 }),
+        ] {
+            let mut rec = base_record("Keyword Test", "Artifact Creature — Construct", Some("{2}"));
+            rec.power = Some("2".to_string());
+            rec.toughness = Some("2".to_string());
+            rec.keywords = vec![kw.to_string()];
+            let header = validate_header(&rec, &prog, 6).unwrap();
+            let ab = make_ability(
+                format!("{ORACLE_ID}:entry:{kw}"),
+                AbilityKind::Entry { rule: entry_rule },
+                vec![],
+                vec![],
+                None,
+                vec![],
+                None,
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![ab],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_ok(),
+                "{kw} should reconcile from EntryRule"
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_err(),
+                "{kw} must fail closed without EntryRule"
+            );
+        }
+
+        // 3. Instruction-evidence closures (cumulative upkeep, blight, adapt, firebending, level up).
+        let cu_op = Operation::CumulativeUpkeep {
+            cost_per_counter: ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            },
+        };
+        let blight_op = Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::Blight {
+                predicate: ObjectPredicate::default(),
+                amount: 1,
+            },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: vec![],
+        };
+        let adapt_op = Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::SourceCounterAtLeast {
+                counter: CounterKind::PlusOnePlusOne,
+                minimum: 1,
+            }),
+            then_body: vec![],
+            else_body: vec![Operation::AddSourceCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                count: 2,
+            }],
+        };
+        let firebending_op = Operation::AddMana {
+            color: ManaColor::Red,
+            amount: AmountExpr::Fixed(1),
+            retain_until: ManaRetention::EndOfCombat,
+            spend_restriction: None,
+            recipient: None,
+        };
+        let level_up_op = Operation::AddSourceCounters {
+            kind: CounterKind::Level,
+            count: 1,
+        };
+        let triggered_attack = AbilityKind::Triggered {
+            event: TriggerEvent::SelfAttacked,
+        };
+        let activated = AbilityKind::Activated {
+            activation: crate::game::artifacts::activation::ActivationSpec {
+                access: crate::game::artifacts::activation::ActivationAccess::BattlefieldController,
+                timing: crate::game::artifacts::activation::ActivationTiming::Sorcery,
+                cost: crate::game::artifacts::activation::ActivationCost {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                },
+                result: crate::game::artifacts::activation::ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: crate::game::artifacts::ActivationRequirements::default(),
+            },
+        };
+        for (kw, kind, op) in [
+            ("Cumulative upkeep", triggered_attack.clone(), cu_op),
+            ("Blight", triggered_attack.clone(), blight_op),
+            ("Adapt", activated.clone(), adapt_op),
+            ("Firebending", triggered_attack.clone(), firebending_op),
+            ("Level up", activated, level_up_op),
+        ] {
+            let mut rec = base_record("Op Kw Test", "Creature — Human", Some("{R}"));
+            rec.power = Some("2".to_string());
+            rec.toughness = Some("2".to_string());
+            rec.colors = vec!["R".to_string()];
+            rec.color_identity = vec!["R".to_string()];
+            rec.keywords = vec![kw.to_string()];
+            let header = validate_header(&rec, &prog, 6).unwrap();
+            let ab = make_ability(
+                format!("{ORACLE_ID}:op:{kw}"),
+                kind,
+                vec![],
+                vec![op],
+                None,
+                vec![],
+                None,
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![ab],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_ok(),
+                "{kw} should reconcile from matching lowered op"
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_err(),
+                "{kw} must fail closed without evidence"
+            );
+        }
+
+        // 4. Spell-form CR 207.2c ability words reconcile when the Spell lowered,
+        //    but still reject empty abilities and missing dash labels.
+        let mut sm_rec = base_record("Spell Mastery Test", "Instant", Some("{U}"));
+        sm_rec.colors = vec!["U".to_string()];
+        sm_rec.color_identity = vec!["U".to_string()];
+        sm_rec.keywords = vec!["Spell mastery".to_string()];
+        sm_rec.oracle_text =
+            "Spell mastery \u{2014} If there are two or more instant and sorcery cards in your graveyard, draw a card."
+                .to_string();
+        let sm_header = validate_header(&sm_rec, &prog, 6).unwrap();
+        let sm_spell = make_ability(
+            format!("{ORACLE_ID}:spell:1"),
+            AbilityKind::Spell,
+            vec![],
+            vec![Operation::Draw { amount: 1 }],
+            None,
+            vec![],
+            None,
+        );
+        assert!(
+            finalize_card_definition(
+                &sm_rec,
+                &prog,
+                &sm_header,
+                6,
+                vec![sm_spell],
+                vec![],
+                BTreeSet::new(),
+                BTreeSet::new(),
+                None,
+                None,
+                &[],
+            )
+            .is_ok()
+        );
+        assert!(
+            finalize_card_definition(
+                &sm_rec,
+                &prog,
+                &sm_header,
+                6,
+                vec![],
+                vec![],
+                BTreeSet::new(),
+                BTreeSet::new(),
+                None,
+                None,
+                &[],
+            )
+            .is_err()
+        );
+
+        // 5. Self-death trigger keyword recording (afterlife + soulshift).
+        let self_gy = TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::PutIntoGraveyard,
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate::default(),
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        });
+        let afterlife_ir = AbilityIR {
+            capability_dependencies: vec!["trigger.keyword.afterlife.fixed".to_string()],
+            ..AbilityIR::default()
+        };
+        let mut pseudo = Vec::new();
+        record_self_death_trigger_keywords(
+            &afterlife_ir,
+            &self_gy,
+            &[Operation::Draw { amount: 1 }],
+            &mut pseudo,
+        );
+        assert!(
+            pseudo.is_empty(),
+            "afterlife requires a token-creation operation"
+        );
+        let soulshift_ir = AbilityIR {
+            capability_dependencies: vec!["trigger.keyword.soulshift.fixed".to_string()],
+            ..AbilityIR::default()
+        };
+        record_self_death_trigger_keywords(
+            &soulshift_ir,
+            &self_gy,
+            &[Operation::Draw { amount: 1 }],
+            &mut pseudo,
+        );
+        assert_eq!(pseudo, vec!["soulshift".to_string()]);
+        let mut attack_pseudo = Vec::new();
+        record_self_death_trigger_keywords(
+            &soulshift_ir,
+            &TriggerEvent::SelfAttacked,
+            &[Operation::Draw { amount: 1 }],
+            &mut attack_pseudo,
+        );
+        assert!(attack_pseudo.is_empty());
     }
 }

@@ -80,10 +80,40 @@ fn require_capability(ctx: &LoweringContext<'_>, cap: &str, op: &str) -> Lowerin
 }
 
 fn is_graveyard_target(target: &TargetRequirement) -> bool {
-    matches!(
-        target,
-        TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
-    )
+    match target {
+        TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. } => true,
+        TargetRequirement::Object { predicate } => {
+            predicate.zones.as_slice() == [Zone::Graveyard]
+        }
+        TargetRequirement::ObjectAlternatives { predicates } => {
+            !predicates.is_empty()
+                && predicates
+                    .iter()
+                    .all(|p| p.zones.as_slice() == [Zone::Graveyard])
+        }
+        _ => false,
+    }
+}
+
+fn value_references_target(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s == "$targets" || s.starts_with("$target."),
+        Value::Array(items) => items.iter().any(value_references_target),
+        Value::Object(map) => map.values().any(value_references_target),
+        _ => false,
+    }
+}
+
+fn sibling_effect_references_target(
+    ctx: &LoweringContext<'_>,
+    ability: &super::input::AbilityIR,
+) -> bool {
+    if ability.effects.len() <= 1 {
+        return false;
+    }
+    ability.effects.iter().enumerate().any(|(idx, effect)| {
+        Some(idx) != ctx.current_instruction_index && value_references_target(effect)
+    })
 }
 
 fn is_battlefield_target(target: &TargetRequirement) -> bool {
@@ -434,14 +464,14 @@ pub fn lower_move_source_to_owner_zone(
             "`move_source_to_owner_zone` requires `card` to be `$source.zone_object`",
         ));
     }
-    if !targets.is_empty() {
+    let ability = ctx
+        .current_ability
+        .ok_or_else(|| err("`move_source_to_owner_zone` requires an active ability context"))?;
+    if !targets.is_empty() && !sibling_effect_references_target(ctx, ability) {
         return Err(err(
             "`move_source_to_owner_zone` must not declare targets",
         ));
     }
-    let ability = ctx
-        .current_ability
-        .ok_or_else(|| err("`move_source_to_owner_zone` requires an active ability context"))?;
     if ability.active_zone != "battlefield" {
         return Err(err(
             "`move_source_to_owner_zone` requires `active_zone == \"battlefield\"`",
@@ -779,6 +809,79 @@ mod tests {
             "position": "bottom",
             "graveyard_library_target_version": 1,
         });
+        // graveyard_library_target_version: 1 with Object graveyard target (owner_relation: any)
+        let gy_object_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            },
+        };
+        let gy_alt_target = TargetRequirement::ObjectAlternatives {
+            predicates: vec![
+                ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            ],
+        };
+        assert_eq!(
+            lower_move(&ctx, as_map(&bottom), &[gy_object_target.clone()], &mut derivs).unwrap(),
+            Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Bottom,
+            }
+        );
+        assert_eq!(
+            lower_move(&ctx, as_map(&top), &[gy_alt_target], &mut derivs).unwrap(),
+            Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Top,
+            }
+        );
+        let gylib_top = json!({
+            "op": "move",
+            "card": "$target.0",
+            "destination": "library",
+            "position": "top",
+            "graveyard_library_target_version": 1,
+        });
+        assert_eq!(
+            lower_move(&gy_ctx, as_map(&gylib_top), &[gy_object_target], &mut derivs).unwrap(),
+            Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Top,
+            }
+        );
+
+        // Non-graveyard Object targets and mixed ObjectAlternatives are rejected
+        let exile_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Exile],
+                ..ObjectPredicate::default()
+            },
+        };
+        let mixed_alt_target = TargetRequirement::ObjectAlternatives {
+            predicates: vec![
+                ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+            ],
+        };
+        assert!(lower_move(&ctx, as_map(&bottom), &[exile_target], &mut derivs).is_err());
+        assert!(lower_move(&gy_ctx, as_map(&gylib_top), &[mixed_alt_target], &mut derivs).is_err());
+
+        // graveyard_library_target_version: 1
         assert_eq!(
             lower_move(&gy_ctx, as_map(&gylib), &[graveyard_target()], &mut derivs).unwrap(),
             Operation::MoveToOwnerLibrary {
@@ -927,7 +1030,7 @@ mod tests {
         });
         assert!(lower_move(&ctx, as_map(&attachment), &[], &mut derivs).is_err());
 
-        // Source move with non-empty targets fails closed
+        // Source move with non-empty targets fails closed when no sibling consumes $target.*
         let src_targeted = json!({
             "op": "move_source_to_owner_zone",
             "card": "$source.zone_object",
@@ -939,6 +1042,60 @@ mod tests {
                 as_map(&src_targeted),
                 &[TargetRequirement::Creature],
                 &mut derivs
+            )
+            .is_err()
+        );
+
+        // Cyclopean Titan shape: [tap($target.0), move($source.zone_object, hand)]
+        let (ct_rec, ct_prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            vec![CAP_FIXED_OWNER_ZONE_MOVE],
+            vec![
+                json!({ "op": "tap", "card": "$target.0" }),
+                json!({ "op": "move", "card": "$source.zone_object", "destination": "hand" }),
+            ],
+        );
+        let ct_base = LoweringContext::new(&ct_rec, &ct_prog, 6);
+        let ct_ctx = ct_base
+            .for_ability(&ct_prog.abilities[0])
+            .unwrap()
+            .for_instruction(1);
+        assert_eq!(
+            lower_move(
+                &ct_ctx,
+                as_map(&ct_prog.abilities[0].effects[1]),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::MoveSourceToOwnerZone {
+                destination: Zone::Hand,
+                position: None,
+            }
+        );
+
+        // Two-effect ability where sibling does NOT reference a target still fails closed
+        let (ns_rec, ns_prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            vec![CAP_FIXED_OWNER_ZONE_MOVE],
+            vec![
+                json!({ "op": "draw", "count": 1, "player": "$controller" }),
+                json!({ "op": "move", "card": "$source.zone_object", "destination": "hand" }),
+            ],
+        );
+        let ns_base = LoweringContext::new(&ns_rec, &ns_prog, 6);
+        let ns_ctx = ns_base
+            .for_ability(&ns_prog.abilities[0])
+            .unwrap()
+            .for_instruction(1);
+        assert!(
+            lower_move(
+                &ns_ctx,
+                as_map(&ns_prog.abilities[0].effects[1]),
+                &[TargetRequirement::Creature],
+                &mut derivs,
             )
             .is_err()
         );

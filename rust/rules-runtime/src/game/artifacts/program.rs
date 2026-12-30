@@ -17,7 +17,36 @@ use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
 use crate::game::combat::BandQuality;
 use crate::game::combat::restrictions::{AttackTaxScope, BlockerRestriction};
+use crate::game::state::SeatId;
 use serde::{Deserialize, Serialize};
+
+/// Player scope for a static hand-size adjustment (`rule.cleanup.fixed-hand-size-adjustment.v1`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandSizeScope {
+    Controller,
+    Opponents,
+}
+
+impl HandSizeScope {
+    pub const fn matches_seat(self, controller: SeatId, seat: SeatId) -> bool {
+        match self {
+            Self::Controller => controller.0 == seat.0,
+            Self::Opponents => controller.0 != seat.0,
+        }
+    }
+}
+
+/// Predicate describing which triggered abilities a static trigger multiplier
+/// (`ability.static.trigger-multiplier.v1`) causes to trigger additional times (CR 603.2d).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerMultiplierPredicate {
+    /// *Roaming Throne*: triggered abilities of another creature you control of the chosen type.
+    AnotherCreatureOfChosenType,
+    /// *Panharmonicon*: triggered abilities of permanents you control caused by an artifact or creature entering.
+    ArtifactOrCreatureEnters,
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -30,6 +59,15 @@ pub enum AbilityKind {
         permission: CastPermission,
     },
     UnlimitedHandSize,
+    HandSizeAdjustment {
+        delta: i64,
+        player_scope: HandSizeScope,
+    },
+    TriggerMultiplier {
+        additional_count: u32,
+        exclude_self: bool,
+        predicate: TriggerMultiplierPredicate,
+    },
     Activated {
         activation: ActivationSpec,
     },
@@ -87,6 +125,12 @@ pub enum AbilityKind {
     UntapStepRule {
         rule: super::UntapStepRule,
     },
+    StaticActionPermission {
+        permission: crate::game::effects::w9_static_permissions::StaticActionPermission,
+    },
+    CastStaticRule {
+        rule: crate::game::effects::w9_cast_rules::StaticCastRuleSpec,
+    },
 }
 
 impl AbilityKind {
@@ -97,6 +141,8 @@ impl AbilityKind {
             Self::OverloadedSpell { .. } => "overloaded_spell",
             Self::CastPermission { .. } => "cast_permission",
             Self::UnlimitedHandSize => "unlimited_hand_size",
+            Self::HandSizeAdjustment { .. } => "hand_size_adjustment",
+            Self::TriggerMultiplier { .. } => "trigger_multiplier",
             Self::Activated { .. } => "activated",
             Self::Triggered { .. } => "triggered",
             Self::Continuous { .. } => "continuous",
@@ -115,6 +161,8 @@ impl AbilityKind {
             Self::BlockerRestriction { .. } => "blocker_restriction",
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
+            Self::StaticActionPermission { .. } => "static_action_permission",
+            Self::CastStaticRule { .. } => "cast_static_rule",
         }
     }
 
@@ -129,6 +177,10 @@ impl AbilityKind {
                 | Self::UmbraArmor
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
+                | Self::StaticActionPermission { .. }
+                | Self::CastStaticRule { .. }
+                | Self::HandSizeAdjustment { .. }
+                | Self::TriggerMultiplier { .. }
         )
     }
 

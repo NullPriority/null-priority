@@ -67,7 +67,9 @@ pub(super) fn execute(
             } else {
                 let draft = events::prepare_destructions(state, catalog, proposals, Vec::new())
                     .map_err(|error| effect_error(entry, error))?;
-                events::commit_destructions(state, catalog, draft)
+                let demands = super::zone_results::departure_demands(catalog, entry, Some(path))?;
+                draft
+                    .commit_with_demands(state, catalog, demands)
                     .map_err(|error| effect_error(entry, error))?;
                 Some(completed(true))
             }

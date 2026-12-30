@@ -726,6 +726,14 @@ pub struct TimedModifier {
     pub(super) keyword_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) keyword_loss: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) added_card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) added_subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) base_power: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) base_toughness: Option<i32>,
 }
 
 impl TimedModifier {
@@ -742,6 +750,10 @@ impl TimedModifier {
             declaration_rule: None,
             keyword_timestamp: None,
             keyword_loss: Vec::new(),
+            added_card_types: Vec::new(),
+            added_subtypes: Vec::new(),
+            base_power: None,
+            base_toughness: None,
         }
     }
 }
@@ -1380,6 +1392,22 @@ pub(super) fn current_values(
             }
         }
     }
+    // CR 613.4b: Resolution-time Layer 7b base P/T overrides apply before
+    // counters and Layer 7c modifiers.
+    for effect in timed() {
+        if let (Some(base_power), Some(base_toughness)) = (effect.base_power, effect.base_toughness)
+        {
+            if duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
+                && (effect.duration.expires_on_turn_end()
+                    || effect.duration.expires_on_end_of_next_turn())
+            {
+                return Err(turn_duration_error());
+            }
+            if early.has_type(CardType::Creature) {
+                values.stats = (Some(i64::from(base_power)), Some(i64::from(base_toughness)));
+            }
+        }
+    }
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
     if counter_delta != 0 {
@@ -1625,6 +1653,10 @@ pub(crate) fn add_zone_object_keywords(
         declaration_rule: None,
         keyword_timestamp,
         keyword_loss: Vec::new(),
+        added_card_types: Vec::new(),
+        added_subtypes: Vec::new(),
+        base_power: None,
+        base_toughness: None,
     });
     Ok(())
 }
@@ -1688,6 +1720,93 @@ pub fn add_declaration_restriction_until_end_of_turn(
         ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(())
+}
+
+/// Install layer-4 added card types on a live battlefield permanent until end of turn.
+pub fn add_card_types_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    types: Vec<CardType>,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 || !valid_added_card_types(&types) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed card type addition",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        added_card_types: types,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// Install a persistent Layer 4 creature subtype addition (e.g. CR 701.44 amass)
+/// on a live battlefield incarnation using `Duration::ZoneObject`.
+/// Does not expire at end of turn; cleared when the permanent leaves play.
+pub fn add_creature_subtype_persistent(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    subtype: String,
+) -> Result<bool, Error> {
+    let added_subtypes = vec![subtype];
+    if catalog.schema_version() < 6 || !valid_added_subtypes(&added_subtypes) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported persistent creature subtype addition",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    if state.continuous_effects.iter().any(|effect| {
+        effect.target == target
+            && effect.duration == Duration::ZoneObject
+            && effect
+                .added_subtypes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&added_subtypes[0]))
+    }) {
+        return Ok(true);
+    }
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::ZoneObject,
+        added_subtypes,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// Install a Layer 7b base power and toughness override on a live battlefield
+/// permanent until end of turn (CR 613.4b).
+pub fn set_base_pt_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    base_power: i32,
+    base_toughness: i32,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed base P/T override",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::UntilEndOfTurn,
+        base_power: Some(base_power),
+        base_toughness: Some(base_toughness),
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
 }
 
 fn temporary_recipient(state: &State, target: ObjectRef) -> Result<&Card, Error> {
@@ -1760,6 +1879,10 @@ pub fn add_until_end_of_turn_set(
             declaration_rule: None,
             keyword_timestamp,
             keyword_loss: Vec::new(),
+            added_card_types: Vec::new(),
+            added_subtypes: Vec::new(),
+            base_power: None,
+            base_toughness: None,
         }));
     Ok(())
 }
@@ -1797,6 +1920,25 @@ pub fn remove_keywords_until_end_of_turn_set(
 
 fn valid_keyword_loss(keywords: &[Keyword]) -> bool {
     !keywords.is_empty() && keywords_unique(keywords)
+}
+
+fn valid_added_card_types(types: &[CardType]) -> bool {
+    !types.is_empty()
+        && types
+            .iter()
+            .enumerate()
+            .all(|(index, card_type)| !types[..index].contains(card_type))
+}
+
+fn valid_added_subtypes(subtypes: &[String]) -> bool {
+    !subtypes.is_empty()
+        && subtypes.iter().enumerate().all(|(index, subtype)| {
+            !subtype.is_empty()
+                && subtype.trim() == subtype
+                && !subtypes[..index]
+                    .iter()
+                    .any(|prior| prior.eq_ignore_ascii_case(subtype))
+        })
 }
 
 fn invalid_keyword_journal() -> Error {
@@ -1877,11 +2019,43 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         let valid = match &effect.declaration_rule {
             Some(rule) => {
                 effect.keyword_loss.is_empty()
+                    && effect.added_card_types.is_empty()
+                    && effect.added_subtypes.is_empty()
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
                     && effect.modifier.is_empty()
                     && rule.validate(catalog.schema_version()).is_ok()
             }
             None if !effect.keyword_loss.is_empty() => {
-                effect.modifier.is_empty() && valid_keyword_loss(&effect.keyword_loss)
+                effect.added_card_types.is_empty()
+                    && effect.added_subtypes.is_empty()
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && effect.modifier.is_empty()
+                    && valid_keyword_loss(&effect.keyword_loss)
+            }
+            None if !effect.added_card_types.is_empty() => {
+                catalog.schema_version() >= 6
+                    && effect.added_subtypes.is_empty()
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && effect.modifier.is_empty()
+                    && valid_added_card_types(&effect.added_card_types)
+            }
+            None if !effect.added_subtypes.is_empty() => {
+                catalog.schema_version() >= 6
+                    && effect.duration == Duration::ZoneObject
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && effect.modifier.is_empty()
+                    && valid_added_subtypes(&effect.added_subtypes)
+            }
+            None if effect.base_power.is_some() || effect.base_toughness.is_some() => {
+                catalog.schema_version() >= 6
+                    && effect.duration == Duration::UntilEndOfTurn
+                    && effect.base_power.is_some()
+                    && effect.base_toughness.is_some()
+                    && effect.modifier.is_empty()
             }
             None => effect.modifier.is_valid(),
         };

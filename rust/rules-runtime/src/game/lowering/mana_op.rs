@@ -5,21 +5,40 @@
 //! `end_of_combat`, `end_of_turn`), and spend restrictions without card-name dispatch
 //! or silent fallbacks.
 //!
+//! Also lowers closed mana-specific dynamic amount descriptors representable on
+//! existing V6 `AmountExpr::Query` domains:
+//! - `first_main_source_counter_mana_amount` (`QueryDomain::SourceCounter`)
+//! - `postcombat_opponent_life_loss_mana_amount`
+//!   (`QueryDomain::TurnHistory(TurnMetric::LifeLost { scope: ZoneScope::Opponent })`)
+//!
+//! `Operation::AddMana` carries no target slot, so ability-level targets passed down
+//! to multi-op sequences (e.g. `destroy` + `mana`, `mana` + `damage`) are ignored.
+//!
 //! Fail-closed boundaries matching the current artifact contract:
-//! - `Operation::AddMana` carries no player/recipient field, so `player: "$context.player"`
-//!   fails closed until a recipient field is added.
 //! - Unsupported dynamic amount descriptors fail closed via
 //!   `quantities::lower_amount_with_bindings`.
+//! - Unsupported `spend_restriction` values fail closed (only
+//!   `nonartifact_spell_prohibited`, `creature_spell_only`, and
+//!   `mana-restriction-v1|spell.types_any=...` exist on `ManaSpendRestriction`).
+//!
+//! `player: "$controller"` lowers to `recipient: None`, and
+//! `player: "$context.player"` lowers to `recipient: Some(RecipientRef::ContextPlayer)`
+//! (admitted by `Operation::AddMana::validate()`).
 
 use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
-use crate::game::artifacts::instruction::{ManaRetention, Operation};
-use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use crate::game::artifacts::instruction::{ManaRetention, Operation, RecipientRef};
+use crate::game::artifacts::object_predicate::ObjectPredicate;
+use crate::game::artifacts::quantity::{ObjectRead,
+    AmountExpr, BoundAmountRef, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+};
 use crate::game::artifacts::{CardType, ManaColor, ManaSpendRestriction, TokenDefinition};
 
-use super::context::{LoweringContext, LoweringError, LoweringResult, exact_i32, exact_str};
-use super::quantities::lower_amount_with_bindings;
+use super::context::{
+    LoweringContext, LoweringError, LoweringResult, exact_i32, exact_str, is_version_one,
+};
+use super::quantities::{lower_amount_with_bindings, lower_counter_kind};
 
 const ALLOWED_KEYS: &[&str] = &[
     "op",
@@ -38,17 +57,12 @@ const REQUIRED_KEYS: &[&str] = &["op", "player", "color", "amount"];
 pub(super) fn lower_mana(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    targets: &[TargetRequirement],
+    _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(LoweringError::native(
             "`mana` instruction requires schema version 6+",
-        ));
-    }
-    if !targets.is_empty() {
-        return Err(LoweringError::native(
-            "`mana` instruction does not accept targets",
         ));
     }
 
@@ -61,7 +75,7 @@ pub(super) fn lower_mana(
         )));
     }
 
-    validate_player(&map["player"])?;
+    let recipient = parse_player(&map["player"])?;
     validate_source(map.get("source"))?;
 
     let color = parse_mana_color(&map["color"])?;
@@ -74,7 +88,7 @@ pub(super) fn lower_mana(
         amount,
         retain_until,
         spend_restriction,
-        recipient: None,
+        recipient,
     };
     operation
         .validate()
@@ -100,12 +114,10 @@ fn validate_keys(map: &Map<String, Value>) -> LoweringResult<()> {
     Ok(())
 }
 
-fn validate_player(raw: &Value) -> LoweringResult<()> {
+fn parse_player(raw: &Value) -> LoweringResult<Option<RecipientRef>> {
     match exact_str(raw, "mana.player")? {
-        "$controller" => Ok(()),
-        "$context.player" => Err(LoweringError::native(
-            "`mana` instruction player `$context.player` requires a recipient field on Operation::AddMana",
-        )),
+        "$controller" => Ok(None),
+        "$context.player" => Ok(Some(RecipientRef::ContextPlayer)),
         other => Err(LoweringError::native(format!(
             "unsupported `mana` instruction player `{other}`"
         ))),
@@ -149,10 +161,14 @@ fn lower_mana_amount(ctx: &LoweringContext<'_>, raw: &Value) -> LoweringResult<A
         return Ok(AmountExpr::Fixed(value));
     }
 
-    if !raw.is_object() {
+    let Some(obj) = raw.as_object() else {
         return Err(LoweringError::native(
             "`mana` instruction amount must be a positive integer or typed AmountExpr object",
         ));
+    };
+
+    if let Some(amount) = lower_special_mana_amount(ctx, obj)? {
+        return Ok(amount);
     }
 
     let amount = lower_amount_with_bindings(raw, None, None, ctx.schema_version).map_err(|err| {
@@ -173,6 +189,68 @@ fn lower_mana_amount(ctx: &LoweringContext<'_>, raw: &Value) -> LoweringResult<A
             "`mana` instruction does not support `CommittedCastManaValue`",
         )),
         _ => Ok(amount),
+    }
+}
+
+fn lower_special_mana_amount(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AmountExpr>> {
+    let Some(kind_value) = map.get("kind") else {
+        return Ok(None);
+    };
+    let Some(kind) = kind_value.as_str() else {
+        return Ok(None);
+    };
+    match kind {
+        "first_main_source_counter_mana_amount" => {
+            if map.len() != 3
+                || !map.contains_key("schema_version")
+                || !map.contains_key("counter")
+            {
+                return Err(LoweringError::native(
+                    "`first_main_source_counter_mana_amount` requires exact fields `kind`, `schema_version`, `counter`",
+                ));
+            }
+            if !is_version_one(&map["schema_version"]) {
+                return Err(LoweringError::native(
+                    "`first_main_source_counter_mana_amount` requires `schema_version: 1`",
+                ));
+            }
+            let counter_name = exact_str(&map["counter"], "mana.amount.counter")?;
+            let counter = lower_counter_kind(counter_name, ctx.schema_version)?;
+            Ok(Some(AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::SourceCounter { counter },
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }))
+        }
+        "postcombat_opponent_life_loss_mana_amount" => {
+            if map.len() != 2 || !map.contains_key("schema_version") {
+                return Err(LoweringError::native(
+                    "`postcombat_opponent_life_loss_mana_amount` requires exact fields `kind`, `schema_version`",
+                ));
+            }
+            if !is_version_one(&map["schema_version"]) {
+                return Err(LoweringError::native(
+                    "`postcombat_opponent_life_loss_mana_amount` requires `schema_version: 1`",
+                ));
+            }
+            Ok(Some(AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                        scope: ZoneScope::Opponent,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -463,20 +541,26 @@ mod tests {
     }
 
     #[test]
-    fn rejects_context_player_until_recipient_field_exists() {
+    fn lowers_context_player_recipient() {
         let effect = json!({
             "op": "mana",
             "player": "$context.player",
             "color": "G",
-            "amount": 1,
+            "amount": 3,
             "source": "$source",
+            "retain_until": "end_of_turn",
         });
-        let err = run_lower("step.begin", "battlefield", 6, effect)
-            .expect_err("$context.player must fail closed without recipient field");
-        assert!(
-            err.message.contains("$context.player"),
-            "unexpected error: {}",
-            err.message
+        let op = run_lower("step.begin", "battlefield", 6, effect)
+            .expect("$context.player mana should lower to RecipientRef::ContextPlayer");
+        assert_eq!(
+            op,
+            Operation::AddMana {
+                color: ManaColor::Green,
+                amount: AmountExpr::Fixed(3),
+                retain_until: ManaRetention::EndOfTurn,
+                spend_restriction: None,
+                recipient: Some(RecipientRef::ContextPlayer),
+            }
         );
     }
 
@@ -518,7 +602,7 @@ mod tests {
             "player": "$controller",
             "color": "R",
             "amount": {
-                "kind": "postcombat_opponent_life_loss_mana_amount",
+                "kind": "unsupported_dynamic_mana_amount",
                 "schema_version": 1,
             },
             "source": "$source",
@@ -526,6 +610,172 @@ mod tests {
         let err = run_lower("step.begin", "battlefield", 6, unsupported_amount)
             .expect_err("unsupported dynamic amount must be rejected");
         assert!(err.message.contains("unsupported dynamic"));
+    }
+
+    #[test]
+    fn lowers_mana_in_targeted_multi_op_ability() {
+        let effect = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "R",
+            "amount": 2,
+            "source": "$source",
+        });
+        let (record, program) = make_ctx_data("resolve", "stack", vec![], effect.clone());
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .expect("for_ability should succeed");
+        let map = effect.as_object().expect("effect must be object");
+        let mut derivatives = Vec::new();
+        let targets = [TargetRequirement::Player];
+        let op = lower_mana(&ctx, map, &targets, &mut derivatives)
+            .expect("mana in targeted multi-op ability should ignore ability targets");
+        assert_eq!(
+            op,
+            Operation::AddMana {
+                color: ManaColor::Red,
+                amount: AmountExpr::Fixed(2),
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: None,
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_first_main_source_counter_mana_amount() {
+        let effect = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "B",
+            "amount": {
+                "kind": "first_main_source_counter_mana_amount",
+                "schema_version": 1,
+                "counter": "charge",
+            },
+            "source": "$source",
+        });
+        let op = run_lower("step.begin", "battlefield", 6, effect)
+            .expect("Black Market / Altar of Shadows mana amount should lower");
+        assert_eq!(
+            op,
+            Operation::AddMana {
+                color: ManaColor::Black,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::SourceCounter {
+                            counter: crate::game::artifacts::instruction::CounterKind::Charge,
+                        },
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    read: ObjectRead::Current,
+                },
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: None,
+            }
+        );
+
+        let bad_version = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "B",
+            "amount": {
+                "kind": "first_main_source_counter_mana_amount",
+                "schema_version": 2,
+                "counter": "charge",
+            },
+            "source": "$source",
+        });
+        assert!(run_lower("step.begin", "battlefield", 6, bad_version).is_err());
+
+        let extra_key = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "B",
+            "amount": {
+                "kind": "first_main_source_counter_mana_amount",
+                "schema_version": 1,
+                "counter": "charge",
+                "extra": true,
+            },
+            "source": "$source",
+        });
+        assert!(run_lower("step.begin", "battlefield", 6, extra_key).is_err());
+
+        let bad_counter = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "B",
+            "amount": {
+                "kind": "first_main_source_counter_mana_amount",
+                "schema_version": 1,
+                "counter": "nonexistent_counter_xyz",
+            },
+            "source": "$source",
+        });
+        assert!(run_lower("step.begin", "battlefield", 6, bad_counter).is_err());
+    }
+
+    #[test]
+    fn lowers_postcombat_opponent_life_loss_mana_amount() {
+        let effect = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "R",
+            "amount": {
+                "kind": "postcombat_opponent_life_loss_mana_amount",
+                "schema_version": 1,
+            },
+            "source": "$source",
+        });
+        let op = run_lower("step.begin", "battlefield", 6, effect)
+            .expect("Neheb, the Eternal mana amount should lower");
+        assert_eq!(
+            op,
+            Operation::AddMana {
+                color: ManaColor::Red,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                            scope: ZoneScope::Opponent,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    read: ObjectRead::Current,
+                },
+                retain_until: ManaRetention::EndOfStep,
+                spend_restriction: None,
+                recipient: None,
+            }
+        );
+
+        let bad_version = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "R",
+            "amount": {
+                "kind": "postcombat_opponent_life_loss_mana_amount",
+                "schema_version": 2,
+            },
+            "source": "$source",
+        });
+        assert!(run_lower("step.begin", "battlefield", 6, bad_version).is_err());
+
+        let extra_key = json!({
+            "op": "mana",
+            "player": "$controller",
+            "color": "R",
+            "amount": {
+                "kind": "postcombat_opponent_life_loss_mana_amount",
+                "schema_version": 1,
+                "extra": true,
+            },
+            "source": "$source",
+        });
+        assert!(run_lower("step.begin", "battlefield", 6, extra_key).is_err());
     }
 
     #[test]

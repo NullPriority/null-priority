@@ -2004,7 +2004,11 @@ mod v6_interaction_witnesses {
                     exclude_self: true,
                     predicate: None,
                 }],
-                vec![Operation::CounterStackTarget { target: 0 }],
+                vec![Operation::CounterStackTarget {
+                    target: 0,
+                    destination:
+                        rules_runtime::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+                }],
             )],
             source: provenance(),
             saga_final_chapter: None,

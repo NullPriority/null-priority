@@ -1,6 +1,8 @@
 //! Typed declaration restrictions and shared evasion matrix evaluated against current combat pairs.
 
+use super::constraints::{Edge, Requirement};
 use super::protection::{ProtectionSource, hexproof_from_blocks, protected_from};
+use super::{AttackRecipient, AttackedPermanentKind};
 use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, ControllerRelation, Keyword, ManaColor,
@@ -9,7 +11,7 @@ use crate::game::artifacts::{
 use crate::game::layers::{
     CharacteristicFacts, CharacteristicRead, MatchContext, ReadStage, matches, read_quantity_wide,
 };
-use crate::game::state::{SeatId, Zone};
+use crate::game::state::{ObjectRef, SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -34,11 +36,70 @@ pub fn blocker_count_cap(attacker: &CharacteristicFacts) -> Option<u16> {
         .min()
 }
 
-/// Whether the assigned blocker count satisfies both menace and any block cap for `attacker`.
+/// Minimum number of blockers required to legally block `attacker` when blocked (CR 509.1b / CR 702.111b).
+pub fn minimum_blockers(attacker: &CharacteristicFacts) -> Option<u16> {
+    let mut min: Option<u16> = attacker
+        .has_keyword(Keyword::Menace)
+        .then_some(MENACE_MIN_BLOCKERS as u16);
+    for rule in &attacker.declaration_rules {
+        if let DeclarationRestriction::MinimumBlockers { minimum } = rule {
+            min = Some(min.map_or(*minimum, |current| current.max(*minimum)));
+        }
+    }
+    min
+}
+
+/// Whether the assigned blocker count satisfies menace, any minimum-blocker rule, and any block cap for `attacker`.
 pub fn blocker_count_satisfied(attacker: &CharacteristicFacts, blocker_count: usize) -> bool {
-    menace_satisfied(attacker, blocker_count)
+    let min_ok = blocker_count == 0
+        || minimum_blockers(attacker)
+            .is_none_or(|minimum| blocker_count >= usize::from(minimum));
+    min_ok
         && blocker_count_cap(attacker)
             .is_none_or(|maximum| blocker_count <= usize::from(maximum))
+}
+
+/// Whether `attacker` must be blocked by all creatures able to block it (CR 509.1c).
+pub fn must_be_blocked_by_all(attacker: &CharacteristicFacts) -> bool {
+    attacker
+        .declaration_rules
+        .contains(&DeclarationRestriction::MustBeBlockedByAllIfAble)
+}
+
+/// Build one independent CR 509.1c requirement per eligible blocker edge targeting `attacker`.
+pub fn must_be_blocked_by_all_requirements(
+    attacker: ObjectRef,
+    edges: impl IntoIterator<Item = Edge<ObjectRef>>,
+) -> Vec<Requirement<ObjectRef>> {
+    edges
+        .into_iter()
+        .filter(|edge| edge.opponent == attacker)
+        .map(|edge| Requirement {
+            acceptable: BTreeSet::from([edge]),
+        })
+        .collect()
+}
+
+/// Whether `attacker`'s `CantAttackSourceController` rule forbids attacking `recipient`
+/// when the granting source is controlled by `source_controller` (CR 508.1d).
+pub fn forbids_attacking_source_controller(
+    attacker: &CharacteristicFacts,
+    source_controller: SeatId,
+    recipient: AttackRecipient,
+) -> bool {
+    if !attacker
+        .declaration_rules
+        .contains(&DeclarationRestriction::CantAttackSourceController)
+        || recipient.defending_player() != source_controller
+    {
+        return false;
+    }
+    matches!(recipient, AttackRecipient::Player(_))
+        || matches!(
+            recipient,
+            AttackRecipient::Object(object)
+                if object.permanent.kind == AttackedPermanentKind::Planeswalker
+        )
 }
 
 /// Maximum number of attackers `blocker` may be declared blocking (`None` = unlimited).
@@ -67,6 +128,7 @@ pub enum BlockRejection {
     CantBeBlockedByColor(ManaColor),
     CantBeBlockedExceptArtifactOrColor(ManaColor),
     CantBeBlockedByPowerAtMost(i32),
+    CantBeBlockedByPowerLess,
     Flying,
     Shadow,
     Horsemanship,
@@ -111,6 +173,7 @@ pub enum DeclarationRestriction {
         maximum: i32,
     },
     CantBeBlockedByPowerGreater,
+    CantBeBlockedByPowerLess,
     Flying,
     Shadow,
     Horsemanship,
@@ -123,12 +186,20 @@ pub enum DeclarationRestriction {
     BlockCap {
         maximum: u16,
     },
+    MinimumBlockers {
+        minimum: u16,
+    },
     AdditionalBlockCapacity {
         count: u16,
     },
     UnlimitedBlockCapacity,
     CanAttackWithDefender,
     RequiresAnotherAttacker,
+    AttackEachCombatIfAble,
+    BlockEachCombatIfAble,
+    MustBeBlockedIfAble,
+    MustBeBlockedByAllIfAble,
+    CantAttackSourceController,
     CantAttackOrBlockUnless {
         other_creatures: QueryQuantity,
         minimum: u32,
@@ -159,6 +230,7 @@ impl DeclarationRestriction {
             | Self::CantBeBlockedExceptArtifactOrColor { .. }
             | Self::CantBeBlockedByPowerAtMost { .. }
             | Self::CantBeBlockedByPowerGreater
+            | Self::CantBeBlockedByPowerLess
             | Self::Flying
             | Self::Shadow
             | Self::Horsemanship
@@ -167,10 +239,16 @@ impl DeclarationRestriction {
             | Self::Skulk
             | Self::Landwalk { .. }
             | Self::BlockCap { .. }
+            | Self::MinimumBlockers { .. }
             | Self::AdditionalBlockCapacity { .. }
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
             | Self::RequiresAnotherAttacker
+            | Self::AttackEachCombatIfAble
+            | Self::BlockEachCombatIfAble
+            | Self::MustBeBlockedIfAble
+            | Self::MustBeBlockedByAllIfAble
+            | Self::CantAttackSourceController
             | Self::CantAttackOrBlockUnless { .. } => true,
         }
     }
@@ -185,6 +263,7 @@ impl DeclarationRestriction {
             Self::CantBlock | Self::CantBeBlocked => Ok(()),
             Self::CantAttack
             | Self::CantBeBlockedByPowerGreater
+            | Self::CantBeBlockedByPowerLess
             | Self::Flying
             | Self::Shadow
             | Self::Horsemanship
@@ -193,7 +272,12 @@ impl DeclarationRestriction {
             | Self::Skulk
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
-            | Self::RequiresAnotherAttacker => {
+            | Self::RequiresAnotherAttacker
+            | Self::AttackEachCombatIfAble
+            | Self::BlockEachCombatIfAble
+            | Self::MustBeBlockedIfAble
+            | Self::MustBeBlockedByAllIfAble
+            | Self::CantAttackSourceController => {
                 if schema_version < 6 {
                     return Err(invalid_rule(
                         "Extended declaration evasion/restriction rules require schema version 6",
@@ -242,6 +326,14 @@ impl DeclarationRestriction {
                 if schema_version < 6 || *maximum == 0 {
                     return Err(invalid_rule(
                         "Block cap requires schema version 6 and a positive limit",
+                    ));
+                }
+                Ok(())
+            }
+            Self::MinimumBlockers { minimum } => {
+                if schema_version < 6 || *minimum < 2 {
+                    return Err(invalid_rule(
+                        "Minimum blockers requires schema version 6 and a threshold of at least 2",
                     ));
                 }
                 Ok(())
@@ -607,10 +699,16 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::Shadow
             | DeclarationRestriction::Horsemanship
             | DeclarationRestriction::BlockCap { .. }
+            | DeclarationRestriction::MinimumBlockers { .. }
             | DeclarationRestriction::AdditionalBlockCapacity { .. }
             | DeclarationRestriction::UnlimitedBlockCapacity
             | DeclarationRestriction::CanAttackWithDefender
-            | DeclarationRestriction::RequiresAnotherAttacker => {}
+            | DeclarationRestriction::RequiresAnotherAttacker
+            | DeclarationRestriction::AttackEachCombatIfAble
+            | DeclarationRestriction::BlockEachCombatIfAble
+            | DeclarationRestriction::MustBeBlockedIfAble
+            | DeclarationRestriction::MustBeBlockedByAllIfAble
+            | DeclarationRestriction::CantAttackSourceController => {}
             DeclarationRestriction::CantBeBlocked => return Some(BlockRejection::CantBeBlocked),
             DeclarationRestriction::CantBeBlockedBy { predicate } => {
                 if matches(
@@ -668,6 +766,13 @@ pub fn block_evasion_rejection(
                     && blocker_power > attacker_power
                 {
                     return Some(BlockRejection::Skulk);
+                }
+            }
+            DeclarationRestriction::CantBeBlockedByPowerLess => {
+                if let (Some(attacker_power), Some(blocker_power)) = (attacker.power, blocker.power)
+                    && blocker_power < attacker_power
+                {
+                    return Some(BlockRejection::CantBeBlockedByPowerLess);
                 }
             }
             DeclarationRestriction::Landwalk { land_type } => {
@@ -1394,6 +1499,218 @@ mod tests {
 
         let no_lands = BTreeSet::new();
         assert_eq!(block_evasion_rejection(&freed_wall, &normal, &no_lands), None);
+    }
+
+    #[test]
+    fn combat_requirement_variants_serde_and_v6_validation() {
+        let cases = [
+            (
+                DeclarationRestriction::AttackEachCombatIfAble,
+                "{\"kind\":\"attack_each_combat_if_able\"}",
+            ),
+            (
+                DeclarationRestriction::BlockEachCombatIfAble,
+                "{\"kind\":\"block_each_combat_if_able\"}",
+            ),
+            (
+                DeclarationRestriction::MustBeBlockedIfAble,
+                "{\"kind\":\"must_be_blocked_if_able\"}",
+            ),
+        ];
+        let attacker = test_creature(1, 0, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let blocker = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let no_lands = BTreeSet::new();
+
+        for (rule, expected_json) in cases {
+            assert_eq!(serde_json::to_string(&rule).unwrap(), expected_json);
+            let roundtrip: DeclarationRestriction = serde_json::from_str(expected_json).unwrap();
+            assert_eq!(roundtrip, rule);
+            assert!(rule.requires_v6());
+            assert!(rule.validate(5).is_err());
+            assert!(rule.validate(6).is_ok());
+
+            let mut with_rule = attacker.clone();
+            with_rule.declaration_rules.push(rule);
+            assert_eq!(block_evasion_rejection(&with_rule, &blocker, &no_lands), None);
+        }
+    }
+
+    #[test]
+    fn wave7ab_power_less_evasion_and_validation() {
+        let rule = DeclarationRestriction::CantBeBlockedByPowerLess;
+        assert_eq!(
+            serde_json::to_string(&rule).unwrap(),
+            "{\"kind\":\"cant_be_blocked_by_power_less\"}"
+        );
+        let roundtrip: DeclarationRestriction =
+            serde_json::from_str("{\"kind\":\"cant_be_blocked_by_power_less\"}").unwrap();
+        assert_eq!(roundtrip, rule);
+        assert!(rule.requires_v6());
+        assert!(rule.validate(5).is_err());
+        assert!(rule.validate(6).is_ok());
+
+        let attacker = test_creature(1, 0, 3, vec![], vec![CardType::Creature], vec![], vec![rule]);
+        let smaller = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let equal = test_creature(3, 1, 3, vec![], vec![CardType::Creature], vec![], vec![]);
+        let larger = test_creature(4, 1, 4, vec![], vec![CardType::Creature], vec![], vec![]);
+        let no_lands = BTreeSet::new();
+
+        assert_eq!(
+            block_evasion_rejection(&attacker, &smaller, &no_lands),
+            Some(BlockRejection::CantBeBlockedByPowerLess)
+        );
+        assert_eq!(block_evasion_rejection(&attacker, &equal, &no_lands), None);
+        assert_eq!(block_evasion_rejection(&attacker, &larger, &no_lands), None);
+    }
+
+    #[test]
+    fn wave7ab_minimum_blockers_enforced_and_validated() {
+        let min3 = DeclarationRestriction::MinimumBlockers { minimum: 3 };
+        let min6 = DeclarationRestriction::MinimumBlockers { minimum: 6 };
+        assert_eq!(
+            serde_json::to_string(&min3).unwrap(),
+            "{\"kind\":\"minimum_blockers\",\"minimum\":3}"
+        );
+        assert!(min3.requires_v6());
+        assert!(min3.validate(5).is_err());
+        assert!(DeclarationRestriction::MinimumBlockers { minimum: 0 }.validate(6).is_err());
+        assert!(DeclarationRestriction::MinimumBlockers { minimum: 1 }.validate(6).is_err());
+        assert!(DeclarationRestriction::MinimumBlockers { minimum: 2 }.validate(6).is_ok());
+        assert!(min3.validate(6).is_ok());
+        assert!(min6.validate(6).is_ok());
+
+        let no_lands = BTreeSet::new();
+        let blocker = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let plain = test_creature(10, 0, 4, vec![], vec![CardType::Creature], vec![], vec![]);
+        assert_eq!(minimum_blockers(&plain), None);
+
+        let three = test_creature(
+            11,
+            0,
+            6,
+            vec![],
+            vec![CardType::Creature],
+            vec![Keyword::Menace],
+            vec![min3],
+        );
+        assert_eq!(block_evasion_rejection(&three, &blocker, &no_lands), None);
+        assert_eq!(minimum_blockers(&three), Some(3));
+        assert!(blocker_count_satisfied(&three, 0));
+        assert!(!blocker_count_satisfied(&three, 1));
+        assert!(!blocker_count_satisfied(&three, 2));
+        assert!(blocker_count_satisfied(&three, 3));
+
+        let capped_conflict = test_creature(
+            12,
+            0,
+            6,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![min6, DeclarationRestriction::BlockCap { maximum: 1 }],
+        );
+        assert_eq!(minimum_blockers(&capped_conflict), Some(6));
+        assert!(blocker_count_satisfied(&capped_conflict, 0));
+        assert!(!blocker_count_satisfied(&capped_conflict, 1));
+        assert!(!blocker_count_satisfied(&capped_conflict, 6));
+    }
+
+    #[test]
+    fn wave7ab_must_be_blocked_by_all_and_cant_attack_source_controller() {
+        use crate::game::combat::{AttackedObject, AttackedPermanent, test_obj};
+
+        let all_able = DeclarationRestriction::MustBeBlockedByAllIfAble;
+        let vow = DeclarationRestriction::CantAttackSourceController;
+        assert_eq!(
+            serde_json::to_string(&all_able).unwrap(),
+            "{\"kind\":\"must_be_blocked_by_all_if_able\"}"
+        );
+        assert_eq!(
+            serde_json::to_string(&vow).unwrap(),
+            "{\"kind\":\"cant_attack_source_controller\"}"
+        );
+        for rule in [all_able.clone(), vow.clone()] {
+            assert!(rule.requires_v6());
+            assert!(rule.validate(5).is_err());
+            assert!(rule.validate(6).is_ok());
+        }
+
+        let attacker = test_creature(
+            1,
+            1,
+            3,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![all_able, vow],
+        );
+        let blocker = test_creature(2, 0, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let no_lands = BTreeSet::new();
+        assert_eq!(block_evasion_rejection(&attacker, &blocker, &no_lands), None);
+        assert!(must_be_blocked_by_all(&attacker));
+        assert!(!must_be_blocked_by_all(&blocker));
+
+        let other_attacker = test_obj(9, 1);
+        let e1 = Edge {
+            source: test_obj(2, 1),
+            opponent: attacker.reference,
+        };
+        let e2 = Edge {
+            source: test_obj(3, 1),
+            opponent: attacker.reference,
+        };
+        let e_other = Edge {
+            source: test_obj(4, 1),
+            opponent: other_attacker,
+        };
+        let reqs = must_be_blocked_by_all_requirements(attacker.reference, [e1, e2, e_other]);
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0].acceptable, BTreeSet::from([e1]));
+        assert_eq!(reqs[1].acceptable, BTreeSet::from([e2]));
+
+        let pw_src = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: test_obj(20, 1),
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(0),
+        });
+        let battle_src = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: test_obj(21, 1),
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: SeatId(0),
+        });
+        let pw_other = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: test_obj(22, 1),
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(2),
+        });
+        assert!(forbids_attacking_source_controller(
+            &attacker,
+            SeatId(0),
+            AttackRecipient::Player(SeatId(0))
+        ));
+        assert!(forbids_attacking_source_controller(&attacker, SeatId(0), pw_src));
+        assert!(!forbids_attacking_source_controller(
+            &attacker,
+            SeatId(0),
+            battle_src
+        ));
+        assert!(!forbids_attacking_source_controller(
+            &attacker,
+            SeatId(0),
+            AttackRecipient::Player(SeatId(2))
+        ));
+        assert!(!forbids_attacking_source_controller(&attacker, SeatId(0), pw_other));
+        assert!(!forbids_attacking_source_controller(
+            &blocker,
+            SeatId(0),
+            AttackRecipient::Player(SeatId(0))
+        ));
     }
 }
 

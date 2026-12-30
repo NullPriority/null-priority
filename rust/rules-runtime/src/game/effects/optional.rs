@@ -181,7 +181,8 @@ pub(crate) struct OptionalManaRequest {
 impl OptionalManaRequest {
     /// Prepare a suspendable prompt for `Operation::OfferOptionalManaPayment`.
     /// Returns `Ok(None)` if the bound payer is no longer in the game or its target departed.
-    /// Fails closed on zero prices, empty `then_body`, invalid operands, or multi-payer sets.
+    /// Fails closed on zero prices, both empty `then_body` and `else_body`, invalid operands,
+    /// or multi-payer sets.
     #[allow(dead_code)]
     pub(crate) fn prepare(
         state: &State,
@@ -205,10 +206,10 @@ impl OptionalManaRequest {
                 "optional mana payment cost must be non-zero",
             ));
         }
-        if then_body.is_empty() {
+        if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "optional mana payment requires a non-empty then body",
+                "optional mana payment requires a non-empty then or else body",
             ));
         }
         for op in then_body.iter().chain(else_body) {
@@ -301,17 +302,17 @@ impl OptionalManaRequest {
             payer,
             price,
             then_body,
-            ..
+            else_body,
         } = path::operation_at(catalog, entry, &self.path)?
         else {
             return Err(invalid_state(
                 "optional mana payment continuation lost its authored parent",
             ));
         };
-        if then_body.is_empty() {
+        if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "optional mana payment requires a non-empty then body",
+                "optional mana payment requires a non-empty then or else body",
             ));
         }
         self.validate(state, entry, payer, price)
@@ -382,8 +383,9 @@ impl OptionalManaRequest {
 
     /// Resume `Operation::OfferOptionalManaPayment` after the player replies.
     /// Executes `then_body` (`InstructionBranch::Then`) on payment, `else_body`
-    /// (`InstructionBranch::Else`) on decline, or advances past the parent when
-    /// declined with an empty `else_body`.
+    /// (`InstructionBranch::Else`) on decline, advances to the next sibling if
+    /// the selected branch is empty, or completes with `Applied` (when paid) /
+    /// `Skipped` (when declined).
     #[allow(dead_code)]
     pub(crate) fn resume(
         self,
@@ -404,6 +406,12 @@ impl OptionalManaRequest {
                 "optional mana payment reply lost its authored parent",
             ));
         };
+        if then_body.is_empty() && else_body.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "optional mana payment requires a non-empty then or else body",
+            ));
+        }
         let outcome = self.commit_payment(state, catalog, entry, payer, price, selection)?;
         let selected_body = match outcome {
             OptionalManaOutcome::Paid => then_body.as_slice(),
@@ -417,7 +425,7 @@ impl OptionalManaRequest {
         if let Some(next) = path::after_child_commit(catalog, entry, &self.path)? {
             return execute_v4_path(state, catalog, entry, next);
         }
-        Ok(completed(false))
+        Ok(completed(matches!(outcome, OptionalManaOutcome::Paid)))
     }
 }
 
@@ -551,6 +559,7 @@ mod tests {
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),
@@ -650,5 +659,218 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn optional_mana_empty_then_pays_declines_and_rejects_both_empty() {
+        use crate::game::artifacts::{
+            AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, TriggerEvent,
+            fixture_ability, fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+        use crate::game::wire::{ChoiceInput, ChoiceValue};
+
+        const SOURCE_ID: &str = "61000000-0000-0000-0000-000000000001";
+        let controller = SeatId(0);
+        let pin = "4".repeat(64);
+        let price = ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        };
+        let else_body = vec![Operation::SacrificeSource];
+        let op = Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: price.clone(),
+            then_body: Vec::new(),
+            else_body: else_body.clone(),
+        };
+        let catalog = fixture_catalog_v6(vec![CardDefinition {
+            id: SOURCE_ID.into(),
+            name: "Upkeep Source".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(format!("{SOURCE_ID}:spell"), AbilityKind::Spell, Vec::new(), Vec::new()),
+                fixture_ability(
+                    format!("{SOURCE_ID}:trigger"),
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::SelfEnteredBattlefield,
+                    },
+                    Vec::new(),
+                    vec![op],
+                ),
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }])
+        .unwrap();
+
+        let make_state = || {
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "optional-mana-empty-then-test".into(),
+                    seed: 19,
+                    first_player: controller,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Controller".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Opponent".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![FixtureCard {
+                        definition: SOURCE_ID.into(),
+                        owner: controller,
+                        controller,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    }],
+                },
+            )
+            .unwrap();
+            let source_id = state.objects_in(controller, Zone::Battlefield)[0];
+            let source_ref = state.card(source_id).unwrap().reference();
+            let entry = StackEntry {
+                id: StackId(8),
+                note: None,
+                public_announcement: None,
+                paid_cost: None,
+                previous_effect_result: None,
+                action_announcement: None,
+                trigger_context: Default::default(),
+                trigger_source_damage: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                trigger_occurrence: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                ward_payment: None,
+                object: StackObject {
+                    controller,
+                    kind: StackKind::TriggeredAbility,
+                    source: Some(source_ref),
+                    program: ProgramRef {
+                        card: SOURCE_ID.into(),
+                        ability: Some(format!("{SOURCE_ID}:trigger")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: true,
+            };
+            state.scheduler.stack.push(entry.clone());
+            state.set_mana(controller, [0, 0, 0, 0, 0, 1]).unwrap();
+            (state, source_ref, entry)
+        };
+
+        let answer = |id: &str| Selection {
+            choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: id.into() }],
+            }],
+        };
+
+        let root = InstructionPath::flat(0).unwrap();
+
+        // Both empty branches must remain strictly rejected.
+        let (state_both_empty, _, entry_both_empty) = make_state();
+        assert_eq!(
+            OptionalManaRequest::prepare(
+                &state_both_empty,
+                &entry_both_empty,
+                root.clone(),
+                &RecipientRef::Controller,
+                &price,
+                &[],
+                &[],
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidArtifact
+        );
+
+        // Paying with empty then_body consumes mana, keeps source, and completes Applied.
+        let (mut paid_state, paid_source, paid_entry) = make_state();
+        let paid_req = OptionalManaRequest::prepare(
+            &paid_state,
+            &paid_entry,
+            root.clone(),
+            &RecipientRef::Controller,
+            &price,
+            &[],
+            &else_body,
+        )
+        .unwrap()
+        .unwrap();
+        paid_req
+            .validate_operation(&paid_state, &catalog, &paid_entry)
+            .unwrap();
+        let encoded = serde_json::to_value(&paid_req).unwrap();
+        assert_eq!(
+            serde_json::from_value::<OptionalManaRequest>(encoded).unwrap(),
+            paid_req
+        );
+        let paid_progress = paid_req
+            .resume(&mut paid_state, &catalog, &paid_entry, &answer("pay"))
+            .unwrap();
+        assert!(matches!(
+            paid_progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(paid_state.player(controller).unwrap().mana, [0; 6]);
+        assert!(paid_state.object(paid_source).is_ok());
+
+        // Declining with empty then_body leaves mana unspent and executes else_body.
+        let (mut declined_state, declined_source, declined_entry) = make_state();
+        let declined_req = OptionalManaRequest::prepare(
+            &declined_state,
+            &declined_entry,
+            root,
+            &RecipientRef::Controller,
+            &price,
+            &[],
+            &else_body,
+        )
+        .unwrap()
+        .unwrap();
+        declined_req
+            .validate_operation(&declined_state, &catalog, &declined_entry)
+            .unwrap();
+        let declined_progress = declined_req
+            .resume(&mut declined_state, &catalog, &declined_entry, &answer("decline"))
+            .unwrap();
+        assert!(matches!(
+            declined_progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(declined_state.player(controller).unwrap().mana, [0, 0, 0, 0, 0, 1]);
+        assert!(declined_state.object(declined_source).is_err());
     }
 }

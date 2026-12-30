@@ -1,14 +1,14 @@
 //! Standalone Wave 9 V6 lowering module for the 6 exact copy/phase/flip corpus
 //! opcodes flagged by `w9_copy_clone_phase.rs`.
 //!
-//! Grounded in `np_project_v6_wave5/results.jsonl` and `corpus_enriched_jsonl`
+//! Grounded in `np_project_v6_wave6/results.jsonl` and `corpus_enriched_jsonl`
 //! (77 shards, 263 total occurrences):
-//! - `copy_stack_item` — **168** corpus occurrences (68 wave5 cards)
-//! - `copy_until_end_of_turn` — **46** corpus occurrences (21 wave5 cards)
-//! - `phase_out_permanent` — **34** corpus occurrences (25 wave5 cards)
-//! - `choose_temporary_copy_subject` — **6** corpus occurrences (3 wave5 cards)
-//! - `flip_source_permanent` — **5** corpus occurrences (5 Kamigawa flip cards)
-//! - `offer_temporary_occurrence_copy` — **4** corpus occurrences (2 wave5 cards)
+//! - `copy_stack_item` — **168** corpus occurrences (89 cards; wave6: **37** blocked, **25** solo incl. *Thurid, Mare of Destiny*)
+//! - `copy_until_end_of_turn` — **46** corpus occurrences (25 cards; wave6: **16** blocked, **15** solo)
+//! - `phase_out_permanent` — **34** corpus occurrences (30 cards; wave6: **18** blocked, **13** solo)
+//! - `choose_temporary_copy_subject` — **6** corpus occurrences (3 cards; wave6: **3** blocked, **1** solo)
+//! - `flip_source_permanent` — **5** corpus occurrences (5 Kamigawa flip cards; wave6: **0**)
+//! - `offer_temporary_occurrence_copy` — **4** corpus occurrences (2 cards; wave6: **2** blocked, **2** solo)
 //!
 //! Every public function matches the `OPCODE_TABLE` `Handler` signature in
 //! `super::instructions`:
@@ -33,11 +33,15 @@
 //!
 //! ## Why all 6 opcodes fail closed today
 //! None of the 6 opcodes is semantically equivalent to an existing
-//! `Operation::*` variant in `crate::game::artifacts::instruction`:
+//! `Operation::*` variant in `crate::game::artifacts::instruction`
+//! (`Operation::CreateTokenCopy` creates a **new token**, and
+//! `Operation::Transform` is CR 712.1 DFC transform, not CR 710.1 flip):
 //! - `copy_stack_item` needs `Operation::CopyStackItem { .. }` (stack-item copy,
 //!   retarget/retain-targets-only, count, permanent-spell copy exception).
 //! - `copy_until_end_of_turn` needs `Operation::CopyUntilEndOfTurn { .. }`
-//!   (temporary/persistent copiable-values layer effect + copy exception).
+//!   (temporary/persistent copiable-values layer effect + copy exception;
+//!   extends `TokenCopyException` with `add_ability_fragments` and
+//!   `add_supertypes`).
 //! - `phase_out_permanent` needs `Operation::PhaseOutPermanent { .. }`
 //!   (CR 702.26 phasing state; NOT exile/blink).
 //! - `choose_temporary_copy_subject` needs
@@ -47,7 +51,8 @@
 //!   single-faced flip; NOT `Operation::Transform` which is CR 712.1 DFC).
 //! - `offer_temporary_occurrence_copy` needs
 //!   `Operation::OfferTemporaryOccurrenceCopy { .. }` (optional triggered copy
-//!   of an event occurrence onto the source permanent).
+//!   of an event occurrence onto the source permanent; reuses `CopyException`
+//!   with v9 `add_supertypes` / `name` overlay).
 //!
 //! Each handler strictly validates the closed corpus schema first (rejecting
 //! unknown fields, bad versions, invalid enums, and missing target slots) and
@@ -57,7 +62,7 @@
 use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
-use crate::game::artifacts::instruction::Operation;
+use crate::game::artifacts::instruction::{Operation, StackCopySource, StackCopyTargetMode};
 use crate::game::artifacts::TokenDefinition;
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
@@ -152,7 +157,7 @@ fn validate_copy_exception_object(val: &Value, label: &str) -> LoweringResult<()
                 "toughness",
             ],
             label,
-        ),
+        )?,
         9 => require_exact_keys(
             obj,
             &[
@@ -170,11 +175,34 @@ fn validate_copy_exception_object(val: &Value, label: &str) -> LoweringResult<()
                 "toughness",
             ],
             label,
-        ),
-        other => Err(err(format!(
-            "{label} has unsupported `schema_version`: {other}"
-        ))),
+        )?,
+        other => {
+            return Err(err(format!(
+                "{label} has unsupported `schema_version`: {other}"
+            )));
+        }
     }
+    if bool_field(obj, "remove_legendary").is_none() {
+        return Err(err(format!("{label} `remove_legendary` must be a boolean")));
+    }
+    for arr_key in ["add_ability_fragments", "add_card_types", "add_keywords", "add_subtypes"] {
+        if !obj.get(arr_key).is_some_and(Value::is_array) {
+            return Err(err(format!("{label} `{arr_key}` must be an array")));
+        }
+    }
+    if sv == 9 {
+        if !obj.get("add_supertypes").is_some_and(Value::is_array) {
+            return Err(err(format!("{label} `add_supertypes` must be an array")));
+        }
+        if let Some(name) = obj.get("name") {
+            if !(name.is_null() || name.as_str().is_some_and(|s| !s.is_empty())) {
+                return Err(err(format!(
+                    "{label} `name` must be null or a non-empty string"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 // ============================================================================
@@ -220,7 +248,15 @@ pub fn lower_copy_stack_item(
 
             if map.len() == 2 {
                 require_exact_keys(map, &["op", "stack"], label)?;
-                "Operation::CopyStackItem { source: StackRef::Target(0), count: CopyCount::One, target_mode: Retarget, permanent_exception: None }"
+                if targets.len() == 1 && matches!(targets[0], TargetRequirement::StackSpell { .. }) {
+                    return Ok(Operation::CopyStackItem {
+                        source: StackCopySource::Target { slot: 0 },
+                        target_mode: StackCopyTargetMode::Retarget,
+                    });
+                }
+                return Err(err(
+                    "copy_stack_item `$target.0` lowering requires exactly one StackSpell target",
+                ));
             } else if map.contains_key("fixed_copy_count") {
                 require_exact_keys(
                     map,
@@ -291,7 +327,15 @@ pub fn lower_copy_stack_item(
                 "Operation::CopyStackItem { source: StackRef::Target(0), count: CopyCount::One, target_mode: RetainTargetsOnly, permanent_exception: Some(PermanentSpellCopy::Nonlegendary) }"
             } else if retain {
                 require_exact_keys(map, &["op", "stack", "retain_targets_only"], label)?;
-                "Operation::CopyStackItem { source: StackRef::Target(0), count: CopyCount::One, target_mode: RetainTargetsOnly, permanent_exception: None }"
+                if targets.len() == 1 && matches!(targets[0], TargetRequirement::StackSpell { .. }) {
+                    return Ok(Operation::CopyStackItem {
+                        source: StackCopySource::Target { slot: 0 },
+                        target_mode: StackCopyTargetMode::RetainTargetsOnly,
+                    });
+                }
+                return Err(err(
+                    "copy_stack_item `$target.0` lowering requires exactly one StackSpell target",
+                ));
             } else {
                 return Err(err(
                     "copy_stack_item `$target.0` shape contains unsupported field combination",
@@ -388,13 +432,69 @@ pub fn lower_copy_stack_item(
                         .ok_or_else(|| err("copy_stack_item.permanent_spell_copy missing `schema_version`"))?;
                     match (kind, sv) {
                         ("artifact", 1) => {
-                            require_exact_keys(psc, &["kind", "schema_version"], "copy_stack_item.permanent_spell_copy")?;
+                            require_exact_keys(
+                                map,
+                                &[
+                                    "op",
+                                    "stack",
+                                    "copy_source",
+                                    "retain_targets_only",
+                                    "permanent_spell_copy",
+                                ],
+                                label,
+                            )?;
+                            require_exact_keys(
+                                psc,
+                                &["kind", "schema_version"],
+                                "copy_stack_item.permanent_spell_copy",
+                            )?;
                         }
                         ("second_cast_nonlegendary", 3) => {
-                            require_exact_keys(psc, &["kind", "schema_version"], "copy_stack_item.permanent_spell_copy")?;
+                            require_exact_keys(
+                                map,
+                                &["op", "stack", "copy_source", "permanent_spell_copy"],
+                                label,
+                            )?;
+                            require_exact_keys(
+                                psc,
+                                &["kind", "schema_version"],
+                                "copy_stack_item.permanent_spell_copy",
+                            )?;
                         }
                         ("exile_cast_grant", 2) => {
-                            require_exact_keys(psc, &["kind", "schema_version", "grant"], "copy_stack_item.permanent_spell_copy")?;
+                            require_exact_keys(
+                                map,
+                                &["op", "stack", "copy_source", "permanent_spell_copy"],
+                                label,
+                            )?;
+                            require_exact_keys(
+                                psc,
+                                &["kind", "schema_version", "grant"],
+                                "copy_stack_item.permanent_spell_copy",
+                            )?;
+                            let grant = psc
+                                .get("grant")
+                                .and_then(Value::as_object)
+                                .ok_or_else(|| {
+                                    err("copy_stack_item.permanent_spell_copy `grant` must be an object")
+                                })?;
+                            require_exact_keys(
+                                grant,
+                                &["ability_id", "event", "label", "schema_version", "semantic_key"],
+                                "copy_stack_item.permanent_spell_copy.grant",
+                            )?;
+                            if u64_field(grant, "schema_version") != Some(1) {
+                                return Err(err(
+                                    "copy_stack_item.permanent_spell_copy.grant requires `schema_version: 1`",
+                                ));
+                            }
+                            for sk in ["ability_id", "event", "label", "semantic_key"] {
+                                if str_field(grant, sk).unwrap_or("").is_empty() {
+                                    return Err(err(format!(
+                                        "copy_stack_item.permanent_spell_copy.grant `{sk}` must be non-empty string"
+                                    )));
+                                }
+                            }
                         }
                         _ => {
                             return Err(err(format!(
@@ -402,8 +502,13 @@ pub fn lower_copy_stack_item(
                             )));
                         }
                     }
+                    let target_mode = if bool_field(map, "retain_targets_only") == Some(true) {
+                        "RetainTargetsOnly"
+                    } else {
+                        "Retarget"
+                    };
                     return Err(err(format!(
-                        "copy_stack_item missing artifact variant: Operation::CopyStackItem {{ source: StackRef::Context({copy_source}), permanent_exception: Some({kind}/v{sv}) }}"
+                        "copy_stack_item missing artifact variant: Operation::CopyStackItem {{ source: StackRef::Context({copy_source}), count: CopyCount::One, target_mode: {target_mode}, permanent_exception: Some({kind}/v{sv}) }}"
                     )));
                 } else if map.contains_key("retain_targets_only") {
                     require_exact_keys(
@@ -411,10 +516,46 @@ pub fn lower_copy_stack_item(
                         &["op", "stack", "copy_source", "retain_targets_only"],
                         label,
                     )?;
-                    "Operation::CopyStackItem { source: StackRef::Context(copy_source), count: CopyCount::One, target_mode: RetainTargetsOnly, permanent_exception: None }"
+                    let source = match copy_source {
+                        "$context.event_spell_copy_source" => {
+                            if !targets.is_empty() {
+                                return Err(err(
+                                    "copy_stack_item `$context.event_spell_copy_source` lowering requires no declared targets",
+                                ));
+                            }
+                            StackCopySource::EventSpellCopySource
+                        }
+                        "$context.activation_copy_source" => StackCopySource::ActivationCopySource,
+                        "$context.declared_attack_copy_source" => {
+                            StackCopySource::DeclaredAttackCopySource
+                        }
+                        _ => unreachable!("copy_source validated above"),
+                    };
+                    return Ok(Operation::CopyStackItem {
+                        source,
+                        target_mode: StackCopyTargetMode::RetainTargetsOnly,
+                    });
                 } else {
                     require_exact_keys(map, &["op", "stack", "copy_source"], label)?;
-                    "Operation::CopyStackItem { source: StackRef::Context(copy_source), count: CopyCount::One, target_mode: Retarget, permanent_exception: None }"
+                    let source = match copy_source {
+                        "$context.event_spell_copy_source" => {
+                            if !targets.is_empty() {
+                                return Err(err(
+                                    "copy_stack_item `$context.event_spell_copy_source` lowering requires no declared targets",
+                                ));
+                            }
+                            StackCopySource::EventSpellCopySource
+                        }
+                        "$context.activation_copy_source" => StackCopySource::ActivationCopySource,
+                        "$context.declared_attack_copy_source" => {
+                            StackCopySource::DeclaredAttackCopySource
+                        }
+                        _ => unreachable!("copy_source validated above"),
+                    };
+                    return Ok(Operation::CopyStackItem {
+                        source,
+                        target_mode: StackCopyTargetMode::Retarget,
+                    });
                 }
             }
         }
@@ -468,15 +609,12 @@ pub fn lower_copy_until_end_of_turn(
         }
         let ver = u64_field(map, "temporary_creature_copy_set_version").unwrap_or(0);
         let scope = str_field(map, "scope").unwrap_or("");
-        if !matches!(ver, 1..=3)
-            || !matches!(
-                scope,
-                "other_controlled_creatures_nonlegendary"
-                    | "all_other_creatures"
-                    | "all_other_creatures_nonlegendary"
-                    | "other_controlled_artifacts"
-            )
-        {
+        if !matches!(
+            (ver, scope),
+            (1, "other_controlled_creatures_nonlegendary" | "all_other_creatures")
+                | (2, "all_other_creatures_nonlegendary")
+                | (3, "other_controlled_artifacts")
+        ) {
             return Err(err(format!(
                 "copy_until_end_of_turn invalid set copy (scope={scope:?}, version={ver})"
             )));
@@ -485,17 +623,34 @@ pub fn lower_copy_until_end_of_turn(
             "Operation::CopyUntilEndOfTurn {{ receiver: ReceiverSet::{scope}, model: ObjectRef::Target(0), duration: EndOfTurn, exception: None }}"
         )
     } else if map.contains_key("temporary_self_copy_version") {
-        require_allowed_keys(
-            map,
-            &[
-                "op",
-                "source",
-                "target",
-                "copy_exception",
-                "temporary_self_copy_version",
-            ],
-            label,
-        )?;
+        let ver = u64_field(map, "temporary_self_copy_version").unwrap_or(0);
+        match ver {
+            1 | 3 => {
+                require_exact_keys(
+                    map,
+                    &["op", "source", "target", "temporary_self_copy_version"],
+                    label,
+                )?;
+            }
+            2 | 4 | 5 => {
+                require_exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "source",
+                        "target",
+                        "copy_exception",
+                        "temporary_self_copy_version",
+                    ],
+                    label,
+                )?;
+            }
+            _ => {
+                return Err(err(format!(
+                    "copy_until_end_of_turn unsupported `temporary_self_copy_version`: {ver}"
+                )));
+            }
+        }
         require_target_slot(targets, 0, label)?;
         if str_field(map, "source") != Some("$source.zone_object")
             || str_field(map, "target") != Some("$target.0")
@@ -504,16 +659,20 @@ pub fn lower_copy_until_end_of_turn(
                 "copy_until_end_of_turn self-copy requires source=`$source.zone_object` and target=`$target.0`",
             ));
         }
-        let ver = u64_field(map, "temporary_self_copy_version").unwrap_or(0);
-        if !matches!(ver, 1..=5) {
-            return Err(err(format!(
-                "copy_until_end_of_turn unsupported `temporary_self_copy_version`: {ver}"
-            )));
-        }
-        if let Some(exc) = map.get("copy_exception") {
+        let exc_spec = if let Some(exc) = map.get("copy_exception") {
             validate_copy_exception_object(exc, "copy_until_end_of_turn.copy_exception")?;
-        }
-        "Operation::CopyUntilEndOfTurn { receiver: Source, model: Target(0), duration: EndOfTurn, exception: Optional<CopyException> }".to_string()
+            "Some(CopyException)"
+        } else {
+            "None"
+        };
+        let model = if ver == 3 {
+            "GraveyardTarget(0)"
+        } else {
+            "Target(0)"
+        };
+        format!(
+            "Operation::CopyUntilEndOfTurn {{ receiver: Source, model: {model}, duration: EndOfTurn, exception: {exc_spec} }}"
+        )
     } else if map.contains_key("controlled_artifact_copy_version") {
         require_exact_keys(
             map,
@@ -629,35 +788,50 @@ pub fn lower_copy_until_end_of_turn(
         }
         "Operation::CopyUntilEndOfTurn { receiver: Source, model: LinkedEntryExile, duration: EndOfTurn, exception: Some(VehicleArtifact) }".to_string()
     } else if map.contains_key("announced_graveyard_copy_version") {
-        require_allowed_keys(
-            map,
-            &[
-                "op",
-                "source",
-                "target",
-                "retained_name",
-                "announced_graveyard_copy_version",
-            ],
-            label,
-        )?;
+        let ver = u64_field(map, "announced_graveyard_copy_version").unwrap_or(0);
+        let exc_spec = match ver {
+            1 => {
+                require_exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "source",
+                        "target",
+                        "retained_name",
+                        "announced_graveyard_copy_version",
+                    ],
+                    label,
+                )?;
+                if str_field(map, "retained_name").unwrap_or("").is_empty() {
+                    return Err(err(
+                        "copy_until_end_of_turn `retained_name` must be a non-empty string",
+                    ));
+                }
+                "Some(RetainedName)"
+            }
+            2 => {
+                require_exact_keys(
+                    map,
+                    &["op", "source", "target", "announced_graveyard_copy_version"],
+                    label,
+                )?;
+                "None"
+            }
+            _ => {
+                return Err(err(format!(
+                    "copy_until_end_of_turn unsupported `announced_graveyard_copy_version`: {ver}"
+                )));
+            }
+        };
         require_target_slot(targets, 0, label)?;
         if str_field(map, "source") != Some("$source.zone_object")
             || str_field(map, "target") != Some("$target.0")
         {
             return Err(err("copy_until_end_of_turn invalid announced_graveyard_copy binding"));
         }
-        let ver = u64_field(map, "announced_graveyard_copy_version").unwrap_or(0);
-        if !matches!(ver, 1 | 2) {
-            return Err(err(format!(
-                "copy_until_end_of_turn unsupported `announced_graveyard_copy_version`: {ver}"
-            )));
-        }
-        if let Some(rn) = map.get("retained_name") {
-            if !rn.is_string() {
-                return Err(err("copy_until_end_of_turn `retained_name` must be a string"));
-            }
-        }
-        "Operation::CopyUntilEndOfTurn { receiver: Source, model: GraveyardTarget(0), duration: Permanent, exception: Optional<RetainedName> }".to_string()
+        format!(
+            "Operation::CopyUntilEndOfTurn {{ receiver: Source, model: GraveyardTarget(0), duration: Permanent, exception: {exc_spec} }}"
+        )
     } else if map.contains_key("first_main_named_copy_version") {
         require_exact_keys(
             map,
@@ -674,30 +848,55 @@ pub fn lower_copy_until_end_of_turn(
         }
         "Operation::CopyUntilEndOfTurn { receiver: Source, model: Target(0), duration: Permanent, exception: Some(RetainName) }".to_string()
     } else if map.contains_key("persistent_self_copy_trigger_version") {
-        require_allowed_keys(
-            map,
-            &[
-                "op",
-                "source",
-                "target",
-                "name",
-                "persistent_self_copy_trigger_version",
-            ],
-            label,
-        )?;
+        let ver = u64_field(map, "persistent_self_copy_trigger_version").unwrap_or(0);
+        let exc_spec = match ver {
+            1 => {
+                require_exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "source",
+                        "target",
+                        "persistent_self_copy_trigger_version",
+                    ],
+                    label,
+                )?;
+                "RetainTrigger"
+            }
+            2 => {
+                require_exact_keys(
+                    map,
+                    &[
+                        "op",
+                        "source",
+                        "target",
+                        "name",
+                        "persistent_self_copy_trigger_version",
+                    ],
+                    label,
+                )?;
+                if str_field(map, "name").unwrap_or("").is_empty() {
+                    return Err(err(
+                        "copy_until_end_of_turn persistent_self_copy_trigger v2 `name` must be non-empty",
+                    ));
+                }
+                "RetainTriggerAndName"
+            }
+            _ => {
+                return Err(err(format!(
+                    "copy_until_end_of_turn unsupported `persistent_self_copy_trigger_version`: {ver}"
+                )));
+            }
+        };
         require_target_slot(targets, 0, label)?;
         if str_field(map, "source") != Some("$source.zone_object")
             || str_field(map, "target") != Some("$target.0")
         {
             return Err(err("copy_until_end_of_turn invalid persistent_self_copy_trigger binding"));
         }
-        let ver = u64_field(map, "persistent_self_copy_trigger_version").unwrap_or(0);
-        if !matches!(ver, 1 | 2) {
-            return Err(err(format!(
-                "copy_until_end_of_turn unsupported `persistent_self_copy_trigger_version`: {ver}"
-            )));
-        }
-        "Operation::CopyUntilEndOfTurn { receiver: Source, model: Target(0), duration: Permanent, exception: Some(RetainTriggerAndOptionalName) }".to_string()
+        format!(
+            "Operation::CopyUntilEndOfTurn {{ receiver: Source, model: Target(0), duration: Permanent, exception: Some({exc_spec}) }}"
+        )
     } else if map.contains_key("retained_color_upkeep_copy_version") {
         require_exact_keys(
             map,
@@ -801,7 +1000,12 @@ pub fn lower_phase_out_permanent(
             if str_field(map, "card") != Some("$target.0") {
                 return Err(err("phase_out_permanent `card` must be `$target.0`"));
             }
-            "Operation::PhaseOutPermanent { subject: PhaseSubject::Target(0), duration: UntilControllerNextUntap }"
+            if targets.len() == 1 && targets[0].is_battlefield_object() {
+                return Ok(Operation::PhaseOutPermanent { target: 0 });
+            }
+            return Err(err(
+                "phase_out_permanent `target` lowering requires exactly one battlefield permanent target",
+            ));
         }
         ("target_under_source_control_duration", 6) => {
             require_exact_keys(map, &["op", "card", "schema_version", "subject"], label)?;
@@ -873,15 +1077,33 @@ pub fn lower_phase_out_permanent(
                 .get("maximum_targets")
                 .and_then(Value::as_object)
                 .ok_or_else(|| err("phase_out_permanent target_set v2/v3 `maximum_targets` must be object"))?;
-            let expected_kind = if sv == 2 {
-                "cast_x_effect_amount"
+            if sv == 2 {
+                require_exact_keys(
+                    max_t,
+                    &["coefficient", "kind", "schema_version"],
+                    "phase_out_permanent.maximum_targets",
+                )?;
+                if str_field(max_t, "kind") != Some("cast_x_effect_amount")
+                    || u64_field(max_t, "coefficient") != Some(1)
+                    || u64_field(max_t, "schema_version") != Some(1)
+                {
+                    return Err(err(
+                        "phase_out_permanent target_set v2 `maximum_targets` must be { kind: \"cast_x_effect_amount\", coefficient: 1, schema_version: 1 }",
+                    ));
+                }
             } else {
-                "selected_target_count"
-            };
-            if str_field(max_t, "kind") != Some(expected_kind) {
-                return Err(err(format!(
-                    "phase_out_permanent target_set v{sv} requires maximum_targets.kind=`{expected_kind}`"
-                )));
+                require_exact_keys(
+                    max_t,
+                    &["kind", "schema_version"],
+                    "phase_out_permanent.maximum_targets",
+                )?;
+                if str_field(max_t, "kind") != Some("selected_target_count")
+                    || u64_field(max_t, "schema_version") != Some(1)
+                {
+                    return Err(err(
+                        "phase_out_permanent target_set v3 `maximum_targets` must be { kind: \"selected_target_count\", schema_version: 1 }",
+                    ));
+                }
             }
             "Operation::PhaseOutPermanent { subject: PhaseSubject::TargetSet { include_source: false }, duration: UntilControllerNextUntap }"
         }
@@ -1156,6 +1378,15 @@ pub fn lower_offer_temporary_occurrence_copy(
             "offer_temporary_occurrence_copy.copy_spec does not match closed v1 schema",
         ));
     }
+    if !copy_spec
+        .get("temporary_keywords")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.iter().all(Value::is_string))
+    {
+        return Err(err(
+            "offer_temporary_occurrence_copy.copy_spec `temporary_keywords` must be an array of strings",
+        ));
+    }
     validate_copy_exception_object(
         copy_spec.get("exception").unwrap(),
         "offer_temporary_occurrence_copy.copy_spec.exception",
@@ -1228,15 +1459,80 @@ mod tests {
         let (rec, prog) = make_ctx_data("activate", "battlefield", plain.clone());
         let base = LoweringContext::new(&rec, &prog, 6);
         let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
-        let targets = [TargetRequirement::Creature];
+        let spell_targets = [TargetRequirement::StackSpell {
+            exclude_self: false,
+            predicate: None,
+        }];
+        let creature_targets = [TargetRequirement::Creature];
         let mut derivs = Vec::new();
 
+        // Clean lowered shapes
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&plain), &spell_targets, &mut derivs).unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::Retarget,
+            }
+        );
+        let retain_target =
+            json!({ "op": "copy_stack_item", "stack": "$target.0", "retain_targets_only": true });
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&retain_target), &spell_targets, &mut derivs)
+                .unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::RetainTargetsOnly,
+            }
+        );
+        let event_copy = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source"
+        });
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&event_copy), &[], &mut derivs).unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::EventSpellCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }
+        );
+        let activation_copy = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.activation_copy_source"
+        });
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&activation_copy), &[], &mut derivs).unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::ActivationCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }
+        );
+        let attack_copy = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.declared_attack_copy_source",
+            "retain_targets_only": true
+        });
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&attack_copy), &[], &mut derivs).unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::DeclaredAttackCopySource,
+                target_mode: StackCopyTargetMode::RetainTargetsOnly,
+            }
+        );
+
+        // Non-StackSpell target and targeted event_spell_copy_source fail closed
+        assert!(
+            lower_copy_stack_item(&ctx, as_map(&plain), &creature_targets, &mut derivs).is_err()
+        );
+        assert!(
+            lower_copy_stack_item(&ctx, as_map(&event_copy), &creature_targets, &mut derivs)
+                .is_err()
+        );
+
+        // Rare/tail shapes remain strictly failing closed
         for (sample, needle) in [
-            (plain.clone(), "StackRef::Target(0)"),
-            (
-                json!({ "op": "copy_stack_item", "stack": "$target.0", "retain_targets_only": true }),
-                "RetainTargetsOnly",
-            ),
             (
                 json!({ "op": "copy_stack_item", "stack": "$target.0", "retain_targets_only": true, "fixed_copy_count": 3 }),
                 "CopyCount::Fixed(3)",
@@ -1258,14 +1554,6 @@ mod tests {
                 json!({
                     "op": "copy_stack_item",
                     "stack": "$context.stack",
-                    "copy_source": "$context.event_spell_copy_source"
-                }),
-                "StackRef::Context",
-            ),
-            (
-                json!({
-                    "op": "copy_stack_item",
-                    "stack": "$context.stack",
                     "activation_copy_source": "$context.activation_copy_source"
                 }),
                 "ActivationCopySource",
@@ -1280,7 +1568,7 @@ mod tests {
             ),
         ] {
             assert_missing_variant(
-                lower_copy_stack_item(&ctx, as_map(&sample), &targets, &mut derivs),
+                lower_copy_stack_item(&ctx, as_map(&sample), &spell_targets, &mut derivs),
                 needle,
             );
         }
@@ -1288,7 +1576,7 @@ mod tests {
         // Reject missing target slot and unknown field
         assert!(lower_copy_stack_item(&ctx, as_map(&plain), &[], &mut derivs).is_err());
         let bad = json!({ "op": "copy_stack_item", "stack": "$target.0", "bogus": 1 });
-        let msg = lower_copy_stack_item(&ctx, as_map(&bad), &targets, &mut derivs)
+        let msg = lower_copy_stack_item(&ctx, as_map(&bad), &spell_targets, &mut derivs)
             .unwrap_err()
             .message;
         assert!(!msg.contains("missing artifact variant"), "got {msg}");
@@ -1362,12 +1650,39 @@ mod tests {
         let targets = [TargetRequirement::Creature];
         let mut derivs = Vec::new();
 
+        // Clean single-target battlefield permanent lowers to Operation::PhaseOutPermanent
+        let target_op = json!({
+            "op": "phase_out_permanent",
+            "card": "$target.0",
+            "schema_version": 1,
+            "subject": "target"
+        });
+        assert_eq!(
+            lower_phase_out_permanent(&ctx, as_map(&target_op), &targets, &mut derivs).unwrap(),
+            Operation::PhaseOutPermanent { target: 0 }
+        );
+        // Non-permanent or multi-target shapes fail closed
+        assert!(
+            lower_phase_out_permanent(
+                &ctx,
+                as_map(&target_op),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+        assert!(
+            lower_phase_out_permanent(
+                &ctx,
+                as_map(&target_op),
+                &[TargetRequirement::Creature, TargetRequirement::Creature],
+                &mut derivs
+            )
+            .is_err()
+        );
+
         for (sample, needle) in [
             (src, "PhaseSubject::Source"),
-            (
-                json!({ "op": "phase_out_permanent", "card": "$target.0", "schema_version": 1, "subject": "target" }),
-                "PhaseSubject::Target(0)",
-            ),
             (
                 json!({
                     "op": "phase_out_permanent",
@@ -1456,6 +1771,251 @@ mod tests {
         assert_missing_variant(
             lower_offer_temporary_occurrence_copy(&ctx, as_map(&offer), &[], &mut derivs),
             "has_exception: false",
+        );
+    }
+
+    #[test]
+    fn copy_stack_item_permanent_spell_copy_and_thurid_shapes() {
+        let thurid = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source",
+            "retain_targets_only": true
+        });
+        let (rec, prog) = make_ctx_data("spell.cast", "battlefield", thurid.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_copy_stack_item(&ctx, as_map(&thurid), &[], &mut derivs).unwrap(),
+            Operation::CopyStackItem {
+                source: StackCopySource::EventSpellCopySource,
+                target_mode: StackCopyTargetMode::RetainTargetsOnly,
+            }
+        );
+
+        let nalfeshnee = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source",
+            "permanent_spell_copy": {
+                "kind": "exile_cast_grant",
+                "schema_version": 2,
+                "grant": {
+                    "ability_id": "trigger:front:n2:granted:token:1",
+                    "event": "step.begin",
+                    "label": "At the beginning of the end step, sacrifice this permanent.",
+                    "schema_version": 1,
+                    "semantic_key": "97a85a3e-258e-49b7-8ebe-7efee808da7a:trigger:front:n2:granted:token:1"
+                }
+            }
+        });
+        assert_missing_variant(
+            lower_copy_stack_item(&ctx, as_map(&nalfeshnee), &[], &mut derivs),
+            "exile_cast_grant/v2",
+        );
+
+        let tawnos = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source",
+            "retain_targets_only": true,
+            "permanent_spell_copy": { "kind": "artifact", "schema_version": 1 }
+        });
+        assert_missing_variant(
+            lower_copy_stack_item(&ctx, as_map(&tawnos), &[], &mut derivs),
+            "target_mode: RetainTargetsOnly, permanent_exception: Some(artifact/v1)",
+        );
+
+        let saruman = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source",
+            "permanent_spell_copy": { "kind": "second_cast_nonlegendary", "schema_version": 3 }
+        });
+        assert_missing_variant(
+            lower_copy_stack_item(&ctx, as_map(&saruman), &[], &mut derivs),
+            "target_mode: Retarget, permanent_exception: Some(second_cast_nonlegendary/v3)",
+        );
+
+        let bad_grant = json!({
+            "op": "copy_stack_item",
+            "stack": "$context.stack",
+            "copy_source": "$context.event_spell_copy_source",
+            "permanent_spell_copy": {
+                "kind": "exile_cast_grant",
+                "schema_version": 2,
+                "grant": { "schema_version": 1 }
+            }
+        });
+        let msg = lower_copy_stack_item(&ctx, as_map(&bad_grant), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(!msg.contains("missing artifact variant"), "got {msg}");
+    }
+
+    #[test]
+    fn copy_until_end_of_turn_enforces_exact_version_contracts() {
+        let shifting_woodland = json!({
+            "op": "copy_until_end_of_turn",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "temporary_self_copy_version": 3
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", shifting_woodland.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let targets = [TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+
+        assert_missing_variant(
+            lower_copy_until_end_of_turn(&ctx, as_map(&shifting_woodland), &targets, &mut derivs),
+            "model: GraveyardTarget(0), duration: EndOfTurn, exception: None",
+        );
+
+        let lazav = json!({
+            "op": "copy_until_end_of_turn",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "retained_name": "Lazav, the Multifarious",
+            "announced_graveyard_copy_version": 1
+        });
+        assert_missing_variant(
+            lower_copy_until_end_of_turn(&ctx, as_map(&lazav), &targets, &mut derivs),
+            "exception: Some(RetainedName)",
+        );
+
+        let sunfrill = json!({
+            "op": "copy_until_end_of_turn",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "name": "Sunfrill Imitator",
+            "persistent_self_copy_trigger_version": 2
+        });
+        assert_missing_variant(
+            lower_copy_until_end_of_turn(&ctx, as_map(&sunfrill), &targets, &mut derivs),
+            "RetainTriggerAndName",
+        );
+
+        // Reject mismatched (version, scope) and missing copy_exception on v2
+        for bad in [
+            json!({
+                "op": "copy_until_end_of_turn",
+                "scope": "all_other_creatures",
+                "target": "$target.0",
+                "temporary_creature_copy_set_version": 2
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "temporary_self_copy_version": 2
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "announced_graveyard_copy_version": 1
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "persistent_self_copy_trigger_version": 1,
+                "name": "Unexpected"
+            }),
+        ] {
+            let msg = lower_copy_until_end_of_turn(&ctx, as_map(&bad), &targets, &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(!msg.contains("missing artifact variant"), "got {msg}");
+        }
+    }
+
+    #[test]
+    fn phase_out_target_set_and_offer_v2_validate_nested_schemas() {
+        let march = json!({
+            "op": "phase_out_permanent",
+            "cards": "$targets",
+            "announced_target_count": true,
+            "maximum_targets": {
+                "kind": "cast_x_effect_amount",
+                "coefficient": 1,
+                "schema_version": 1
+            },
+            "schema_version": 2,
+            "subject": "target_set"
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", march.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_missing_variant(
+            lower_phase_out_permanent(&ctx, as_map(&march), &[], &mut derivs),
+            "include_source: false",
+        );
+
+        let bad_march = json!({
+            "op": "phase_out_permanent",
+            "cards": "$targets",
+            "announced_target_count": true,
+            "maximum_targets": {
+                "kind": "cast_x_effect_amount",
+                "coefficient": 2,
+                "schema_version": 1
+            },
+            "schema_version": 2,
+            "subject": "target_set"
+        });
+        let msg = lower_phase_out_permanent(&ctx, as_map(&bad_march), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(!msg.contains("missing artifact variant"), "got {msg}");
+
+        let sarkhan = json!({
+            "op": "offer_temporary_occurrence_copy",
+            "player": "$controller",
+            "receiver": "$source.zone_object",
+            "schema_version": 2,
+            "copy_exception": {
+                "add_ability_fragments": [],
+                "add_card_types": [],
+                "add_keywords": [],
+                "add_subtypes": [],
+                "add_supertypes": ["legendary"],
+                "colors": null,
+                "creature_subtypes": null,
+                "name": "Sarkhan, Soul Aflame",
+                "power": null,
+                "remove_legendary": false,
+                "schema_version": 9,
+                "toughness": null
+            },
+            "copy_spec": {
+                "cleanup": "none",
+                "exception": {
+                    "add_ability_fragments": [],
+                    "add_card_types": [],
+                    "add_keywords": [],
+                    "add_subtypes": [],
+                    "colors": null,
+                    "creature_subtypes": null,
+                    "power": null,
+                    "remove_legendary": false,
+                    "schema_version": 1,
+                    "toughness": null
+                },
+                "keyword_duration": "zone_object",
+                "origin": "event_object",
+                "schema_version": 1,
+                "temporary_keywords": []
+            }
+        });
+        assert_missing_variant(
+            lower_offer_temporary_occurrence_copy(&ctx, as_map(&sarkhan), &[], &mut derivs),
+            "has_exception: true",
         );
     }
 }

@@ -63,7 +63,7 @@ fn parse_canonical_usize(raw: &str) -> Option<usize> {
     (value.to_string() == raw).then_some(value)
 }
 
-pub(super) fn derivative_id(
+pub(crate) fn derivative_id(
     ability: &str,
     path: &InstructionPath,
 ) -> Result<String, ArtifactError> {

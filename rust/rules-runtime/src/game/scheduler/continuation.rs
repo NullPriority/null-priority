@@ -444,8 +444,12 @@ fn validate_paid_action(
                 .object(source)
                 .is_ok_and(|card| card.kind == crate::game::state::ObjectKind::Copy)
         });
+    let is_copied_stack_item = entry.is_copy
+        && entry.action_announcement.is_none()
+        && entry.paid_cost.is_none()
+        && entry.note.is_none();
     let Some(paid) = &entry.paid_cost else {
-        if is_copy_spell {
+        if is_copy_spell || is_copied_stack_item {
             return Ok(());
         }
         if activated_damage
@@ -683,7 +687,7 @@ fn validate_paid_action(
                 }
                 receipt
             }
-            Some(ObjectCost::LifePayment { .. }) => {
+            Some(ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife) => {
                 return Err(invalid_state(
                     "Life payment cost cannot be paid with an object departure",
                 ));

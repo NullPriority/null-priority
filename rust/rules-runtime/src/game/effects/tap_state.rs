@@ -246,6 +246,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -551,5 +552,61 @@ mod tests {
         assert!(!state.object(phased).unwrap().tapped);
         assert!(state.object(live).unwrap().tapped);
         assert_eq!(tap_events(&state).len(), 1);
+    }
+
+    #[test]
+    fn target_player_rejects_non_player_and_respects_opponent_predicate() {
+        let catalog = catalog();
+        let mut state = state_with_players(
+            &catalog,
+            2,
+            vec![
+                fixture_card(CREATURE_ID, ACTOR, ACTOR, false),
+                fixture_card(CREATURE_ID, OPPONENT_A, OPPONENT_A, false),
+            ],
+        );
+        let actor_c = battlefield_refs(&state, ACTOR)[0];
+        let opp_c = battlefield_refs(&state, OPPONENT_A)[0];
+
+        // Non-opponent target with Opponent predicate taps nothing.
+        let progress = execute(
+            &mut state,
+            &catalog,
+            &entry(ACTOR, None, vec![Target::Player { seat: ACTOR }]),
+            &creature_predicate(ControllerRelation::Opponent),
+            true,
+            false,
+            Some(0),
+        )
+        .unwrap();
+        assert_completed(progress, false);
+        assert!(!state.object(actor_c).unwrap().tapped);
+        assert!(!state.object(opp_c).unwrap().tapped);
+
+        // Missing target slot fails closed.
+        let err = execute(
+            &mut state,
+            &catalog,
+            &entry(ACTOR, None, vec![]),
+            &creature_predicate(ControllerRelation::Opponent),
+            true,
+            false,
+            Some(0),
+        )
+        .unwrap_err();
+        assert!(err.detail.contains("missing announced instruction target"));
+
+        // Non-player target returns an error.
+        let err = execute(
+            &mut state,
+            &catalog,
+            &entry(ACTOR, None, vec![Target::Object { object: opp_c }]),
+            &creature_predicate(ControllerRelation::Opponent),
+            true,
+            false,
+            Some(0),
+        )
+        .unwrap_err();
+        assert!(err.detail.contains("player target"));
     }
 }

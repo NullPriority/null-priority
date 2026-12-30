@@ -37,6 +37,7 @@ pub enum ActivationUseLimit {
     YourTurnBeforeAttackers,
     YourUpkeepOnly,
     ExhaustOnce,
+    OncePerObject,
 }
 
 /// Maximum damage admitted for `mana_self_damage`, matching runtime i32 bounds.
@@ -46,7 +47,7 @@ const MAX_MANA_SELF_DAMAGE: u32 = i32::MAX as u32;
 pub type ActivationLimit = ActivationUseLimit;
 
 impl ActivationUseLimit {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::OncePerTurn,
         Self::TwicePerTurn,
         Self::YourTurnOnly,
@@ -55,6 +56,7 @@ impl ActivationUseLimit {
         Self::YourTurnBeforeAttackers,
         Self::YourUpkeepOnly,
         Self::ExhaustOnce,
+        Self::OncePerObject,
     ];
 
     pub const fn max_per_turn(self) -> Option<u32> {
@@ -66,7 +68,8 @@ impl ActivationUseLimit {
             | Self::SorceryTiming
             | Self::YourTurnBeforeAttackers
             | Self::YourUpkeepOnly
-            | Self::ExhaustOnce => None,
+            | Self::ExhaustOnce
+            | Self::OncePerObject => None,
         }
     }
 
@@ -103,6 +106,9 @@ impl ActivationUseLimit {
         )
     }
 
+    /// Note: for `ExhaustOnce` and `OncePerObject`, `uses_this_turn` alone does
+    /// not reflect `Card::PACKED_EXHAUST_USED` (per-object exhaust persists across
+    /// turns). Callers must also gate via `state.activation_exhausted`.
     pub const fn permits(
         self,
         uses_this_turn: u32,
@@ -111,7 +117,7 @@ impl ActivationUseLimit {
         sorcery_timing: bool,
     ) -> bool {
         match self {
-            Self::OncePerTurn | Self::ExhaustOnce => uses_this_turn == 0,
+            Self::OncePerTurn | Self::ExhaustOnce | Self::OncePerObject => uses_this_turn == 0,
             Self::TwicePerTurn => uses_this_turn < 2,
             Self::YourTurnOnly => your_turn,
             Self::CombatOnly => in_combat,
@@ -135,6 +141,7 @@ impl ActivationUseLimit {
             Self::YourTurnBeforeAttackers => "your_turn_before_attackers",
             Self::YourUpkeepOnly => "your_upkeep_only",
             Self::ExhaustOnce => "exhaust_once",
+            Self::OncePerObject => "once_per_object",
         }
     }
 }
@@ -402,6 +409,12 @@ mod tests {
                 "your_upkeep_only",
             ),
             (ActivationUseLimit::ExhaustOnce, None, false, "exhaust_once"),
+            (
+                ActivationUseLimit::OncePerObject,
+                None,
+                false,
+                "once_per_object",
+            ),
         ] {
             assert_eq!(limit.max_per_turn(), expected_cap);
             assert_eq!(limit.restricts_timing(), expected_timing);
@@ -462,6 +475,27 @@ mod tests {
             ..ActivationRequirements::default()
         };
         assert!(upkeep_combat_conflict.validate().is_err());
+
+        let once_per_object_your_turn = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerObject),
+            extra_limits: vec![ActivationUseLimit::YourTurnOnly],
+            ..ActivationRequirements::default()
+        };
+        assert!(once_per_object_your_turn.validate().is_ok());
+        assert!(once_per_object_your_turn.requires_v6());
+        assert!(once_per_object_your_turn.has_limits());
+        assert_eq!(once_per_object_your_turn.usage_cap(), None);
+        assert!(once_per_object_your_turn.requires_your_turn());
+        assert!(once_per_object_your_turn.limits_permit(0, true, false, false));
+        assert!(!once_per_object_your_turn.limits_permit(0, false, false, false));
+        assert!(!once_per_object_your_turn.limits_permit(1, true, false, false));
+        assert!(ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerObject),
+            extra_limits: vec![ActivationUseLimit::OncePerObject],
+            ..ActivationRequirements::default()
+        }
+        .validate()
+        .is_err());
 
         let self_damage_only = ActivationRequirements {
             mana_self_damage: Some(1),

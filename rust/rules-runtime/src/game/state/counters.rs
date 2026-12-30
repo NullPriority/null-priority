@@ -61,7 +61,12 @@ impl State {
             | CounterKind::Wish
             | CounterKind::Healing
             | CounterKind::Tide
-            | CounterKind::Fade => true,
+            | CounterKind::Fade
+            | CounterKind::Depletion
+            | CounterKind::Slumber
+            | CounterKind::Coin
+            | CounterKind::Bounty
+            | CounterKind::Slime => true,
             CounterKind::Shield => {
                 self.rules_profile().edition() == super::RulesEdition::StateAuthority
             }
@@ -837,6 +842,11 @@ mod tests {
             CounterKind::Healing,
             CounterKind::Tide,
             CounterKind::Fade,
+            CounterKind::Depletion,
+            CounterKind::Slumber,
+            CounterKind::Coin,
+            CounterKind::Bounty,
+            CounterKind::Slime,
         ] {
             assert!(
                 state.supports_counter_kind(kind),

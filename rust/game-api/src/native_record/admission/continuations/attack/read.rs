@@ -151,6 +151,7 @@ pub(crate) struct LastAttackRow {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AttackTaxScopeWire {
     PlayerOnly,
+    PlaneswalkerOnly,
     PlayerOrPlaneswalker,
     PlayerOrPlaneswalkerOrBattle,
 }
@@ -159,6 +160,7 @@ impl AttackTaxScopeWire {
     pub(crate) fn parse_exact(value: &str, path: &str) -> io::Result<Self> {
         match value {
             "player_only" => Ok(Self::PlayerOnly),
+            "planeswalker_only" => Ok(Self::PlaneswalkerOnly),
             "player_or_planeswalker" => Ok(Self::PlayerOrPlaneswalker),
             "player_or_planeswalker_or_battle" => Ok(Self::PlayerOrPlaneswalkerOrBattle),
             _ => Err(malformed(path)),
@@ -168,6 +170,7 @@ impl AttackTaxScopeWire {
     pub(crate) const fn to_native_scope(self) -> AttackTaxScope {
         match self {
             Self::PlayerOnly => AttackTaxScope::PlayerOnly,
+            Self::PlaneswalkerOnly => AttackTaxScope::PlaneswalkerOnly,
             Self::PlayerOrPlaneswalker => AttackTaxScope::PlayerOrPlaneswalker,
             Self::PlayerOrPlaneswalkerOrBattle => AttackTaxScope::PlayerOrPlaneswalkerOrBattle,
         }
@@ -176,6 +179,7 @@ impl AttackTaxScopeWire {
     pub(crate) const fn from_native_scope(scope: AttackTaxScope) -> Self {
         match scope {
             AttackTaxScope::PlayerOnly => Self::PlayerOnly,
+            AttackTaxScope::PlaneswalkerOnly => Self::PlaneswalkerOnly,
             AttackTaxScope::PlayerOrPlaneswalker => Self::PlayerOrPlaneswalker,
             AttackTaxScope::PlayerOrPlaneswalkerOrBattle => Self::PlayerOrPlaneswalkerOrBattle,
         }
@@ -184,6 +188,7 @@ impl AttackTaxScopeWire {
     pub(crate) const fn covers_target_kind(self, kind: AttackTargetKind) -> bool {
         match self {
             Self::PlayerOnly => matches!(kind, AttackTargetKind::Player),
+            Self::PlaneswalkerOnly => matches!(kind, AttackTargetKind::Planeswalker),
             Self::PlayerOrPlaneswalker => {
                 matches!(kind, AttackTargetKind::Player | AttackTargetKind::Planeswalker)
             }

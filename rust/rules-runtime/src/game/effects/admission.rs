@@ -7,7 +7,7 @@ use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationResult, ActivationTiming, CardType, Catalog,
-    ControllerRelation, Keyword, ModeDefinition, ObjectPredicate, Operation, RecipientRef,
+    ControllerRelation, CounterKind, Keyword, ModeDefinition, ObjectPredicate, Operation, RecipientRef,
     TargetRequirement, TriggerEvent,
 };
 use crate::game::events;
@@ -133,6 +133,16 @@ pub(crate) fn admit_ability_body(
                     | Operation::PlaceCountersOnSet { .. }
                     | Operation::PlacePlayerCounters { .. }
                     | Operation::Bolster { .. }
+                    | Operation::AddSourceTypesUntilEndOfTurn { .. }
+                    | Operation::DeathReturnWithCounter { .. }
+                    | Operation::Amass { .. }
+                    | Operation::Populate
+                    | Operation::CopyStackItem { .. }
+                    | Operation::PhaseOutPermanent { .. }
+                    | Operation::Goad { .. }
+                    | Operation::Detain { .. }
+                    | Operation::Suspect { .. }
+                    | Operation::ManifestTop
             ) {
                 operation.validate()?;
             }
@@ -209,6 +219,52 @@ pub(crate) fn admit_ability_body(
                     path.children().len(),
                     catalog.schema_version(),
                 )?;
+                if matches!(
+                    operation,
+                    Operation::TapTarget { .. }
+                        | Operation::Detain { .. }
+                        | Operation::Suspect { .. }
+                        | Operation::CreateToken {
+                            recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+                            ..
+                        }
+                ) && !matches!(root, Operation::Sequence { .. })
+                {
+                    return Err(invalid_artifact(
+                        "ordered tap, detain, suspect, and targeted token children require a sequence",
+                    ));
+                }
+                if catalog.schema_version() >= 6
+                    && !path.children().is_empty()
+                    && matches!(root, Operation::Sequence { .. })
+                {
+                    if operation.target_slot().is_some()
+                        || matches!(
+                            operation,
+                            Operation::CreateToken {
+                                recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+                                ..
+                            } | Operation::CreateTokenAmount {
+                                recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+                                ..
+                            } | Operation::CreateTokenCopy {
+                                recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+                                ..
+                            }
+                        )
+                    {
+                        validate_target_reference(catalog, ability, targets, operation, None)?;
+                        target_used = true;
+                    }
+                    if let Some(token) = operation.token_definition()
+                        && catalog.token(token).is_none()
+                    {
+                        return Err(invalid_artifact(format!(
+                            "ability {} has no token definition for {token}",
+                            ability.id
+                        )));
+                    }
+                }
             }
             if public_condition_root
                 && path.children().is_empty()
@@ -258,6 +314,7 @@ pub(crate) fn admit_ability_body(
                     Operation::OfferOptionalManaPayment { .. }
                         | Operation::OfferOptionalPayment { .. }
                         | Operation::ChooseOption { .. }
+                        | Operation::CounterStackFollowup { .. }
                 );
             if path.children().is_empty()
                 || matches!(root, Operation::OptionalControlled { .. })
@@ -272,6 +329,8 @@ pub(crate) fn admit_ability_body(
                         && let Some(slot) = usize::from(child.slot).checked_sub(1)
                     {
                         child.branch.body(root).and_then(|body| body.get(slot))
+                    } else if matches!(root, Operation::CounterStackFollowup { .. }) {
+                        Some(root)
                     } else {
                         None
                     }
@@ -428,16 +487,44 @@ fn validate_header(
         }
     }
     let current = catalog.schema_version() >= 4;
-    let creature_damage =
-        current && matches!(instructions, [Operation::CreaturePowerDamage { .. }]);
+    let creature_damage = current
+        && (matches!(instructions, [Operation::CreaturePowerDamage { .. }])
+            || (catalog.schema_version() >= 6
+                && matches!(instructions, [Operation::CreaturePowerDamage { .. }, ..])));
     let multi_target_limit = if catalog.schema_version() >= 6 {
         instructions.iter().find_map(|operation| match operation {
             Operation::ReanimateTargets { targets: slots, .. }
+            | Operation::ExileTargets { targets: slots }
             | Operation::LinkedExileSetup {
                 subject:
                     crate::game::artifacts::instruction::LinkedExileSubject::Targets { slots },
                 ..
             } => Some(slots.len().min(4)),
+            Operation::Sequence { body }
+                if !body.is_empty()
+                    && body.iter().all(|child| {
+                        matches!(
+                            child,
+                            Operation::TapTarget { .. }
+                                | Operation::Detain { .. }
+                                | Operation::Suspect { .. }
+                        )
+                    }) =>
+            {
+                Some(body.len().min(4))
+            }
+            Operation::CreateTokenCopy {
+                target,
+                origin,
+                recipient: Some(RecipientRef::AnnouncedTarget { slot }),
+                ..
+            } if !matches!(
+                origin,
+                crate::game::artifacts::instruction::CopySpecOrigin::Source
+            ) && *slot != *target =>
+            {
+                Some(2)
+            }
             _ => None,
         })
     } else {
@@ -489,7 +576,23 @@ fn validate_root(
     let uses_life_target = matches!(
         operation,
         Operation::LifeBatch { batch }
-            if matches!(batch.losers, RecipientRef::AnnouncedTarget { .. })
+            if matches!(
+                batch.losers,
+                RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetController { .. }
+            )
+    );
+    let uses_token_recipient_target = matches!(
+        operation,
+        Operation::CreateToken {
+            recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+            ..
+        } | Operation::CreateTokenAmount {
+            recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+            ..
+        } | Operation::CreateTokenCopy {
+            recipient: Some(RecipientRef::AnnouncedTarget { .. }),
+            ..
+        }
     );
     let uses_mill_target = matches!(
         operation,
@@ -502,6 +605,7 @@ fn validate_root(
     );
     Ok(operation.target_slot().is_some()
         || uses_life_target
+        || uses_token_recipient_target
         || uses_mill_target
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)
@@ -621,6 +725,7 @@ fn validate_target_reference(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     if let Operation::ReanimateTargets { targets: slots, .. }
+    | Operation::ExileTargets { targets: slots }
     | Operation::LinkedExileSetup {
         subject: crate::game::artifacts::instruction::LinkedExileSubject::Targets { slots },
         ..
@@ -645,12 +750,17 @@ fn validate_target_reference(
     }
     if let Some(slot) = operation.target_controller_slot() {
         if !previous.is_some_and(|previous| {
-            matches!(
+            (matches!(
                 previous,
                 Operation::Destroy { .. }
                     | Operation::DestructionBatch { .. }
                     | Operation::Exile { .. }
-            ) && previous.target_slot() == Some(slot)
+            ) || (catalog.schema_version() >= 6
+                && matches!(
+                    previous,
+                    Operation::CounterStackTarget { .. } | Operation::CounterStackFollowup { .. }
+                )))
+                && previous.target_slot() == Some(slot)
         }) {
             return Err(invalid_artifact(
                 "target-controller token lacks preceding destruction or exile of the same target",
@@ -791,7 +901,8 @@ fn validate_behavior(
         )));
     }
     match operation {
-        Operation::CounterStackTarget { target } | Operation::CounterStackFollowup { target, .. } => {
+        Operation::CounterStackTarget { target, .. }
+        | Operation::CounterStackFollowup { target, .. } => {
             let allowed_kind = matches!(ability.kind, AbilityKind::Spell)
                 || (catalog.schema_version() >= 6
                     && (matches!(ability.kind, AbilityKind::Triggered { .. })
@@ -853,10 +964,21 @@ fn validate_behavior(
                         | RecipientRef::TargetController { .. }
                         | RecipientRef::AllPlayers
                         | RecipientRef::Opponents
-                )
+                ) && !(catalog.schema_version() >= 6
+                    && matches!(value, RecipientRef::AnnouncedTarget { .. }))
             }) {
                 return Err(invalid_artifact(
                     "token creation has an unsupported controller binding",
+                ));
+            }
+            if let Some(RecipientRef::AnnouncedTarget { slot }) = recipient
+                && !matches!(
+                    targets.get(usize::from(*slot)),
+                    Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                )
+            {
+                return Err(invalid_artifact(
+                    "token creation recipient target must name a declared player slot",
                 ));
             }
         }
@@ -869,10 +991,28 @@ fn validate_behavior(
                         | RecipientRef::TargetController { .. }
                         | RecipientRef::AllPlayers
                         | RecipientRef::Opponents
-                )
+                ) && !(catalog.schema_version() >= 6
+                    && matches!(value, RecipientRef::AnnouncedTarget { .. }))
             }) {
                 return Err(invalid_artifact(
                     "token creation has an unsupported controller binding",
+                ));
+            }
+            if let Some(RecipientRef::AnnouncedTarget { slot }) = recipient
+                && !matches!(
+                    targets.get(usize::from(*slot)),
+                    Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                )
+            {
+                return Err(invalid_artifact(
+                    "token creation recipient target must name a declared player slot",
+                ));
+            }
+        }
+        Operation::ProhibitNextUntap { steps, .. } => {
+            if !matches!(*steps, 1 | 2) || !is_resolving_kind(&ability.kind) {
+                return Err(invalid_artifact(
+                    "next-untap prohibition requires 1 or 2 steps on a resolving ability",
                 ));
             }
         }
@@ -936,6 +1076,26 @@ fn validate_behavior(
             {
                 return Err(invalid_artifact(
                     "scoped life lacks a proved source or recipients",
+                ));
+            }
+            if batch.losers == RecipientRef::DeclaredAttack
+                && !matches!(
+                    ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::Attacked { .. } | TriggerEvent::SelfAttacked
+                    }
+                )
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks an attack occurrence binding",
+                    ability.id
+                )));
+            }
+            if matches!(batch.losers, RecipientRef::TargetController { .. })
+                && catalog.schema_version() < 6
+            {
+                return Err(invalid_artifact(
+                    "target-controller life loss requires artifact schema 6",
                 ));
             }
             if let RecipientRef::AnnouncedTarget { slot } = batch.losers
@@ -1033,8 +1193,13 @@ fn validate_modifiers(
         } => {
             predicate.validate()?;
             let keyword_only = modifier.power == 0 && modifier.toughness == 0;
+            let subtype_only_v6 = version >= 6
+                && predicate.types_all.is_empty()
+                && predicate.types_any.is_empty()
+                && !predicate.subtypes_all.is_empty()
+                && !predicate.types_none.contains(&CardType::Creature);
             if !battlefield_only(predicate)
-                || (!keyword_only && !battlefield_creature(predicate))
+                || (!keyword_only && !battlefield_creature(predicate) && !subtype_only_v6)
                 || !modifier.is_valid()
             {
                 return Err(invalid_artifact(
@@ -1264,6 +1429,42 @@ fn validate_result_operands(
             selection:
                 crate::game::artifacts::instruction::PublicZoneSelection::OpponentsGraveyardsToExile,
         } => targets.is_empty() && stack_activation(&ability.kind),
+        Operation::MovePublicZoneSet {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                    origin,
+                    destination,
+                    axis,
+                    scope,
+                    exclude_source: _,
+                    predicate,
+                },
+        } => {
+            catalog.schema_version() >= 6
+                && is_resolving_kind(&ability.kind)
+                && matches!(
+                    (*origin, *destination, *axis),
+                    (
+                        Zone::Graveyard,
+                        Zone::Exile,
+                        crate::game::artifacts::instruction::PublicZoneRelationAxis::Owner
+                    ) | (Zone::Battlefield, Zone::Hand | Zone::Exile, _)
+                )
+                && predicate.validate().is_ok()
+                && match scope {
+                    crate::game::artifacts::instruction::PublicZoneSeatScope::TargetPlayer {
+                        slot,
+                    } => targets
+                        .get(usize::from(*slot))
+                        .is_some_and(|req| {
+                            matches!(
+                                req,
+                                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                            )
+                        }),
+                    _ => true,
+                }
+        }
         Operation::UntapTarget { .. } => {
             if catalog.schema_version() >= 6 {
                 is_resolving_kind(&ability.kind)
@@ -1304,7 +1505,45 @@ fn validate_result_operands(
                     && matches!(recipient, RecipientRef::AnnouncedTarget { .. })
                     && (is_spell_or_triggered(&ability.kind) || stack_activation(&ability.kind)))
         }
-        Operation::ShuffleTargetIntoOwnerLibrary { .. } | Operation::RevealLibraryTopFor { .. } => {
+        Operation::ShuffleTargetIntoOwnerLibrary { .. } => {
+            let reveal_pair = source
+                && matches!(
+                    instructions,
+                    [
+                        Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+                        Operation::RevealLibraryTopFor {
+                            recipient: RecipientRef::TargetOwner { slot: 0 }
+                        }
+                    ]
+                )
+                && matches!(targets, [TargetRequirement::Object { predicate }] if predicate.zones == [Zone::Battlefield]);
+            let v6_standalone = catalog.schema_version() >= 6
+                && is_spell_or_triggered(&ability.kind)
+                && matches!(
+                    instructions,
+                    [Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }]
+                )
+                && matches!(
+                    targets,
+                    [target]
+                        if matches!(
+                            target,
+                            TargetRequirement::Creature
+                                | TargetRequirement::CreatureOrPlaneswalker
+                                | TargetRequirement::Planeswalker
+                                | TargetRequirement::Battle
+                        ) || matches!(
+                            target,
+                            TargetRequirement::Object { predicate } if battlefield_only(predicate)
+                        ) || matches!(
+                            target,
+                            TargetRequirement::ObjectAlternatives { predicates }
+                                if !predicates.is_empty() && predicates.iter().all(battlefield_only)
+                        )
+                );
+            reveal_pair || v6_standalone
+        }
+        Operation::RevealLibraryTopFor { .. } => {
             source
                 && matches!(
                     instructions,
@@ -1318,8 +1557,25 @@ fn validate_result_operands(
                 && matches!(targets, [TargetRequirement::Object { predicate }] if predicate.zones == [Zone::Battlefield])
         }
         Operation::ExtraTurn {
+            recipient: RecipientRef::Controller,
+        } => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && is_resolving_kind(&ability.kind)
+        }
+        Operation::ExtraTurn {
             recipient: RecipientRef::AnnouncedTarget { slot: 0 },
-        } => source && targets == [TargetRequirement::Player] && instructions.len() == 1,
+        } => {
+            source
+                && if catalog.schema_version() >= 6 {
+                    matches!(
+                        targets,
+                        [TargetRequirement::Player | TargetRequirement::OpponentPlayer]
+                    )
+                } else {
+                    targets == [TargetRequirement::Player] && instructions.len() == 1
+                }
+        }
         Operation::ExtraTurn { .. } => false,
         Operation::SkipNextTurn {
             recipient: RecipientRef::Controller,
@@ -1351,8 +1607,7 @@ fn validate_result_operands(
                     && matches!(&ability.kind, AbilityKind::Activated { activation }
                         if activation.access == crate::game::artifacts::activation::ActivationAccess::BattlefieldController
                             && activation.timing == ActivationTiming::Priority
-                            && activation.result == ActivationResult::Stack
-                            && activation.requirements.is_empty())
+                            && activation.result == ActivationResult::Stack)
             } else {
                 has_selected_sacrifice(ability)
             }
@@ -1366,7 +1621,7 @@ fn validate_result_operands(
                         && activation.result == ActivationResult::Stack
                         && (catalog.schema_version() >= 6 || activation.cost.costs_mana())
                         && !activation.cost.reserves_source()
-                        && activation.requirements.is_empty())
+                        && (catalog.schema_version() >= 6 || activation.requirements.is_empty()))
         }
         Operation::GrantDeclarationRestriction { restriction, .. } => {
             restriction.validate(catalog.schema_version())?;
@@ -1385,6 +1640,54 @@ fn validate_result_operands(
                 && (stack_activation(&ability.kind)
                     || matches!(ability.kind, AbilityKind::Triggered { .. }))
         }
+        Operation::AddSourceTypesUntilEndOfTurn { .. } => {
+            catalog.schema_version() >= 6
+                && (stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
+        }
+        Operation::DeathReturnWithCounter { entry_counter } => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && matches!(
+                    entry_counter,
+                    CounterKind::PlusOnePlusOne | CounterKind::MinusOneMinusOne
+                )
+                && matches!(ability.kind, AbilityKind::Triggered { .. })
+        }
+        Operation::Amass { amount, subtype } => {
+            catalog.schema_version() >= 6
+                && !subtype.is_empty()
+                && amount.validate().is_ok()
+                && (source
+                    || stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
+        }
+        Operation::Populate => {
+            catalog.schema_version() >= 6
+                && (source
+                    || stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
+        }
+        Operation::CopyStackItem {
+            source: _,
+            target_mode: _,
+        } => catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind),
+        Operation::PhaseOutPermanent { target: _ } => {
+            catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::Goad {
+            target: _,
+            rest_of_game: _,
+        } => catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind),
+        Operation::Detain { target: _ } => {
+            catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::Suspect { target: _ } => {
+            catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::ManifestTop => {
+            catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
         Operation::Echo { price } => {
             instructions.len() == 1
                 && targets.is_empty()
@@ -1401,6 +1704,8 @@ fn validate_result_operands(
                     || (catalog.schema_version() >= 6 && stack_activation(&ability.kind)))
         }
         Operation::GainLifeAmount { amount, recipient } => {
+            let creature_target = targets == [TargetRequirement::Creature]
+                || matches!(targets, [TargetRequirement::Object { predicate }] if battlefield_creature(predicate));
             let swords_shape = source
                 && matches!(
                     instructions,
@@ -1416,8 +1721,20 @@ fn validate_result_operands(
                         }
                     ]
                 )
-                && (targets == [TargetRequirement::Creature]
-                    || matches!(targets, [TargetRequirement::Object { predicate }] if battlefield_creature(predicate)));
+                && creature_target;
+            let destroy_owner_life = catalog.schema_version() >= 6
+                && source
+                && matches!(
+                    instructions,
+                    [
+                        Operation::Destroy { target: 0 },
+                        Operation::GainLifeAmount {
+                            amount: AmountExpr::Fixed(amount),
+                            recipient: RecipientRef::TargetOwner { slot: 0 }
+                        }
+                    ] if *amount > 0
+                )
+                && creature_target;
             let v6_general = catalog.schema_version() >= 6
                 && is_resolving_kind(&ability.kind)
                 && *recipient == RecipientRef::Controller
@@ -1425,7 +1742,7 @@ fn validate_result_operands(
                     amount,
                     AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
                 );
-            swords_shape || v6_general
+            swords_shape || destroy_owner_life || v6_general
         }
         Operation::Reanimate {
             entry_counter: None,
@@ -1441,9 +1758,13 @@ fn validate_result_operands(
             ..
         } => {
             source
-                && counter.kind == crate::game::artifacts::CounterKind::PlusOnePlusOne
-                && counter.count == 1
-                && counter.required_type == CardType::Creature
+                && if catalog.schema_version() >= 6 {
+                    counter.count > 0
+                } else {
+                    counter.kind == crate::game::artifacts::CounterKind::PlusOnePlusOne
+                        && counter.count == 1
+                        && counter.required_type == CardType::Creature
+                }
         }
         Operation::TapTarget { .. } => is_resolving_kind(&ability.kind),
         Operation::CreaturePowerDamage {
@@ -1462,6 +1783,11 @@ fn validate_result_operands(
                         TargetRequirement::Planeswalker
                             | TargetRequirement::Battle
                             | TargetRequirement::CreatureOrPlaneswalker
+                            | TargetRequirement::AnyTarget
+                            | TargetRequirement::Player
+                            | TargetRequirement::OpponentPlayer
+                            | TargetRequirement::PlayerOrPlaneswalker
+                            | TargetRequirement::OpponentPlayerOrPlaneswalker
                     )
                     || matches!(
                         req,
@@ -1475,7 +1801,7 @@ fn validate_result_operands(
                     )
             };
             if catalog.schema_version() >= 6 {
-                if !source || instructions.len() != 1 {
+                if !source || instructions.is_empty() {
                     return Err(invalid_artifact(
                         "creature damage requires two distinct authored roles in one spell",
                     ));
@@ -1557,6 +1883,9 @@ fn validate_ordered_leaf(
                         LibraryInstruction::Selection {
                             selection:
                                 crate::game::artifacts::private_selection::LibrarySelection::TopToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopFilteredToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::OrderTop { count: 1.. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::SearchLand { .. }
                                 | crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary { .. },
                         }
                         | LibraryInstruction::Mill { .. }
@@ -1603,9 +1932,34 @@ fn validate_ordered_leaf(
                 .costs
                 .as_ref()
                 .is_some_and(|costs| costs.kicker.is_some())
-            && matches!(then_body.as_slice(), [Operation::Draw { amount }] if *amount > 0)
-            && else_body.is_empty() => {}
+            && ((matches!(then_body.as_slice(), [Operation::Draw { amount }] if *amount > 0)
+                && else_body.is_empty())
+                || (version >= 6 && !then_body.is_empty())) => {}
         Operation::Draw { amount } if depth > 0 && *amount > 0 => {}
+        Operation::DrawFor { amount, .. } if version >= 6 && depth > 0 && *amount > 0 => {}
+        Operation::GainLife { amount }
+            if version >= 6 && depth > 0 && *amount > 0 && i32::try_from(*amount).is_ok() => {}
+        Operation::CreateToken {
+            count, recipient, ..
+        } if version >= 6
+            && depth > 0
+            && *count > 0
+            && recipient.as_ref().is_none_or(|value| {
+                matches!(
+                    value,
+                    RecipientRef::Controller
+                        | RecipientRef::TargetController { .. }
+                        | RecipientRef::AnnouncedTarget { .. }
+                        | RecipientRef::AllPlayers
+                        | RecipientRef::Opponents
+                )
+            }) => {}
+        Operation::TapTarget { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::Detain { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::Suspect { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::AddCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddSourceCounters { count, .. } if depth > 0 && *count > 0 => {}
         _ => {
@@ -1627,7 +1981,11 @@ fn life_batch_recipients_admitted(
     version >= 6
         && matches!(
             batch.losers,
-            RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+            RecipientRef::Controller
+                | RecipientRef::AllPlayers
+                | RecipientRef::AnnouncedTarget { .. }
+                | RecipientRef::TargetController { .. }
+                | RecipientRef::DeclaredAttack
         )
         && match &batch.gain {
             crate::game::artifacts::recipient::CompanionGain::None => true,
@@ -1665,10 +2023,15 @@ fn operation_target_is_supported(
                     if !predicates.is_empty() && predicates.iter().all(battlefield_only)
             )));
     match operation {
-        Operation::ChooseCardsApnap { .. } if schema_version >= 6 => matches!(
-            requirement,
-            TargetRequirement::Player | TargetRequirement::OpponentPlayer
-        ),
+        Operation::ChooseCardsApnap { selection } if schema_version >= 6 => match selection.players
+        {
+            RecipientRef::TargetController { .. } | RecipientRef::TargetOwner { .. } => permanent,
+            _ => matches!(
+                requirement,
+                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+            ),
+        },
+        Operation::ChooseCardsApnap { .. } => false,
         Operation::UntapTarget { .. } => {
             if schema_version >= 6 {
                 permanent
@@ -1679,7 +2042,7 @@ fn operation_target_is_supported(
         }
         Operation::TapTarget { .. } => permanent,
         Operation::Reanimate { entry_counter, .. } => {
-            if entry_counter.is_some() {
+            if entry_counter.is_some() && schema_version < 6 {
                 matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }
                     if predicate.zones == [Zone::Graveyard]
                         && predicate.types_any == [CardType::Creature, CardType::Artifact])
@@ -1768,6 +2131,16 @@ fn operation_target_is_supported(
             permanent
                 || matches!(requirement, TargetRequirement::Object { predicate }
                 if predicate.zones == [Zone::Graveyard])
+                || (schema_version >= 6
+                    && matches!(
+                        operation,
+                        Operation::Exile { .. } | Operation::ExileTargets { .. }
+                    )
+                    && matches!(
+                        requirement,
+                        TargetRequirement::AnyGraveyard { .. }
+                            | TargetRequirement::OwnGraveyard { .. }
+                    ))
         }
         Operation::ExtraTurn { .. } => {
             matches!(requirement, TargetRequirement::Player)
@@ -1786,19 +2159,74 @@ fn operation_target_is_supported(
             }
         ),
         Operation::ReturnToHand { .. } => {
-            permanent || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
-        }
-        Operation::LifeBatch { .. } => {
-            matches!(requirement, TargetRequirement::Player)
+            permanent
+                || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
                 || (schema_version >= 6
-                    && matches!(requirement, TargetRequirement::OpponentPlayer))
+                    && (matches!(requirement, TargetRequirement::AnyGraveyard { .. })
+                        || matches!(requirement, TargetRequirement::Object { predicate }
+                            if predicate.zones == [Zone::Graveyard])))
+        }
+        Operation::Library {
+            instruction:
+                LibraryInstruction::Mill {
+                    player: crate::game::artifacts::library::MillPlayer::Target { .. },
+                    ..
+                },
+        } => matches!(
+            requirement,
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        ),
+        Operation::MovePublicZoneSet {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::Filtered {
+                    scope:
+                        crate::game::artifacts::instruction::PublicZoneSeatScope::TargetPlayer { .. },
+                    ..
+                },
+        } if schema_version >= 6 => matches!(
+            requirement,
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        ),
+        Operation::LifeBatch { batch } => {
+            if matches!(batch.losers, RecipientRef::TargetController { .. }) {
+                schema_version >= 6
+                    && (permanent
+                        || matches!(
+                            requirement,
+                            TargetRequirement::StackSpell { .. }
+                                | TargetRequirement::StackSpellOrAbility { .. }
+                        ))
+            } else {
+                matches!(requirement, TargetRequirement::Player)
+                    || (schema_version >= 6
+                        && matches!(requirement, TargetRequirement::OpponentPlayer))
+            }
         }
         Operation::Destroy { .. }
         | Operation::DestructionBatch { .. }
-        | Operation::CreateToken { .. }
-        | Operation::CreateTokenAmount { .. }
-        | Operation::CreateTokenCopy { .. }
         | Operation::Transform { .. } => permanent,
+        Operation::CreateToken { recipient, .. }
+        | Operation::CreateTokenAmount { recipient, .. } => {
+            if schema_version >= 6
+                && matches!(recipient, Some(RecipientRef::AnnouncedTarget { .. }))
+            {
+                matches!(
+                    requirement,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                )
+            } else {
+                permanent
+                    || (schema_version >= 6
+                        && matches!(recipient, Some(RecipientRef::TargetController { .. }))
+                        && matches!(requirement, TargetRequirement::StackSpell { .. }))
+            }
+        }
+        Operation::CreateTokenCopy { recipient, .. } => {
+            permanent
+                || (schema_version >= 6
+                    && matches!(recipient, Some(RecipientRef::TargetController { .. }))
+                    && matches!(requirement, TargetRequirement::StackSpell { .. }))
+        }
         Operation::ReanimateTargets { .. } => {
             matches!(
                 requirement,
@@ -1819,6 +2247,15 @@ fn operation_target_is_supported(
         Operation::CounterStackFollowup { .. } if schema_version >= 6 => {
             matches!(requirement, TargetRequirement::StackSpell { .. })
         }
+        Operation::CopyStackItem { .. } if schema_version >= 6 => matches!(
+            requirement,
+            TargetRequirement::StackSpell { .. } | TargetRequirement::StackSpellOrAbility { .. }
+        ),
+        Operation::PhaseOutPermanent { .. } if schema_version >= 6 => permanent,
+        Operation::Goad { .. } if schema_version >= 6 => creature,
+        Operation::Detain { .. } if schema_version >= 6 => permanent,
+        Operation::Suspect { .. } if schema_version >= 6 => creature,
+        Operation::ProhibitNextUntap { .. } if schema_version >= 6 => permanent,
         Operation::SetPublicTapState { .. }
         | Operation::OfferOptionalPayment { .. }
         | Operation::DiscardHands { .. }
@@ -1903,6 +2340,15 @@ fn has_targeted_damage_frame(catalog: &Catalog, ability: &AbilityDefinition) -> 
             AbilityKind::Activated { activation }
                 if activation.access == crate::game::artifacts::activation::ActivationAccess::BattlefieldController
                     && activation.result == ActivationResult::Stack
+        )
+    {
+        return true;
+    }
+    if catalog.schema_version() >= 6
+        && matches!(
+            kind,
+            AbilityKind::Triggered { event }
+                if !matches!(event, TriggerEvent::DelayedBoundary { .. })
         )
     {
         return true;
@@ -2656,6 +3102,59 @@ mod tests {
             &TargetRequirement::OpponentPlayer,
             5
         ));
+        let apnap_target_controller = Operation::ChooseCardsApnap {
+            selection: ApnapSelection {
+                players: RecipientRef::TargetController { slot: 0 },
+                zone: ApnapZone::Hand,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                count: 1,
+                minimum: None,
+                hidden: false,
+                action: ApnapAction::Discard,
+            },
+        };
+        let apnap_target_owner = Operation::ChooseCardsApnap {
+            selection: ApnapSelection {
+                players: RecipientRef::TargetOwner { slot: 0 },
+                zone: ApnapZone::Hand,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                count: 1,
+                minimum: None,
+                hidden: false,
+                action: ApnapAction::Discard,
+            },
+        };
+        assert!(operation_target_is_supported(
+            &apnap_target_controller,
+            &TargetRequirement::Creature,
+            6
+        ));
+        assert!(!operation_target_is_supported(
+            &apnap_target_controller,
+            &TargetRequirement::Creature,
+            5
+        ));
+        assert!(!operation_target_is_supported(
+            &apnap_target_controller,
+            &TargetRequirement::OpponentPlayer,
+            6
+        ));
+        assert!(operation_target_is_supported(
+            &apnap_target_owner,
+            &artifact_req,
+            6
+        ));
+        assert!(!operation_target_is_supported(
+            &apnap_target_owner,
+            &artifact_req,
+            5
+        ));
 
         // 7. ModifyTarget: keyword-only ObjectAlternatives + v6 subtype-only +P/+T.
         let kw_mod = Operation::ModifyTarget {
@@ -3071,7 +3570,11 @@ mod tests {
                 event: TriggerEvent::SelfEnteredBattlefield,
             },
             vec![stack_target.clone()],
-            vec![Operation::CounterStackTarget { target: 0 }],
+            vec![Operation::CounterStackTarget {
+                target: 0,
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+            }],
         );
         assert!(fixture_catalog_v6(vec![mystic_snake]).is_ok());
 
@@ -3080,13 +3583,21 @@ mod tests {
                 activation: stack_activation(true, false, 2, 0),
             },
             vec![stack_target.clone()],
-            vec![Operation::CounterStackTarget { target: 0 }],
+            vec![Operation::CounterStackTarget {
+                target: 0,
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+            }],
         );
         assert!(fixture_catalog_v6(vec![stronghold_machinist]).is_ok());
 
         let spell_exclude_self_false = spell_card(
             vec![stack_target],
-            vec![Operation::CounterStackTarget { target: 0 }],
+            vec![Operation::CounterStackTarget {
+                target: 0,
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+            }],
         );
         assert!(fixture_catalog_v6(vec![spell_exclude_self_false]).is_err());
     }
@@ -3180,7 +3691,21 @@ mod tests {
             },
         ];
         for op in untargeted_ops {
-            let card = spell_card(vec![], vec![op.clone()]);
+            let mut card = spell_card(vec![], vec![op.clone()]);
+            if matches!(op, Operation::ScheduleDelayedTrigger { .. }) {
+                card.abilities.push(AbilityDefinition {
+                    id: format!("{SPELL_ID}:ab1"),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::DelayedBoundary,
+                    },
+                    targets: vec![],
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    target_groups: vec![],
+                });
+            }
             assert!(fixture_catalog_v6(vec![card]).is_ok(), "expected ok for {op:?}");
         }
 
@@ -3259,6 +3784,8 @@ mod tests {
                 Operation::CounterStackFollowup {
                     target: 0,
                     body: vec![Operation::Draw { amount: 1 }],
+                    destination:
+                        crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
                 },
             ),
             (
@@ -3306,6 +3833,8 @@ mod tests {
             vec![Operation::CounterStackFollowup {
                 target: 0,
                 body: vec![Operation::Draw { amount: 1 }],
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
             }],
         );
         assert!(fixture_catalog_v6(vec![bad_followup_self]).is_err());
@@ -3419,7 +3948,7 @@ mod tests {
                 mode: CreatureDamageMode::OneSided,
             }],
         );
-        assert!(fixture_catalog_v6(vec![bite_player]).is_err());
+        assert!(fixture_catalog_v6(vec![bite_player]).is_ok());
 
         // 3. Targeted damage frame: V6 admits battlefield stack activations (mana, tap, loyalty).
         let shivan_hellkite = permanent_card_with_ability(
@@ -3434,9 +3963,27 @@ mod tests {
         );
         assert!(fixture_catalog_v6(vec![shivan_hellkite.clone()]).is_ok());
         assert!(catalog_at_version(shivan_hellkite, 5).is_err());
-        let planeswalker_ping = permanent_card_with_ability(
+        let mut planeswalker_ping = permanent_card_with_ability(
             AbilityKind::Activated {
-                activation: bf_activation(ActivationTiming::Sorcery, 0, false, false),
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: Some(-2),
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
             },
             vec![TargetRequirement::AnyTarget],
             vec![Operation::Damage {
@@ -3444,6 +3991,9 @@ mod tests {
                 target: 0,
             }],
         );
+        planeswalker_ping.card_types = vec![CardType::Planeswalker];
+        planeswalker_ping.power = None;
+        planeswalker_ping.toughness = None;
         assert!(fixture_catalog_v6(vec![planeswalker_ping]).is_ok());
 
         // 4. Targeted damage / DamageAmount accept PlayerOrPlaneswalker and OpponentPlayerOrPlaneswalker in V6 only.
@@ -3693,5 +4243,958 @@ mod tests {
             vec![token],
         )
         .is_err());
+    }
+
+    #[test]
+    fn wave7_ordered_v4_and_modifier_widenings_preserve_v5() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationSpec,
+        };
+        use crate::game::artifacts::activation_requirements::{
+            ActivationRequirements, SourceCounterCost,
+        };
+        use crate::game::artifacts::private_selection::{
+            LandPlacement, LandSearch, LandSelector, LibraryRestDestination, LibrarySelection,
+        };
+        use crate::game::artifacts::{CapabilityProfile, CounterKind};
+        use crate::game::layers::Modifier;
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+
+        // 1. Ordered library selections in V6 (V5 stays rejected).
+        let top_filtered = spell_card(
+            vec![],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::TopFilteredToHandAndRest {
+                        look_count: 5,
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Library],
+                            types_any: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        rest: LibraryRestDestination::Graveyard,
+                        random_remainder: false,
+                        selected_reveal: true,
+                        public_reveal: false,
+                    },
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![top_filtered.clone()]).is_ok());
+        assert!(catalog_at_version(top_filtered, 5).is_err());
+
+        let order_top_4 = spell_card(
+            vec![],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::OrderTop { count: 4 },
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![order_top_4.clone()]).is_ok());
+        assert!(catalog_at_version(order_top_4, 5).is_err());
+
+        let search_any_land = spell_card(
+            vec![],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLand {
+                        search: LandSearch {
+                            selector: LandSelector::AnyLand,
+                            placement: LandPlacement::HandRevealed,
+                        },
+                    },
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![search_any_land.clone()]).is_ok());
+        assert!(catalog_at_version(search_any_land, 5).is_err());
+
+        // 2. Sequence with DrawFor validates and marks target used in V6.
+        let draw_each_targeted = spell_card(
+            vec![TargetRequirement::OpponentPlayer],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::Draw { amount: 2 },
+                    Operation::DrawFor {
+                        amount: 2,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![draw_each_targeted.clone()]).is_ok());
+        assert!(catalog_at_version(draw_each_targeted, 5).is_err());
+
+        // 3. Sequence with GainLife rejects zero amount.
+        let bad_gain_seq = spell_card(
+            vec![],
+            vec![Operation::Sequence {
+                body: vec![Operation::GainLife { amount: 0 }],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![bad_gain_seq]).is_err());
+
+        // 4. ModifySelection accepts subtype-only battlefield predicate in V6 only.
+        let hamlet_captain = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![],
+            vec![Operation::ModifySelection {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    subtypes_all: vec!["human".into()],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                },
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    keywords: vec![],
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![hamlet_captain.clone()]).is_ok());
+        assert!(catalog_at_version(hamlet_captain, 5).is_err());
+
+        // 5. ExtraTurn supports Controller and repeated AnnouncedTarget in V6 only.
+        let time_walk = spell_card(
+            vec![],
+            vec![Operation::ExtraTurn {
+                recipient: RecipientRef::Controller,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![time_walk.clone()]).is_ok());
+        assert!(catalog_at_version(time_walk, 5).is_err());
+
+        let time_stretch = spell_card(
+            vec![TargetRequirement::Player],
+            vec![
+                Operation::ExtraTurn {
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                },
+                Operation::ExtraTurn {
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![time_stretch.clone()]).is_ok());
+        assert!(catalog_at_version(time_stretch, 5).is_err());
+
+        // 6. RegenerateSource with activation requirements admits in V6 only.
+        let regen_counter = permanent_card_with_ability(
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements {
+                        source_counter: Some(SourceCounterCost {
+                            counter: CounterKind::PlusOnePlusOne,
+                            amount: 1,
+                        }),
+                        ..ActivationRequirements::default()
+                    },
+                },
+            },
+            vec![],
+            vec![Operation::RegenerateSource],
+        );
+        assert!(fixture_catalog_v6(vec![regen_counter.clone()]).is_ok());
+        assert!(catalog_at_version(regen_counter, 5).is_err());
+
+        // 7. AddSourceTypesUntilEndOfTurn admits on resolving permanent abilities in V6 only.
+        let crew_like = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![],
+            vec![Operation::AddSourceTypesUntilEndOfTurn {
+                types: vec![CardType::Artifact, CardType::Creature],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![crew_like.clone()]).is_ok());
+        assert!(catalog_at_version(crew_like, 5).is_err());
+        let empty_types = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![],
+            vec![Operation::AddSourceTypesUntilEndOfTurn { types: vec![] }],
+        );
+        assert!(fixture_catalog_v6(vec![empty_types]).is_err());
+
+        // 8. ExileTargets validates every announced slot in V6.
+        let exile_two = spell_card(
+            vec![TargetRequirement::Creature, TargetRequirement::Creature],
+            vec![Operation::ExileTargets {
+                targets: vec![0, 1],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![exile_two]).is_ok());
+        let exile_bad_slot = spell_card(
+            vec![TargetRequirement::Creature, TargetRequirement::Player],
+            vec![Operation::ExileTargets {
+                targets: vec![0, 1],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![exile_bad_slot]).is_err());
+    }
+
+    #[test]
+    fn copy_stack_item_and_phase_out_permanent_admission_v6_gates() {
+        use crate::game::artifacts::CapabilityProfile;
+        use crate::game::artifacts::instruction::{StackCopySource, StackCopyTargetMode};
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+
+        let stack_spell = TargetRequirement::StackSpell {
+            predicate: None,
+            exclude_self: true,
+        };
+        let stack_spell_or_ability = TargetRequirement::StackSpellOrAbility {
+            predicate: None,
+            exclude_self: true,
+        };
+
+        let copy_spell = spell_card(
+            vec![stack_spell.clone()],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![copy_spell.clone()]).is_ok());
+        assert!(catalog_at_version(copy_spell, 5).is_err());
+
+        let copy_ability = spell_card(
+            vec![stack_spell_or_ability],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::RetainTargetsOnly,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![copy_ability]).is_ok());
+
+        let copy_wrong_target = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![copy_wrong_target]).is_err());
+
+        let phase_out = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::PhaseOutPermanent { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![phase_out.clone()]).is_ok());
+        assert!(catalog_at_version(phase_out, 5).is_err());
+
+        let phase_out_wrong_target = spell_card(
+            vec![stack_spell],
+            vec![Operation::PhaseOutPermanent { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![phase_out_wrong_target]).is_err());
+    }
+
+    #[test]
+    fn goad_detain_suspect_manifest_top_admission_v6_gates() {
+        use crate::game::artifacts::CapabilityProfile;
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+        let artifact_perm = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            },
+        };
+        let stack_spell = TargetRequirement::StackSpell {
+            predicate: None,
+            exclude_self: true,
+        };
+
+        // Goad: v6 accept (default + rest_of_game), v5 reject, non-creature reject.
+        let goad = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::Goad {
+                target: 0,
+                rest_of_game: false,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![goad.clone()]).is_ok());
+        assert!(catalog_at_version(goad, 5).is_err());
+
+        let goad_rest = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::Goad {
+                target: 0,
+                rest_of_game: true,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![goad_rest]).is_ok());
+
+        let goad_wrong_target = spell_card(
+            vec![artifact_perm.clone()],
+            vec![Operation::Goad {
+                target: 0,
+                rest_of_game: false,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![goad_wrong_target]).is_err());
+
+        // Detain: v6 accept (non-creature permanent), v5 reject, non-permanent reject.
+        let detain = spell_card(
+            vec![artifact_perm.clone()],
+            vec![Operation::Detain { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![detain.clone()]).is_ok());
+        assert!(catalog_at_version(detain, 5).is_err());
+
+        let detain_wrong_target = spell_card(
+            vec![stack_spell],
+            vec![Operation::Detain { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![detain_wrong_target]).is_err());
+
+        // Suspect: v6 accept (creature), v5 reject, non-creature reject.
+        let suspect = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::Suspect { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![suspect.clone()]).is_ok());
+        assert!(catalog_at_version(suspect, 5).is_err());
+
+        let suspect_wrong_target = spell_card(
+            vec![artifact_perm],
+            vec![Operation::Suspect { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![suspect_wrong_target]).is_err());
+
+        // ManifestTop: v6 accept (untargeted), v5 reject.
+        let manifest = spell_card(vec![], vec![Operation::ManifestTop]);
+        assert!(fixture_catalog_v6(vec![manifest.clone()]).is_ok());
+        assert!(catalog_at_version(manifest, 5).is_err());
+    }
+
+    #[test]
+    fn life_batch_declared_attack_requires_attack_trigger() {
+        use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+
+        // Agate-Blade Assassin shape: SelfAttacked with DeclaredAttack loss + controller gain.
+        let agate_blade = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![],
+            vec![
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(1),
+                        losers: RecipientRef::DeclaredAttack,
+                        gain: CompanionGain::None,
+                    },
+                },
+                Operation::GainLife { amount: 1 },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![agate_blade]).is_ok());
+
+        let drain_attack = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::Simultaneous {
+                        amount: AmountExpr::Fixed(2),
+                        recipient: RecipientRef::Controller,
+                    },
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![drain_attack]).is_ok());
+
+        // Adjacent reject: non-attack trigger lacks an attack occurrence binding.
+        let etb_reject = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![etb_reject]).is_err());
+
+        // Adjacent reject: spell lacks an attack occurrence binding.
+        let spell_reject = spell_card(
+            vec![],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![spell_reject]).is_err());
+
+        // Adjacent reject: DeclaredAttack is not an admitted companion gain recipient.
+        let bad_gain_reject = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::CommittedLoss {
+                        recipient: RecipientRef::DeclaredAttack,
+                    },
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![bad_gain_reject]).is_err());
+    }
+
+    #[test]
+    fn sequence_tap_detain_suspect_admits_multi_target_and_rejects_bad_targets() {
+        use crate::game::artifacts::CapabilityProfile;
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+        let artifact_perm = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            },
+        };
+        let stack_spell = TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        };
+
+        // TapTarget sequence: 2 permanent targets accepted in v6, rejected in v5.
+        let tap_two = spell_card(
+            vec![artifact_perm.clone(), TargetRequirement::Creature],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::TapTarget { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![tap_two.clone()]).is_ok());
+        assert!(catalog_at_version(tap_two, 5).is_err());
+
+        // Adjacent reject: TapTarget sequence with missing target slot or stack target.
+        let tap_missing = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::TapTarget { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![tap_missing]).is_err());
+
+        let tap_stack = spell_card(
+            vec![stack_spell.clone()],
+            vec![Operation::Sequence {
+                body: vec![Operation::TapTarget { target: 0 }],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![tap_stack]).is_err());
+
+        // Detain sequence: 2 permanent targets accepted in v6, rejected for stack spell.
+        let detain_two = spell_card(
+            vec![artifact_perm.clone(), TargetRequirement::Creature],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::Detain { target: 0 },
+                    Operation::Detain { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![detain_two]).is_ok());
+
+        let detain_stack = spell_card(
+            vec![artifact_perm.clone(), stack_spell],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::Detain { target: 0 },
+                    Operation::Detain { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![detain_stack]).is_err());
+
+        // Suspect sequence: 2 creatures accepted in v6, non-creature rejected.
+        let suspect_two = spell_card(
+            vec![TargetRequirement::Creature, TargetRequirement::Creature],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::Suspect { target: 0 },
+                    Operation::Suspect { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![suspect_two]).is_ok());
+
+        let suspect_artifact = spell_card(
+            vec![TargetRequirement::Creature, artifact_perm],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::Suspect { target: 0 },
+                    Operation::Suspect { target: 1 },
+                ],
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![suspect_artifact]).is_err());
+    }
+
+    #[test]
+    fn prohibit_next_untap_accepts_permanents_and_rejects_invalid_targets_or_steps() {
+        use crate::game::artifacts::CapabilityProfile;
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+        let land_perm = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+        };
+        let nonland_perm = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_none: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+        };
+
+        // Stensia Innkeeper shape: ETB trigger on opponent land.
+        let innkeeper = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![land_perm.clone()],
+            vec![
+                Operation::TapTarget { target: 0 },
+                Operation::ProhibitNextUntap {
+                    target: 0,
+                    steps: 1,
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![innkeeper.clone()]).is_ok());
+        assert!(catalog_at_version(innkeeper, 5).is_err());
+
+        // Ojutai shape: nonland permanent with steps = 2 also admitted in v6.
+        let ojutai = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![nonland_perm],
+            vec![
+                Operation::TapTarget { target: 0 },
+                Operation::ProhibitNextUntap {
+                    target: 0,
+                    steps: 2,
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![ojutai]).is_ok());
+
+        // Adjacent rejects: player target and unsupported step count (3).
+        let player_target = spell_card(
+            vec![TargetRequirement::OpponentPlayer],
+            vec![Operation::ProhibitNextUntap {
+                target: 0,
+                steps: 1,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![player_target]).is_err());
+
+        let bad_steps = spell_card(
+            vec![land_perm],
+            vec![Operation::ProhibitNextUntap {
+                target: 0,
+                steps: 3,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![bad_steps]).is_err());
+    }
+
+    #[test]
+    fn create_token_variants_admit_announced_player_target_and_reject_adjacent() {
+        use crate::game::artifacts::CapabilityProfile;
+        use crate::game::artifacts::instruction::CopySpecOrigin;
+
+        let catalog_at_version = |card: CardDefinition, tokens: Vec<TokenDefinition>, version: u16| {
+            Catalog::from_lowered_card(card, tokens, version, CapabilityProfile::CommanderReview)
+        };
+        let token_id = format!("token:{SPELL_ID}:spell:0");
+        let token = TokenDefinition {
+            id: token_id.clone(),
+            parent_card: SPELL_ID.into(),
+            parent_ability: format!("{SPELL_ID}:spell"),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Bear".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["bear".into()],
+            colors: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            abilities: vec![],
+            legendary: false,
+        };
+
+        // CreateToken -> AnnouncedTarget { slot: 0 } (v6 ok, v5 err, creature target err).
+        let token_for_opp = spell_card(
+            vec![TargetRequirement::OpponentPlayer],
+            vec![Operation::CreateToken {
+                token: token_id.clone(),
+                count: 1,
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        );
+        assert!(fixture_catalog_v6_with_tokens(vec![token_for_opp.clone()], vec![token.clone()]).is_ok());
+        assert!(catalog_at_version(token_for_opp, vec![token.clone()], 5).is_err());
+
+        let token_for_creature = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::CreateToken {
+                token: token_id.clone(),
+                count: 1,
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        );
+        assert!(fixture_catalog_v6_with_tokens(vec![token_for_creature], vec![token.clone()]).is_err());
+
+        // CreateToken inside Sequence with AnnouncedTarget { slot: 0 }.
+        let seq_path = crate::game::artifacts::instruction_path::InstructionPath::flat(0)
+            .unwrap()
+            .child(
+                crate::game::artifacts::instruction_path::InstructionBranch::Sequence,
+                0,
+            )
+            .unwrap();
+        let mut seq_token = token.clone();
+        seq_token.id =
+            crate::game::artifacts::derivative_id(&format!("{SPELL_ID}:spell"), &seq_path).unwrap();
+        seq_token.instruction_path = Some(seq_path);
+        let token_in_seq = spell_card(
+            vec![TargetRequirement::Player],
+            vec![Operation::Sequence {
+                body: vec![Operation::CreateToken {
+                    token: seq_token.id.clone(),
+                    count: 1,
+                    recipient: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                    tapped: false,
+                    attacking: false,
+                    cleanup: None,
+                }],
+            }],
+        );
+        assert!(fixture_catalog_v6_with_tokens(vec![token_in_seq], vec![seq_token]).is_ok());
+
+        // CreateTokenAmount -> AnnouncedTarget { slot: 0 } (ok) and missing slot (err).
+        let token_amount_ok = spell_card(
+            vec![TargetRequirement::Player],
+            vec![Operation::CreateTokenAmount {
+                token: token_id.clone(),
+                amount: AmountExpr::Fixed(2),
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        );
+        assert!(fixture_catalog_v6_with_tokens(vec![token_amount_ok], vec![token.clone()]).is_ok());
+
+        let token_amount_missing = spell_card(
+            vec![TargetRequirement::Player],
+            vec![Operation::CreateTokenAmount {
+                token: token_id,
+                amount: AmountExpr::Fixed(2),
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 1 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        );
+        assert!(fixture_catalog_v6_with_tokens(vec![token_amount_missing], vec![token]).is_err());
+
+        // CreateTokenCopy: target creature at slot 0, recipient player at slot 1 (ok).
+        let copy_to_player = spell_card(
+            vec![TargetRequirement::Creature, TargetRequirement::OpponentPlayer],
+            vec![Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 1 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+                origin: CopySpecOrigin::Target,
+                copy_exception: None,
+                temporary_keywords: vec![],
+                keyword_duration: None,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![copy_to_player]).is_ok());
+
+        // Adjacent reject: CreateTokenCopy with same slot for permanent and player recipient.
+        let copy_same_slot = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                recipient: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+                origin: CopySpecOrigin::Target,
+                copy_exception: None,
+                temporary_keywords: vec![],
+                keyword_duration: None,
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![copy_same_slot]).is_err());
+    }
+
+    #[test]
+    fn wave7f_life_batch_target_controller_shuffle_and_destroy_owner_life() {
+        use crate::game::artifacts::CapabilityProfile;
+        use crate::game::artifacts::instruction::CounterTargetDestination;
+        use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+
+        let catalog_at_version = |card: CardDefinition, version: u16| {
+            Catalog::from_lowered_card(card, Vec::new(), version, CapabilityProfile::CommanderReview)
+        };
+        let stack_spell = TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        };
+        let artifact_or_enchantment = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Artifact, CardType::Enchantment],
+                ..ObjectPredicate::default()
+            },
+        };
+        let graveyard_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+
+        // 1. LifeBatch with TargetController after Destroy (v6 ok, v5 err).
+        let destroy_then_lose = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![
+                Operation::Destroy { target: 0 },
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(2),
+                        losers: RecipientRef::TargetController { slot: 0 },
+                        gain: CompanionGain::None,
+                    },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![destroy_then_lose.clone()]).is_ok());
+        assert!(catalog_at_version(destroy_then_lose, 5).is_err());
+
+        // LifeBatch with TargetController after CounterStackTarget (Undermine / Countersquall shape).
+        let counter_then_lose = spell_card(
+            vec![stack_spell.clone()],
+            vec![
+                Operation::CounterStackTarget {
+                    target: 0,
+                    destination: CounterTargetDestination::Graveyard,
+                },
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(3),
+                        losers: RecipientRef::TargetController { slot: 0 },
+                        gain: CompanionGain::None,
+                    },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![counter_then_lose]).is_ok());
+
+        // Adjacent reject: standalone TargetController LifeBatch without preceding destroy/exile/counter.
+        let standalone_tc_life = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::TargetController { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![standalone_tc_life]).is_err());
+
+        // Adjacent reject: TargetController LifeBatch must not target a player.
+        let player_tc_life = spell_card(
+            vec![TargetRequirement::OpponentPlayer],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::TargetController { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![player_tc_life]).is_err());
+
+        // Adjacent reject: AnnouncedTarget LifeBatch still rejects permanent and stack targets.
+        let announced_on_creature = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![announced_on_creature]).is_err());
+
+        let announced_on_stack = spell_card(
+            vec![stack_spell],
+            vec![Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }],
+        );
+        assert!(fixture_catalog_v6(vec![announced_on_stack]).is_err());
+
+        // 2. Standalone ShuffleTargetIntoOwnerLibrary (Deglamer shape: v6 spell/trigger ok, v5 err, graveyard err).
+        let deglamer = spell_card(
+            vec![artifact_or_enchantment.clone()],
+            vec![Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![deglamer.clone()]).is_ok());
+        assert!(catalog_at_version(deglamer, 5).is_err());
+
+        let trigger_shuffle = permanent_card_with_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![artifact_or_enchantment.clone()],
+            vec![Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![trigger_shuffle]).is_ok());
+
+        let graveyard_shuffle = spell_card(
+            vec![graveyard_creature],
+            vec![Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }],
+        );
+        assert!(fixture_catalog_v6(vec![graveyard_shuffle]).is_err());
+
+        let shuffle_bad_followup = spell_card(
+            vec![artifact_or_enchantment],
+            vec![
+                Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+                Operation::GainLife { amount: 2 },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![shuffle_bad_followup]).is_err());
+
+        // 3. Destroy + GainLifeAmount { Fixed, TargetOwner } (Misfortune's Gain / Path of Peace shape).
+        let path_of_peace = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![
+                Operation::Destroy { target: 0 },
+                Operation::GainLifeAmount {
+                    amount: AmountExpr::Fixed(4),
+                    recipient: RecipientRef::TargetOwner { slot: 0 },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![path_of_peace.clone()]).is_ok());
+        assert!(catalog_at_version(path_of_peace, 5).is_err());
+
+        // Adjacent reject: zero fixed amount and mismatched slot.
+        let zero_life_destroy = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![
+                Operation::Destroy { target: 0 },
+                Operation::GainLifeAmount {
+                    amount: AmountExpr::Fixed(0),
+                    recipient: RecipientRef::TargetOwner { slot: 0 },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![zero_life_destroy]).is_err());
+
+        let wrong_slot_destroy = spell_card(
+            vec![TargetRequirement::Creature],
+            vec![
+                Operation::Destroy { target: 0 },
+                Operation::GainLifeAmount {
+                    amount: AmountExpr::Fixed(4),
+                    recipient: RecipientRef::TargetOwner { slot: 1 },
+                },
+            ],
+        );
+        assert!(fixture_catalog_v6(vec![wrong_slot_destroy]).is_err());
     }
 }

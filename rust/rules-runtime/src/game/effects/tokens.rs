@@ -1,13 +1,17 @@
 //! Create loadable derivative objects and publish their committed arrivals.
 
-use super::effect_error;
-use crate::game::artifacts::instruction::TokenCleanup;
+use super::{EffectProgress, completed, effect_error};
+use crate::game::artifacts::instruction::{
+    CopySpecOrigin, TokenCleanup, TokenCopyException, TokenKeywordDuration,
+};
+use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::recipient::RecipientRef;
-use crate::game::artifacts::{CardDefinition, CardId, CardType, Catalog};
+use crate::game::artifacts::{CardDefinition, CardId, CardType, Catalog, CounterKind, Keyword};
 use crate::game::combat::{
     self, AttackRecipient, AttackedPermanentKind, EnteringAttack, EntryAim,
 };
-use crate::game::events::{self, EventId};
+use crate::game::events::{self, CounterDirection, EventId, ResolvedCounterLeg};
+use crate::game::layers;
 use crate::game::scheduler::{self, StackEntry, Step};
 use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -18,8 +22,81 @@ enum CopyPlan {
     BattlefieldPermanent {
         source: ObjectRef,
         additional_type: Option<CardType>,
+        exception: Option<TokenCopyException>,
     },
     GraveyardCopiedForm(CopiedTokenForm),
+}
+
+fn is_permanent_card_type(kind: CardType) -> bool {
+    matches!(
+        kind,
+        CardType::Land
+            | CardType::Creature
+            | CardType::Artifact
+            | CardType::Enchantment
+            | CardType::Planeswalker
+            | CardType::Battle
+    )
+}
+
+fn validate_unique_keywords(keywords: &[Keyword]) -> Result<(), Error> {
+    for (idx, keyword) in keywords.iter().enumerate() {
+        if keywords[..idx].contains(keyword) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "copy_spec temporary_keywords contains duplicate keyword",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn resolve_copy_exception_and_keywords(
+    copy_exception: Option<&TokenCopyException>,
+    temporary_keywords: &[Keyword],
+    keyword_duration: Option<TokenKeywordDuration>,
+) -> Result<(Option<TokenCopyException>, Option<Vec<Keyword>>), Error> {
+    if let Some(exception) = copy_exception {
+        exception.validate()?;
+        if !exception
+            .add_card_types
+            .iter()
+            .copied()
+            .all(is_permanent_card_type)
+        {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "copy_spec exception add_card_types must be permanent card types",
+            ));
+        }
+    }
+    validate_unique_keywords(temporary_keywords)?;
+    if temporary_keywords.is_empty() {
+        return Ok((
+            copy_exception
+                .cloned()
+                .and_then(TokenCopyException::into_option),
+            None,
+        ));
+    }
+    match keyword_duration.unwrap_or_default() {
+        TokenKeywordDuration::ZoneObject => {
+            let mut merged = copy_exception.cloned().unwrap_or_default();
+            for &keyword in temporary_keywords {
+                if !merged.add_keywords.contains(&keyword) {
+                    merged.add_keywords.push(keyword);
+                }
+            }
+            merged.validate()?;
+            Ok((merged.into_option(), None))
+        }
+        TokenKeywordDuration::UntilEndOfTurn => Ok((
+            copy_exception
+                .cloned()
+                .and_then(TokenCopyException::into_option),
+            Some(temporary_keywords.to_vec()),
+        )),
+    }
 }
 
 fn require_token<'a>(catalog: &'a Catalog, definition: &CardId) -> Result<&'a CardDefinition, Error> {
@@ -253,6 +330,20 @@ fn plan_graveyard_copy(
             "token copy source does not satisfy state::create_copied_token graveyard creature invariants",
         ));
     }
+    if let Some(exception) = &form.exception {
+        exception.validate()?;
+        if !exception
+            .add_card_types
+            .iter()
+            .copied()
+            .all(is_permanent_card_type)
+        {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "copy_spec exception add_card_types must be permanent card types",
+            ));
+        }
+    }
     let Some(definition) = catalog.card(&form.definition) else {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -273,9 +364,27 @@ fn plan_token_copy(
     catalog: &Catalog,
     entry: &StackEntry,
     source: ObjectRef,
+    origin: CopySpecOrigin,
+    exception: Option<TokenCopyException>,
 ) -> Result<CopyPlan, Error> {
+    let resolved_source = match origin {
+        CopySpecOrigin::Source => {
+            if entry.object.source.is_none() {
+                return Err(super::invalid_state(
+                    "copy_spec origin=source requires a source object on the stack entry",
+                ));
+            }
+            super::bindings::live_battlefield_source(state, entry).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "copy_spec origin=source requires a live phased-in battlefield source (departed LKI copy requires state support)",
+                )
+            })?
+        }
+        CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => source,
+    };
     let card = state
-        .object(source)
+        .object(resolved_source)
         .map_err(|error| effect_error(entry, error))?;
     if card.face_down {
         return Err(Error::new(
@@ -283,8 +392,13 @@ fn plan_token_copy(
             "copying a face-down object as a token requires a face-down copiable token form",
         ));
     }
-    match card.zone {
-        Zone::Graveyard => {
+    match origin {
+        CopySpecOrigin::GraveyardTarget => {
+            if card.zone != Zone::Graveyard {
+                return Err(super::invalid_state(
+                    "graveyard token copy target must be in a graveyard",
+                ));
+            }
             if card.kind != ObjectKind::Card {
                 return Err(Error::new(
                     ErrorCode::UnsupportedCapability,
@@ -293,15 +407,27 @@ fn plan_token_copy(
             }
             let form = CopiedTokenForm {
                 definition: card.definition.clone(),
-                source,
+                source: resolved_source,
                 additional_type: None,
+                exception,
             };
             plan_graveyard_copy(state, catalog, entry, form)
         }
-        Zone::Battlefield => {
+        CopySpecOrigin::Target | CopySpecOrigin::Source => {
+            if card.zone != Zone::Battlefield {
+                return Err(super::invalid_state(
+                    "token copy target must be on the battlefield",
+                ));
+            }
             if card.phased_out {
                 return Err(super::invalid_state(
                     "token copy source must be a phased-in battlefield permanent",
+                ));
+            }
+            if state.synthetic_token_form(resolved_source).is_some() {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "copying a synthetic Army token is not yet supported without cloning SyntheticTokenForm",
                 ));
             }
             let Some(definition) = catalog.card(&card.definition) else {
@@ -313,23 +439,18 @@ fn plan_token_copy(
                     ),
                 ));
             };
-            if !definition.card_types.iter().any(|kind| {
-                matches!(
-                    kind,
-                    CardType::Land
-                        | CardType::Creature
-                        | CardType::Artifact
-                        | CardType::Enchantment
-                        | CardType::Planeswalker
-                        | CardType::Battle
-                )
-            }) {
+            if !definition
+                .card_types
+                .iter()
+                .copied()
+                .any(is_permanent_card_type)
+            {
                 return Err(super::invalid_state(
                     "token copy source must be a permanent definition",
                 ));
             }
             let additional_type = state
-                .copied_token_form(source)
+                .copied_token_form(resolved_source)
                 .and_then(|form| form.additional_type);
             if !matches!(additional_type, None | Some(CardType::Artifact)) {
                 return Err(Error::new(
@@ -338,13 +459,11 @@ fn plan_token_copy(
                 ));
             }
             Ok(CopyPlan::BattlefieldPermanent {
-                source,
+                source: resolved_source,
                 additional_type,
+                exception,
             })
         }
-        _ => Err(super::invalid_state(
-            "token copy target must be on the battlefield or in a graveyard",
-        )),
     }
 }
 
@@ -586,8 +705,8 @@ pub(super) fn create_predefined_ability_tokens_with_flags(
     Ok(created)
 }
 
-/// Create token copies of an exact battlefield permanent or graveyard creature
-/// card (CR 707.2) through the shared token-creation pipeline.
+/// Create token copies of an exact battlefield permanent (CR 707.2) through
+/// the shared token-creation pipeline with default copy-spec options.
 #[allow(dead_code, clippy::too_many_arguments)]
 pub(super) fn create_token_copy(
     state: &mut State,
@@ -600,6 +719,42 @@ pub(super) fn create_token_copy(
     attacking: bool,
     cleanup: Option<TokenCleanup>,
 ) -> Result<Vec<ObjectRef>, Error> {
+    create_token_copy_extended(
+        state,
+        catalog,
+        entry,
+        source,
+        controller,
+        count,
+        tapped,
+        attacking,
+        cleanup,
+        CopySpecOrigin::Target,
+        None,
+        &[],
+        None,
+    )
+}
+
+/// Create token copies of an exact battlefield permanent or graveyard creature
+/// card (CR 707.2) with explicit `CopySpecOrigin`, CR 707.9
+/// `TokenCopyException`, and temporary keyword duration handling.
+#[allow(dead_code, clippy::too_many_arguments)]
+pub fn create_token_copy_extended(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    source: ObjectRef,
+    controller: SeatId,
+    count: u32,
+    tapped: bool,
+    attacking: bool,
+    cleanup: Option<TokenCleanup>,
+    origin: CopySpecOrigin,
+    copy_exception: Option<&TokenCopyException>,
+    temporary_keywords: &[Keyword],
+    keyword_duration: Option<TokenKeywordDuration>,
+) -> Result<Vec<ObjectRef>, Error> {
     if catalog.schema_version() < 6 {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
@@ -607,7 +762,9 @@ pub(super) fn create_token_copy(
         ));
     }
     validate_creation_flags(catalog, tapped, attacking, cleanup)?;
-    let plan = plan_token_copy(state, catalog, entry, source)?;
+    let (resolved_exception, eot_keywords) =
+        resolve_copy_exception_and_keywords(copy_exception, temporary_keywords, keyword_duration)?;
+    let plan = plan_token_copy(state, catalog, entry, source, origin, resolved_exception)?;
     if count == 0 {
         return Ok(Vec::new());
     }
@@ -626,14 +783,16 @@ pub(super) fn create_token_copy(
             CopyPlan::BattlefieldPermanent {
                 source: permanent,
                 additional_type,
+                exception,
             } => state
-                .create_token_copy_of_permanent(
+                .create_token_copy_of_permanent_with_exception(
                     catalog,
                     controller,
                     controller,
                     *permanent,
                     tapped,
                     *additional_type,
+                    exception.clone(),
                 )
                 .map_err(|error| effect_error(entry, error))?,
             CopyPlan::GraveyardCopiedForm(form) => state
@@ -642,7 +801,7 @@ pub(super) fn create_token_copy(
         };
         created.push(token);
     }
-    finalize_created_tokens(
+    let created = finalize_created_tokens(
         state,
         catalog,
         entry,
@@ -652,7 +811,195 @@ pub(super) fn create_token_copy(
         attacking_entry,
         cleanup,
         false,
-    )
+    )?;
+    if let Some(keywords) = eot_keywords {
+        if !created.is_empty() {
+            layers::add_until_end_of_turn_set(
+                state,
+                catalog,
+                &created,
+                layers::Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords,
+                },
+            )?;
+        }
+    }
+    Ok(created)
+}
+
+/// CR 701.30 (Populate): choose a creature token you control and create a
+/// token copy of it.
+///
+/// Gathers all phased-in battlefield creature tokens controlled by
+/// `entry.object.controller`, sorted deterministically by [`ObjectRef`].
+/// With 0 candidates returns `Ok(completed(false))`. With exactly 1, creates
+/// a token copy through [`create_token_copy_extended`] and returns
+/// `Ok(completed(true))` (or `false` if creation produced no tokens). With 2
+/// or more, fails closed with `ErrorCode::UnsupportedCapability` until a
+/// `PendingInstruction` choice variant is wired in `effects.rs`.
+#[allow(dead_code)]
+pub(super) fn populate(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let controller = entry.object.controller;
+    let token_refs: Vec<ObjectRef> = state
+        .battlefield()
+        .filter(|card| !card.phased_out && card.controller == controller && card.kind.is_token())
+        .map(|card| card.reference())
+        .collect();
+    let mut candidates = Vec::new();
+    for token in token_refs {
+        if layers::current_characteristics(state, catalog, token)?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            candidates.push(token);
+        }
+    }
+    candidates.sort();
+    match candidates.as_slice() {
+        [] => Ok(completed(false)),
+        [source] => {
+            let created = create_token_copy_extended(
+                state,
+                catalog,
+                entry,
+                *source,
+                controller,
+                1,
+                false,
+                false,
+                None,
+                CopySpecOrigin::Target,
+                None,
+                &[],
+                None,
+            )?;
+            Ok(completed(!created.is_empty()))
+        }
+        [_, _, ..] => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "populate with multiple creature tokens requires a PendingInstruction choice API",
+        )),
+    }
+}
+
+/// CR 701.44a (Amass): if the controller controls no Army creature, create a
+/// 0/0 black `[subtype]` Army creature token; choose an Army creature they
+/// control, add `subtype` persistently if absent, and put `amount` `+1/+1`
+/// counters on it.
+#[allow(dead_code)]
+pub(super) fn amass(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    amount: &AmountExpr,
+    subtype: &str,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "amass requires catalog schema v6 or newer",
+        ));
+    }
+    if subtype.is_empty() || subtype.trim() != subtype {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "amass requires a non-empty trimmed creature subtype",
+        ));
+    }
+    let Some(source) = entry.object.source else {
+        return Err(super::invalid_state("amass requires source provenance"));
+    };
+    let controller = entry.object.controller;
+    let permanent_refs: Vec<ObjectRef> = state
+        .battlefield()
+        .filter(|card| !card.phased_out && card.controller == controller)
+        .map(|card| card.reference())
+        .collect();
+    let mut armies = Vec::new();
+    for permanent in permanent_refs {
+        if layers::current_characteristics(state, catalog, permanent)?.is_some_and(|facts| {
+            facts.has_type(CardType::Creature)
+                && (facts.all_creature_types
+                    || facts
+                        .subtypes
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case("army")))
+        }) {
+            armies.push(permanent);
+        }
+    }
+    armies.sort();
+    let army = match armies.as_slice() {
+        [] => {
+            let token = state
+                .create_synthetic_army_token(
+                    catalog,
+                    controller,
+                    controller,
+                    source,
+                    subtype.to_string(),
+                )
+                .map_err(|error| effect_error(entry, error))?;
+            let created = finalize_created_tokens(
+                state,
+                catalog,
+                entry,
+                controller,
+                vec![token],
+                false,
+                None,
+                None,
+                false,
+            )?;
+            let [army] = created.as_slice() else {
+                return Err(super::invalid_state(
+                    "amass requires its exact one created Army token",
+                ));
+            };
+            *army
+        }
+        [army] => *army,
+        [_, _, ..] => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "amass with multiple Army creatures requires a PendingInstruction choice API",
+            ));
+        }
+    };
+    let needs_subtype = layers::current_characteristics(state, catalog, army)?.is_some_and(
+        |facts| {
+            !facts.all_creature_types
+                && !facts
+                    .subtypes
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case(subtype))
+        },
+    );
+    if needs_subtype {
+        layers::add_creature_subtype_persistent(state, catalog, army, subtype.to_string())?;
+    }
+    let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+    if count > 0 {
+        let prepared = events::prepare_resolved_counters(
+            state,
+            vec![ResolvedCounterLeg {
+                object: army,
+                counter: CounterKind::PlusOnePlusOne,
+                direction: CounterDirection::Place,
+                amount: count,
+                cause: super::cause(entry),
+            }],
+        )
+        .map_err(|error| effect_error(entry, error))?;
+        events::commit_counters_with_catalog(state, catalog, prepared)
+            .map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(completed(true))
 }
 
 #[cfg(test)]

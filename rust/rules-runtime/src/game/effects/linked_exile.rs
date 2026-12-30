@@ -19,7 +19,8 @@ use crate::game::artifacts::Catalog;
 use crate::game::artifacts::instruction::{LinkedExileSubject, LinkedReturnDestination};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
-    self, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress, ZoneProposal,
+    self, DepartureDemand, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress,
+    ZoneProposal,
 };
 use crate::game::scheduler::{StackEntry, Step};
 use crate::game::state::{ExileLinkLifetime, ObjectRef, SeatId, State, Zone};
@@ -237,6 +238,10 @@ pub(super) fn start_linked_exile_setup(
     if proposals.is_empty() {
         return Ok(completed(false));
     }
+    let demands: BTreeMap<ObjectRef, DepartureDemand> = proposals
+        .iter()
+        .map(|proposal| (proposal.object, DepartureDemand::default()))
+        .collect();
     let options = ZoneOptions {
         cause: if catalog.schema_version() >= 5 {
             cause(entry)
@@ -250,7 +255,7 @@ pub(super) fn start_linked_exile_setup(
     match progress {
         ZoneProgress::Complete(draft) => {
             let arrivals =
-                events::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())
+                events::commit_zone_change_with_demands(state, catalog, draft, demands)
                     .map_err(|error| effect_error(entry, error))?;
             let applied = commit_linked_exile_setup(state, entry, lifetime, &arrivals)?;
             Ok(EffectProgress::Complete(if applied {
@@ -620,6 +625,7 @@ mod tests {
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,
+            is_copy: false,
             object: StackObject {
                 controller,
                 kind,

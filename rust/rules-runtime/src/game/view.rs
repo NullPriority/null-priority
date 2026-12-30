@@ -15,10 +15,15 @@ use super::artifacts::continuous::RecipientBinding;
 use super::artifacts::cost::ModeId;
 use super::artifacts::object_predicate::ObjectPredicate;
 use super::artifacts::protection::ProtectionQuality;
-use super::artifacts::{CardId, CardPrinting, CardType, Catalog, Keyword, ManaColor, Operation};
+use super::artifacts::{
+    AbilityKind, CardId, CardPrinting, CardType, Catalog, Keyword, ManaColor, Operation,
+};
 use super::combat::{AttackAssignment, BlockAssignment};
+use super::effects::w9_static_permissions::{
+    self, StaticActionPermission, StaticPermissionSource,
+};
 use super::events::ZoneChoiceKind;
-use super::layers::{CharacteristicRead, MatchContext, matches};
+use super::layers::{CharacteristicRead, MatchContext, active_source_abilities, matches};
 use super::scheduler::{self, StackKind, TurnState};
 use super::state::{
     AttachmentTarget, Card, FaceDownForm, GameResult, HiddenInformationMode, ObjectRef, SeatId,
@@ -374,6 +379,7 @@ pub fn observe(
         None => None,
     };
     let characteristics = CharacteristicRead::new(state, catalog);
+    let static_library_top_sources = static_library_top_permissions(&characteristics)?;
     let mut players = Vec::new();
     for player in state.players() {
         let seat = player.id;
@@ -395,11 +401,21 @@ pub fn observe(
                 .then_some(prompt.observed)
             })
             .unwrap_or_default();
+        let static_visible_top = w9_static_permissions::visible_library_top_for_viewer(
+            state,
+            viewer,
+            seat,
+            &static_library_top_sources,
+        );
         let known_library_top = library
             .iter()
             .rev()
             .map_while(|id| state.card(*id))
-            .take_while(|card| authorized(card) || temporary_top.contains(&card.reference()))
+            .take_while(|card| {
+                authorized(card)
+                    || temporary_top.contains(&card.reference())
+                    || static_visible_top == Some(card.reference())
+            })
             .map(|card| card_view(&characteristics, card, true));
         let mut exile = zone(Zone::Exile)
             .map(project)
@@ -1053,6 +1069,41 @@ fn cards_in(state: &State, seat: SeatId, zone: Zone) -> impl Iterator<Item = &Ca
         .filter_map(move |id| state.card(*id))
 }
 
+fn static_library_top_permissions(
+    characteristics: &CharacteristicRead<'_>,
+) -> Result<Vec<StaticPermissionSource>, Error> {
+    let state = characteristics.state();
+    let mut sources = Vec::new();
+    for player in state.players() {
+        for id in state.objects_in(player.id, Zone::Battlefield) {
+            let Some(card) = state.card(*id) else {
+                continue;
+            };
+            if card.phased_out || card.face_down {
+                continue;
+            }
+            let Some(active) = active_source_abilities(characteristics, card.reference())? else {
+                continue;
+            };
+            for ability in active.programs {
+                if let AbilityKind::StaticActionPermission { permission } = ability.kind
+                    && matches!(
+                        permission,
+                        StaticActionPermission::LibraryTopVisibility { .. }
+                    )
+                {
+                    sources.push(StaticPermissionSource {
+                        source: card.reference(),
+                        controller: card.controller,
+                        permission,
+                    });
+                }
+            }
+        }
+    }
+    Ok(sources)
+}
+
 fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
     if viewer.is_some_and(|seat| card.revealed_to.contains(&seat)) {
         return true;
@@ -1168,6 +1219,21 @@ fn card_view(
         },
     };
     if visible {
+        if let Some(form) = characteristics
+            .state()
+            .synthetic_token_form(card.reference())
+        {
+            view.definition = None;
+            view.name = Some(form.name());
+            view.card_types = form.card_types().to_vec();
+            if card.zone != Zone::Battlefield {
+                let (power, toughness) = form.base_power_toughness();
+                view.power = Some(power);
+                view.toughness = Some(toughness);
+                view.colors = form.colors().to_vec();
+                view.keywords = Vec::new();
+            }
+        } else {
         let definition = characteristics
             .catalog()
             .card(&card.definition)
@@ -1215,6 +1281,7 @@ fn card_view(
             view.toughness = definition.toughness;
             view.keywords = definition.keywords.clone();
         }
+        }
     }
     if visible
         && card.zone == Zone::Battlefield
@@ -1230,6 +1297,9 @@ fn card_view(
     if (public_face_down || visible && card.zone == Zone::Battlefield && !card.face_down)
         && let Some(facts) = characteristics.current(card.reference())?
     {
+        if !card.face_down && !facts.name.is_empty() {
+            view.name = Some(facts.name);
+        }
         view.card_types = facts.types;
         view.power = facts.power;
         view.toughness = facts.toughness;
@@ -1718,5 +1788,217 @@ mod tests {
         assert_eq!(owner_disguise.power, Some(2));
         assert_eq!(owner_disguise.toughness, Some(2));
         assert!(owner_disguise.ward_two);
+    }
+
+    #[test]
+    fn named_token_copy_exposes_override_name_and_face_down_redacts_copied_name() {
+        use crate::game::artifacts::instruction::TokenCopyException;
+
+        let source_id = "60000000-0000-4000-8000-000000000020";
+        let face_down_id = "60000000-0000-4000-8000-000000000021";
+        let mut relic = fixture_creature_definition(
+            source_id,
+            "SENTINEL_ORIGINAL_ARTIFACT",
+            0,
+            0,
+            Vec::new(),
+        );
+        relic.card_types = vec![CardType::Artifact];
+        relic.subtypes = vec!["Vehicle".into()];
+        relic.legendary = true;
+        relic.power = None;
+        relic.toughness = None;
+        relic.colors = Vec::new();
+        let catalog = super::super::artifacts::fixture_catalog_v6(vec![
+            relic,
+            fixture_creature_definition(
+                face_down_id,
+                "SENTINEL_FACEDOWN_ORIGINAL",
+                8,
+                8,
+                vec![Keyword::Trample],
+            ),
+        ])
+        .unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "named-copy-view-privacy".into(),
+                seed: 31,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: source_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: face_down_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let refs: Vec<ObjectRef> = state.cards().map(|card| card.reference()).collect();
+        let source_ref = refs[0];
+        let face_down_ref = state
+            .move_object(refs[1], Zone::Battlefield, Some(owner))
+            .unwrap();
+        state
+            .install_face_down_form(
+                &catalog,
+                face_down_ref,
+                FaceDownForm::Disguise,
+                Some(super::super::artifacts::ManaCost {
+                    generic: 3,
+                    colored: [0; 6],
+                }),
+            )
+            .unwrap();
+
+        let warform_ref = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog,
+                owner,
+                owner,
+                source_ref,
+                false,
+                None,
+                Some(TokenCopyException {
+                    name: Some("Mishra's Warform".into()),
+                    add_card_types: vec![CardType::Creature],
+                    add_subtypes: vec!["Warform".into()],
+                    add_keywords: vec![Keyword::Flying],
+                    set_colors: Some(vec![ManaColor::Red]),
+                    power: Some(4),
+                    toughness: Some(4),
+                    remove_legendary: true,
+                    ..TokenCopyException::default()
+                }),
+            )
+            .unwrap();
+
+        let hidden_copy_ref = state
+            .create_token_copy_of_permanent_with_exception(
+                &catalog,
+                owner,
+                owner,
+                source_ref,
+                false,
+                None,
+                Some(TokenCopyException {
+                    name: Some("SENTINEL_HIDDEN_COPY_NAME".into()),
+                    ..TokenCopyException::default()
+                }),
+            )
+            .unwrap();
+        {
+            let hidden_copy = state.object_mut(hidden_copy_ref).unwrap();
+            hidden_copy.face_down = true;
+            hidden_copy.known_to = std::collections::BTreeSet::from([owner]);
+            hidden_copy.revealed_to.clear();
+        }
+        state
+            .set_face_down_form_for_test(hidden_copy_ref, Some(FaceDownForm::Disguise))
+            .unwrap();
+
+        for viewer in [Viewer::Seat(opponent), Viewer::Spectator] {
+            let scoped = observe(&catalog, &state, viewer, None).unwrap();
+            let serialized = browser::capture(&scoped).unwrap().to_string();
+            assert!(serialized.contains("Mishra's Warform"));
+            for sentinel in [
+                "SENTINEL_FACEDOWN_ORIGINAL",
+                "SENTINEL_HIDDEN_COPY_NAME",
+                face_down_id,
+            ] {
+                assert!(
+                    !serialized.contains(sentinel),
+                    "viewer {viewer:?} leaked {sentinel}"
+                );
+            }
+
+            let owner_bf = &scoped.player(owner).unwrap().battlefield;
+            let warform_view = owner_bf
+                .iter()
+                .find(|card| card.reference == warform_ref)
+                .unwrap();
+            assert_eq!(warform_view.name.as_deref(), Some("Mishra's Warform"));
+            assert!(warform_view.is_copy);
+            assert_eq!(warform_view.power, Some(4));
+            assert_eq!(warform_view.toughness, Some(4));
+            assert!(warform_view.card_types.contains(&CardType::Artifact));
+            assert!(warform_view.card_types.contains(&CardType::Creature));
+            assert_eq!(warform_view.colors, vec![ManaColor::Red]);
+            assert!(warform_view.keywords.contains(&Keyword::Flying));
+
+            for hidden_ref in [face_down_ref, hidden_copy_ref] {
+                let hidden_view = owner_bf
+                    .iter()
+                    .find(|card| card.reference == hidden_ref)
+                    .unwrap();
+                assert!(hidden_view.face_down);
+                assert!(hidden_view.definition.is_none());
+                assert!(hidden_view.name.is_none());
+                assert!(hidden_view.printing.is_none());
+                assert!(!hidden_view.is_copy);
+                assert_eq!(hidden_view.power, Some(2));
+                assert_eq!(hidden_view.toughness, Some(2));
+                assert_eq!(hidden_view.card_types, vec![CardType::Creature]);
+                assert!(hidden_view.colors.is_empty());
+                assert!(hidden_view.keywords.is_empty());
+                assert!(hidden_view.ward_two);
+                assert_eq!(hidden_view.face_down_form, Some(FaceDownForm::Disguise));
+            }
+        }
+
+        // Controller sees the overridden name on the face-up copy and keeps
+        // their own printed name on face-down permanents.
+        let owner_scoped = observe(&catalog, &state, Viewer::Seat(owner), None).unwrap();
+        let owner_bf = &owner_scoped.player(owner).unwrap().battlefield;
+        assert_eq!(
+            owner_bf
+                .iter()
+                .find(|card| card.reference == warform_ref)
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("Mishra's Warform")
+        );
+        assert_eq!(
+            owner_bf
+                .iter()
+                .find(|card| card.reference == face_down_ref)
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("SENTINEL_FACEDOWN_ORIGINAL")
+        );
+        assert_eq!(
+            owner_bf
+                .iter()
+                .find(|card| card.reference == hidden_copy_ref)
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("SENTINEL_ORIGINAL_ARTIFACT")
+        );
     }
 }

@@ -186,6 +186,14 @@ fn require_resolving_source_w9(
         "step.begin",
         "card.drawn",
         "card.second_draw",
+        "damage.dealt",
+        "damage.dealt.self",
+        "damage.received",
+        "card.leave_graveyard",
+        "card.discarded",
+        "permanent.sacrificed",
+        "permanent.tap",
+        "permanent.turned_face_up",
     ];
     let ab = require_ability(ctx)?;
     if ab.event == "resolve" && ab.active_zone == "stack" {
@@ -273,6 +281,18 @@ fn is_admitted_targeted_damage_source_w9(ctx: &LoweringContext<'_>) -> bool {
                 | "permanent.enter"
                 | "creature.enter"
                 | "land.enter"
+                | "artifact.enter"
+                | "damage.received"
+                | "combat.damage.received"
+                | "damage.dealt"
+                | "permanent.sacrificed"
+                | "permanent.turned_face_up"
+                | "permanent.leave.self"
+                | "permanent.graveyard.self"
+                | "card.drawn"
+                | "card.second_draw"
+                | "life.gained"
+                | "permanent.tap"
         )
         && ctx.has_capability("damage.source.stack_current_or_lki")
     {
@@ -346,8 +366,23 @@ fn reject_modifier_override_fields(map: &Map<String, Value>) -> LoweringResult<(
             )));
         }
     }
-    for unsupported in ["permission", "remove_keywords", "ability_fragments"] {
+    for unsupported in ["permission", "remove_keywords"] {
         if map.contains_key(unsupported) {
+            return Err(err(format!(
+                "source modifier field `{unsupported}` requires an extended Modifier override primitive"
+            )));
+        }
+    }
+    if let Some(frags) = map.get("ability_fragments") {
+        let is_empty = frags.as_array().is_some_and(Vec::is_empty);
+        if !is_empty {
+            return Err(err(
+                "source modifier field `ability_fragments` requires an extended Modifier override primitive",
+            ));
+        }
+    }
+    for unsupported in ["color_mode", "colors", "subtype_set_result"] {
+        if map.get(unsupported).is_some_and(|v| !v.is_null()) {
             return Err(err(format!(
                 "source modifier field `{unsupported}` requires an extended Modifier override primitive"
             )));
@@ -390,6 +425,72 @@ pub(super) fn lower_source_or_target_stats_w9(
     }
     let ab = require_ability(ctx)?;
     let op = req_str(map, "op")?;
+    // Single-target `cards: "$targets"` with `maximum_targets: 1` (exact count: 1 only; fail closed on `up_to`).
+    if !map.contains_key("card") && str_field(map, "cards") == Some("$targets") {
+        reject_modifier_override_fields(map)?;
+        if map.get("while_source_remains_tapped").and_then(Value::as_bool) == Some(true) {
+            return Err(err(
+                "modifier with `while_source_remains_tapped` requires a tapped-source duration primitive on Operation::ModifyTarget",
+            ));
+        }
+        if map.get("until_controller_next_turn").and_then(Value::as_bool) == Some(true) {
+            return Err(err(
+                "modifier with `until_controller_next_turn` requires a non-EOT duration primitive on Operation::ModifyTarget",
+            ));
+        }
+        if map.contains_key("announced_target_count") {
+            return Err(err(
+                "modifier with `announced_target_count` requires multi-target modifier support on Operation::ModifyTarget",
+            ));
+        }
+        if ctx.schema_version >= 6 {
+            if let Some(dur) = map.get("duration") {
+                if !matches!(dur.as_str(), Some("end_of_turn" | "until_end_of_turn")) {
+                    return Err(err(
+                        "modifier `duration` must be `end_of_turn` or `until_end_of_turn`",
+                    ));
+                }
+            }
+        }
+        let max_targets = map.get("maximum_targets").and_then(as_i32);
+        if max_targets != Some(1) {
+            return Err(err(format!(
+                "multi-target `cards: \"$targets\"` modifier (maximum_targets={max_targets:?}) requires multi-target support on Operation::ModifyTarget"
+            )));
+        }
+        if targets.len() != 1 {
+            return Err(err(
+                "single-target `cards: \"$targets\"` modifier requires exactly one target slot",
+            ));
+        }
+        if let Some(ts) = ab.target_schema.as_ref().and_then(Value::as_object) {
+            for opt_field in ["up_to", "count_parameter", "support_source_context"] {
+                if ts.contains_key(opt_field) {
+                    return Err(err(format!(
+                        "single-target `cards: \"$targets\"` modifier with `{opt_field}` cannot fake optional targeting as mandatory on Operation::ModifyTarget"
+                    )));
+                }
+            }
+        }
+        let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
+        let allow_omitted_stats = ctx.schema_version >= 6 && !keywords.is_empty();
+        let power = match map.get("power") {
+            None | Some(Value::Null) if allow_omitted_stats => 0,
+            Some(_) => require_fixed_stat_or_gap(map, "power", op)?,
+            None => return Err(err("missing required field `power`")),
+        };
+        let toughness = match map.get("toughness") {
+            None | Some(Value::Null) if allow_omitted_stats => 0,
+            Some(_) => require_fixed_stat_or_gap(map, "toughness", op)?,
+            None => return Err(err("missing required field `toughness`")),
+        };
+        return Ok(Operation::ModifyTarget {
+            target: 0,
+            modifier: build_modifier(power, toughness, keywords)?,
+            condition: None,
+        });
+    }
+
     let card_val = req_field(map, "card")?;
     let Some(card) = card_val.as_str() else {
         if let Some(obj) = card_val.as_object() {
@@ -483,13 +584,35 @@ pub(super) fn lower_source_or_target_stats_w9(
         });
     }
 
-    // Target-bound modifier (`$target.0`).
-    if card != "$target.0" || targets.len() != 1 {
-        return Err(err("target modifier requires `$target.0` and one target slot"));
+    // Target-bound modifier (`$target.0`). May be followed by operations using other target slots
+    // (e.g., two-target pump-then-fight spells where `target: 0` is modified before `$target.1`).
+    if card != "$target.0" || targets.is_empty() {
+        return Err(err(
+            "target modifier requires `$target.0` and at least one target slot",
+        ));
+    }
+    if map.get("exclude_source").and_then(Value::as_bool) == Some(true) {
+        return Err(err(
+            "target modifier with `exclude_source: true` requires source-exclusion semantics preserved on target_schema",
+        ));
+    }
+    if map.get("printed_only").and_then(Value::as_bool) == Some(true) {
+        return Err(err(
+            "target modifier with `printed_only: true` requires a printed-only modifier flag on Modifier",
+        ));
     }
     let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
-    let power = require_fixed_stat_or_gap(map, "power", op)?;
-    let toughness = require_fixed_stat_or_gap(map, "toughness", op)?;
+    let allow_omitted_stats = ctx.schema_version >= 6 && !keywords.is_empty();
+    let power = match map.get("power") {
+        None | Some(Value::Null) if allow_omitted_stats => 0,
+        Some(_) => require_fixed_stat_or_gap(map, "power", op)?,
+        None => return Err(err("missing required field `power`")),
+    };
+    let toughness = match map.get("toughness") {
+        None | Some(Value::Null) if allow_omitted_stats => 0,
+        Some(_) => require_fixed_stat_or_gap(map, "toughness", op)?,
+        None => return Err(err("missing required field `toughness`")),
+    };
     let modifier = build_modifier(power, toughness, keywords)?;
 
     if !map.contains_key("target_condition") {
@@ -741,9 +864,24 @@ pub(super) fn lower_damage_w9(
             "damage targeting `$context.player` requires an occurrence-player RecipientRef on Operation::DamageTo",
         ));
     }
+    if target_ref == "$context.previous_controller" {
+        return Err(err(
+            "damage targeting `$context.previous_controller` requires a previous-controller RecipientRef on Operation::DamageTo",
+        ));
+    }
+    if target_ref == "$context.defending_player" {
+        return Err(err(
+            "damage targeting `$context.defending_player` requires `declared_attacker_recipient_damage` / RecipientRef::DeclaredAttack",
+        ));
+    }
+    if target_ref.starts_with("$target_group.") {
+        return Err(err(format!(
+            "damage targeting `{target_ref}` requires target-group slot resolution on Operation::Damage"
+        )));
+    }
     if target_ref == "$target.current_controller.0" {
         return Err(err(
-            "damage targeting `$target.current_controller.0` requires dynamic AmountExpr or RecipientRef::TargetController support",
+            "damage targeting `$target.current_controller.0` requires RecipientRef::TargetController admission in effects/admission.rs and effect_operands.rs",
         ));
     }
 
@@ -981,7 +1119,7 @@ pub(super) fn lower_scoped_effect_w9(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::lowering::input::{CardProgram, CardRecord};
+    use crate::game::lowering::input::{CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
     fn ability_with(event: &str, zone: &str, caps: &[&str], coverage: &[&str]) -> AbilityIR {
@@ -1013,7 +1151,13 @@ mod tests {
             oracle_id: "oracle-w9".into(),
             ..CardRecord::default()
         };
-        let program = CardProgram::default();
+        let program = CardProgram {
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                ..FaceIR::default()
+            }],
+            ..CardProgram::default()
+        };
         let base_ctx = LoweringContext::new(&record, &program, schema_version);
         let ctx = base_ctx.for_ability(ab)?;
         let map = value.as_object().expect("effect must be an object");
@@ -1204,5 +1348,396 @@ mod tests {
         assert!(run(6, &ab_spell, json!({"op": "change_type"}), &[], lower_change_type_w9).is_err());
         assert!(run(6, &ab_spell, json!({"op": "set_color"}), &[], lower_set_color_w9).is_err());
         assert!(run(6, &ab_spell, json!({"op": "set_base_pt"}), &[], lower_set_base_pt_w9).is_err());
+    }
+
+    #[test]
+    fn lowers_exact_single_target_cards_targets_and_rejects_up_to_or_riders() {
+        let mut ab_exact = ability_with("activate", "battlefield", &[], &[]);
+        ab_exact.target_schema = Some(json!({
+            "categories": ["permanent"],
+            "count": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        }));
+        let op = run(
+            6,
+            &ab_exact,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "cards": "$targets",
+                "maximum_targets": 1,
+                "power": 3,
+                "toughness": 3,
+                "keywords": ["Trample"],
+                "schema_version": 6
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect("exact count=1 cards=$targets should lower");
+        match op {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } => {
+                assert_eq!(modifier.power, 3);
+                assert_eq!(modifier.toughness, 3);
+                assert_eq!(modifier.keywords, vec![Keyword::Trample]);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        let mut ab_up_to = ability_with("activate", "battlefield", &[], &[]);
+        ab_up_to.target_schema = Some(json!({
+            "categories": ["permanent"],
+            "up_to": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        }));
+        let up_to_err = run(
+            6,
+            &ab_up_to,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "cards": "$targets",
+                "maximum_targets": 1,
+                "power": 3,
+                "toughness": 3,
+                "keywords": ["Trample"],
+                "schema_version": 6
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("up_to: 1 must fail closed");
+        assert!(up_to_err.message.contains("up_to"));
+
+        let next_turn_err = run(
+            6,
+            &ab_exact,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "cards": "$targets",
+                "maximum_targets": 1,
+                "power": -3,
+                "toughness": 0,
+                "keywords": [],
+                "schema_version": 6,
+                "until_controller_next_turn": true
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("until_controller_next_turn must fail closed");
+        assert!(next_turn_err.message.contains("until_controller_next_turn"));
+
+        let tapped_err = run(
+            6,
+            &ab_exact,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "cards": "$targets",
+                "maximum_targets": 1,
+                "power": 2,
+                "toughness": 2,
+                "keywords": ["Fear"],
+                "schema_version": 6,
+                "while_source_remains_tapped": true
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("while_source_remains_tapped must fail closed");
+        assert!(tapped_err.message.contains("while_source_remains_tapped"));
+    }
+
+    #[test]
+    fn lowers_empty_ability_fragments_target_keyword_and_rejects_printed_only() {
+        let ab_act = ability_with("activate", "battlefield", &[], &[]);
+        let op = run(
+            6,
+            &ab_act,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "keywords": ["Lifelink"],
+                "ability_fragments": [],
+                "exclude_source": false,
+                "printed_only": false,
+                "schema_version": 7
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect("empty ability_fragments target keyword grant should lower");
+        match op {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } => {
+                assert_eq!(modifier.power, 0);
+                assert_eq!(modifier.toughness, 0);
+                assert_eq!(modifier.keywords, vec![Keyword::Lifelink]);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        let printed_err = run(
+            6,
+            &ab_act,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "keywords": ["Hexproof"],
+                "ability_fragments": [],
+                "exclude_source": false,
+                "printed_only": true,
+                "schema_version": 7
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("printed_only: true must fail closed");
+        assert!(printed_err.message.contains("printed_only"));
+
+        let excl_err = run(
+            6,
+            &ab_act,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "keywords": ["Hexproof"],
+                "ability_fragments": [],
+                "exclude_source": true,
+                "printed_only": false,
+                "schema_version": 7
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("exclude_source: true must fail closed");
+        assert!(excl_err.message.contains("exclude_source"));
+    }
+
+    #[test]
+    fn rejects_unadmitted_damage_recipient_refs_with_exact_gaps() {
+        let ab_trig = ability_with(
+            "creature.dies",
+            "battlefield",
+            &["damage.source.stack_current_or_lki"],
+            &[],
+        );
+        let prev_err = run(
+            6,
+            &ab_trig,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$context.previous_controller",
+                "amount": 1
+            }),
+            &[],
+            lower_damage_w9,
+        )
+        .expect_err("previous_controller must fail closed");
+        assert!(prev_err.message.contains("previous_controller"));
+
+        let ab_spell = ability_with(
+            "resolve",
+            "stack",
+            &["damage.source.stack_current_or_lki"],
+            &[],
+        );
+        let grp_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target_group.clause_0.0",
+                "amount": 4
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_w9,
+        )
+        .expect_err("target_group must fail closed");
+        assert!(grp_err.message.contains("target_group"));
+    }
+
+    #[test]
+    fn lowers_multi_target_slot_zero_modifier_and_rejects_empty_or_non_zero_slot() {
+        let ab_spell = ability_with("resolve", "stack", &[], &[]);
+        let op = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "modify_stats_until_end_of_turn",
+                "card": "$target.0",
+                "power": 2,
+                "toughness": 2
+            }),
+            &[TargetRequirement::Creature, TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect("two-target spell modifying $target.0 should lower");
+        match op {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } => {
+                assert_eq!(modifier.power, 2);
+                assert_eq!(modifier.toughness, 2);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Adjacent rejects: no target slots, or non-$target.0 binding.
+        let empty_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "modify_stats_until_end_of_turn",
+                "card": "$target.0",
+                "power": 2,
+                "toughness": 2
+            }),
+            &[],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("empty targets must fail closed");
+        assert!(empty_err.message.contains("$target.0"));
+
+        let slot1_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "modify_stats_until_end_of_turn",
+                "card": "$target.1",
+                "power": 2,
+                "toughness": 2
+            }),
+            &[TargetRequirement::Creature, TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("$target.1 must fail closed");
+        assert!(slot1_err.message.contains("$target.0"));
+    }
+
+    #[test]
+    fn admits_v6_battlefield_damage_events_and_rejects_missing_cap_or_unadmitted_event() {
+        let ab_dmg_rx = ability_with(
+            "damage.received",
+            "battlefield",
+            &["damage.source.stack_current_or_lki"],
+            &["current_ability_fragment_required"],
+        );
+        let op = run(
+            6,
+            &ab_dmg_rx,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target.0",
+                "amount": 5
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_w9,
+        )
+        .expect("V6 damage.received trigger should admit targeted damage");
+        match op {
+            Operation::Damage { amount: 5, target: 0 } => {}
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Adjacent reject: missing damage.source.stack_current_or_lki capability.
+        let ab_no_cap = ability_with(
+            "damage.received",
+            "battlefield",
+            &[],
+            &["current_ability_fragment_required"],
+        );
+        let err_no_cap = run(
+            6,
+            &ab_no_cap,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target.0",
+                "amount": 5
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_w9,
+        )
+        .expect_err("missing capability must fail closed");
+        assert!(err_no_cap.message.contains("admitted source ability"));
+
+        // Adjacent reject: schema version < 6.
+        let err_v5 = run(
+            5,
+            &ab_dmg_rx,
+            json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target.0",
+                "amount": 5
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_w9,
+        )
+        .expect_err("V5 damage.received must fail closed");
+        assert!(err_v5.message.contains("admitted source ability"));
+    }
+
+    #[test]
+    fn admits_v6_damage_batch_occurrence_events_and_rejects_without_coverage() {
+        let ab_leave_gy = ability_with(
+            "card.leave_graveyard",
+            "battlefield",
+            &["damage.source.stack_current_or_lki"],
+            &["current_ability_fragment_required"],
+        );
+        let op = run(
+            6,
+            &ab_leave_gy,
+            json!({
+                "op": "damage_each_opponent",
+                "source": "$source",
+                "amount": 1
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect("V6 card.leave_graveyard trigger should admit damage_each_opponent");
+        match op {
+            Operation::DamageBatch { batch } => {
+                assert_eq!(batch.amount, AmountExpr::Fixed(1));
+                assert_eq!(batch.recipients, vec![RecipientRef::Opponents]);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Adjacent reject: missing current_ability_fragment_required coverage.
+        let ab_no_cov = ability_with(
+            "card.leave_graveyard",
+            "battlefield",
+            &["damage.source.stack_current_or_lki"],
+            &[],
+        );
+        let err_no_cov = run(
+            6,
+            &ab_no_cov,
+            json!({
+                "op": "damage_each_opponent",
+                "source": "$source",
+                "amount": 1
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect_err("missing coverage must fail closed");
+        assert!(err_no_cov.message.contains("source frame"));
     }
 }

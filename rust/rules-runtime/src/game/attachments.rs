@@ -11,7 +11,8 @@ use super::artifacts::{
 };
 use super::combat::protection::{ProtectionSource, protected_from};
 use super::layers::{
-    CharacteristicFacts, CharacteristicRead, MatchContext, matches, select_battlefield,
+    CharacteristicFacts, CharacteristicRead, MatchContext, predicates::matches_with_state,
+    select_battlefield,
 };
 use super::state::{AttachmentEffect, AttachmentTarget, Card, ObjectRef, SeatId, State, Zone};
 use super::wire::{Error, ErrorCode, Target};
@@ -518,6 +519,7 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     let Some(recipient) = characteristics.current(link.recipient)? else {
         return Ok(false);
     };
+    let recipient_card = state.object(link.recipient)?;
     if protected_from(
         &recipient.protection,
         Some(ProtectionSource::from_facts(facts)),
@@ -536,7 +538,10 @@ pub(crate) fn ongoing_attachment_is_legal_in(
             return Ok(false);
         };
         return Ok(aura_can_attach(facts)?
-            && matches(
+            && matches_with_state(
+                state,
+                characteristics.catalog(),
+                recipient_card,
                 &recipient,
                 predicate,
                 MatchContext {
@@ -548,7 +553,10 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     if has_subtype(facts, "equipment") {
         let creature = creature_predicate(ControllerRelation::Any, false);
         return Ok(equipment_can_attach(facts)?
-            && matches(
+            && matches_with_state(
+                state,
+                characteristics.catalog(),
+                recipient_card,
                 &recipient,
                 &creature,
                 MatchContext {
@@ -769,12 +777,13 @@ fn eligible_attachment_recipient(
     recipient: ObjectRef,
     predicate: &ObjectPredicate,
 ) -> Result<bool, Error> {
+    let Ok(card) = read.state().object(recipient) else {
+        return Ok(false);
+    };
     if source.reference == recipient
-        || !read.state().object(recipient).is_ok_and(|card| {
-            card.zone == Zone::Battlefield
-                && !card.phased_out
-                && (!card.face_down || is_public_battlefield_face_down(read, recipient))
-        })
+        || card.zone != Zone::Battlefield
+        || card.phased_out
+        || (card.face_down && !is_public_battlefield_face_down(read, recipient))
         || read.state().attachment_chain_cycles(source.reference, recipient)?
     {
         return Ok(false);
@@ -782,7 +791,10 @@ fn eligible_attachment_recipient(
     let Some(facts) = read.current(recipient)? else {
         return Ok(false);
     };
-    Ok(matches(
+    Ok(matches_with_state(
+        read.state(),
+        read.catalog(),
+        card,
         &facts,
         predicate,
         MatchContext {

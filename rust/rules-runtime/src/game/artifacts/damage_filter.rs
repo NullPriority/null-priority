@@ -68,6 +68,9 @@ pub enum DamageRecipientFilter {
     Permanent { predicate: ObjectPredicate },
     /// Either a player or a creature.
     PlayerOrCreature,
+    /// Disjunction: matches if any nested recipient filter matches (e.g. *Psychic Frog*
+    /// `any` disjunction). Must be non-empty.
+    AnyOf { filters: Vec<DamageRecipientFilter> },
 }
 
 /// Caller-evaluated event facts passed to [`DamageDealtFilter::matches`].
@@ -144,6 +147,7 @@ impl DamageRecipientFilter {
             }
             Self::Permanent { .. } => !ctx.target_is_player && ctx.target_matches_predicate,
             Self::PlayerOrCreature => ctx.target_is_player || ctx.target_is_creature,
+            Self::AnyOf { filters } => filters.iter().any(|filter| filter.matches(ctx)),
         }
     }
 
@@ -157,6 +161,17 @@ impl DamageRecipientFilter {
                     ));
                 }
                 validate_damage_object_predicate(predicate)
+            }
+            Self::AnyOf { filters } => {
+                if filters.is_empty() {
+                    return Err(invalid_filter(
+                        "damage recipient any_of filter must not be empty",
+                    ));
+                }
+                for filter in filters {
+                    filter.validate()?;
+                }
+                Ok(())
             }
             Self::Any
             | Self::Player
@@ -462,5 +477,32 @@ mod tests {
             r#"{"combat_only":true,"bogus_field":1}"#,
         );
         assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn recipient_any_of_disjunction_and_validation() {
+        let empty = DamageRecipientFilter::AnyOf { filters: vec![] };
+        assert!(empty.validate().is_err());
+
+        let any_of = DamageRecipientFilter::AnyOf {
+            filters: vec![
+                DamageRecipientFilter::OpponentOfSourceController,
+                DamageRecipientFilter::PlayerOrCreature,
+            ],
+        };
+        assert!(any_of.validate().is_ok());
+        assert!(any_of.matches(&base_ctx()));
+        assert!(any_of.matches(&DamageDealtContext {
+            target_is_player: false,
+            target_seat: None,
+            target_is_creature: true,
+            ..base_ctx()
+        }));
+        assert!(!any_of.matches(&DamageDealtContext {
+            target_is_player: false,
+            target_seat: None,
+            target_is_creature: false,
+            ..base_ctx()
+        }));
     }
 }

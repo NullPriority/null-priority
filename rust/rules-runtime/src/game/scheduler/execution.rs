@@ -374,7 +374,8 @@ fn priority_response(
         Action::Pass => pass(state, actor, false, yield_acceptance),
         Action::Concede => concede_at_priority(catalog, state, actor),
         _ => {
-            if stack_has_split_second(catalog, state)
+            if (stack_has_split_second(catalog, state)
+                || granted_split_second_active(catalog, state))
                 && !action_allowed_under_split_second(catalog, &offer.action)
             {
                 return Err(Error::new(
@@ -413,6 +414,86 @@ fn priority_response(
             Ok(Work::Check(AfterChecks::RetainedPriority { anchor: actor }))
         }
     }
+}
+
+fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
+    let entries = stack(state);
+    if entries.is_empty() {
+        return false;
+    }
+    let mut rules = Vec::new();
+    for card in state.battlefield() {
+        // Phased-out permanents don't exist (CR 702.26b); face-down permanents
+        // have no printed static cast rules (CR 708.2a); synthetic tokens have no
+        // anchor abilities.
+        if card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
+            continue;
+        }
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        for rule in definition.cast_static_rules() {
+            if rule.kind == effects::w9_cast_rules::StaticCastRuleKind::SplitSecond {
+                rules.push(rule.bind(
+                    card.reference(),
+                    card.controller,
+                    card.tapped,
+                    String::new(),
+                    None,
+                    false,
+                    std::collections::BTreeSet::new(),
+                ));
+            }
+        }
+    }
+    if rules.is_empty() {
+        return false;
+    }
+    let stack_items: Vec<effects::w9_cast_rules::StackItemView> = entries
+        .iter()
+        .filter(|entry| entry.object.kind == StackKind::Spell)
+        .map(|entry| {
+            let face_down = entry
+                .object
+                .source
+                .and_then(|source| state.object(source).ok())
+                .is_some_and(|card| card.face_down);
+            let spell = if face_down {
+                Some(effects::w9_cast_rules::SpellQueryView {
+                    face_down: true,
+                    ..effects::w9_cast_rules::SpellQueryView::default()
+                })
+            } else {
+                catalog.card(&entry.object.program.card).map(|def| {
+                    effects::w9_cast_rules::SpellQueryView {
+                        printed_name: def.name.clone(),
+                        types: def.card_types.iter().copied().collect(),
+                        subtypes: def.subtypes.iter().cloned().collect(),
+                        colors: def.colors.iter().copied().collect(),
+                        legendary: def.legendary,
+                        ..effects::w9_cast_rules::SpellQueryView::default()
+                    }
+                })
+            };
+            effects::w9_cast_rules::StackItemView {
+                kind: effects::w9_cast_rules::StackItemKind::Spell,
+                controller: entry.object.controller,
+                object: entry.object.source,
+                spell,
+            }
+        })
+        .collect();
+    if stack_items.is_empty() {
+        return false;
+    }
+    let world = effects::w9_cast_rules::CastRuleWorld {
+        rules,
+        ..effects::w9_cast_rules::CastRuleWorld::default()
+    };
+    effects::w9_cast_rules::split_second_granted_active(&world, &stack_items)
 }
 
 pub(super) fn concede_at_priority(
@@ -518,6 +599,7 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
     state.scheduler.turn.active = active;
     state.scheduler.turn.number = number;
     state.begin_player_turn(active)?;
+    super::turn::apply_additional_land_plays_at_turn_start(catalog, state, active)?;
     layers::expire_on_turn_advance(state);
     record(state, SchedulerEvent::TurnBegan { active, number })?;
     if let Some(entry) = entry {
@@ -1044,8 +1126,12 @@ fn apply_untap_step_rules(
     let mut rules: Vec<(ObjectRef, SeatId, bool, &UntapStepRule)> = Vec::new();
     for card in state.battlefield() {
         // Phased-out permanents don't exist (CR 702.26b); face-down permanents
-        // have no printed static untap-step rules (CR 708.2a).
-        if card.phased_out || card.face_down {
+        // have no printed static untap-step rules (CR 708.2a); synthetic tokens
+        // have no anchor abilities.
+        if card.phased_out
+            || card.face_down
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
             continue;
         }
         let Some(definition) = catalog.card(&card.definition) else {
@@ -1334,7 +1420,19 @@ fn finish_instruction(
         .scheduler
         .stack
         .last_mut()
-        .filter(|live| &**live == entry)
+        .filter(|live| {
+            if &**live == entry {
+                return true;
+            }
+            // `CounterStackTarget` / `CounterStackFollowup` persist the countered
+            // spell snapshot directly onto the live resolving stack entry.
+            if entry.counter_target_snapshot.is_none() && live.counter_target_snapshot.is_some() {
+                let mut expected = entry.clone();
+                expected.counter_target_snapshot = live.counter_target_snapshot.clone();
+                return &**live == &expected;
+            }
+            false
+        })
         .ok_or_else(|| invalid_state("Effect parent changed while resolving"))?;
     match progress {
         EffectProgress::Complete(InstructionOutcome::Exhausted) => {
@@ -1885,6 +1983,7 @@ mod tests {
             trigger_declaration: None,
             ward_payment,
             counter_target_snapshot: None,
+            is_copy: false,
             object: super::super::types::StackObject {
                 controller,
                 kind,

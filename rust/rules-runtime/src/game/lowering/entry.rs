@@ -21,7 +21,11 @@ use crate::game::artifacts::entry::{
     EntryCounterTargetKind, EntryRule, IntrinsicCounterType, LandCountMetric,
 };
 use crate::game::artifacts::instruction::CounterKind;
-use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain};
+use crate::game::artifacts::quantity::{
+    AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
+    ZoneScope,
+};
+use crate::game::artifacts::ObjectPredicate;
 
 const MAX_NATIVE_INT: u32 = i32::MAX as u32;
 const MAX_DYNAMIC_COEFFICIENT: u32 = 10;
@@ -58,6 +62,8 @@ const KICKED_ENTRY_COVERAGE: &[&str] = &[
     "kicker",
 ];
 const SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.self-entry-counter.v1";
+const SELF_TAPPED_COUNTER_ENTRY_V2_HANDLER_ID: &str =
+    "replacement.zone.self-tapped-counter-entry.v2";
 const MODULAR_COVERAGE: &[&str] = &["replacement_aware_self_entry_counter", "modular"];
 const VANISHING_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "vanishing"];
 const FADING_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "fading"];
@@ -671,6 +677,43 @@ fn lower_fixed_self_entry_counter(
         return Ok(None);
     };
     Ok(Some(EntryRule::Counters { counter, amount }))
+}
+
+fn lower_self_tapped_counter_entry_v2(
+    handler: &Value,
+    schema_version: u16,
+) -> LoweringResult<Vec<EntryRule>> {
+    let map = has_exact_keys(
+        handler,
+        SELF_ENTRY_COUNTER_KEYS,
+        "self-tapped-counter-entry.v2",
+    )?;
+    if exact_u32(
+        &map["schema_version"],
+        "self-tapped-counter-entry.v2 schema_version",
+    )? != 2
+        || map["event"].as_str() != Some("zone.change")
+        || map["rule_id"].as_str() != Some("614.1c")
+        || exact_bool(&map["optional"], "self-tapped-counter-entry.v2 optional")?
+    {
+        return Err(LoweringError::native(
+            "invalid self-tapped-counter-entry.v2 envelope",
+        ));
+    }
+    let amount = exact_u32(&map["amount"], "self-tapped-counter-entry.v2 amount")?;
+    if !is_bounded_positive(amount) {
+        return Err(LoweringError::native(
+            "self-tapped-counter-entry.v2 amount must be positive and bounded",
+        ));
+    }
+    let counter_name = exact_str(
+        &map["counter_name"],
+        "self-tapped-counter-entry.v2 counter_name",
+    )?;
+    let counter = lower_entry_counter_kind(counter_name, schema_version)?;
+    let tapped = validate_entry_rule(EntryRule::Tapped)?;
+    let counters = validate_entry_rule(EntryRule::Counters { counter, amount })?;
+    Ok(vec![tapped, counters])
 }
 
 fn lower_keyword_self_entry_counter(
@@ -1354,6 +1397,15 @@ fn lower_dynamic_self_entry_counter(
                     | QueryDomain::ControllerDevotion(_)
                     | QueryDomain::ControllerHandCount
                     | QueryDomain::AttachedToSource
+                    | QueryDomain::Graveyard { .. }
+                    | QueryDomain::Hand {
+                        scope: ZoneScope::AllPlayers,
+                    }
+                    | QueryDomain::TurnHistory(
+                        TurnMetric::LifeGained { .. }
+                            | TurnMetric::LifeLost { .. }
+                            | TurnMetric::SpellsCast { .. },
+                    )
             ) || quantity.predicate.power.is_some()
             {
                 return Err(LoweringError::native(
@@ -1364,6 +1416,49 @@ fn lower_dynamic_self_entry_counter(
                 quantity,
                 read: ObjectRead::Current,
             }
+        }
+        "controller_life_gained" => {
+            if !spec_obj["quantity"].is_null() {
+                return Err(LoweringError::native(
+                    "controller_life_gained dynamic entry counter cannot carry a quantity",
+                ));
+            }
+            AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeGained {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }
+        }
+        "opponents_life_lost" => {
+            if !spec_obj["quantity"].is_null() {
+                return Err(LoweringError::native(
+                    "opponents_life_lost dynamic entry counter cannot carry a quantity",
+                ));
+            }
+            AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                        scope: ZoneScope::Opponent,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }
+        }
+        "other_spells_cast" => {
+            // Storm Entity: do NOT lower to raw `TurnMetric::SpellsCast { .. }` because
+            // `events/entry_precommit.rs::resolve_dynamic_entry_counters` reads the raw
+            // turn-history count without self-exclusion (`origin == Zone::Stack`), which
+            // would overcount Storm Entity itself. Fail closed until self-exclusion lands.
+            return Err(LoweringError::native(
+                "other_spells_cast dynamic entry counter requires self-exclusion in entry_precommit.rs",
+            ));
         }
         other => {
             return Err(LoweringError::native(format!(
@@ -1918,6 +2013,28 @@ pub fn lower_entry(
     };
 
     Ok(rule.map(|rule| AbilityKind::Entry { rule }))
+}
+
+/// Lower a closed V3–V6 `zone.change` self-entry replacement ability into one or more
+/// stacked `AbilityKind::Entry` rules (including `self-tapped-counter-entry.v2`).
+pub(super) fn lower_entry_rules(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<Vec<AbilityKind>>> {
+    if let Some(handler) = zone_change_handler(ability, 6, ctx.schema_version) {
+        if handler.get("handler_id").and_then(Value::as_str)
+            == Some(SELF_TAPPED_COUNTER_ENTRY_V2_HANDLER_ID)
+        {
+            let rules = lower_self_tapped_counter_entry_v2(handler, ctx.schema_version)?;
+            return Ok(Some(
+                rules
+                    .into_iter()
+                    .map(|rule| AbilityKind::Entry { rule })
+                    .collect(),
+            ));
+        }
+    }
+    Ok(lower_entry(ctx, ability)?.map(|kind| vec![kind]))
 }
 
 /// Lower a V6 `intrinsic_entry` card-form counter declaration (Planeswalker loyalty,
@@ -3071,5 +3188,651 @@ mod tests {
 
         let with_quantity = converge_ability(1, 0, "+1/+1", json!({"schema_version": 1}));
         assert!(lower_entry(&ctx, &with_quantity).is_err());
+    }
+
+    #[test]
+    fn lowers_dynamic_self_entry_graveyard_and_all_hands_queries_and_rejects_private_hand() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let dynamic_query_ability = |quantity: Value| {
+            zone_ability(
+                json!({
+                    "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "zone.change",
+                    "rule_id": "614.1c",
+                    "counter_name": "+1/+1",
+                    "amount_spec": {
+                        "value_source": "public_query",
+                        "calculation": "multiply",
+                        "coefficient": 1,
+                        "offset": 0,
+                        "minimum": null,
+                        "quantity": quantity
+                    }
+                }),
+                &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+            )
+        };
+
+        // Undergrowth Scavenger: creature cards in all graveyards (token: false)
+        let undergrowth = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "all_zones",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["graveyard"],
+                "types_all": ["creature"],
+                "token": false
+            }
+        }));
+        match lower_entry(&ctx, &undergrowth).unwrap() {
+            Some(AbilityKind::Entry {
+                rule:
+                    EntryRule::DynamicCounters {
+                        counter: CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current },
+                        coefficient: 1,
+                        offset: 0,
+                    },
+            }) => {
+                assert_eq!(
+                    quantity.domain,
+                    QueryDomain::Graveyard {
+                        scope: ZoneScope::AllPlayers
+                    }
+                );
+                assert_eq!(quantity.predicate.token, Some(false));
+            }
+            other => panic!("expected graveyard all-players DynamicCounters, got {other:?}"),
+        }
+        assert_eq!(lower_entry(&ctx_v5, &undergrowth).unwrap(), None);
+
+        // Golgari Grave-Troll: creature cards in controller's graveyard
+        let grave_troll = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "controller_zone",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["graveyard"],
+                "types_all": ["creature"]
+            }
+        }));
+        match lower_entry(&ctx, &grave_troll).unwrap() {
+            Some(AbilityKind::Entry {
+                rule:
+                    EntryRule::DynamicCounters {
+                        counter: CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current },
+                        coefficient: 1,
+                        offset: 0,
+                    },
+            }) => {
+                assert_eq!(
+                    quantity.domain,
+                    QueryDomain::Graveyard {
+                        scope: ZoneScope::Controller
+                    }
+                );
+            }
+            other => panic!("expected graveyard controller DynamicCounters, got {other:?}"),
+        }
+
+        // Realm Seekers: all cards in all players' hands
+        let realm_seekers = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "all_zones",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["hand"]
+            }
+        }));
+        match lower_entry(&ctx, &realm_seekers).unwrap() {
+            Some(AbilityKind::Entry {
+                rule:
+                    EntryRule::DynamicCounters {
+                        counter: CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current },
+                        coefficient: 1,
+                        offset: 0,
+                    },
+            }) => {
+                assert_eq!(
+                    quantity.domain,
+                    QueryDomain::Hand {
+                        scope: ZoneScope::AllPlayers
+                    }
+                );
+            }
+            other => panic!("expected hand all-players DynamicCounters, got {other:?}"),
+        }
+
+        // Filtered controller hand query must remain rejected
+        let private_hand = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "controller_zone",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["hand"],
+                "types_all": ["creature"]
+            }
+        }));
+        assert!(lower_entry(&ctx, &private_hand).is_err());
+
+        // Exile domain is not permitted on DynamicCounters
+        let exile_query = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "all_zones",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["exile"],
+                "types_all": ["creature"]
+            }
+        }));
+        assert!(lower_entry(&ctx, &exile_query).is_err());
+    }
+
+    #[test]
+    fn lowers_exact_corpus_sunburst_and_dynamic_gy_hand_shapes_and_rejects_turn_history() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        // P3 #71 Sawtooth Thresher exact corpus JSON (no current_ability_fragment_required)
+        let sawtooth = keyword_zone_ability(
+            json!({
+                "counter_name": "+1/+1",
+                "event": "zone.change",
+                "handler_id": SUNBURST_HANDLER_ID,
+                "rule_id": "702.44a",
+                "schema_version": 1
+            }),
+            &[
+                "generated_oracle_ir",
+                "runtime_static_handler",
+                "cast_mana_color_entry_counter",
+                "sunburst",
+            ],
+            &[SUNBURST_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &sawtooth).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Sunburst {
+                    counter: CounterKind::PlusOnePlusOne,
+                }
+            })
+        );
+
+        let dynamic_query_ability = |quantity: Value| {
+            zone_ability(
+                json!({
+                    "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "zone.change",
+                    "rule_id": "614.1c",
+                    "counter_name": "+1/+1",
+                    "amount_spec": {
+                        "value_source": "public_query",
+                        "calculation": "multiply",
+                        "coefficient": 1,
+                        "offset": 0,
+                        "minimum": null,
+                        "quantity": quantity
+                    }
+                }),
+                &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+            )
+        };
+
+        // Realm Seekers exact corpus schema_version=5 envelope with reduction="object_count"
+        let realm_seekers_v5 = dynamic_query_ability(json!({
+            "schema_version": 5,
+            "scope": "all_zones",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "mana_colors": [],
+            "multiplier": 1,
+            "offset": 0,
+            "reduction": "object_count",
+            "query": {
+                "zones": ["hand"],
+                "types_all": [],
+                "types_any": [],
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "colors_all": [],
+                "colors_any": [],
+                "keywords_all": [],
+                "excluded_types": [],
+                "controller": null,
+                "owner": null,
+                "exclude_ref": null,
+                "include_phased_out": false,
+                "known_to_actor": null,
+                "tapped": null,
+                "token": null
+            }
+        }));
+        match lower_entry(&ctx, &realm_seekers_v5).unwrap() {
+            Some(AbilityKind::Entry {
+                rule:
+                    EntryRule::DynamicCounters {
+                        counter: CounterKind::PlusOnePlusOne,
+                        amount:
+                            AmountExpr::PublicQuery {
+                                quantity,
+                                read: ObjectRead::Current,
+                            },
+                        coefficient: 1,
+                        offset: 0,
+                    },
+            }) => {
+                assert_eq!(
+                    quantity.domain,
+                    QueryDomain::Hand {
+                        scope: ZoneScope::AllPlayers
+                    }
+                );
+            }
+            other => panic!("expected Realm Seekers v5 all-hands DynamicCounters, got {other:?}"),
+        }
+
+        // Academy Elite: types_any ["instant", "sorcery"] in all graveyards
+        let academy_elite = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "all_zones",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["graveyard"],
+                "types_any": ["instant", "sorcery"]
+            }
+        }));
+        assert!(matches!(
+            lower_entry(&ctx, &academy_elite).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    amount: AmountExpr::PublicQuery { quantity, .. },
+                    ..
+                }
+            }) if quantity.domain == QueryDomain::Graveyard { scope: ZoneScope::AllPlayers }
+        ));
+
+        // Diregraf Colossus: subtypes_all ["zombie"] in controller graveyard
+        let diregraf = dynamic_query_ability(json!({
+            "schema_version": 1,
+            "scope": "controller_zone",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "query": {
+                "zones": ["graveyard"],
+                "subtypes_all": ["zombie"]
+            }
+        }));
+        assert!(matches!(
+            lower_entry(&ctx, &diregraf).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    amount: AmountExpr::PublicQuery { quantity, .. },
+                    ..
+                }
+            }) if quantity.domain == QueryDomain::Graveyard { scope: ZoneScope::Controller }
+        ));
+
+        // Inferno Project: reduction="total_mana_value" is not represented in QueryReduction
+        let inferno_project = dynamic_query_ability(json!({
+            "schema_version": 2,
+            "scope": "controller_zone",
+            "counter_name": null,
+            "exclude_source": false,
+            "exclude_attached_object": false,
+            "mana_colors": [],
+            "multiplier": 1,
+            "offset": 0,
+            "reduction": "total_mana_value",
+            "query": {
+                "zones": ["graveyard"],
+                "types_any": ["instant", "sorcery"],
+                "token": false
+            }
+        }));
+        assert!(lower_entry(&ctx, &inferno_project).is_err());
+
+        // Voracious Wurm / Cryptborn Horror lower to exact TurnHistory metrics;
+        // Storm Entity ("other_spells_cast") stays fail-closed pending self-exclusion
+        // (`origin == Zone::Stack`) in `events/entry_precommit.rs`.
+        let dynamic_source_ability = |source: &str, quantity: Value| {
+            zone_ability(
+                json!({
+                    "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "zone.change",
+                    "rule_id": "614.1c",
+                    "counter_name": "+1/+1",
+                    "amount_spec": {
+                        "value_source": source,
+                        "calculation": "multiply",
+                        "coefficient": 1,
+                        "offset": 0,
+                        "minimum": null,
+                        "quantity": quantity
+                    }
+                }),
+                &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+            )
+        };
+
+        let voracious_wurm = dynamic_source_ability("controller_life_gained", Value::Null);
+        assert_eq!(
+            lower_entry(&ctx, &voracious_wurm).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: AmountExpr::PublicQuery {
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::LifeGained {
+                                scope: ZoneScope::Controller,
+                            }),
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        },
+                        read: ObjectRead::Current,
+                    },
+                    coefficient: 1,
+                    offset: 0,
+                }
+            })
+        );
+        assert!(lower_entry(
+            &ctx,
+            &dynamic_source_ability("controller_life_gained", json!({}))
+        )
+        .is_err());
+
+        let cryptborn_horror = dynamic_source_ability("opponents_life_lost", Value::Null);
+        assert_eq!(
+            lower_entry(&ctx, &cryptborn_horror).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: AmountExpr::PublicQuery {
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                                scope: ZoneScope::Opponent,
+                            }),
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        },
+                        read: ObjectRead::Current,
+                    },
+                    coefficient: 1,
+                    offset: 0,
+                }
+            })
+        );
+        assert!(lower_entry(
+            &ctx,
+            &dynamic_source_ability("opponents_life_lost", json!({}))
+        )
+        .is_err());
+
+        let storm_entity = dynamic_source_ability("other_spells_cast", Value::Null);
+        assert!(lower_entry(&ctx, &storm_entity).is_err());
+
+        // replacement.zone.self-tapped-counter-entry.v2 emits stacked
+        // `[EntryRule::Tapped, EntryRule::Counters]` via `lower_entry_rules`.
+        let vivid_marsh_v2 = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.self-tapped-counter-entry.v2",
+                "schema_version": 2,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "charge",
+                "amount": 2,
+                "optional": false
+            }),
+            &[],
+        );
+        assert!(lower_entry(&ctx, &vivid_marsh_v2).is_err());
+        assert_eq!(
+            lower_entry_rules(&ctx, &vivid_marsh_v2).unwrap(),
+            Some(vec![
+                AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                AbilityKind::Entry {
+                    rule: EntryRule::Counters {
+                        counter: CounterKind::Charge,
+                        amount: 2,
+                    },
+                },
+            ])
+        );
+
+        let depletion_v2 = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.self-tapped-counter-entry.v2",
+                "schema_version": 2,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "depletion",
+                "amount": 2,
+                "optional": false
+            }),
+            &[],
+        );
+        assert!(lower_entry(&ctx, &depletion_v2).is_err());
+        assert_eq!(
+            lower_entry_rules(&ctx, &depletion_v2).unwrap(),
+            Some(vec![
+                AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                AbilityKind::Entry {
+                    rule: EntryRule::Counters {
+                        counter: CounterKind::Depletion,
+                        amount: 2,
+                    },
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn wave7m_entry_owner_corpus_checks_and_fail_closed_guards() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        // Undergrowth Scavenger exact corpus shape: all graveyards creature count
+        let undergrowth = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "+1/+1",
+                "amount_spec": {
+                    "value_source": "public_query",
+                    "calculation": "multiply",
+                    "coefficient": 1,
+                    "offset": 0,
+                    "minimum": null,
+                    "quantity": {
+                        "schema_version": 1,
+                        "scope": "all_zones",
+                        "counter_name": null,
+                        "exclude_source": false,
+                        "exclude_attached_object": false,
+                        "query": {
+                            "zones": ["graveyard"],
+                            "types_all": ["creature"],
+                            "types_any": [],
+                            "subtypes_all": [],
+                            "supertypes_all": [],
+                            "colors_all": [],
+                            "colors_any": [],
+                            "keywords_all": [],
+                            "excluded_types": [],
+                            "controller": null,
+                            "owner": null,
+                            "exclude_ref": null,
+                            "include_phased_out": false,
+                            "known_to_actor": null,
+                            "tapped": null,
+                            "token": false
+                        }
+                    }
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(matches!(
+            lower_entry(&ctx, &undergrowth).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DynamicCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: AmountExpr::PublicQuery { quantity, .. },
+                    coefficient: 1,
+                    offset: 0,
+                }
+            }) if quantity.domain == QueryDomain::Graveyard { scope: ZoneScope::AllPlayers }
+        ));
+
+        // Glinting Creeper: Sunburst has no coefficient field
+        let glinting = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "+1/+1",
+                "amount_spec": {
+                    "value_source": "mana_colors_spent",
+                    "calculation": "multiply",
+                    "coefficient": 2,
+                    "offset": 0,
+                    "minimum": null,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &glinting).is_err());
+
+        // Prism Array: Sunburst validates only +1/+1 or charge
+        let prism_array = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "crystal",
+                "amount_spec": {
+                    "value_source": "mana_colors_spent",
+                    "calculation": "multiply",
+                    "coefficient": 1,
+                    "offset": 0,
+                    "minimum": null,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &prism_array).is_err());
+
+        // Gravetiller Wurm: fixed_if_at_least has no EntryRule::DynamicCounters threshold
+        let gravetiller = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "+1/+1",
+                "amount_spec": {
+                    "value_source": "creatures_died",
+                    "calculation": "fixed_if_at_least",
+                    "coefficient": 4,
+                    "offset": 0,
+                    "minimum": 1,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &gravetiller).is_err());
+
+        // Phoenix of Ash: Escape rule 702.138c stays fail-closed
+        let phoenix = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.138c",
+                "counter_name": "+1/+1",
+                "amount_spec": {
+                    "value_source": "escaped",
+                    "calculation": "fixed_if_at_least",
+                    "coefficient": 1,
+                    "offset": 0,
+                    "minimum": 1,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &phoenix).is_err());
+
+        // Vantress Paladin: paid-color mana_of_color_spent stays fail-closed
+        let vantress = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "+1/+1",
+                "requires_complete_card_program": true,
+                "amount_spec": {
+                    "value_source": "mana_of_color_spent",
+                    "mana_color": "U",
+                    "calculation": "fixed_if_at_least",
+                    "coefficient": 1,
+                    "offset": 0,
+                    "minimum": 3,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &vantress).is_err());
+
+        // Head of the Hunt: external battlefield zone.change returns Ok(None)
+        let mut head = zone_ability(
+            json!({
+                "handler_id": "replacement.zone.graveyard-exile-token-trigger.v1",
+                "schema_version": 1,
+                "event": "zone.change"
+            }),
+            &[],
+        );
+        head.active_zone = "battlefield".into();
+        assert_eq!(lower_entry(&ctx, &head).unwrap(), None);
     }
 }

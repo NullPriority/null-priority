@@ -80,6 +80,10 @@ const V6_CHARACTERISTIC_FIELDS: &[&str] = &[
     "state_predicate",
     "support_source_context",
     "predicate",
+    "same_owner",
+    "owner_seat",
+    "attacking",
+    "face_down",
 ];
 
 const KNOWN_TARGET_STATE_PREDICATE_FIELDS: &[&str] = &[
@@ -89,6 +93,7 @@ const KNOWN_TARGET_STATE_PREDICATE_FIELDS: &[&str] = &[
     "minimum_total_counter_count",
     "equipped",
     "enchanted",
+    "face_down",
     "counter_name",
     "minimum_counter_count",
     "counter_minimum",
@@ -99,7 +104,6 @@ const NULL_ONLY_TARGET_STATE_PREDICATE_FIELDS: &[&str] = &[
     "attacking",
     "attacking_or_blocking",
     "blocking",
-    "face_down",
     "goaded",
     "modified",
     "monstrous",
@@ -266,11 +270,11 @@ fn parse_unique_group_labels(value: &Value) -> LoweringResult<Vec<String>> {
     Ok(out)
 }
 
-fn parse_controller_relation(value: &str) -> LoweringResult<ControllerRelation> {
+fn parse_controller_relation(value: &str, _version: u16) -> LoweringResult<ControllerRelation> {
     match value {
         "any" => Ok(ControllerRelation::Any),
         "you" => Ok(ControllerRelation::ContextController),
-        "opponent" => Ok(ControllerRelation::Opponent),
+        "opponent" | "opposing_controller" => Ok(ControllerRelation::Opponent),
         _ => Err(LoweringError::native(format!(
             "unsupported target controller relation `{value}`"
         ))),
@@ -450,7 +454,7 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
 
     let controller = match map.get("controller_relation") {
         None => ControllerRelation::Any,
-        Some(value) => parse_controller_relation(value.as_str()?).ok()?,
+        Some(value) => parse_controller_relation(value.as_str()?, version).ok()?,
     };
 
     let has_spell_filters = map.contains_key("types_all")
@@ -1123,6 +1127,7 @@ fn is_allowed_object_key(key: &str, version: u16, allow_distinct_controllers: bo
     CARDINALITY_FIELDS.contains(&key)
         || matches!(key, "categories" | "zones")
         || BASE_OPTIONAL_FIELDS.contains(&key)
+        || (version >= 4 && key == "supertypes_none")
         || (version >= 6 && V6_CHARACTERISTIC_FIELDS.contains(&key))
         || (version >= 6 && matches!(key, "creature" | "artifact" | "owner"))
         || (version >= 6 && allow_distinct_controllers && key == "distinct_controllers")
@@ -1225,7 +1230,7 @@ fn parse_object_alternatives(
                 for sup in supers {
                     if sup == "legendary" {
                         alt.legendary = Some(true);
-                    } else if matches!(sup.as_str(), "snow" | "world") {
+                    } else if matches!(sup.as_str(), "basic" | "snow" | "world") {
                         if !alt.supertypes_all.contains(&sup) {
                             alt.supertypes_all.push(sup);
                         }
@@ -1249,7 +1254,7 @@ fn parse_object_alternatives(
                 for sup in supers {
                     if sup == "legendary" {
                         alt.legendary = Some(false);
-                    } else if matches!(sup.as_str(), "snow" | "world") {
+                    } else if matches!(sup.as_str(), "basic" | "snow" | "world") {
                         if !alt.supertypes_none.contains(&sup) {
                             alt.supertypes_none.push(sup);
                         }
@@ -1412,6 +1417,7 @@ fn parse_target_state_predicate(
     let tapped = parse_opt_bool("tapped")?;
     let equipped = parse_opt_bool("equipped")?;
     let enchanted = parse_opt_bool("enchanted")?;
+    let face_down = parse_opt_bool("face_down")?;
     let entered_this_turn = match state.get("entered_this_turn") {
         None | Some(Value::Null) => None,
         Some(v) => {
@@ -1473,6 +1479,7 @@ fn parse_target_state_predicate(
 
     let has_state_flags = equipped.is_some()
         || enchanted.is_some()
+        || face_down.is_some()
         || entered_this_turn.is_some()
         || has_any_counter.is_some()
         || counter_minimum.is_some();
@@ -1484,7 +1491,7 @@ fn parse_target_state_predicate(
             goaded: None,
             modified: None,
             monstrous: None,
-            face_down: None,
+            face_down,
             entered_this_turn,
             has_any_counter,
             counter_absence: None,
@@ -1513,7 +1520,24 @@ fn validate_object_domain(
     allow_distinct_controllers: bool,
 ) -> LoweringResult<(TargetRequirement, TargetCount, bool)> {
     let count = validate_cardinality(map, version, allow_up_to)?;
-    if !map.contains_key("categories") || !map.contains_key("zones") {
+    if !map.contains_key("zones") {
+        return Err(LoweringError::native(
+            "target schema requires `categories` and `zones`",
+        ));
+    }
+    let infer_battlefield_permanent = !map.contains_key("categories")
+        && exact_str_list(map, "zones", &["battlefield"])
+        && [
+            "types_any",
+            "types_all",
+            "types_none",
+            "face_down",
+            "controller_relation",
+            "controller",
+        ]
+        .iter()
+        .any(|key| map.contains_key(*key));
+    if !map.contains_key("categories") && !infer_battlefield_permanent {
         return Err(LoweringError::native(
             "target schema requires `categories` and `zones`",
         ));
@@ -1553,26 +1577,63 @@ fn validate_object_domain(
         None => "any",
         Some(value) => exact_str(value, "target.controller")?,
     };
-    let controller = parse_controller_relation(relation_raw)?;
+    let controller = parse_controller_relation(relation_raw, version)?;
 
     let zones = str_list(map, "zones")
         .ok_or_else(|| LoweringError::native("target zones must be a string array"))?;
-    let categories = str_list(map, "categories")
-        .ok_or_else(|| LoweringError::native("target categories must be a string array"))?;
-    let zone = match (zones.as_slice(), categories.as_slice()) {
-        (["battlefield"], ["permanent"]) => Zone::Battlefield,
-        (["graveyard"], ["card"]) => Zone::Graveyard,
-        (["exile"], ["card"]) => Zone::Exile,
+    let categories = if infer_battlefield_permanent {
+        vec!["permanent"]
+    } else {
+        str_list(map, "categories")
+            .ok_or_else(|| LoweringError::native("target categories must be a string array"))?
+    };
+    let (object_zones, category_implied_creature) = match (zones.as_slice(), categories.as_slice())
+    {
+        (["battlefield"], ["permanent"]) => (vec![Zone::Battlefield], false),
+        (["battlefield"], ["creature"]) if version >= 6 => (vec![Zone::Battlefield], true),
+        (["graveyard"], ["card"]) => (vec![Zone::Graveyard], false),
+        (["exile"], ["card"]) => (vec![Zone::Exile], false),
+        (["battlefield", "graveyard"], ["permanent", "card"])
+        | (["graveyard", "battlefield"], ["card", "permanent"])
+            if version >= 6 =>
+        {
+            (vec![Zone::Battlefield, Zone::Graveyard], false)
+        }
+        (["stack", "battlefield"], ["spell", "permanent"])
+        | (["battlefield", "stack"], ["permanent", "spell"])
+            if version >= 6 =>
+        {
+            (vec![Zone::Stack, Zone::Battlefield], false)
+        }
+        (["battlefield", "exile"], ["permanent", "card"])
+        | (["exile", "battlefield"], ["card", "permanent"])
+            if version >= 6 =>
+        {
+            (vec![Zone::Battlefield, Zone::Exile], false)
+        }
+        (["stack", "battlefield", "graveyard"], ["spell", "permanent", "card"])
+        | (["battlefield", "graveyard", "stack"], ["permanent", "card", "spell"])
+            if version >= 6 =>
+        {
+            (vec![Zone::Stack, Zone::Battlefield, Zone::Graveyard], false)
+        }
         _ => {
             return Err(LoweringError::native(
                 "target domain is outside the admitted independent object groups",
             ));
         }
     };
+    let is_multi_zone = object_zones.len() > 1;
+    let zone = object_zones[0];
 
-    if zone != Zone::Battlefield && controller != ControllerRelation::Any {
+    if (is_multi_zone || zone != Zone::Battlefield) && controller != ControllerRelation::Any {
         return Err(LoweringError::native(
             "no controller relation in this target zone",
+        ));
+    }
+    if is_multi_zone && owner != "any" {
+        return Err(LoweringError::native(
+            "relative-owner targets require a single-zone domain",
         ));
     }
 
@@ -1580,7 +1641,7 @@ fn validate_object_domain(
         None => false,
         Some(value) => {
             let flag = exact_bool(value, "target.distinct_controllers")?;
-            if zone != Zone::Battlefield {
+            if is_multi_zone || zone != Zone::Battlefield {
                 return Err(LoweringError::native(
                     "distinct_controllers requires a boolean flag on a battlefield permanent domain",
                 ));
@@ -1592,10 +1653,41 @@ fn validate_object_domain(
     let has_v6_fields = V6_CHARACTERISTIC_FIELDS
         .iter()
         .any(|key| map.contains_key(*key));
-    if has_v6_fields && !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
+    if has_v6_fields && !is_multi_zone && !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
         return Err(LoweringError::native(
             "unsupported battlefield target qualifier",
         ));
+    }
+
+    let owner_seat_filter = match map.get("owner_seat") {
+        None => None,
+        Some(value) => {
+            let seat = exact_str(value, "target.owner_seat")?;
+            if version < 6
+                || is_multi_zone
+                || zone != Zone::Graveyard
+                || owner != "any"
+                || seat != "$context.target"
+            {
+                return Err(LoweringError::native(
+                    "unsupported target schema field `owner_seat`",
+                ));
+            }
+            Some(SeatRelation::TargetPlayer)
+        }
+    };
+
+    if let Some(value) = map.get("same_owner") {
+        if version < 6
+            || is_multi_zone
+            || zone != Zone::Graveyard
+            || !exact_bool(value, "target.same_owner")?
+            || count.fixed_maximum() != Some(1)
+        {
+            return Err(LoweringError::native(
+                "unsupported target schema field `same_owner`",
+            ));
+        }
     }
 
     let subtypes_any = match map.get("subtypes_any") {
@@ -1637,7 +1729,7 @@ fn validate_object_domain(
             for sup in items {
                 if sup == "legendary" {
                     has_legendary = true;
-                } else if version >= 6 && matches!(sup.as_str(), "snow" | "world") {
+                } else if version >= 4 && matches!(sup.as_str(), "basic" | "snow" | "world") {
                     supertypes_all.push(sup);
                 } else {
                     return Err(LoweringError::native(
@@ -1645,6 +1737,7 @@ fn validate_object_domain(
                     ));
                 }
             }
+            supertypes_all.sort();
             has_legendary.then_some(true)
         }
     };
@@ -1659,12 +1752,11 @@ fn validate_object_domain(
             "unsupported battlefield target qualifier",
         )?;
         for sup in items {
-            if sup == "legendary" {
+            if sup == "legendary" && version >= 6 {
                 legendary_excluded = true;
-            } else if version >= 6 && matches!(sup.as_str(), "snow" | "world") {
+            } else if version >= 4 && matches!(sup.as_str(), "basic" | "snow" | "world") {
                 supertypes_none.push(sup);
             } else {
-                // Keep "basic" fail-closed until actions/targets.rs supplies live `basic`.
                 return Err(LoweringError::native(
                     "unsupported battlefield target qualifier",
                 ));
@@ -1686,7 +1778,11 @@ fn validate_object_domain(
 
     if let Some(value) = map.get("support_source_context") {
         let context = exact_str(value, "target.support_source_context")?;
-        if version < 6 || zone != Zone::Battlefield || !matches!(context, "permanent" | "spell") {
+        if version < 6
+            || is_multi_zone
+            || zone != Zone::Battlefield
+            || !matches!(context, "permanent" | "spell")
+        {
             return Err(LoweringError::native(
                 "unsupported target schema field `support_source_context`",
             ));
@@ -1729,7 +1825,7 @@ fn validate_object_domain(
     let token = match map.get("token") {
         None => None,
         Some(value) => {
-            if version < 6 || zone != Zone::Battlefield {
+            if version < 6 || is_multi_zone || zone != Zone::Battlefield {
                 return Err(LoweringError::native(
                     "unsupported target schema field `token`",
                 ));
@@ -1741,7 +1837,7 @@ fn validate_object_domain(
     let commander = match map.get("commander") {
         None => None,
         Some(value) => {
-            if version < 6 || zone != Zone::Battlefield {
+            if version < 6 || is_multi_zone || zone != Zone::Battlefield {
                 return Err(LoweringError::native(
                     "unsupported target schema field `commander`",
                 ));
@@ -1753,7 +1849,10 @@ fn validate_object_domain(
     let power = match map.get("numeric_characteristic") {
         None | Some(Value::Null) => None,
         Some(value) => {
-            if version < 6 || !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
+            if version < 6
+                || is_multi_zone
+                || !matches!(zone, Zone::Battlefield | Zone::Graveyard)
+            {
                 return Err(LoweringError::native(
                     "unsupported target schema field `numeric_characteristic`",
                 ));
@@ -1764,15 +1863,7 @@ fn validate_object_domain(
 
     let mut exclude_source = match map.get("source_exclusion") {
         None => false,
-        Some(value) => {
-            if exact_bool(value, "target.source_exclusion")? {
-                true
-            } else {
-                return Err(LoweringError::native(
-                    "unsupported battlefield target qualifier",
-                ));
-            }
-        }
+        Some(value) => exact_bool(value, "target.source_exclusion")?,
     };
     if let Some(value) = map.get("another") {
         if version < 6 || !exact_bool(value, "target.another")? {
@@ -1814,22 +1905,26 @@ fn validate_object_domain(
             types_all.sort();
         }
     }
+    if category_implied_creature && !types_all.contains(&CardType::Creature) {
+        types_all.push(CardType::Creature);
+        types_all.sort();
+    }
     let types_any = parse_unique_types(map, "types_any", version)?;
     let keywords_all = parse_unique_keywords(map, "keywords_all", version)?;
-    if !keywords_all.is_empty() && zone != Zone::Battlefield {
+    if !keywords_all.is_empty() && (is_multi_zone || zone != Zone::Battlefield) {
         return Err(LoweringError::native(
             "keyword target qualifiers require a battlefield domain",
         ));
     }
     let keywords_none = parse_unique_keywords(map, "keywords_none", version)?;
-    if !keywords_none.is_empty() && zone != Zone::Battlefield {
+    if !keywords_none.is_empty() && (is_multi_zone || zone != Zone::Battlefield) {
         return Err(LoweringError::native(
             "keyword target qualifiers require a battlefield domain",
         ));
     }
 
     let types_none = if map.contains_key("types_none") {
-        if version < 4 || zone != Zone::Battlefield {
+        if version < 4 || (version < 6 && (is_multi_zone || zone != Zone::Battlefield)) {
             return Err(LoweringError::native(
                 "only exact nonland battlefield exclusion is admitted",
             ));
@@ -1854,7 +1949,10 @@ fn validate_object_domain(
     }
     let mut mana_value_filter: Option<ManaValueFilter> = None;
     let maximum_mana_value = if let Some(value) = map.get("mana_value") {
-        if version < 6 || !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
+        if version < 6
+            || is_multi_zone
+            || !matches!(zone, Zone::Battlefield | Zone::Graveyard)
+        {
             return Err(LoweringError::native(
                 "unsupported target schema field `mana_value`",
             ));
@@ -1865,7 +1963,10 @@ fn validate_object_domain(
         )?));
         None
     } else if let Some(value) = map.get("mana_value_min") {
-        if version < 6 || !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
+        if version < 6
+            || is_multi_zone
+            || !matches!(zone, Zone::Battlefield | Zone::Graveyard)
+        {
             return Err(LoweringError::native(
                 "unsupported target schema field `mana_value_min`",
             ));
@@ -1881,7 +1982,8 @@ fn validate_object_domain(
             || (version >= 5
                 && (types_any.as_slice() == [CardType::Creature, CardType::Artifact]
                     || types_any.as_slice() == [CardType::Artifact, CardType::Creature]));
-        let v6_allowed = version >= 6 && matches!(zone, Zone::Battlefield | Zone::Graveyard);
+        let v6_allowed =
+            version >= 6 && !is_multi_zone && matches!(zone, Zone::Battlefield | Zone::Graveyard);
         if !v6_allowed
             && (version < 4 || owner != "you" || zone != Zone::Graveyard || !bounded_type)
         {
@@ -1897,26 +1999,80 @@ fn validate_object_domain(
         None
     };
 
-    let combat_state = match map.get("combat_state") {
+    let mut combat_state = match map.get("combat_state") {
         None => None,
-        Some(value) => parse_combat_state(value, version, zone)?,
+        Some(value) => {
+            if is_multi_zone {
+                return Err(LoweringError::native(
+                    "combat_state target filter requires an exact battlefield zone scope",
+                ));
+            }
+            parse_combat_state(value, version, zone)?
+        }
     };
+    if let Some(value) = map.get("attacking") {
+        if version < 6
+            || is_multi_zone
+            || zone != Zone::Battlefield
+            || !exact_bool(value, "target.attacking")?
+            || combat_state.is_some()
+        {
+            return Err(LoweringError::native(
+                "unsupported target schema field `attacking`",
+            ));
+        }
+        combat_state = Some(CombatStateFilter::Attacking);
+    }
 
-    let (tapped, state_predicate) = match map.get("state_predicate") {
+    let (tapped, mut state_predicate) = match map.get("state_predicate") {
         None => (None, None),
-        Some(value) => parse_target_state_predicate(value, version, zone)?,
+        Some(value) => {
+            if is_multi_zone {
+                return Err(LoweringError::native(
+                    "state_predicate target filter requires an exact battlefield zone scope",
+                ));
+            }
+            parse_target_state_predicate(value, version, zone)?
+        }
     };
+    if let Some(value) = map.get("face_down") {
+        if version < 6 || is_multi_zone || zone != Zone::Battlefield {
+            return Err(LoweringError::native(
+                "unsupported target schema field `face_down`",
+            ));
+        }
+        let flag = exact_bool(value, "target.face_down")?;
+        if let Some(sp) = state_predicate.as_mut() {
+            if sp.face_down.is_some_and(|existing| existing != flag) {
+                return Err(LoweringError::native(
+                    "contradictory target `face_down` qualifiers",
+                ));
+            }
+            sp.face_down = Some(flag);
+        } else {
+            let sp = ObjectStatePredicate {
+                face_down: Some(flag),
+                ..ObjectStatePredicate::default()
+            };
+            sp.validate(&[zone])
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            state_predicate = Some(sp);
+        }
+    }
 
     let mut exclude_attached_object = false;
     let mut preset_alternatives: Option<Vec<ObjectPredicate>> = None;
     if let Some(value) = map.get("predicate") {
         let pred_name = exact_str(value, "target.predicate")?;
         match pred_name {
-            "not_source_attachment" if version >= 6 && zone == Zone::Battlefield => {
+            "not_source_attachment"
+                if version >= 6 && !is_multi_zone && zone == Zone::Battlefield =>
+            {
                 exclude_attached_object = true;
             }
             "opponent_artifact_enchantment_or_tapped_creature"
                 if version >= 6
+                    && !is_multi_zone
                     && zone == Zone::Battlefield
                     && controller == ControllerRelation::Opponent
                     && owner == "any"
@@ -1977,16 +2133,18 @@ fn validate_object_domain(
         ));
     }
 
-    let owner_filter = if version >= 6 && owner == "opponent" {
+    let owner_filter = if let Some(seat) = owner_seat_filter {
+        Some(seat)
+    } else if version >= 6 && owner == "opponent" {
         Some(SeatRelation::Opponent)
-    } else if version >= 6 && owner == "you" && zone == Zone::Battlefield {
+    } else if version >= 6 && !is_multi_zone && owner == "you" && zone == Zone::Battlefield {
         Some(SeatRelation::ContextController)
     } else {
         None
     };
 
     let mut predicate = ObjectPredicate {
-        zones: vec![zone],
+        zones: object_zones,
         controller,
         owner: owner_filter,
         types_all,
@@ -2021,6 +2179,11 @@ fn validate_object_domain(
         .map_err(|err| LoweringError::native(err.to_string()))?;
 
     if let Some(forms) = map.get("characteristic_forms_any") {
+        if is_multi_zone {
+            return Err(LoweringError::native(
+                "characteristic_forms_any target disjunction requires a battlefield, graveyard, or stack domain",
+            ));
+        }
         let predicates = parse_object_alternatives(forms, &predicate, version)?;
         if zone == Zone::Battlefield {
             return Ok((
@@ -2047,7 +2210,9 @@ fn validate_object_domain(
         }
     } else if version >= 6
         && zone == Zone::Graveyard
-        && (owner == "opponent" || maximum_mana_value.is_some())
+        && (owner == "opponent"
+            || owner_seat_filter.is_some()
+            || maximum_mana_value.is_some())
     {
         TargetRequirement::AnyGraveyard {
             predicate,
@@ -3289,6 +3454,17 @@ mod tests {
                         && predicate.types_any == vec![CardType::Creature, CardType::Artifact]
             ));
 
+            let stack_or_bf = json!({
+                "zones": ["stack", "battlefield"],
+                "categories": ["spell", "permanent"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &stack_or_bf).expect("stack or battlefield").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Stack, Zone::Battlefield]
+            ));
+
             // Rejected adjacent cases (must fail closed)
             let rejected = [
                 json!({
@@ -3296,14 +3472,6 @@ mod tests {
                     "categories": ["permanent"],
                     "types_any": ["creature"],
                     "numeric_characteristic": { "characteristic": "toughness", "comparison": "at_least", "value": 4 },
-                    "count": 1
-                }),
-                json!({
-                    "zones": ["graveyard"],
-                    "categories": ["card"],
-                    "owner_relation": "you",
-                    "types_any": ["land"],
-                    "supertypes_any": ["basic"],
                     "count": 1
                 }),
                 json!({
@@ -3329,11 +3497,6 @@ mod tests {
                     "zones": ["stack"],
                     "categories": ["ability"],
                     "source_exclusion": true,
-                    "count": 1
-                }),
-                json!({
-                    "zones": ["stack", "battlefield"],
-                    "categories": ["spell", "permanent"],
                     "count": 1
                 }),
             ];
@@ -3439,6 +3602,7 @@ mod tests {
                     "zones": ["battlefield"],
                     "categories": ["permanent"],
                     "types_any": ["land"],
+                    "supertypes_any": ["basic"],
                     "supertypes_none": ["basic"],
                     "count": 1
                 }),
@@ -4442,6 +4606,732 @@ mod tests {
             for bad in v5_rejected {
                 assert!(lower_targets(ctx, &bad).is_err(), "expected v5 rejection for {bad}");
             }
+        });
+    }
+
+    #[test]
+    fn lowers_w7_basic_graveyard_types_none_opposing_same_owner_creature_cat_and_bf_gy() {
+        with_ctx(6, |ctx| {
+            // `basic` supertype in battlefield, graveyard, and characteristic_forms_any
+            let nonbasic_land = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_any": ["land"],
+                "supertypes_none": ["basic"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &nonbasic_land).expect("nonbasic land").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.types_any == vec![CardType::Land]
+                        && predicate.supertypes_none == vec!["basic".to_string()]
+            ));
+
+            let basic_gy_land = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "you",
+                "types_any": ["land"],
+                "supertypes_any": ["basic"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &basic_gy_land).expect("basic graveyard land").as_slice(),
+                [TargetRequirement::OwnGraveyard { predicate, .. }]
+                    if predicate.types_any == vec![CardType::Land]
+                        && predicate.supertypes_all == vec!["basic".to_string()]
+            ));
+
+            let ray_of_ruin = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "characteristic_forms_any": [
+                    { "types_all": ["creature"], "subtypes_any": [], "supertypes_any": [] },
+                    { "types_all": ["land"], "subtypes_any": [], "supertypes_any": [], "supertypes_none": ["basic"] },
+                    { "types_all": [], "subtypes_any": ["vehicle"], "supertypes_any": [] }
+                ],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &ray_of_ruin).expect("ray of ruin").as_slice(),
+                [TargetRequirement::ObjectAlternatives { predicates }]
+                    if predicates.len() == 3
+                        && predicates[1].supertypes_none == vec!["basic".to_string()]
+            ));
+
+            // `types_none` in graveyard (v6+)
+            let gy_noncreature_nonland = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "you",
+                "types_none": ["creature", "land"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &gy_noncreature_nonland)
+                    .expect("gy noncreature nonland")
+                    .as_slice(),
+                [TargetRequirement::OwnGraveyard { predicate, .. }]
+                    if predicate.types_none == vec![CardType::Land, CardType::Creature]
+            ));
+
+            let gy_nonland_perm_mv2 = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "you",
+                "types_any": ["artifact", "battle", "creature", "enchantment", "planeswalker"],
+                "types_none": ["land"],
+                "mana_value_max": 2,
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &gy_nonland_perm_mv2)
+                    .expect("gy nonland permanent mv<=2")
+                    .as_slice(),
+                [TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(2) }]
+                    if predicate.types_none == vec![CardType::Land]
+            ));
+
+            // `opposing_controller` maps to Opponent on battlefield and stack (v6+)
+            let opp_ctrl_bf = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller_relation": "opposing_controller",
+                "types_any": ["creature"],
+                "types_none": ["artifact"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &opp_ctrl_bf).expect("opposing_controller bf").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.controller == ControllerRelation::Opponent
+                        && predicate.types_none == vec![CardType::Artifact]
+            ));
+
+            let opp_ctrl_stack = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "controller_relation": "opposing_controller",
+                "types_any": ["instant", "sorcery"],
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &opp_ctrl_stack).expect("opposing_controller stack").as_slice(),
+                [TargetRequirement::StackSpell { exclude_self: true, predicate: Some(pred) }]
+                    if pred.controller == ControllerRelation::Opponent
+            ));
+
+            // `same_owner: true` when at most 1 graveyard card is targeted (vacuous)
+            let advocate = json!({
+                "groups": [
+                    {
+                        "id": "clause_0",
+                        "zones": ["graveyard"],
+                        "categories": ["card"],
+                        "owner_relation": "opponent",
+                        "same_owner": true,
+                        "count": 1
+                    },
+                    {
+                        "id": "clause_1",
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "types_any": ["creature"],
+                        "count": 1
+                    }
+                ]
+            });
+            let adv_groups = lower_target_groups(ctx, &advocate).expect("single-card same_owner");
+            assert_eq!(adv_groups.len(), 2);
+            assert!(matches!(
+                &adv_groups[0].requirement,
+                TargetRequirement::AnyGraveyard { predicate, .. }
+                    if predicate.owner == Some(SeatRelation::Opponent)
+            ));
+
+            let single_up_to_same_owner = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "any",
+                "same_owner": true,
+                "up_to": 1
+            });
+            assert!(lower_target_group(ctx, &single_up_to_same_owner).is_ok());
+
+            // `categories: ["creature"]` alias on battlefield (v6+)
+            let bf_cat_creature = json!({
+                "zones": ["battlefield"],
+                "categories": ["creature"],
+                "controller_relation": "you",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &bf_cat_creature).expect("battlefield creature category").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Battlefield]
+                        && predicate.controller == ControllerRelation::ContextController
+                        && predicate.types_all == vec![CardType::Creature]
+                        && predicate.exclude_source
+            ));
+
+            // Multi-zone `[Battlefield, Graveyard]` object target (v6+)
+            let daretti = json!({
+                "zones": ["graveyard", "battlefield"],
+                "categories": ["card", "permanent"],
+                "types_any": ["artifact"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &daretti).expect("graveyard or battlefield artifact").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Battlefield, Zone::Graveyard]
+                        && predicate.types_any == vec![CardType::Artifact]
+            ));
+
+            let taskmaster = json!({
+                "zones": ["battlefield", "graveyard"],
+                "categories": ["permanent", "card"],
+                "types_any": ["creature"],
+                "up_to": 1
+            });
+            let tm_group = lower_target_group(ctx, &taskmaster).expect("bf or gy creature up_to 1");
+            assert_eq!(tm_group.count, TargetCount::up_to(1));
+            assert!(matches!(
+                tm_group.requirement,
+                TargetRequirement::Object { predicate }
+                    if predicate.zones == vec![Zone::Battlefield, Zone::Graveyard]
+                        && predicate.types_any == vec![CardType::Creature]
+            ));
+
+            // Fail-closed rejections
+            let rejected = [
+                // multi-card same_owner must stay rejected
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": true,
+                    "up_to": 2
+                }),
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": false,
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "same_owner": true,
+                    "count": 1
+                }),
+                // multi-zone rejects controller/owner/battlefield-only filters and mismatched pairs
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "controller_relation": "you",
+                    "types_any": ["creature"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "owner_relation": "you",
+                    "types_any": ["creature"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "combat_state": "attacking",
+                    "types_any": ["creature"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["card", "permanent"],
+                    "types_any": ["creature"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "state_predicate": { "tapped": true },
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "token": false,
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "keywords_all": ["flying"],
+                    "count": 1
+                }),
+            ];
+            for bad in rejected {
+                assert!(lower_targets(ctx, &bad).is_err(), "expected rejection for {bad}");
+            }
+
+            // Stack + battlefield spell/permanent is admitted on v6+.
+            let stack_or_bf = json!({
+                "zones": ["stack", "battlefield"],
+                "categories": ["spell", "permanent"],
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &stack_or_bf).expect("stack or battlefield").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Stack, Zone::Battlefield]
+            ));
+        });
+
+        // Schema v3 rejects v4+ `supertypes_none: ["basic"]`.
+        with_ctx(3, |ctx| {
+            let v3_bad = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_any": ["land"],
+                "supertypes_none": ["basic"],
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &v3_bad).is_err(), "expected v3 rejection for {v3_bad}");
+        });
+        // Schema v5 rejects all Wave 7 v6 additions
+        with_ctx(5, |ctx| {
+            let v5_rejected = [
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "you",
+                    "types_none": ["land"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["creature"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "types_any": ["artifact"],
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": true,
+                    "count": 1
+                }),
+            ];
+            for bad in v5_rejected {
+                assert!(lower_targets(ctx, &bad).is_err(), "expected v5 rejection for {bad}");
+            }
+        });
+    }
+
+    #[test]
+    fn lowers_w7o_face_down_attacking_player_targets_and_rejects_unrepresented() {
+        with_ctx(6, |ctx| {
+            // Kaust, Eyes of the Glade (ability:ab2): battlefield attacking face-down creature you control.
+            let kaust = json!({
+                "attacking": true,
+                "categories": ["permanent"],
+                "controller_relation": "you",
+                "count": 1,
+                "face_down": true,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &kaust).expect("kaust").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Battlefield]
+                        && predicate.controller == ControllerRelation::ContextController
+                        && predicate.types_any == vec![CardType::Creature]
+                        && predicate.combat_state == Some(CombatStateFilter::Attacking)
+                        && predicate.state_predicate.as_ref().and_then(|s| s.face_down) == Some(true)
+            ));
+
+            // state_predicate.face_down (true / false) on battlefield.
+            for flag in [true, false] {
+                let sp_fd = json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "types_any": ["creature"],
+                    "state_predicate": { "face_down": flag },
+                    "count": 1
+                });
+                assert!(matches!(
+                    lower_targets(ctx, &sp_fd).expect("state_predicate.face_down").as_slice(),
+                    [TargetRequirement::Object { predicate }]
+                        if predicate.state_predicate.as_ref().and_then(|s| s.face_down) == Some(flag)
+                ));
+            }
+
+            // Matching top-level face_down + state_predicate.face_down merges cleanly.
+            let merged_fd = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_any": ["creature"],
+                "face_down": true,
+                "state_predicate": { "face_down": true, "tapped": true },
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &merged_fd).expect("merged face_down").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.tapped == Some(true)
+                        && predicate.state_predicate.as_ref().and_then(|s| s.face_down) == Some(true)
+            ));
+
+            // Item 3 player target verifications (draw_each_player / place_player_counters callers).
+            let gleaming_splendor = json!({
+                "groups": [{
+                    "categories": ["player"],
+                    "count": 2,
+                    "distinct": true,
+                    "id": "target_0",
+                    "zones": ["player"]
+                }]
+            });
+            let gs_groups = lower_target_groups(ctx, &gleaming_splendor).expect("gleaming splendor");
+            assert_eq!(gs_groups.len(), 1);
+            assert_eq!(gs_groups[0].requirement, TargetRequirement::Player);
+            assert_eq!(gs_groups[0].count, TargetCount::Fixed(2));
+            assert!(gs_groups[0].globally_distinct);
+
+            let jace_any_players = json!({
+                "categories": ["player"],
+                "count_parameter": {
+                    "parameter": "any_number",
+                    "schema_version": 2,
+                    "selection": "up_to"
+                },
+                "player_relation": "any",
+                "zones": ["player"]
+            });
+            let jace_group = lower_target_group(ctx, &jace_any_players).expect("jace players");
+            assert_eq!(jace_group.requirement, TargetRequirement::Player);
+            assert_eq!(jace_group.count, TargetCount::AnyNumber { minimum: 0 });
+
+            let bloodroot_ab2 = json!({
+                "categories": ["player"],
+                "count": 1,
+                "player_relation": "opponent",
+                "zones": ["player"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &bloodroot_ab2).expect("bloodroot ab2"),
+                vec![TargetRequirement::OpponentPlayer]
+            );
+
+            let pistus_strike = json!({
+                "categories": ["permanent"],
+                "count": 1,
+                "keywords_all": ["flying"],
+                "types_all": ["creature"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &pistus_strike).expect("pistus strike").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.types_all == vec![CardType::Creature]
+                        && predicate.keywords_all == vec![Keyword::Flying]
+            ));
+
+            // Item 2: distinct_controllers lowers cleanly via lower_target_groups, stays rejected in lower_targets.
+            let grasp_of_fate = json!({
+                "categories": ["permanent"],
+                "controller_relation": "opponent",
+                "count_parameter": {
+                    "parameter": "any_number",
+                    "schema_version": 2,
+                    "selection": "up_to"
+                },
+                "distinct_controllers": true,
+                "retain_controller": true,
+                "types_none": ["land"],
+                "zones": ["battlefield"]
+            });
+            let gof_group = lower_target_group(ctx, &grasp_of_fate).expect("grasp of fate group");
+            assert!(gof_group.distinct_controllers);
+            assert_eq!(gof_group.count, TargetCount::AnyNumber { minimum: 0 });
+            assert!(lower_targets(ctx, &grasp_of_fate).is_err());
+
+            let run_away_together = json!({
+                "categories": ["permanent"],
+                "count": 2,
+                "distinct_controllers": true,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            });
+            let rat_group = lower_target_group(ctx, &run_away_together).expect("run away together");
+            assert!(rat_group.distinct_controllers);
+            assert_eq!(rat_group.count, TargetCount::Fixed(2));
+            assert!(lower_targets(ctx, &run_away_together).is_err());
+
+            // Fail-closed rejections across all 4 Wave 7O items.
+            let rejected = [
+                // face_down in exile (Pull from Eternity / Riftsweeper / Runic Repetition)
+                json!({
+                    "categories": ["card"],
+                    "count": 1,
+                    "face_down": false,
+                    "zones": ["exile"]
+                }),
+                // contradictory face_down
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "types_any": ["creature"],
+                    "face_down": true,
+                    "state_predicate": { "face_down": false },
+                    "count": 1
+                }),
+                // invalid attacking forms
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "types_any": ["creature"],
+                    "attacking": false,
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "types_any": ["creature"],
+                    "attacking": true,
+                    "combat_state": "blocking",
+                    "count": 1
+                }),
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "attacking": true,
+                    "count": 1
+                }),
+                // Item 1 grouped envelopes (no existing TargetGroup field)
+                json!({
+                    "groups": [
+                        { "categories": ["player"], "count": 1, "id": "player", "zones": ["player"] },
+                        { "categories": ["card"], "id": "cards", "max": 4, "min": 0, "predicate": "target_player_graveyard_cards_v1", "same_owner": true, "zones": ["graveyard"] }
+                    ],
+                    "same_player_groups": [["player", "cards"]]
+                }),
+                json!({
+                    "globally_distinct": true,
+                    "groups": [
+                        { "categories": ["permanent"], "count": 1, "id": "first", "types_any": ["artifact", "creature"], "zones": ["battlefield"] },
+                        { "categories": ["permanent"], "count": 1, "id": "second", "zones": ["battlefield"] }
+                    ],
+                    "shared_permanent_type_pair": { "left": "first", "right": "second", "schema_version": 1, "scope": "artifact_or_creature" }
+                }),
+                json!({
+                    "activation_opponent_comparison": "two_more_cards_in_hand",
+                    "groups": [{ "categories": ["player"], "count": 1, "id": "opponent", "player_relation": "opponent", "zones": ["player"] }]
+                }),
+                json!({
+                    "globally_distinct": true,
+                    "groups": [{ "categories": ["card"], "id": "opponent_graveyard", "max": 1, "min": 0, "owner_relation": "opponent", "token": false, "types_any": ["creature"], "zones": ["graveyard"] }],
+                    "opponent_graveyard_target_groups": true
+                }),
+                json!({
+                    "groups": [{ "categories": ["player"], "count": 1, "id": "recipient", "player_relation": "opponent", "zones": ["player"] }],
+                    "random_target": true
+                }),
+                // Item 2 unrepresented fields
+                json!({ "categories": ["card"], "owner_relation": "any", "same_owner": true, "up_to": 2, "zones": ["graveyard"] }),
+                json!({ "categories": ["permanent"], "controller_relation": "you", "count": 1, "types_any": ["enchantment"], "unique_controlled_rules_name": true, "zones": ["battlefield"] }),
+                json!({ "categories": ["permanent"], "count": 1, "types_any": ["artifact", "enchantment"], "up_to": 1, "x_mana_value_max": true, "zones": ["battlefield"] }),
+                json!({ "categories": ["permanent"], "color_count_equal": 1, "count": 1, "types_any": ["creature"], "zones": ["battlefield"] }),
+                // Item 4 outside admitted domains
+                json!({ "categories": ["ability"], "controller_relation": "you", "count": 1, "predicate": "triggered_ability", "source_exclusion": true, "zones": ["stack"] }),
+                json!({ "categories": ["ability"], "count": 1, "source_exclusion": true, "zones": ["stack"] }),
+                json!({ "categories": ["player", "permanent"], "count": 1, "predicate": "player_or_creature_or_planeswalker", "zones": ["player", "battlefield"] }),
+            ];
+            for bad in rejected {
+                assert!(lower_targets(ctx, &bad).is_err(), "expected rejection for {bad}");
+            }
+        });
+
+        // Schema v5 rejects new v6 attacking / face_down filters.
+        with_ctx(5, |ctx| {
+            for bad in [
+                json!({
+                    "attacking": true,
+                    "categories": ["permanent"],
+                    "controller_relation": "you",
+                    "count": 1,
+                    "types_any": ["creature"],
+                    "zones": ["battlefield"]
+                }),
+                json!({
+                    "categories": ["permanent"],
+                    "count": 1,
+                    "face_down": true,
+                    "types_any": ["creature"],
+                    "zones": ["battlefield"]
+                }),
+                json!({
+                    "categories": ["permanent"],
+                    "count": 1,
+                    "state_predicate": { "face_down": true },
+                    "types_any": ["creature"],
+                    "zones": ["battlefield"]
+                }),
+            ] {
+                assert!(lower_targets(ctx, &bad).is_err(), "expected v5 rejection for {bad}");
+            }
+        });
+    }
+
+    #[test]
+    fn lowers_w7m_multi_zone_owner_seat_opposing_controller_and_inferred_categories() {
+        with_ctx(6, |ctx| {
+            // Eight-and-a-Half-Tails: spell or permanent
+            let spell_or_perm = json!({
+                "categories": ["spell", "permanent"],
+                "count": 1,
+                "zones": ["stack", "battlefield"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &spell_or_perm).expect("spell or permanent"),
+                vec![TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Stack, Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                }]
+            );
+
+            // battlefield or exile
+            let bf_or_exile = json!({
+                "categories": ["permanent", "card"],
+                "count": 1,
+                "zones": ["battlefield", "exile"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &bf_or_exile).expect("battlefield or exile"),
+                vec![TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield, Zone::Exile],
+                        ..ObjectPredicate::default()
+                    },
+                }]
+            );
+
+            // stack, battlefield, or graveyard
+            let three_zone = json!({
+                "categories": ["spell", "permanent", "card"],
+                "count": 1,
+                "zones": ["stack", "battlefield", "graveyard"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &three_zone).expect("three-zone domain"),
+                vec![TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Stack, Zone::Battlefield, Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                }]
+            );
+
+            // Break Open: battlefield schema omitting redundant categories
+            let break_open = json!({
+                "controller_relation": "opponent",
+                "count": 1,
+                "face_down": true,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &break_open).expect("inferred battlefield permanent").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.zones == vec![Zone::Battlefield]
+                        && predicate.controller == ControllerRelation::Opponent
+                        && predicate.types_any == vec![CardType::Creature]
+                        && predicate.state_predicate.as_ref().and_then(|s| s.face_down) == Some(true)
+            ));
+
+            // Skullsnatcher: owner_seat "$context.target" in graveyard
+            let skullsnatcher = json!({
+                "categories": ["card"],
+                "owner_relation": "any",
+                "owner_seat": "$context.target",
+                "up_to": 2,
+                "zones": ["graveyard"]
+            });
+            let grp = lower_target_group(ctx, &skullsnatcher).expect("owner_seat target player");
+            assert_eq!(grp.count, TargetCount::up_to(2));
+            assert!(matches!(
+                grp.requirement,
+                TargetRequirement::AnyGraveyard { predicate, maximum_mana_value: None }
+                    if predicate.zones == vec![Zone::Graveyard]
+                        && predicate.owner == Some(SeatRelation::TargetPlayer)
+            ));
+
+            // Reject invalid owner_seat
+            let bad_owner_seat = json!({
+                "categories": ["card"],
+                "owner_relation": "any",
+                "owner_seat": "$context.defending_player",
+                "count": 1,
+                "zones": ["graveyard"]
+            });
+            assert!(lower_targets(ctx, &bad_owner_seat).is_err());
+
+            // source_exclusion: false is semantically equivalent to omitting source_exclusion
+            let src_excl_false = json!({
+                "categories": ["permanent"],
+                "controller_relation": "you",
+                "count": 1,
+                "source_exclusion": false,
+                "types_any": ["artifact"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &src_excl_false).expect("source_exclusion false").as_slice(),
+                [TargetRequirement::Object { predicate }] if !predicate.exclude_source
+            ));
+        });
+
+        // Schema v4 supports opposing_controller and basic/snow/world supertypes_none
+        with_ctx(4, |ctx| {
+            let dwarven_miner = json!({
+                "categories": ["permanent"],
+                "count": 1,
+                "supertypes_none": ["basic"],
+                "types_any": ["land"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &dwarven_miner).expect("dwarven miner nonbasic land").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.supertypes_none == vec!["basic".to_string()]
+                        && predicate.types_any == vec![CardType::Land]
+            ));
+
+            let opp_ctrl = json!({
+                "categories": ["permanent"],
+                "controller_relation": "opposing_controller",
+                "count": 1,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &opp_ctrl).expect("opposing_controller on v4").as_slice(),
+                [TargetRequirement::Object { predicate }]
+                    if predicate.controller == ControllerRelation::Opponent
+            ));
         });
     }
 }

@@ -19,13 +19,18 @@ const BESTOW_HANDLER_ID: &str = "casting.bestow.fixed-mana.v1";
 
 /// Unsupported payment/extension keys on `granted_activated` fragments that must fail closed.
 pub const UNSUPPORTED_GRANTED_ACTIVATED_KEYS: &[&str] = &[
+    "activation_grantor",
+    "announced_x_symbols",
     "granting_attachment_payment",
     "grant_incarnation",
     "loyalty_delta",
     "source_counter_removal_cost",
 ];
 
-/// Allowed keys on corpus `granted_activated` v1/v2/v3 objects.
+/// Allowed keys on corpus `granted_activated` v1/v2/v3/v4 objects.
+///
+/// Corpus v4 uses the exact v2 key set (with non-null `mana_spend_restriction`),
+/// so `has_non_trivial_activation_extension` keeps those on `TapActivated`.
 const GRANTED_ACTIVATED_ALLOWED_KEYS: &[&str] = &[
     "ability_id",
     "cost_text",
@@ -269,8 +274,11 @@ fn has_non_trivial_activation_extension(obj: &Map<String, Value>) -> bool {
 /// Lowers a `granted_activated` (or `tap_activated`) fragment value onto existing
 /// `GrantedAbility::ActivatedManaTap` or `GrantedAbility::TapActivated` variants.
 ///
-/// Fails closed on unsupported payment extensions (`granting_attachment_payment`,
-/// `grant_incarnation`, `loyalty_delta`, `source_counter_removal_cost`) and unknown keys.
+/// Accepts corpus `schema_version` 1..=4 (v4 shares v2's exact key set with
+/// `mana_spend_restriction` and therefore stays on `TapActivated`).
+/// Fails closed on unsupported payment/extension keys (`activation_grantor`,
+/// `announced_x_symbols`, `granting_attachment_payment`, `grant_incarnation`,
+/// `loyalty_delta`, `source_counter_removal_cost`) and unknown keys.
 pub fn lower_granted_activated_fragment(val: &Value) -> LoweringResult<GrantedAbility> {
     let obj = val.as_object().ok_or_else(|| {
         LoweringError::native("granted tap ability fragment must be an object")
@@ -309,7 +317,7 @@ pub fn lower_granted_activated_fragment(val: &Value) -> LoweringResult<GrantedAb
         obj.get("schema_version").unwrap_or(&Value::Null),
         "granted_activated.schema_version",
     )?;
-    if !(1..=3).contains(&version) {
+    if !(1..=4).contains(&version) {
         return Err(LoweringError::native(format!(
             "unsupported granted_activated schema_version {version}"
         )));
@@ -773,5 +781,152 @@ mod tests {
             "semantic_key": "bad:static:front:n2"
         });
         assert!(lower_granted_triggered_fragment(&non_trigger_id).is_err());
+    }
+
+    #[test]
+    fn granted_activated_v4_with_spend_restriction_stays_tap_activated() {
+        let clement = json!({
+            "ability_id": "ability:granted:front:n3",
+            "choices": [],
+            "cost_text": "{T}",
+            "effect_text": "Add {G} or {U}. Spend this mana only to cast a creature spell.",
+            "fixed_mana_outputs": [{"G": 1}, {"U": 1}],
+            "life_payment": 0,
+            "mana": {},
+            "mana_ability": true,
+            "mana_spend_restriction": "creature_spell_only",
+            "sacrifice_source": false,
+            "schema_version": 4,
+            "semantic_key": "57ce5ebd-cfac-4bb9-b010-04d0c285be27:ability:granted:front:n3",
+            "sorcery_speed": false,
+            "tap_source": true,
+            "untap_source": false
+        });
+        assert_eq!(
+            lower_granted_activated_fragment(&clement).unwrap(),
+            GrantedAbility::TapActivated {
+                label: "{T}: Add {G} or {U}. Spend this mana only to cast a creature spell.".into()
+            }
+        );
+
+        let sorcerer_class = json!({
+            "ability_id": "ability:granted:front:n4",
+            "choices": [],
+            "cost_text": "{T}",
+            "effect_text": "Add {U} or {R}. Spend this mana only to cast an instant or sorcery spell or to gain a Class level.",
+            "fixed_mana_outputs": [{"U": 1}, {"R": 1}],
+            "life_payment": 0,
+            "mana": {},
+            "mana_ability": true,
+            "mana_spend_restriction": "mana-restriction-v1|class_level.any=*|spell.types_any=instant,sorcery",
+            "sacrifice_source": false,
+            "schema_version": 4,
+            "semantic_key": "19ba0f2d-4de3-49a0-be7d-da0aa220cd8a:ability:granted:front:n4",
+            "sorcery_speed": false,
+            "tap_source": true,
+            "untap_source": false
+        });
+        assert!(matches!(
+            lower_granted_activated_fragment(&sorcerer_class).unwrap(),
+            GrantedAbility::TapActivated { .. }
+        ));
+
+        let unknown_v = json!({
+            "ability_id": "ability:granted:front:n1",
+            "cost_text": "{T}",
+            "effect_text": "Do something.",
+            "fixed_mana_outputs": [],
+            "mana": {},
+            "mana_ability": false,
+            "schema_version": 99,
+            "semantic_key": "x:ability:granted:front:n1",
+            "sorcery_speed": false,
+            "tap_source": true
+        });
+        assert!(lower_granted_activated_fragment(&unknown_v).is_err());
+    }
+
+    #[test]
+    fn granted_activated_rejects_v7_x_symbols_and_v10_activation_grantor() {
+        let lavaclaw = json!({
+            "ability_id": "ability:granted:front:n3",
+            "announced_x_symbols": 1,
+            "cost_text": "{X}",
+            "effect_text": "This creature gets +X/+0 until end of turn.",
+            "fixed_mana_outputs": [],
+            "mana": {},
+            "mana_ability": false,
+            "schema_version": 7,
+            "semantic_key": "340de307-982a-4b26-9dc0-99113dc766cd:ability:granted:front:n3",
+            "sorcery_speed": false,
+            "tap_source": false
+        });
+        let err_x = lower_granted_activated_fragment(&lavaclaw).unwrap_err();
+        assert!(err_x.message.contains("announced_x_symbols"));
+
+        let martyrdom = json!({
+            "ability_id": "ability:granted:front:n1",
+            "activation_grantor": "$controller",
+            "cost_text": "{0}",
+            "effect_text": "The next 1 damage that would be dealt to target creature, planeswalker, or player this turn is dealt to this creature instead.",
+            "fixed_mana_outputs": [],
+            "mana": {},
+            "mana_ability": false,
+            "schema_version": 10,
+            "semantic_key": "f6a6da20-52c8-4921-9884-29d3a3051b0d:ability:granted:front:n1",
+            "sorcery_speed": false,
+            "tap_source": false
+        });
+        let err_g = lower_granted_activated_fragment(&martyrdom).unwrap_err();
+        assert!(err_g.message.contains("activation_grantor"));
+    }
+
+    #[test]
+    fn granted_triggered_accepts_v4_and_v5_exact_key_shapes() {
+        let dionus = json!({
+            "ability_id": "trigger:front:n1:granted",
+            "event": "permanent.tap",
+            "label": "Whenever this creature becomes tapped during your turn, untap it and put a +1/+1 counter on it. This ability triggers only once each turn.",
+            "schema_version": 4,
+            "semantic_key": "dionus:trigger:front:n1:granted"
+        });
+        assert_eq!(
+            lower_granted_triggered_fragment(&dionus).unwrap(),
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n1:granted".into(),
+                event: "permanent.tap".into(),
+                label: "Whenever this creature becomes tapped during your turn, untap it and put a +1/+1 counter on it. This ability triggers only once each turn.".into(),
+            }
+        );
+
+        let animal_friend = json!({
+            "ability_id": "trigger:front:n2:granted",
+            "event": "creature.attacks",
+            "label": "Whenever this creature attacks, create a 1/1 green Squirrel creature token. Put a +1/+1 counter on that token for each Aura and Equipment attached to this creature other than Animal Friend.",
+            "schema_version": 5,
+            "semantic_key": "animal-friend:trigger:front:n2:granted"
+        });
+        assert!(matches!(
+            lower_granted_triggered_fragment(&animal_friend).unwrap(),
+            GrantedAbility::Triggered { .. }
+        ));
+    }
+
+    #[test]
+    fn bestow_handler_rejects_variable_mana_bestow_v2() {
+        let nyxborn_hydra = json!({
+            "handler_id": "casting.bestow.variable-mana.v1",
+            "schema_version": 2,
+            "event": "cast.cost",
+            "requires_complete_card_program": true,
+            "bestow": {
+                "ability_id": "ab1",
+                "cost_text": "{X}{G}{G}",
+                "mana_cost": { "GENERIC": 0, "G": 2 },
+                "schema_version": 2,
+                "x_symbols": 1
+            }
+        });
+        assert!(!is_bestow_handler(&nyxborn_hydra));
     }
 }

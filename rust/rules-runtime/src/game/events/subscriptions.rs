@@ -582,8 +582,19 @@ impl Subscription {
                 )
             )
             || self.intervening.as_ref().is_some_and(InterveningCondition::needs_entry_member)
-            || (matches!(self.intervening, Some(InterveningCondition::BattlefieldCountAtLeast { .. }))
-                && matches!(self.timing, Timing::Zone { transition: ZoneTiming::Enter, .. }))
+            || (matches!(
+                self.intervening,
+                Some(
+                    InterveningCondition::BattlefieldCountAtLeast { .. }
+                        | InterveningCondition::BattlefieldCountAtMost { .. }
+                )
+            ) && matches!(
+                self.timing,
+                Timing::Zone {
+                    transition: ZoneTiming::Enter,
+                    ..
+                } | Timing::Attack { .. }
+            ))
             || matches!(
                 (&self.timing, self.cardinality),
                 (Timing::Attack { .. }, Cardinality::OneOrMore)
@@ -665,8 +676,6 @@ impl Subscription {
             let valid_timing = match condition {
                 InterveningCondition::EntrantNameAbsent => self.valid_distinct_named_creature_entry(),
                 InterveningCondition::EvolveEntrantLarger => self.valid_evolve_timing(),
-                InterveningCondition::BattlefieldCountAtLeast { quantity, minimum }
-                    if matches!(self.timing, Timing::Zone { .. }) => self.valid_self_entry_power_count(quantity, *minimum),
                 InterveningCondition::SoulbondOwnEntry | InterveningCondition::SoulbondOtherEntry => {
                     self.valid_soulbond_timing(condition.soulbond_other_entry() == Some(true))
                 }
@@ -679,36 +688,54 @@ impl Subscription {
                     }
                 ),
                 InterveningCondition::SourceCounterAtLeast { .. }
-                | InterveningCondition::SourceCounterAbsent { .. } => matches!(
-                    self.timing,
-                    Timing::Step { .. }
-                        | Timing::Zone {
-                            transition: ZoneTiming::Enter
-                                | ZoneTiming::Dies
-                                | ZoneTiming::Leave
-                                | ZoneTiming::PutIntoGraveyard,
-                            subject: SubjectRelation::Source,
+                | InterveningCondition::SourceCounterAbsent { .. } => {
+                    matches!(
+                        self.timing,
+                        Timing::Step { .. }
+                            | Timing::Zone {
+                                transition: ZoneTiming::Enter
+                                    | ZoneTiming::Dies
+                                    | ZoneTiming::Leave
+                                    | ZoneTiming::PutIntoGraveyard,
+                                subject: SubjectRelation::Source,
+                                ..
+                            }
+                            | Timing::Attack {
+                                subject: AttackSubject::Source
+                                    | AttackSubject::SelfWithMinAttackers { .. },
+                            }
+                            | Timing::CounterPlaced {
+                                subject: SubjectRelation::Source,
+                                ..
+                            }
+                            | Timing::CounterRemoved {
+                                subject: SubjectRelation::Source,
+                                ..
+                            }
+                    ) || (matches!(
+                        condition,
+                        InterveningCondition::SourceCounterAtLeast { .. }
+                    ) && matches!(
+                        self.timing,
+                        Timing::Zone {
+                            transition: ZoneTiming::Enter,
+                            subject: SubjectRelation::Other,
                             ..
                         }
-                        | Timing::Attack {
-                            subject: AttackSubject::Source
-                                | AttackSubject::SelfWithMinAttackers { .. },
-                        }
-                        | Timing::CounterPlaced {
-                            subject: SubjectRelation::Source,
-                            ..
-                        }
-                        | Timing::CounterRemoved {
-                            subject: SubjectRelation::Source,
-                            ..
-                        }
-                ),
+                    ))
+                }
                 InterveningCondition::BattlefieldCountAtMost { .. }
                 | InterveningCondition::BattlefieldCountAtLeast { .. } => matches!(
                     self.timing,
                     Timing::Step { .. }
+                        | Timing::Attack { .. }
                         | Timing::SelfCombatDamage { .. }
                         | Timing::SelfDamageDealt { .. }
+                        | Timing::Zone {
+                            transition: ZoneTiming::Enter,
+                            subject: SubjectRelation::Source,
+                            ..
+                        }
                 ),
             };
             if !valid_timing {
@@ -1066,25 +1093,6 @@ impl Subscription {
                 transition: ZoneTiming::Enter, subject: SubjectRelation::Any, predicate,
                 token: Some(false), mana_value_at_most: None, equipped: None,
             } if *predicate == exactly_controlled_creature)
-    }
-
-    fn valid_self_entry_power_count(&self, quantity: &QueryQuantity, minimum: i32) -> bool {
-        use crate::game::artifacts::{ControllerRelation, PowerBound};
-        let predicate = &quantity.predicate;
-        let controlled_power_creature = ObjectPredicate {
-            zones: vec![Zone::Battlefield],
-            controller: ControllerRelation::ContextController,
-            types_all: vec![CardType::Creature],
-            power: predicate.power,
-            ..ObjectPredicate::default()
-        };
-        minimum == 1 && matches!(predicate.power, Some(PowerBound::AtLeast(_)))
-            && *predicate == controlled_power_creature
-            && self.cardinality == Cardinality::EachMember && self.limit.is_none()
-            && matches!(&self.timing, Timing::Zone {
-                transition: ZoneTiming::Enter, subject: SubjectRelation::Source, predicate,
-                token: None, mana_value_at_most: None, equipped: None,
-            } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() })
     }
 
     fn valid_evolve_timing(&self) -> bool {
@@ -3230,5 +3238,239 @@ mod tests {
             *counter = Some("Time".into());
         }
         assert!(bad_name.validate().is_err());
+    }
+
+    #[test]
+    fn graft_source_counter_at_least_allows_other_entry_only() {
+        let graft = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Other,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::SourceCounterAtLeast {
+                counter: "+1/+1".into(),
+                minimum: 1,
+            }),
+        };
+        graft.validate().unwrap();
+        assert!(graft.requires_v6());
+        assert!(graft.requires_v4());
+
+        let mut absent_on_other_enter = graft.clone();
+        absent_on_other_enter.intervening = Some(InterveningCondition::SourceCounterAbsent {
+            counter: "+1/+1".into(),
+        });
+        assert!(absent_on_other_enter.validate().is_err());
+
+        let mut on_other_dies = graft.clone();
+        if let Timing::Zone { transition, .. } = &mut on_other_dies.timing {
+            *transition = ZoneTiming::Dies;
+        }
+        assert!(on_other_dies.validate().is_err());
+
+        let mut on_any_enter = graft;
+        if let Timing::Zone { subject, .. } = &mut on_any_enter.timing {
+            *subject = SubjectRelation::Any;
+        }
+        assert!(on_any_enter.validate().is_err());
+    }
+
+    #[test]
+    fn attack_allows_battlefield_count_intervening_conditions() {
+        let count_quantity = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Artifact],
+                ..Default::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+
+        let attack_at_least = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::Source,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                quantity: count_quantity.clone(),
+                minimum: 3,
+            }),
+        };
+        attack_at_least.validate().unwrap();
+        assert!(attack_at_least.requires_v6());
+
+        let attack_at_most = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::Source,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::BattlefieldCountAtMost {
+                quantity: count_quantity,
+                maximum: 0,
+            }),
+        };
+        attack_at_most.validate().unwrap();
+        assert!(attack_at_most.requires_v6());
+
+        let mut bad_quantity = attack_at_least;
+        bad_quantity.intervening = Some(InterveningCondition::BattlefieldCountAtLeast {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: crate::game::artifacts::quantity::ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..Default::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            minimum: 1,
+        });
+        assert!(bad_quantity.validate().is_err());
+
+        let mut wrong_domain_attack = attack_at_most;
+        wrong_domain_attack.intervening = Some(InterveningCondition::OpponentHasMoreLands);
+        assert!(wrong_domain_attack.validate().is_err());
+    }
+
+    #[test]
+    fn self_enter_allows_battlefield_count_intervening_conditions() {
+        use crate::game::artifacts::{ControllerRelation, PowerBound};
+
+        let self_enter = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..Default::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+
+        let controlled_artifacts = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact],
+                ..Default::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+
+        // Positive: Metalcraft (3+ artifacts) on self-enter.
+        let mut metalcraft = self_enter.clone();
+        metalcraft.intervening = Some(InterveningCondition::BattlefieldCountAtLeast {
+            quantity: controlled_artifacts.clone(),
+            minimum: 3,
+        });
+        metalcraft.validate().unwrap();
+        assert!(metalcraft.requires_v6());
+        assert!(!metalcraft.requires_v5());
+
+        // Positive: BattlefieldCountAtMost on self-enter.
+        let mut at_most = self_enter.clone();
+        at_most.intervening = Some(InterveningCondition::BattlefieldCountAtMost {
+            quantity: controlled_artifacts.clone(),
+            maximum: 0,
+        });
+        at_most.validate().unwrap();
+        assert!(at_most.requires_v6());
+        assert!(!at_most.requires_v5());
+
+        // Positive: existing self-entry power-count shape stays valid under v6.
+        let mut power_count = self_enter.clone();
+        power_count.intervening = Some(InterveningCondition::BattlefieldCountAtLeast {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtLeast(4)),
+                    ..Default::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            minimum: 1,
+        });
+        power_count.validate().unwrap();
+        assert!(power_count.requires_v6());
+        assert!(!power_count.requires_v5());
+
+        // Negative: non-Source subjects rejected on Enter.
+        let mut other_enter = metalcraft.clone();
+        if let Timing::Zone { subject, .. } = &mut other_enter.timing {
+            *subject = SubjectRelation::Other;
+        }
+        assert!(other_enter.validate().is_err());
+
+        let mut any_enter = at_most.clone();
+        if let Timing::Zone { subject, .. } = &mut any_enter.timing {
+            *subject = SubjectRelation::Any;
+        }
+        assert!(any_enter.validate().is_err());
+
+        // Negative: non-Enter transitions rejected for BattlefieldCount intervening.
+        let mut self_dies = metalcraft.clone();
+        if let Timing::Zone { transition, .. } = &mut self_dies.timing {
+            *transition = ZoneTiming::Dies;
+        }
+        assert!(self_dies.validate().is_err());
+
+        let mut self_leave = at_most.clone();
+        if let Timing::Zone { transition, .. } = &mut self_leave.timing {
+            *transition = ZoneTiming::Leave;
+        }
+        assert!(self_leave.validate().is_err());
+
+        // Negative: non-Battlefield query domain rejected.
+        let mut bad_domain = self_enter.clone();
+        bad_domain.intervening = Some(InterveningCondition::BattlefieldCountAtLeast {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: crate::game::artifacts::quantity::ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..Default::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            minimum: 1,
+        });
+        assert!(bad_domain.validate().is_err());
+
+        // Negative: negative bound rejected.
+        let mut bad_bound = self_enter;
+        bad_bound.intervening = Some(InterveningCondition::BattlefieldCountAtLeast {
+            quantity: controlled_artifacts,
+            minimum: -1,
+        });
+        assert!(bad_bound.validate().is_err());
     }
 }

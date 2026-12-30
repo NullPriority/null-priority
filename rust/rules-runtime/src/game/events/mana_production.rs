@@ -21,8 +21,8 @@ use crate::game::artifacts::{
 };
 use crate::game::attachments::current_object_attachment;
 use crate::game::layers::{
-    CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity_wide,
-    select_battlefield,
+    CharacteristicFacts, MatchContext, ReadStage, current_characteristics,
+    public_condition_holds, read_quantity_wide, select_battlefield,
 };
 use crate::game::state::{
     ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, SpentManaPortion, State, Zone,
@@ -58,6 +58,7 @@ pub struct PreparedManaProduction {
     proposal: ManaProductionProposal,
     tap: Option<TapPlan>,
     sacrifice: Option<ZoneProposal>,
+    tap_free_gold_sacrifice: bool,
     self_damage: Option<u32>,
     lots: Vec<ManaLotSpec>,
     base_snow: bool,
@@ -417,7 +418,7 @@ pub fn prepare_mana_production(
             "mana cost needs its admitted tap or retained paid-source facts",
         ));
     }
-    let sacrifice = if spec.cost.sacrifice_source {
+    let (sacrifice, tap_free_gold_sacrifice) = if spec.cost.sacrifice_source {
         let is_five_color_artifact_token = catalog.schema_version() >= 5
             && !spec.cost.costs_mana()
             && proposal.restriction.is_none()
@@ -437,19 +438,42 @@ pub fn prepare_mana_production(
                 "unrepresented sacrificial mana production",
             ));
         }
-        Some(ZoneProposal::for_object(
-            state,
-            proposal.source,
-            Zone::Graveyard,
-            None,
-        )?)
+        (
+            Some(ZoneProposal::for_object(
+                state,
+                proposal.source,
+                Zone::Graveyard,
+                None,
+            )?),
+            valid_gold_sacrifice,
+        )
     } else {
-        None
+        (None, false)
     };
     if spec.spend_restriction != proposal.restriction {
         return Err(EventError::Invalid(
             "mana production changes the authored spending restriction",
         ));
+    }
+    if spec.is_conditional_mana() {
+        if let Some(condition) = &spec.requirements.condition {
+            let holds = public_condition_holds(
+                state,
+                catalog,
+                condition,
+                MatchContext {
+                    controller: proposal.actor,
+                    source: Some(proposal.source),
+                },
+                None,
+            )
+            .map_err(EventError::Dependency)?;
+            if !holds {
+                return Err(EventError::Invalid(
+                    "mana production condition does not hold",
+                ));
+            }
+        }
     }
     if !mana_modes(state, catalog, proposal.actor, proposal.source, output)
         .map_err(EventError::Dependency)?
@@ -554,6 +578,7 @@ pub fn prepare_mana_production(
         proposal: proposal.clone(),
         tap,
         sacrifice,
+        tap_free_gold_sacrifice,
         self_damage,
         lots,
         base_snow,
@@ -660,7 +685,9 @@ fn gather_land_riders(
         else {
             continue;
         };
-        if facts.zone != Zone::Battlefield {
+        if facts.zone != Zone::Battlefield
+            || state.synthetic_token_form(card.reference()).is_some()
+        {
             continue;
         }
         let definition = catalog.card(&card.definition).ok_or(EventError::Invalid(
@@ -779,7 +806,7 @@ fn gather_land_riders(
                 continue;
             }
             let provider = card.reference();
-            if excluded.contains(&provider) {
+            if excluded.contains(&provider) || state.synthetic_token_form(provider).is_some() {
                 continue;
             }
             let Some(definition) = catalog.card(&card.definition) else {
@@ -1158,13 +1185,24 @@ pub fn commit_mana_production_with_undo(
     };
     let first_new_lot = state.mana_source_lots(production.actor)?.len();
     let (tap, sacrifice, early_observer) = if let Some(movement) = prepared.sacrifice {
-        let plan = prepared.tap.as_ref().ok_or(EventError::Invalid(
-            "sacrificial mana lacks its approved tap",
-        ))?;
-        state.set_tapped(production.source, true)?;
-        state.mark_permanent_activation(production.source)?;
-        let tap = append_committed_tap(state, plan, tap_cause)?;
-        let observed = publish_tap_observers(state, catalog, tap, plan, tap_cause)?;
+        let (tap, observed) = match prepared.tap.as_ref() {
+            Some(plan) => {
+                state.set_tapped(production.source, true)?;
+                state.mark_permanent_activation(production.source)?;
+                let tap = append_committed_tap(state, plan, tap_cause)?;
+                let observed = publish_tap_observers(state, catalog, tap, plan, tap_cause)?;
+                (Some(tap), observed)
+            }
+            None if prepared.tap_free_gold_sacrifice && !production.paid_tap => {
+                state.mark_permanent_activation(production.source)?;
+                (None, false)
+            }
+            None => {
+                return Err(EventError::Invalid(
+                    "sacrificial mana lacks its approved tap",
+                ));
+            }
+        };
         let arrival = move_zone_for_cost(
             state,
             catalog,
@@ -1183,7 +1221,7 @@ pub fn commit_mana_production_with_undo(
             production.source,
             arrival.event,
         )?;
-        (Some(tap), Some(arrival.event), observed)
+        (tap, Some(arrival.event), observed)
     } else {
         state.commit_mana_production(
             production.actor,
@@ -1983,6 +2021,11 @@ mod tests {
         };
         use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
+        const SWAMP_ID: &str = "00000000-0000-0000-0000-000000000001";
+        const FOREST_ID: &str = "00000000-0000-0000-0000-000000000002";
+        const CRYPT_GHAST_ID: &str = "00000000-0000-0000-0000-000000000003";
+        const VERNAL_BLOOM_ID: &str = "00000000-0000-0000-0000-000000000004";
+
         let basic_land = |id: &str, name: &str, subtype: &str, bundle: ManaBundle| CardDefinition {
             id: id.into(),
             name: name.into(),
@@ -2031,7 +2074,7 @@ mod tests {
         };
 
         let crypt_ghast = CardDefinition {
-            id: "crypt-ghast".into(),
+            id: CRYPT_GHAST_ID.into(),
             name: "Crypt Ghast".into(),
             card_types: vec![CardType::Creature],
             legendary: false,
@@ -2050,27 +2093,35 @@ mod tests {
                 colored: [0, 0, 1, 0, 0, 0],
             }),
             aura_enchant: None,
-            abilities: vec![fixture_ability(
-                "crypt-ghast:rider",
-                AbilityKind::ImmediateManaRider {
-                    rider: ImmediateManaRider::TriggeredManaChoice {
-                        scope: ManaRiderScope::Controller,
-                        output: TriggeredManaOutput::FixedBundle {
-                            bundle: [0, 0, 1, 0, 0, 0],
+            abilities: vec![
+                fixture_ability(
+                    format!("{CRYPT_GHAST_ID}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{CRYPT_GHAST_ID}:rider"),
+                    AbilityKind::ImmediateManaRider {
+                        rider: ImmediateManaRider::TriggeredManaChoice {
+                            scope: ManaRiderScope::Controller,
+                            output: TriggeredManaOutput::FixedBundle {
+                                bundle: [0, 0, 1, 0, 0, 0],
+                            },
+                            subtypes_any: vec!["swamp".into()],
+                            basic_only: false,
                         },
-                        subtypes_any: vec!["swamp".into()],
-                        basic_only: false,
                     },
-                },
-                Vec::new(),
-                Vec::new(),
-            )],
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
             source: fixture_card_provenance(),
             saga_final_chapter: None,
         };
 
         let vernal_bloom = CardDefinition {
-            id: "vernal-bloom".into(),
+            id: VERNAL_BLOOM_ID.into(),
             name: "Vernal Bloom".into(),
             card_types: vec![CardType::Enchantment],
             legendary: false,
@@ -2089,28 +2140,36 @@ mod tests {
                 colored: [0, 0, 0, 0, 1, 0],
             }),
             aura_enchant: None,
-            abilities: vec![fixture_ability(
-                "vernal-bloom:rider",
-                AbilityKind::ImmediateManaRider {
-                    rider: ImmediateManaRider::TriggeredManaChoice {
-                        scope: ManaRiderScope::Any,
-                        output: TriggeredManaOutput::FixedBundle {
-                            bundle: [0, 0, 0, 0, 1, 0],
+            abilities: vec![
+                fixture_ability(
+                    format!("{VERNAL_BLOOM_ID}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{VERNAL_BLOOM_ID}:rider"),
+                    AbilityKind::ImmediateManaRider {
+                        rider: ImmediateManaRider::TriggeredManaChoice {
+                            scope: ManaRiderScope::Any,
+                            output: TriggeredManaOutput::FixedBundle {
+                                bundle: [0, 0, 0, 0, 1, 0],
+                            },
+                            subtypes_any: vec!["forest".into()],
+                            basic_only: false,
                         },
-                        subtypes_any: vec!["forest".into()],
-                        basic_only: false,
                     },
-                },
-                Vec::new(),
-                Vec::new(),
-            )],
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
             source: fixture_card_provenance(),
             saga_final_chapter: None,
         };
 
         let catalog = fixture_catalog_v6(vec![
-            basic_land("swamp", "Swamp", "Swamp", [0, 0, 1, 0, 0, 0]),
-            basic_land("forest", "Forest", "Forest", [0, 0, 0, 0, 1, 0]),
+            basic_land(SWAMP_ID, "Swamp", "Swamp", [0, 0, 1, 0, 0, 0]),
+            basic_land(FOREST_ID, "Forest", "Forest", [0, 0, 0, 0, 1, 0]),
             crypt_ghast,
             vernal_bloom,
         ])
@@ -2135,7 +2194,7 @@ mod tests {
                 ],
                 cards: vec![
                     FixtureCard {
-                        definition: "swamp".into(),
+                        definition: SWAMP_ID.into(),
                         owner: SeatId(0),
                         controller: SeatId(0),
                         zone: Zone::Battlefield,
@@ -2143,7 +2202,7 @@ mod tests {
                         commander: false,
                     },
                     FixtureCard {
-                        definition: "crypt-ghast".into(),
+                        definition: CRYPT_GHAST_ID.into(),
                         owner: SeatId(0),
                         controller: SeatId(0),
                         zone: Zone::Battlefield,
@@ -2151,7 +2210,7 @@ mod tests {
                         commander: false,
                     },
                     FixtureCard {
-                        definition: "vernal-bloom".into(),
+                        definition: VERNAL_BLOOM_ID.into(),
                         owner: SeatId(0),
                         controller: SeatId(0),
                         zone: Zone::Battlefield,
@@ -2159,7 +2218,7 @@ mod tests {
                         commander: false,
                     },
                     FixtureCard {
-                        definition: "swamp".into(),
+                        definition: SWAMP_ID.into(),
                         owner: SeatId(1),
                         controller: SeatId(1),
                         zone: Zone::Battlefield,
@@ -2167,7 +2226,7 @@ mod tests {
                         commander: false,
                     },
                     FixtureCard {
-                        definition: "forest".into(),
+                        definition: FOREST_ID.into(),
                         owner: SeatId(1),
                         controller: SeatId(1),
                         zone: Zone::Battlefield,
@@ -2190,15 +2249,15 @@ mod tests {
         };
 
         // P0's Swamp gets +B from P0's Crypt Ghast (controller scope).
-        let p0_swamp = find_ref(SeatId(0), "swamp");
-        let ghast_ref = find_ref(SeatId(0), "crypt-ghast");
+        let p0_swamp = find_ref(SeatId(0), SWAMP_ID);
+        let ghast_ref = find_ref(SeatId(0), CRYPT_GHAST_ID);
         let p0_prep = prepare_mana_production(
             &state,
             &catalog,
             &ManaProductionProposal {
                 actor: SeatId(0),
                 source: p0_swamp,
-                ability: "swamp:mana".into(),
+                ability: format!("{SWAMP_ID}:mana"),
                 paid_tap: true,
                 replaced_bundle: [0, 0, 1, 0, 0, 0],
                 input_spent: None,
@@ -2212,14 +2271,14 @@ mod tests {
         assert_eq!(p0_prep.lots()[1].bundle, [0, 0, 1, 0, 0, 0]);
 
         // P1's Swamp does NOT trigger P0's Crypt Ghast (controller scope).
-        let p1_swamp = find_ref(SeatId(1), "swamp");
+        let p1_swamp = find_ref(SeatId(1), SWAMP_ID);
         let p1_swamp_prep = prepare_mana_production(
             &state,
             &catalog,
             &ManaProductionProposal {
                 actor: SeatId(1),
                 source: p1_swamp,
-                ability: "swamp:mana".into(),
+                ability: format!("{SWAMP_ID}:mana"),
                 paid_tap: true,
                 replaced_bundle: [0, 0, 1, 0, 0, 0],
                 input_spent: None,
@@ -2231,15 +2290,15 @@ mod tests {
         assert_eq!(p1_swamp_prep.lots().len(), 1);
 
         // P1's Forest DOES get +G from P0's Vernal Bloom (any scope).
-        let p1_forest = find_ref(SeatId(1), "forest");
-        let bloom_ref = find_ref(SeatId(0), "vernal-bloom");
+        let p1_forest = find_ref(SeatId(1), FOREST_ID);
+        let bloom_ref = find_ref(SeatId(0), VERNAL_BLOOM_ID);
         let p1_forest_prep = prepare_mana_production(
             &state,
             &catalog,
             &ManaProductionProposal {
                 actor: SeatId(1),
                 source: p1_forest,
-                ability: "forest:mana".into(),
+                ability: format!("{FOREST_ID}:mana"),
                 paid_tap: true,
                 replaced_bundle: [0, 0, 0, 0, 1, 0],
                 input_spent: None,
@@ -2251,5 +2310,523 @@ mod tests {
         assert_eq!(p1_forest_prep.lots().len(), 2);
         assert_eq!(p1_forest_prep.lots()[1].provider, bloom_ref);
         assert_eq!(p1_forest_prep.lots()[1].bundle, [0, 0, 0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn tap_free_gold_sacrifice_commits_cleanly_without_tap() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationSpec, ActivationTiming,
+        };
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::{
+            CardDefinition, ManaCost, Operation, TokenDefinition, fixture_ability,
+            fixture_card_provenance, fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::state::{Fixture, FixturePlayer, GameConfig};
+
+        const MAKER_ID: &str = "00000000-0000-0000-0000-000000000014";
+        const MAKER_ABILITY: &str = "00000000-0000-0000-0000-000000000014:spell:0";
+        const GOLD_TOKEN_ID: &str = "token:00000000-0000-0000-0000-000000000014:spell:0:0";
+        const TREASURE_TOKEN_ID: &str = "token:00000000-0000-0000-0000-000000000014:spell:0:1";
+
+        let maker = CardDefinition {
+            id: MAKER_ID.into(),
+            name: "Token Maker".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                MAKER_ABILITY,
+                AbilityKind::Spell,
+                Vec::new(),
+                vec![
+                    Operation::CreateToken {
+                        token: GOLD_TOKEN_ID.into(),
+                        count: 1,
+                        recipient: None,
+                        tapped: false,
+                        attacking: false,
+                        cleanup: None,
+                    },
+                    Operation::CreateToken {
+                        token: TREASURE_TOKEN_ID.into(),
+                        count: 1,
+                        recipient: None,
+                        tapped: false,
+                        attacking: false,
+                        cleanup: None,
+                    },
+                ],
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let any_color_token = |id: &str, name: &str, subtype: &str, tap_source: bool| {
+            TokenDefinition {
+                id: id.into(),
+                parent_card: MAKER_ID.into(),
+                parent_ability: MAKER_ABILITY.into(),
+                instruction_path: None,
+                definition_sha256: String::new(),
+                name: name.into(),
+                card_types: vec![CardType::Artifact],
+                legendary: false,
+                subtypes: vec![subtype.into()],
+                power: None,
+                toughness: None,
+                keywords: Vec::new(),
+                colors: Vec::new(),
+                abilities: vec![fixture_ability(
+                    format!("{id}:mana:0"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source,
+                                sacrifice_source: true,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: ActivationResult::Mana(ManaOutput::OneFrom(
+                                ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                            )),
+                            spend_restriction: None,
+                            requirements: ActivationRequirements::default(),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )],
+            }
+        };
+
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![maker],
+            vec![
+                any_color_token(GOLD_TOKEN_ID, "Gold", "gold", false),
+                any_color_token(TREASURE_TOKEN_ID, "Treasure", "treasure", true),
+            ],
+        )
+        .unwrap();
+
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "tap-free-gold-sacrifice-test".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: Vec::new(),
+            },
+        )
+        .unwrap();
+
+        let gold_ref = state.create_token(GOLD_TOKEN_ID.into(), SeatId(0)).unwrap();
+        let treasure_ref = state
+            .create_token(TREASURE_TOKEN_ID.into(), SeatId(0))
+            .unwrap();
+
+        // A tap-requiring Treasure token still rejects a tap-free proposal.
+        let treasure_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: treasure_ref,
+                ability: format!("{TREASURE_TOKEN_ID}:mana:0"),
+                paid_tap: false,
+                replaced_bundle: [0, 0, 1, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(treasure_err, EventError::Unsupported(_)));
+
+        let prepared = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: gold_ref,
+                ability: format!("{GOLD_TOKEN_ID}:mana:0"),
+                paid_tap: false,
+                replaced_bundle: [0, 0, 1, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(prepared.tap.is_none());
+        assert!(prepared.sacrifice.is_some());
+        assert!(prepared.tap_free_gold_sacrifice);
+
+        // A missing-tap prepared plan without validated tap-free Gold status fails closed.
+        let mut unvalidated = prepared.clone();
+        unvalidated.tap_free_gold_sacrifice = false;
+        let unvalidated_err =
+            commit_mana_production(&mut state, &catalog, unvalidated).unwrap_err();
+        assert!(matches!(
+            unvalidated_err,
+            EventError::Invalid("mana quote differs from actual production")
+        ));
+
+        // The validated tap-free Gold sacrifice commits cleanly with no tap event.
+        let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+        assert!(receipt.tap.is_none());
+        assert!(!receipt.observed_ordinary_tap);
+        assert!(!receipt.reversible);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 1, 0, 0, 0]);
+        assert_eq!(state.mana_source_lots(SeatId(0)).unwrap().len(), 1);
+        assert!(
+            state
+                .objects_in(SeatId(0), Zone::Battlefield)
+                .iter()
+                .all(|&id| state.card(id).unwrap().reference() != gold_ref)
+        );
+    }
+
+    #[test]
+    fn conditional_mana_rechecks_condition_after_artifact_leaves() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationSpec, ActivationTiming,
+        };
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::quantity::{
+            ConditionSubject, PublicCondition, QueryDomain, QueryReduction,
+        };
+        use crate::game::artifacts::{
+            CardDefinition, ManaCost, Operation, TokenDefinition, fixture_ability,
+            fixture_card_provenance, fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const MOX_OPAL_ID: &str = "00000000-0000-0000-0000-000000000010";
+        const ARTIFACT_ID: &str = "00000000-0000-0000-0000-000000000012";
+        const MAKER_ID: &str = "00000000-0000-0000-0000-000000000014";
+        const MAKER_ABILITY: &str = "00000000-0000-0000-0000-000000000014:spell:0";
+        const GOLD_TOKEN_ID: &str = "token:00000000-0000-0000-0000-000000000014:spell:0:0";
+
+        let metalcraft = PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            minimum: 3,
+        };
+
+        let mox_opal = CardDefinition {
+            id: MOX_OPAL_ID.into(),
+            name: "Mox Opal".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: true,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{MOX_OPAL_ID}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{MOX_OPAL_ID}:mana"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: ActivationResult::Mana(ManaOutput::OneFrom(
+                                ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                            )),
+                            spend_restriction: None,
+                            requirements: ActivationRequirements {
+                                condition: Some(metalcraft),
+                                ..ActivationRequirements::default()
+                            },
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let gold_maker = CardDefinition {
+            id: MAKER_ID.into(),
+            name: "Gold Maker".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                MAKER_ABILITY,
+                AbilityKind::Spell,
+                Vec::new(),
+                vec![Operation::CreateToken {
+                    token: GOLD_TOKEN_ID.into(),
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: None,
+                }],
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let gold_token = TokenDefinition {
+            id: GOLD_TOKEN_ID.into(),
+            parent_card: MAKER_ID.into(),
+            parent_ability: MAKER_ABILITY.into(),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Gold".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            subtypes: vec!["gold".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            abilities: vec![fixture_ability(
+                format!("{GOLD_TOKEN_ID}:mana:0"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: false,
+                            sacrifice_source: true,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::OneFrom(
+                            ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                        )),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        };
+
+        let plain_artifact = CardDefinition {
+            id: ARTIFACT_ID.into(),
+            name: "Ornithopter".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{ARTIFACT_ID}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![mox_opal, plain_artifact, gold_maker], vec![gold_token])
+                .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "conditional-mana-recheck-test".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: MOX_OPAL_ID.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: ARTIFACT_ID.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let gold_ref = state.create_token(GOLD_TOKEN_ID.into(), SeatId(0)).unwrap();
+        let mox_ref = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap())
+            .find(|card| card.definition == MOX_OPAL_ID)
+            .unwrap()
+            .reference();
+
+        let mox_proposal = ManaProductionProposal {
+            actor: SeatId(0),
+            source: mox_ref,
+            ability: format!("{MOX_OPAL_ID}:mana"),
+            paid_tap: true,
+            replaced_bundle: [0, 1, 0, 0, 0, 0],
+            input_spent: None,
+            restriction: None,
+        };
+
+        // With 3 artifacts (Mox Opal, Ornithopter, Gold), Mox Opal prepares cleanly.
+        let stale_mox_prep =
+            prepare_mana_production(&state, &catalog, &mox_proposal, &BTreeSet::new()).unwrap();
+
+        // Sacrificing the Gold token earlier in the plan drops artifacts to 2.
+        let gold_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: gold_ref,
+                ability: format!("{GOLD_TOKEN_ID}:mana:0"),
+                paid_tap: false,
+                replaced_bundle: [0, 0, 1, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        commit_mana_production(&mut state, &catalog, gold_prep).unwrap();
+
+        // Re-preparing or committing the stale Mox Opal plan must fail closed.
+        let recheck_err =
+            prepare_mana_production(&state, &catalog, &mox_proposal, &BTreeSet::new()).unwrap_err();
+        assert!(matches!(
+            recheck_err,
+            EventError::Invalid("mana production condition does not hold")
+        ));
+        let commit_err =
+            commit_mana_production(&mut state, &catalog, stale_mox_prep).unwrap_err();
+        assert!(matches!(
+            commit_err,
+            EventError::Invalid("mana production condition does not hold")
+        ));
+        assert!(!state.object(mox_ref).unwrap().tapped);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 1, 0, 0, 0]);
     }
 }

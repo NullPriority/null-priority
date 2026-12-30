@@ -68,6 +68,7 @@ const KNOWN_STATE_PREDICATE_FIELDS: &[&str] = &[
     "enchanted",
     "goaded",
     "entered_this_turn",
+    "face_down",
     "has_any_counter",
     "counter_absence",
     "minimum_total_counter_count",
@@ -81,7 +82,6 @@ const KNOWN_STATE_PREDICATE_FIELDS: &[&str] = &[
 
 // Optional Python `ObjectStatePredicate` fields that carry no constraint when serialized as `null`.
 const NULL_ONLY_STATE_PREDICATE_FIELDS: &[&str] = &[
-    "face_down",
     "modified",
     "monstrous",
 ];
@@ -171,21 +171,20 @@ fn is_default_field_value(key: &str, value: &Value) -> bool {
 fn is_supported_field(
     key: &str,
     schema_version: u16,
-    allow_token: bool,
-    allow_keywords: bool,
+    _allow_token: bool,
+    _allow_keywords: bool,
     // `state_predicate` carries non-absence v6 flags as well; absence gating runs in `parse_state_predicate`.
     _allow_counter_absence: bool,
 ) -> bool {
     BASE_SUPPORTED_FIELDS.contains(&key)
         || (schema_version >= 4
             && matches!(key, "excluded_types" | "permanent_mana_value_max" | "mana_value_max"))
-        || (schema_version >= 5 && allow_token && key == "token")
-        || (schema_version >= 5 && allow_keywords && key == "keywords_all")
-        || (schema_version >= 6 && allow_keywords && key == "keywords_none")
+        || (schema_version >= 5 && matches!(key, "token" | "keywords_all"))
         || (schema_version >= 6
             && matches!(
                 key,
-                "owner"
+                "keywords_none"
+                    | "owner"
                     | "excluded_controllers"
                     | "subtypes_all"
                     | "excluded_subtypes"
@@ -503,6 +502,7 @@ fn parse_state_predicate(
     let equipped = parse_opt_bool("equipped")?;
     let enchanted = parse_opt_bool("enchanted")?;
     let goaded = parse_opt_bool("goaded")?;
+    let face_down = parse_opt_bool("face_down")?;
     let tapped = parse_opt_bool("tapped")?;
     if tapped.is_some() && resolved_zones != [Zone::Battlefield] {
         return Err(LoweringError::native(
@@ -637,6 +637,7 @@ fn parse_state_predicate(
         || enchanted.is_some()
         || goaded.is_some()
         || entered_this_turn.is_some()
+        || face_down.is_some()
         || has_any_counter.is_some()
         || counter_minimum.is_some();
 
@@ -655,7 +656,7 @@ fn parse_state_predicate(
         goaded,
         modified: None,
         monstrous: None,
-        face_down: None,
+        face_down,
         entered_this_turn,
         has_any_counter,
         counter_absence,
@@ -952,7 +953,7 @@ fn lower_object_predicate_inner(
     let token = match map.get("token") {
         None | Some(Value::Null) => None,
         Some(value) => {
-            if schema_version < 5 || !allow_token {
+            if schema_version < 5 {
                 return Err(LoweringError::native(
                     "token predicate qualifier requires schema version 5+",
                 ));
@@ -1140,6 +1141,7 @@ fn lower_object_predicate_inner(
         combat_state,
         any_of,
         exclude_source: resolved_exclude_source,
+        is_source: false,
         exclude_attached_object,
     };
     predicate
@@ -1364,12 +1366,57 @@ mod tests {
         assert_eq!(state.equipped, None);
         assert_eq!(state.entered_this_turn, None);
 
-        let active = json!({
+        let face_down_active = json!({
             "zones": ["battlefield"],
             "types_all": ["creature"],
             "state_predicate": { "face_down": true }
         });
-        assert!(lower_object_predicate_ext(&active, None, None, None, 6, false, false, false).is_err());
+        let face_down_pred =
+            lower_object_predicate_ext(&face_down_active, None, None, None, 6, false, false, false)
+                .unwrap();
+        assert_eq!(face_down_pred.state_predicate.unwrap().face_down, Some(true));
+
+        let face_down_false = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": { "face_down": false }
+        });
+        let face_down_false_pred =
+            lower_object_predicate_ext(&face_down_false, None, None, None, 6, false, false, false)
+                .unwrap();
+        assert_eq!(
+            face_down_false_pred.state_predicate.unwrap().face_down,
+            Some(false)
+        );
+
+        let face_down_wrong_zone = json!({
+            "zones": ["graveyard"],
+            "state_predicate": { "face_down": true }
+        });
+        assert!(
+            lower_object_predicate_ext(&face_down_wrong_zone, None, None, None, 6, false, false, false)
+                .is_err()
+        );
+
+        let active_unprojected = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": { "modified": true }
+        });
+        assert!(
+            lower_object_predicate_ext(&active_unprojected, None, None, None, 6, false, false, false)
+                .is_err()
+        );
+
+        let monstrous_active = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "state_predicate": { "monstrous": true }
+        });
+        assert!(
+            lower_object_predicate_ext(&monstrous_active, None, None, None, 6, false, false, false)
+                .is_err()
+        );
 
         let unknown_null = json!({
             "zones": ["battlefield"],
@@ -1625,5 +1672,69 @@ mod tests {
             }
         });
         assert!(lower_object_predicate_ext(&wrong_zone, None, None, None, 6, false, false, true).is_err());
+    }
+
+    #[test]
+    fn admits_keywords_all_keywords_none_and_token_even_when_caller_flags_false() {
+        let flying = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "keywords_all": ["flying"],
+            "token": false
+        });
+        assert!(lower_object_predicate_ext(&flying, None, None, None, 4, false, false, false).is_err());
+        let pred_v5 =
+            lower_object_predicate_ext(&flying, None, None, None, 5, false, false, false).unwrap();
+        assert_eq!(pred_v5.keywords_all, vec![Keyword::Flying]);
+        assert_eq!(pred_v5.token, Some(false));
+        assert!(pred_v5.needs_completed_facts());
+
+        let non_flying = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "keywords_none": ["Flying"],
+            "token": true
+        });
+        assert!(
+            lower_object_predicate_ext(&non_flying, None, None, None, 5, false, false, false)
+                .is_err()
+        );
+        let pred_v6 = lower_object_predicate(
+            &non_flying,
+            &[Zone::Battlefield],
+            ControllerRelation::Any,
+            false,
+            6,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(pred_v6.keywords_none, vec![Keyword::Flying]);
+        assert_eq!(pred_v6.token, Some(true));
+        assert!(pred_v6.needs_completed_facts());
+    }
+
+    #[test]
+    fn lowers_wave6_keyword_all_and_none_variants() {
+        for (raw_kw, expected) in [
+            ("flying", Keyword::Flying),
+            ("toxic", Keyword::Toxic),
+            ("first strike", Keyword::FirstStrike),
+            ("defender", Keyword::Defender),
+            ("shadow", Keyword::Shadow),
+            ("flanking", Keyword::Flanking),
+            ("horsemanship", Keyword::Horsemanship),
+            ("vigilance", Keyword::Vigilance),
+            ("infect", Keyword::Infect),
+        ] {
+            let raw = json!({
+                "zones": ["battlefield"],
+                "types_all": ["creature"],
+                "keywords_all": [raw_kw]
+            });
+            let pred =
+                lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
+            assert_eq!(pred.keywords_all, vec![expected]);
+        }
     }
 }

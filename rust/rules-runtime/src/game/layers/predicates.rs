@@ -65,6 +65,7 @@ pub struct ExtendedObjectFilters<'a> {
     pub entered_this_turn: Option<bool>,
     pub any_of: &'a [ObjectPredicate],
     pub exclude_source: bool,
+    pub is_source: bool,
     pub exclude_attached_object: bool,
 }
 
@@ -99,6 +100,7 @@ impl<'a> ExtendedObjectFilters<'a> {
             tapped: query.tapped,
             combat_state: query.combat_state,
             include_phased_out: query.include_phased_out,
+            face_down: state_pred.and_then(|s| s.face_down),
             mana_value: query.mana_value,
             power: query.power,
             counter_absence: query
@@ -113,6 +115,7 @@ impl<'a> ExtendedObjectFilters<'a> {
             entered_this_turn: state_pred.and_then(|s| s.entered_this_turn),
             any_of: &query.any_of,
             exclude_source: query.exclude_source,
+            is_source: query.is_source,
             exclude_attached_object: query.exclude_attached_object,
             ..Self::default()
         }
@@ -162,6 +165,9 @@ impl<'a> ExtendedObjectFilters<'a> {
         context: MatchContext,
         source_owner: Option<SeatId>,
     ) -> bool {
+        if self.is_source && context.source != Some(facts.reference) {
+            return false;
+        }
         if !matches_source_axes_core(
             Some(facts.reference),
             facts.controller,
@@ -508,6 +514,49 @@ impl<'a> PredicateFacts<'a> {
         }
     }
 
+    fn from_characteristics_with_state(
+        state: &State,
+        catalog: &Catalog,
+        card: &'a Card,
+        facts: &'a CharacteristicFacts,
+        need_attachments: bool,
+        need_combat: bool,
+        source: Option<ObjectRef>,
+    ) -> Self {
+        let mut subject = Self::from_characteristics(facts);
+        let turn = state.turn_sequence();
+        subject.owner = Some(card.owner);
+        subject.basic = Some(facts.basic);
+        subject.commander = Some(card.commander.is_some());
+        subject.token = Some(card.kind == ObjectKind::Token);
+        subject.tapped = Some(card.tapped);
+        subject.phased_out = Some(card.phased_out);
+        subject.face_down = Some(card.face_down);
+        subject.goaded = Some(!card.goad_designations().is_empty());
+        subject.entered_this_turn =
+            Some(card.zone == Zone::Battlefield && turn > 0 && card.entered_on == turn);
+        subject.counters = Some(&card.counters);
+        if need_attachments {
+            let (equipped, enchanted) = attachment_flags(state, catalog, card);
+            subject.equipped = Some(equipped);
+            subject.enchanted = Some(enchanted);
+            subject.is_source_attached_object = source.and_then(|source_ref| {
+                let source_card = state.object(source_ref).ok()?;
+                if source_card.zone != Zone::Battlefield {
+                    return None;
+                }
+                match source_card.attached_to {
+                    Some(AttachmentTarget::Object(host)) => Some(card.reference() == host),
+                    Some(AttachmentTarget::Player(_)) | None => None,
+                }
+            });
+        }
+        if need_combat {
+            subject.combat = Some(combat_facts(state, card, source));
+        }
+        subject
+    }
+
     pub(super) fn has_color(&self, color: ManaColor) -> bool {
         color != ManaColor::Colorless && self.colors.contains(&color)
     }
@@ -836,6 +885,7 @@ pub fn matches_source_facts(
         && query.counter_absence.is_none()
         && query.state_predicate.is_none()
         && query.combat_state.is_none()
+        && !query.is_source
         && !query.exclude_attached_object
         && query.any_of.is_empty()
         && !query.needs_completed_facts()
@@ -869,6 +919,27 @@ pub fn matches(
     context: MatchContext,
 ) -> bool {
     PredicateFacts::from_characteristics(facts).matches(query, context)
+}
+
+pub fn matches_with_state(
+    state: &State,
+    catalog: &Catalog,
+    card: &Card,
+    facts: &CharacteristicFacts,
+    query: &ObjectPredicate,
+    context: MatchContext,
+) -> bool {
+    let filter = ExtendedObjectFilters::from_object_predicate(query);
+    let subject = PredicateFacts::from_characteristics_with_state(
+        state,
+        catalog,
+        card,
+        facts,
+        filter.needs_attachment_facts(),
+        filter.needs_combat_facts(),
+        context.source,
+    );
+    filter.matches(&subject, context)
 }
 
 /// Match one completed object against several alternative authored forms.
@@ -2199,5 +2270,185 @@ mod tests {
             ctx,
         ));
         assert!(!matches(&other_chars, &exclude_host_query, ctx));
+    }
+
+    #[test]
+    fn state_predicate_face_down_is_forwarded_and_rejects_face_up_objects() {
+        use crate::game::artifacts::object_predicate::ObjectStatePredicate;
+
+        let catalog = fixture_catalog_v6(vec![permanent_definition()]).unwrap();
+        let make = || FixtureCard {
+            definition: PERMANENT.into(),
+            owner: SEAT,
+            controller: SEAT,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = build_fixture_state(&catalog, vec![make(), make()]);
+        let ids = state.objects_in(SEAT, Zone::Battlefield);
+        let face_up = state.card(ids[0]).unwrap().reference();
+        let face_down = state.card(ids[1]).unwrap().reference();
+        state.object_mut(face_down).unwrap().face_down = true;
+
+        let query = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                face_down: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        let ctx = MatchContext {
+            controller: SEAT,
+            source: None,
+        };
+
+        let filter = ExtendedObjectFilters::from_object_predicate(&query);
+        assert_eq!(filter.face_down, Some(true));
+
+        let selected = select_battlefield(&state, &catalog, &query, ctx).unwrap();
+        assert_eq!(selected, vec![face_down]);
+        assert!(!selected.contains(&face_up));
+
+        assert!(!matches_source_facts(Some(face_down), SEAT, &[], &query, ctx));
+        let face_up_chars = current_characteristics(&state, &catalog, face_up)
+            .unwrap()
+            .unwrap();
+        assert!(!matches(&face_up_chars, &query, ctx));
+    }
+
+    #[test]
+    fn is_source_matches_only_context_source_and_supports_ally_any_of() {
+        const SELF_NON_ALLY: &str = "20000000-0000-0000-0000-000000000030";
+        const OTHER_ALLY: &str = "20000000-0000-0000-0000-000000000031";
+        const OTHER_NON_ALLY: &str = "20000000-0000-0000-0000-000000000032";
+
+        let catalog = fixture_catalog_v6(vec![
+            custom_permanent_def(
+                SELF_NON_ALLY,
+                "Self Non-Ally",
+                vec![CardType::Creature],
+                vec!["wizard"],
+                false,
+                false,
+                false,
+                false,
+                Some(2),
+                Some(2),
+            ),
+            custom_permanent_def(
+                OTHER_ALLY,
+                "Other Ally",
+                vec![CardType::Creature],
+                vec!["ally"],
+                false,
+                false,
+                false,
+                false,
+                Some(2),
+                Some(2),
+            ),
+            custom_permanent_def(
+                OTHER_NON_ALLY,
+                "Other Non-Ally",
+                vec![CardType::Creature],
+                vec!["goblin"],
+                false,
+                false,
+                false,
+                false,
+                Some(2),
+                Some(2),
+            ),
+        ])
+        .unwrap();
+
+        let make = |def: &str| FixtureCard {
+            definition: def.into(),
+            owner: SEAT,
+            controller: SEAT,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let state = build_fixture_state(
+            &catalog,
+            vec![make(SELF_NON_ALLY), make(OTHER_ALLY), make(OTHER_NON_ALLY)],
+        );
+        let ids = state.objects_in(SEAT, Zone::Battlefield);
+        let self_ref = state.card(ids[0]).unwrap().reference();
+        let ally_ref = state.card(ids[1]).unwrap().reference();
+        let non_ally_ref = state.card(ids[2]).unwrap().reference();
+
+        let ctx_with_source = MatchContext {
+            controller: SEAT,
+            source: Some(self_ref),
+        };
+        let ctx_no_source = MatchContext {
+            controller: SEAT,
+            source: None,
+        };
+
+        let self_only = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source: true,
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(
+            select_battlefield(&state, &catalog, &self_only, ctx_with_source).unwrap(),
+            vec![self_ref]
+        );
+        assert!(
+            select_battlefield(&state, &catalog, &self_only, ctx_no_source)
+                .unwrap()
+                .is_empty()
+        );
+
+        let self_chars = current_characteristics(&state, &catalog, self_ref)
+            .unwrap()
+            .unwrap();
+        let ally_chars = current_characteristics(&state, &catalog, ally_ref)
+            .unwrap()
+            .unwrap();
+        let non_ally_chars = current_characteristics(&state, &catalog, non_ally_ref)
+            .unwrap()
+            .unwrap();
+        assert!(matches(&self_chars, &self_only, ctx_with_source));
+        assert!(!matches(&non_ally_chars, &self_only, ctx_with_source));
+        assert!(!matches(&self_chars, &self_only, ctx_no_source));
+        assert!(!matches_source_facts(
+            Some(self_ref),
+            SEAT,
+            &[],
+            &self_only,
+            ctx_with_source,
+        ));
+
+        let ally_any_of = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            any_of: vec![
+                self_only,
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["ally".into()],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(
+            select_battlefield(&state, &catalog, &ally_any_of, ctx_with_source).unwrap(),
+            vec![self_ref, ally_ref]
+        );
+        assert_eq!(
+            select_battlefield(&state, &catalog, &ally_any_of, ctx_no_source).unwrap(),
+            vec![ally_ref]
+        );
+        assert!(matches(&self_chars, &ally_any_of, ctx_with_source));
+        assert!(matches(&ally_chars, &ally_any_of, ctx_with_source));
+        assert!(!matches(&non_ally_chars, &ally_any_of, ctx_with_source));
+        assert!(!matches(&self_chars, &ally_any_of, ctx_no_source));
     }
 }

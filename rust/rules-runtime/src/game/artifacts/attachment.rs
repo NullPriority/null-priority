@@ -96,14 +96,23 @@ impl AuraEnchant {
 }
 
 fn is_admitted_controller(predicate: &ObjectPredicate) -> bool {
-    match predicate.controller {
-        ControllerRelation::Any | ControllerRelation::ContextController => true,
-        ControllerRelation::Opponent => predicate.types_any.is_empty() && predicate.any_of.is_empty(),
-    }
+    matches!(
+        predicate.controller,
+        ControllerRelation::Any
+            | ControllerRelation::ContextController
+            | ControllerRelation::Opponent
+    )
 }
 
 fn is_normalized_subtype(subtype: &str) -> bool {
     is_trimmed_no_control(subtype) && subtype.to_lowercase() == subtype
+}
+
+fn has_only_aura_enchant_state_predicate_fields(predicate: &ObjectPredicate) -> bool {
+    predicate
+        .state_predicate
+        .as_ref()
+        .is_none_or(|state_pred| state_pred.modified.is_none() && state_pred.monstrous.is_none())
 }
 
 fn has_only_aura_enchant_fields(predicate: &ObjectPredicate) -> bool {
@@ -113,10 +122,8 @@ fn has_only_aura_enchant_fields(predicate: &ObjectPredicate) -> bool {
         && !predicate.include_phased_out
         && !predicate.controlled_by_nonowner
         && predicate.token.is_none()
-        && predicate.power.is_none()
-        && predicate.mana_value.is_none()
         && predicate.counter_absence.is_none()
-        && predicate.state_predicate.is_none()
+        && has_only_aura_enchant_state_predicate_fields(predicate)
         && predicate.keywords_all.is_empty()
         && predicate.legendary.is_none()
         && predicate.kindred.is_empty()
@@ -157,6 +164,9 @@ fn is_canonical_any_of_branch(branch: &ObjectPredicate) -> bool {
         && branch.colors_none.is_empty()
         && branch.tapped.is_none()
         && branch.commander.is_none()
+        && branch.power.is_none()
+        && branch.mana_value.is_none()
+        && branch.state_predicate.is_none()
         && branch.any_of.is_empty()
         && all_admitted_types(&branch.types_all)
         && branch.subtypes_any.len() <= 1
@@ -218,6 +228,9 @@ fn requires_v6_enchant(predicate: &ObjectPredicate) -> bool {
         || !predicate.keywords_none.is_empty()
         || predicate.tapped.is_some()
         || predicate.commander.is_some()
+        || predicate.power.is_some()
+        || predicate.mana_value.is_some()
+        || predicate.state_predicate.is_some()
         || !predicate.any_of.is_empty()
     {
         return true;
@@ -599,6 +612,7 @@ mod tests {
         );
         assert!(one_branch.validate(CARD_ID).is_err());
 
+        // Opponent with types_any (Seatower Imprisonment) and any_of gate strictly on v6.
         let opp_types_any = aura(
             Some(ObjectPredicate {
                 types_any: vec![CardType::Creature, CardType::Planeswalker],
@@ -607,7 +621,32 @@ mod tests {
             }),
             None,
         );
-        assert!(opp_types_any.validate(CARD_ID).is_err());
+        assert!(opp_types_any.validate(CARD_ID).is_ok());
+        assert!(opp_types_any.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(opp_types_any.validate_for_pack(CARD_ID, 6).is_ok());
+
+        let opp_any_of = aura(
+            Some(ObjectPredicate {
+                controller: ControllerRelation::Opponent,
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        subtypes_any: vec!["vehicle".into()],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..base()
+            }),
+            None,
+        );
+        assert!(opp_any_of.validate(CARD_ID).is_ok());
+        assert!(opp_any_of.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(opp_any_of.validate_for_pack(CARD_ID, 6).is_ok());
 
         let bad_any_of_type = aura(
             Some(ObjectPredicate {
@@ -628,5 +667,194 @@ mod tests {
             None,
         );
         assert!(bad_any_of_type.validate(CARD_ID).is_err());
+    }
+
+    #[test]
+    fn mana_value_power_and_projected_state_predicate_gate_strictly_on_v6() {
+        use crate::game::artifacts::PowerBound;
+        use crate::game::artifacts::object_predicate::{
+            CounterMinimumFilter, ManaValueFilter, ObjectStatePredicate,
+        };
+
+        let base = || ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            exclude_source: true,
+            ..ObjectPredicate::default()
+        };
+
+        // Threads of Disloyalty: creature with mana value 2 or less.
+        let threads = aura(
+            Some(ObjectPredicate {
+                mana_value: Some(ManaValueFilter::AtMost(2)),
+                ..base()
+            }),
+            None,
+        );
+        assert!(threads.validate(CARD_ID).is_ok());
+        assert!(threads.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(threads.validate_for_pack(CARD_ID, 6).is_ok());
+
+        // Runner's Bane: creature with power 3 or less.
+        let runners_bane = aura(
+            Some(ObjectPredicate {
+                power: Some(PowerBound::AtMost(3)),
+                ..base()
+            }),
+            None,
+        );
+        assert!(runners_bane.validate(CARD_ID).is_ok());
+        assert!(runners_bane.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(runners_bane.validate_for_pack(CARD_ID, 6).is_ok());
+
+        // any_of branches keep mana_value and power disallowed.
+        let branch_with_power = aura(
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        power: Some(PowerBound::AtMost(3)),
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Planeswalker],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..ObjectPredicate::default()
+            }),
+            None,
+        );
+        assert!(branch_with_power.validate(CARD_ID).is_err());
+
+        let branch_with_mv = aura(
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        mana_value: Some(ManaValueFilter::AtMost(2)),
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Planeswalker],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..ObjectPredicate::default()
+            }),
+            None,
+        );
+        assert!(branch_with_mv.validate(CARD_ID).is_err());
+
+        // Live-projected state_predicate fields (Daybreak Coronet, Lion Umbra, etc.)
+        // are admitted strictly on v6; unprojected fields remain rejected.
+        let projected_states = [
+            ObjectStatePredicate {
+                enchanted: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                equipped: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                goaded: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                entered_this_turn: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                face_down: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                has_any_counter: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                counter_absence: Some("stun".into()),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                counter_minimum: Some(CounterMinimumFilter {
+                    counter_name: "+1/+1".into(),
+                    minimum: 1,
+                }),
+                ..ObjectStatePredicate::default()
+            },
+        ];
+        for state_pred in projected_states {
+            let spec = aura(
+                Some(ObjectPredicate {
+                    state_predicate: Some(state_pred),
+                    ..base()
+                }),
+                None,
+            );
+            assert!(spec.validate(CARD_ID).is_ok());
+            assert!(spec.validate_for_pack(CARD_ID, 5).is_err());
+            assert!(spec.validate_for_pack(CARD_ID, 6).is_ok());
+        }
+
+        // Unprojected state_predicate fields stay strictly rejected.
+        let modified = aura(
+            Some(ObjectPredicate {
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..base()
+            }),
+            None,
+        );
+        assert!(modified.validate(CARD_ID).is_err());
+
+        let monstrous = aura(
+            Some(ObjectPredicate {
+                state_predicate: Some(ObjectStatePredicate {
+                    monstrous: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..base()
+            }),
+            None,
+        );
+        assert!(monstrous.validate(CARD_ID).is_err());
+
+        let branch_with_state_pred = aura(
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        state_predicate: Some(ObjectStatePredicate {
+                            enchanted: Some(true),
+                            ..ObjectStatePredicate::default()
+                        }),
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Planeswalker],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..ObjectPredicate::default()
+            }),
+            None,
+        );
+        assert!(branch_with_state_pred.validate(CARD_ID).is_err());
     }
 }

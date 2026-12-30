@@ -139,6 +139,7 @@ fn basic_land_def(id: &str, name: &str, subtype: &str, color: ManaColor) -> Card
                         },
                         tap_source: true,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -1117,8 +1118,8 @@ fn external_jsonl_differential_vectors_from_env() {
     let profile = match std::env::var(DIFF_PROFILE_ENV) {
         Ok(raw) => {
             let trimmed = raw.trim();
-            CapabilityProfile::from_name(trimmed).unwrap_or_else(|| {
-                panic!("invalid {DIFF_PROFILE_ENV} value: {trimmed:?}")
+            CapabilityProfile::from_name(trimmed).unwrap_or_else(|err| {
+                panic!("invalid {DIFF_PROFILE_ENV} value: {trimmed:?}: {err}")
             })
         }
         Err(std::env::VarError::NotPresent) => CapabilityProfile::CommanderReview,
@@ -1151,7 +1152,7 @@ fn external_jsonl_differential_vectors_from_env() {
                 "loaded pack {} must have a 64-hex fingerprint",
                 pack_path.display()
             );
-            loaded
+            Arc::new(loaded)
         }
         None => build_synthetic_catalog(),
     };

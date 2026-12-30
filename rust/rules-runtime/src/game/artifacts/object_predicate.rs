@@ -404,6 +404,8 @@ pub struct ObjectPredicate {
     pub any_of: Vec<ObjectPredicate>,
     pub exclude_source: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exclude_attached_object: bool,
 }
 
@@ -451,6 +453,11 @@ impl ObjectPredicate {
             ));
         }
 
+        if self.is_source && self.exclude_source {
+            return Err(invalid_predicate(
+                "is_source conflicts with exclude_source in object predicate",
+            ));
+        }
         if !unique(&self.types_all)
             || !unique(&self.types_any)
             || !unique(&self.types_none)
@@ -636,6 +643,7 @@ impl ObjectPredicate {
             || self.counter_absence.is_some()
             || self.state_predicate.is_some()
             || !self.any_of.is_empty()
+            || self.is_source
             || self.exclude_attached_object
     }
 
@@ -652,6 +660,9 @@ impl ObjectPredicate {
         context: PredicateMatchContext,
     ) -> bool {
         if !self.zones.is_empty() && !self.zones.contains(&subject.zone) {
+            return false;
+        }
+        if self.is_source && context.source != Some(subject.reference) {
             return false;
         }
         if self.exclude_source && context.source == Some(subject.reference) {
@@ -969,6 +980,7 @@ mod tests {
             "keywords_none",
             "state_predicate",
             "any_of",
+            "is_source",
             "exclude_attached_object",
         ] {
             assert!(!obj.contains_key(omitted), "{omitted} should be omitted");
@@ -1485,5 +1497,128 @@ mod tests {
             face_down: Some(true),
             ..ObjectStateFacts::default()
         }));
+    }
+
+    #[test]
+    fn is_source_validates_roundtrips_and_allows_any_of() {
+        let default_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        assert!(!default_pred.is_source);
+        assert!(!default_pred.requires_v6());
+        let encoded_default = serde_json::to_value(&default_pred).unwrap();
+        assert!(!encoded_default.as_object().unwrap().contains_key("is_source"));
+
+        let self_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source: true,
+            ..ObjectPredicate::default()
+        };
+        assert!(self_pred.validate().is_ok());
+        assert!(self_pred.requires_v6());
+        assert!(!self_pred.requires_v4());
+        assert!(!self_pred.requires_v5());
+        let encoded = serde_json::to_value(&self_pred).unwrap();
+        assert_eq!(encoded["is_source"], true);
+        let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, self_pred);
+
+        let conflict = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source: true,
+            exclude_source: true,
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict.validate().is_err());
+
+        let conflict_branch = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            any_of: vec![conflict],
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_branch.validate().is_err());
+
+        let ally_union = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            any_of: vec![
+                self_pred.clone(),
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["ally".into()],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            ..ObjectPredicate::default()
+        };
+        assert!(ally_union.validate().is_ok());
+        assert!(ally_union.requires_v6());
+
+        let self_ref = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 1,
+        };
+        let ally_ref = ObjectRef {
+            id: ObjectId(11),
+            incarnation: 1,
+        };
+        let other_ref = ObjectRef {
+            id: ObjectId(12),
+            incarnation: 1,
+        };
+        fn make_subject<'a>(
+            reference: ObjectRef,
+            subtypes: &'a [String],
+        ) -> PredicateSubject<'a> {
+            PredicateSubject {
+                reference,
+                zone: Zone::Battlefield,
+                controller: SeatId(0),
+                owner: Some(SeatId(0)),
+                types: &[CardType::Creature],
+                is_kindred: false,
+                subtypes,
+                supertypes: &[],
+                colors: &[],
+                keywords: &[],
+                legendary: false,
+                commander: Some(false),
+                token: Some(false),
+                tapped: Some(false),
+                phased_out: Some(false),
+                known_to_actor: Some(true),
+                power: Some(2),
+                mana_value: Some(2),
+                state: ObjectStateFacts::default(),
+            }
+        }
+        let ally_subtypes = ["ally".into()];
+        let self_subject = make_subject(self_ref, &[]);
+        let ally_subject = make_subject(ally_ref, &ally_subtypes);
+        let other_subject = make_subject(other_ref, &[]);
+
+        let ctx_with_source = PredicateMatchContext {
+            controller: SeatId(0),
+            source: Some(self_ref),
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        let ctx_no_source = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: None,
+            target_player: None,
+        };
+
+        assert!(self_pred.matches(&self_subject, ctx_with_source));
+        assert!(!self_pred.matches(&other_subject, ctx_with_source));
+        assert!(!self_pred.matches(&self_subject, ctx_no_source));
+
+        assert!(ally_union.matches(&self_subject, ctx_with_source));
+        assert!(ally_union.matches(&ally_subject, ctx_with_source));
+        assert!(!ally_union.matches(&other_subject, ctx_with_source));
+        assert!(!ally_union.matches(&self_subject, ctx_no_source));
+        assert!(ally_union.matches(&ally_subject, ctx_no_source));
     }
 }

@@ -27,6 +27,24 @@ pub enum TriggerEvent {
     DamageDealtFiltered {
         filter: super::DamageDealtFilter,
     },
+    /// Closed v6 filtered `creature.dies` observer trigger descriptor (K1/K3/K4/K5).
+    DiesObserverFiltered {
+        #[serde(default = "default_battlefield_roster")]
+        source: crate::game::events::SourceRoster,
+        filter: crate::game::effects::w9_dies_observer::DiesObserverFilter,
+    },
+    /// Closed v6 filtered `spell.cast` observer trigger descriptor (Heroic and
+    /// `caster_spell_number` shapes).
+    SpellCastObserved {
+        #[serde(default)]
+        caster: PlayerRelation,
+        #[serde(default)]
+        targets_source: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spell_number: Option<u32>,
+        #[serde(default)]
+        off_turn: bool,
+    },
     DamageDealtToSelf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         combat: Option<bool>,
@@ -89,6 +107,10 @@ pub enum TriggerEvent {
         #[serde(default)]
         last_only: bool,
     },
+}
+
+fn default_battlefield_roster() -> crate::game::events::SourceRoster {
+    crate::game::events::SourceRoster::Battlefield
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -191,6 +213,8 @@ impl TriggerEvent {
             | Self::Constellation
             | Self::DamageDealtToSelf { .. }
             | Self::DamageDealtFiltered { .. }
+            | Self::DiesObserverFiltered { .. }
+            | Self::SpellCastObserved { .. }
             | Self::SelfCardDiscarded
             | Self::SagaChapter { .. }
             | Self::DelayedBoundary
@@ -260,7 +284,7 @@ impl TriggerEvent {
                         subscription.cardinality == Cardinality::EachMember
                             && subscription.limit.is_none()
                             && subscription.validate().is_ok()
-                            && !subscription.requires_v6()
+                            && (subscription.intervening.is_none() || !subscription.requires_v6())
                             && seen.insert(stage)
                     })
             }
@@ -287,6 +311,28 @@ impl TriggerEvent {
             }
             Self::SagaChapter { chapter } => *chapter > 0,
             Self::DamageDealtFiltered { filter } => filter.validate().is_ok(),
+            Self::DiesObserverFiltered { source, filter } => {
+                use crate::game::effects::w9_dies_observer::DiesSubjectFilter;
+                use crate::game::events::SourceRoster;
+                matches!(source, SourceRoster::Battlefield | SourceRoster::Graveyard)
+                    && (!matches!(
+                        filter.subject,
+                        DiesSubjectFilter::AttachedToSource | DiesSubjectFilter::SelfIncarnation
+                    ) || *source == SourceRoster::Battlefield)
+                    && filter.validate().is_ok()
+            }
+            Self::SpellCastObserved {
+                caster,
+                targets_source,
+                spell_number,
+                off_turn,
+            } => {
+                spell_number.is_none_or(|n| n >= 1)
+                    && (*targets_source
+                        || spell_number.is_some()
+                        || *off_turn
+                        || *caster != PlayerRelation::Any)
+            }
             _ => true,
         }
     }
@@ -530,6 +576,138 @@ mod tests {
         };
         assert!(invalid.requires_v6());
         assert!(!invalid.is_closed());
+    }
+
+    #[test]
+    fn dies_observer_filtered_requires_v6_validates_and_roundtrips() {
+        use crate::game::effects::w9_dies_observer::{
+            DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
+        };
+        use crate::game::events::SourceRoster;
+
+        let valid = TriggerEvent::DiesObserverFiltered {
+            source: SourceRoster::Battlefield,
+            filter: DiesObserverFilter {
+                subject: DiesSubjectFilter::AttachedToSource,
+                ..DiesObserverFilter::default()
+            },
+        };
+        assert!(valid.requires_v6());
+        assert!(valid.is_closed());
+        let json = serde_json::to_string(&valid).unwrap();
+        let roundtrip: TriggerEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, valid);
+
+        // Omitted `source` defaults to `Battlefield`.
+        let defaulted: TriggerEvent = serde_json::from_str(
+            r#"{"dies_observer_filtered":{"filter":{"owner":"source_owner"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            defaulted,
+            TriggerEvent::DiesObserverFiltered {
+                source: SourceRoster::Battlefield,
+                filter: DiesObserverFilter {
+                    owner: DiesOwnerRelation::SourceOwner,
+                    ..DiesObserverFilter::default()
+                },
+            }
+        );
+
+        // Graveyard roster allowed for owner-based filter, rejected for AttachedToSource/SelfIncarnation.
+        let gy_owner = TriggerEvent::DiesObserverFiltered {
+            source: SourceRoster::Graveyard,
+            filter: DiesObserverFilter {
+                owner: DiesOwnerRelation::SourceOwner,
+                ..DiesObserverFilter::default()
+            },
+        };
+        assert!(gy_owner.is_closed());
+
+        for subject in [
+            DiesSubjectFilter::AttachedToSource,
+            DiesSubjectFilter::SelfIncarnation,
+        ] {
+            let gy_invalid = TriggerEvent::DiesObserverFiltered {
+                source: SourceRoster::Graveyard,
+                filter: DiesObserverFilter {
+                    subject,
+                    ..DiesObserverFilter::default()
+                },
+            };
+            assert!(gy_invalid.requires_v6());
+            assert!(!gy_invalid.is_closed());
+        }
+
+        // Empty/unfiltered default filter fails validation.
+        let empty = TriggerEvent::DiesObserverFiltered {
+            source: SourceRoster::Battlefield,
+            filter: DiesObserverFilter::default(),
+        };
+        assert!(empty.requires_v6());
+        assert!(!empty.is_closed());
+    }
+
+    #[test]
+    fn spell_cast_observed_requires_v6_validates_and_roundtrips() {
+        // Heroic shape: controller casts a spell targeting $source.ref.
+        let heroic = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Controller,
+            targets_source: true,
+            spell_number: None,
+            off_turn: false,
+        };
+        assert!(heroic.requires_v6());
+        assert!(heroic.is_closed());
+        let json = serde_json::to_string(&heroic).unwrap();
+        assert_eq!(serde_json::from_str::<TriggerEvent>(&json).unwrap(), heroic);
+
+        // caster_spell_number shapes (e.g. Alela: opponent's 1st spell on an off-turn).
+        let alela = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Opponent,
+            targets_source: false,
+            spell_number: Some(1),
+            off_turn: true,
+        };
+        assert!(alela.requires_v6());
+        assert!(alela.is_closed());
+        let json = serde_json::to_string(&alela).unwrap();
+        assert_eq!(serde_json::from_str::<TriggerEvent>(&json).unwrap(), alela);
+
+        // Omitted optional/defaulted fields deserialize cleanly.
+        let defaulted: TriggerEvent =
+            serde_json::from_str(r#"{"spell_cast_observed":{"spell_number":2}}"#).unwrap();
+        assert_eq!(
+            defaulted,
+            TriggerEvent::SpellCastObserved {
+                caster: PlayerRelation::Any,
+                targets_source: false,
+                spell_number: Some(2),
+                off_turn: false,
+            }
+        );
+        assert!(defaulted.requires_v6());
+        assert!(defaulted.is_closed());
+
+        // Zero spell_number is invalid.
+        let zero = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Any,
+            targets_source: false,
+            spell_number: Some(0),
+            off_turn: false,
+        };
+        assert!(zero.requires_v6());
+        assert!(!zero.is_closed());
+
+        // Empty/unfiltered default descriptor fails validation.
+        let empty = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Any,
+            targets_source: false,
+            spell_number: None,
+            off_turn: false,
+        };
+        assert!(empty.requires_v6());
+        assert!(!empty.is_closed());
     }
 
     #[test]

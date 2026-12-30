@@ -35,10 +35,13 @@
 //!   effects, `library_top`/`library_top_then_bottom`, random graveyard
 //!   remainder, and unsupported predicate fields such as `double_faced_card`).
 //! - `fixed_impulse_access` -> [`LibraryInstruction::ExileTopAndPermit`]
-//!   (widens admitted event/zone triggers and allows `count` `1..=3` with
-//!   `ThisTurn` / `UntilEndOfNextTurn`, unblocking *Act on Impulse* and
-//!   *Inspired Tinkering*; preserves v21 graveyard-free spell shape; fails closed
-//!   on `until_next_end_step`, dynamic `count`, `$target.0`, and `schema_version: 13`).
+//!   (widens admitted event/zone triggers and allows any positive `u16` `count`
+//!   with `ThisTurn` / `UntilEndOfNextTurn`, unblocking *Act on Impulse*,
+//!   *Inspired Tinkering*, *Escape to the Wilds*, and *Chandra, Fire Artisan*;
+//!   preserves v21 graveyard-free spell shape; fails closed on
+//!   `until_next_end_step`, dynamic `count`, `$target.0`, and hidden-clause
+//!   `schema_version` `9`/`13`/`15`/`18`/`22` (*Urza*, *Glimpse the
+//!   Impossible*, *Bonehoard Dracosaur*, *Mind's Desire*, *Tavern Brawler*)).
 //! - `order_library_top` -> [`LibrarySelection::OrderTop`] (widens beyond
 //!   spell-only index 0 to admitted library action events with `$controller`,
 //!   unblocking *Sensei's Divining Top* and ETB/activated reorder effects; fails
@@ -73,14 +76,20 @@ use super::predicates::lower_object_predicate_ext;
 const LIBRARY_EVENTS: &[(&str, &str)] = &[
     ("resolve", "stack"),
     ("activate", "battlefield"),
+    ("activate", "hand"),
+    ("activate", "graveyard"),
     ("permanent.enter.self", "battlefield"),
     ("permanent.enter", "battlefield"),
     ("creature.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
     ("land.enter", "battlefield"),
     ("creature.attacks", "battlefield"),
     ("creature.blocks", "battlefield"),
+    ("creature.becomes_blocked", "battlefield"),
     ("creature.dies.self", "battlefield"),
     ("creature.dies", "battlefield"),
+    ("permanent.graveyard.self", "battlefield"),
+    ("permanent.graveyard", "battlefield"),
     ("permanent.leave.self", "battlefield"),
     ("permanent.leave", "battlefield"),
     ("permanent.tap", "battlefield"),
@@ -94,9 +103,28 @@ const LIBRARY_EVENTS: &[(&str, &str)] = &[
     ("spell.cast_or_copy", "battlefield"),
     ("card.drawn", "battlefield"),
     ("card.second_draw", "battlefield"),
+    ("card.discarded", "battlefield"),
+    ("card.leave_graveyard", "battlefield"),
+    ("card.cycled.self", "hand"),
+    ("counter.put", "battlefield"),
+    ("counter.removed", "battlefield"),
     ("life.gained", "battlefield"),
     ("life.first_gain", "battlefield"),
+    ("life.lost", "battlefield"),
 ];
+
+fn is_admitted_saga_chapter_event(event: &str, zone: &str) -> bool {
+    if zone != "battlefield" {
+        return false;
+    }
+    let Some(suffix) = event.strip_prefix("saga.chapter.") else {
+        return false;
+    };
+    !suffix.is_empty()
+        && !suffix.starts_with('0')
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+        && suffix.parse::<u8>().is_ok_and(|n| n > 0)
+}
 
 const FIXED_LIBRARY_SELECTION_KEYS: &[&str] = &[
     "op",
@@ -163,7 +191,9 @@ fn is_spell_source(ctx: &LoweringContext<'_>) -> bool {
 
 fn require_library_event_zone(ctx: &LoweringContext<'_>, op: &str) -> LoweringResult<()> {
     let ab = require_ability(ctx, op)?;
-    if LIBRARY_EVENTS.contains(&(ab.event.as_str(), ab.active_zone.as_str())) {
+    if LIBRARY_EVENTS.contains(&(ab.event.as_str(), ab.active_zone.as_str()))
+        || is_admitted_saga_chapter_event(&ab.event, &ab.active_zone)
+    {
         Ok(())
     } else {
         Err(err(format!(
@@ -365,6 +395,11 @@ pub fn lower_mill(
             "mill with `followup` is unrepresented on LibraryInstruction::Mill (missing committed-mill followup variant)",
         ));
     }
+    if map.contains_key("players") {
+        return Err(err(
+            "mill with `players` (multi-target `$targets`) is unrepresented: MillPlayer only supports Controller, Target { slot: 0 }, AllActive, and Opponents",
+        ));
+    }
     let count = parse_count_or_dynamic_gap(map, "mill", "LibraryInstruction::Mill")?;
     if exact_keys(map, &["op", "player", "count"]) {
         match str_field(map, "player") {
@@ -418,20 +453,25 @@ pub fn lower_mill(
 /// Lower `fixed_library_selection` using [`LibrarySelection::TopToHand`],
 /// [`LibrarySelection::TopToHandAndRest`], or
 /// [`LibrarySelection::TopFilteredToHandAndRest`].
+///
+/// In schema v6, controller-scoped selection does not require
+/// `targets.is_empty()` so targeted multi-clause spells like *Ral's Outburst*,
+/// *Prophetic Bolt*, *Creative Outburst*, and *Sarkhan's Dragonfire* lower
+/// cleanly. Schema v5 retains the untargeted resolving-spell contract.
 pub fn lower_fixed_library_selection(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 5 || !targets.is_empty() {
+    if ctx.schema_version < 5 {
         return Err(err(
             "fixed_library_selection requires an untargeted V5+ ability",
         ));
     }
     if ctx.schema_version >= 6 {
         require_library_event_zone(ctx, "fixed_library_selection")?;
-    } else if !is_spell_source(ctx) {
+    } else if !targets.is_empty() || !is_spell_source(ctx) {
         return Err(err(
             "fixed_library_selection requires an untargeted V5+ resolving spell",
         ));
@@ -638,23 +678,27 @@ pub fn lower_fixed_library_selection(
 
 /// Lower `fixed_impulse_access` to [`LibraryInstruction::ExileTopAndPermit`].
 ///
-/// Widens admitted event/zone triggers and allows `count` `1..=3` for
-/// `until_end_of_turn` and `until_end_of_next_turn` (*Act on Impulse*,
-/// *Inspired Tinkering*), plus the existing v21 graveyard-free spell shape.
+/// Widens admitted event/zone triggers and allows any positive `u16` `count`
+/// for `until_end_of_turn` and `until_end_of_next_turn` (*Act on Impulse*,
+/// *Inspired Tinkering*, *Escape to the Wilds*, *Chandra, Fire Artisan*), plus
+/// the existing v21 graveyard-free spell shape. In schema v6,
+/// controller-scoped impulse access does not require `targets.is_empty()` so
+/// targeted multi-clause spells like *Blazing Crescendo* and *Mjölnir's Might*
+/// lower cleanly. Schema v5 retains the untargeted resolving-spell contract.
 pub fn lower_fixed_impulse_access(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 5 || !targets.is_empty() {
+    if ctx.schema_version < 5 {
         return Err(err(
             "fixed_impulse_access requires an untargeted V5+ ability",
         ));
     }
     if ctx.schema_version >= 6 {
         require_library_event_zone(ctx, "fixed_impulse_access")?;
-    } else if !is_spell_source(ctx) {
+    } else if !targets.is_empty() || !is_spell_source(ctx) {
         return Err(err(
             "fixed_impulse_access requires an untargeted V5+ resolving spell",
         ));
@@ -683,8 +727,25 @@ pub fn lower_fixed_impulse_access(
             ));
         }
     };
+    if let Some(version) = map.get("schema_version").and_then(as_u16) {
+        let hidden_clause = match version {
+            9 => Some("free cast (`without paying its mana cost`, e.g. Urza, Lord High Artificer)"),
+            10 => Some("type-restricted free cast (`instant and sorcery spells ... without paying their mana costs`, Ral, Leyline Prodigy)"),
+            13 => Some("end-step cleanup and Eldrazi Spawn tokens (Glimpse the Impossible)"),
+            15 => Some("conditional Dinosaur/Treasure token creation (Bonehoard Dracosaur)"),
+            18 => Some("free cast (`without paying its mana cost`) and Storm (Mind's Desire)"),
+            22 => Some("+X/+0 buff equal to exiled card's mana value (Tavern Brawler)"),
+            23 => Some("type-restricted cast permission (`If it's a Goblin creature card`, Rundvelt Hordemaster)"),
+            _ => None,
+        };
+        if let Some(reason) = hidden_clause {
+            return Err(err(format!(
+                "fixed_impulse_access schema_version {version} has hidden clause unrepresented on LibraryInstruction::ExileTopAndPermit: {reason}"
+            )));
+        }
+    }
     if exact_keys(map, &["op", "player", "count", "duration"]) {
-        if ctx.schema_version >= 6 && matches!(count, 1..=3) {
+        if ctx.schema_version >= 6 {
             return Ok(Operation::Library {
                 instruction: LibraryInstruction::ExileTopAndPermit {
                     count,
@@ -727,18 +788,20 @@ pub fn lower_fixed_impulse_access(
 ///
 /// Widens beyond spell-only index 0 to all admitted library events with
 /// `$controller` (*Sensei's Divining Top*, ETB/activated reorder effects).
+/// In schema v6, controller-scoped reorder does not require `targets.is_empty()`
+/// so targeted multi-clause spells like *Discombobulate* lower cleanly.
 pub fn lower_order_library_top(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 5 || !targets.is_empty() {
+    if ctx.schema_version < 5 {
         return Err(err("order_library_top requires an untargeted V5+ ability"));
     }
     if ctx.schema_version >= 6 {
         require_library_event_zone(ctx, "order_library_top")?;
-    } else if !is_spell_source(ctx) {
+    } else if !targets.is_empty() || !is_spell_source(ctx) {
         return Err(err(
             "order_library_top requires an untargeted V5+ resolving spell",
         ));
@@ -1312,5 +1375,471 @@ mod tests {
         assert!(lower_exile_top(&act_ctx, &empty, &[], &mut derivs).is_err());
         assert!(lower_reveal_until(&act_ctx, &empty, &[], &mut derivs).is_err());
         assert!(lower_look_at_top(&act_ctx, &empty, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn saga_chapter_and_extended_events_admit_library_ops_and_reject_malformed_chapters() {
+        let scry_eff = json!({ "op": "scry", "player": "$controller", "count": 2 });
+        let mut derivs = Vec::new();
+        for event in [
+            "saga.chapter.1",
+            "saga.chapter.2",
+            "artifact.enter",
+            "card.discarded",
+            "permanent.graveyard.self",
+        ] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                "battlefield",
+                vec!["library.scry.fixed_controller"],
+                vec![scry_eff.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(
+                lower_scry(&ctx, scry_eff.as_object().unwrap(), &[], &mut derivs).unwrap(),
+                Operation::Library {
+                    instruction: LibraryInstruction::Scry { count: 2 },
+                },
+                "expected event {event} to be admitted"
+            );
+        }
+
+        for bad_event in ["saga.chapter.1_2", "saga.chapter.0", "saga.chapter.01"] {
+            let (rec, prog) = make_ctx_data(
+                bad_event,
+                "battlefield",
+                vec!["library.scry.fixed_controller"],
+                vec![scry_eff.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(
+                lower_scry(&ctx, scry_eff.as_object().unwrap(), &[], &mut derivs).is_err(),
+                "expected malformed event {bad_event} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_impulse_access_allows_counts_above_three_in_v6() {
+        let escape = json!({
+            "op": "fixed_impulse_access",
+            "player": "$controller",
+            "count": 5,
+            "duration": "until_end_of_next_turn"
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.impulse_access.fixed"],
+            vec![escape.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_fixed_impulse_access(&ctx, escape.as_object().unwrap(), &[], &mut derivs)
+                .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTopAndPermit {
+                    count: 5,
+                    graveyard_free: false,
+                    duration: ImpulseDuration::UntilEndOfNextTurn,
+                },
+            }
+        );
+
+        let chandra = json!({
+            "op": "fixed_impulse_access",
+            "player": "$controller",
+            "count": 7,
+            "duration": "until_end_of_turn"
+        });
+        let (act_rec, act_prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            vec!["zone.impulse_access.fixed"],
+            vec![chandra.clone()],
+        );
+        let act_base = LoweringContext::new(&act_rec, &act_prog, 6);
+        let act_ctx = act_base
+            .for_ability(&act_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_fixed_impulse_access(&act_ctx, chandra.as_object().unwrap(), &[], &mut derivs)
+                .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTopAndPermit {
+                    count: 7,
+                    graveyard_free: false,
+                    duration: ImpulseDuration::ThisTurn,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn v6_controller_library_ops_allow_targeted_multi_clause_spells() {
+        let mut derivs = Vec::new();
+
+        // Ral's Outburst shape: targeted damage spell + controller fixed_library_selection
+        let rals = json!({
+            "op": "fixed_library_selection",
+            "player": "$controller",
+            "look_count": 2,
+            "minimum": 1,
+            "maximum": 1,
+            "predicate_groups": [],
+            "selection_policy": "fixed_any",
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen",
+            "public_reveal": false,
+            "selected_reveal": false
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["library.select.fixed_controller"],
+            vec![rals.clone()],
+        );
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_fixed_library_selection(
+                &v6_ctx,
+                rals.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::TopToHandAndRest {
+                        look: 2,
+                        take: 1,
+                        rest: LibraryRestDestination::Graveyard,
+                    },
+                },
+            }
+        );
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_fixed_library_selection(
+            &v5_ctx,
+            rals.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .is_err());
+
+        // Blazing Crescendo shape: targeted creature spell + controller impulse access
+        let crescendo = json!({
+            "op": "fixed_impulse_access",
+            "player": "$controller",
+            "count": 1,
+            "duration": "until_end_of_next_turn"
+        });
+        assert_eq!(
+            lower_fixed_impulse_access(
+                &v6_ctx,
+                crescendo.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTopAndPermit {
+                    count: 1,
+                    graveyard_free: false,
+                    duration: ImpulseDuration::UntilEndOfNextTurn,
+                },
+            }
+        );
+        assert!(lower_fixed_impulse_access(
+            &v5_ctx,
+            crescendo.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .is_err());
+
+        // Discombobulate shape: targeted counterspell + controller order_library_top
+        let discomb = json!({
+            "op": "order_library_top",
+            "player": "$controller",
+            "count": 4
+        });
+        assert_eq!(
+            lower_order_library_top(
+                &v6_ctx,
+                discomb.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::OrderTop { count: 4 },
+                },
+            }
+        );
+        assert!(lower_order_library_top(
+            &v5_ctx,
+            discomb.as_object().unwrap(),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn wave7b_admitted_hand_graveyard_and_trigger_events() {
+        let mut derivs = Vec::new();
+        let waker = json!({
+            "op": "fixed_library_selection",
+            "player": "$controller",
+            "look_count": 2,
+            "minimum": 1,
+            "maximum": 1,
+            "predicate_groups": [],
+            "selection_policy": "fixed_any",
+            "remainder_destination": "graveyard",
+            "remainder_order": "chosen",
+            "public_reveal": false,
+            "selected_reveal": false
+        });
+        for (event, zone) in [
+            ("activate", "hand"),
+            ("activate", "graveyard"),
+            ("permanent.graveyard", "battlefield"),
+            ("creature.becomes_blocked", "battlefield"),
+            ("life.lost", "battlefield"),
+            ("card.cycled.self", "hand"),
+        ] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                zone,
+                vec!["library.select.fixed_controller"],
+                vec![waker.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(
+                lower_fixed_library_selection(&ctx, waker.as_object().unwrap(), &[], &mut derivs)
+                    .is_ok(),
+                "expected ({event}, {zone}) to be admitted"
+            );
+        }
+    }
+
+    #[test]
+    fn wave7o_saga_chapters_mill_players_and_impulse_hidden_clauses() {
+        let mut derivs = Vec::new();
+
+        // 1. Saga chapters 1..=5 on battlefield admit mill/scry/surveil/impulse/selection
+        //    (Tymaret Calls the Dead I & II mill 3; chapter III dynamic scry X fails closed).
+        let mill3 = json!({ "op": "mill", "player": "$controller", "count": 3 });
+        for event in [
+            "saga.chapter.1",
+            "saga.chapter.2",
+            "saga.chapter.3",
+            "saga.chapter.4",
+            "saga.chapter.5",
+        ] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                "battlefield",
+                vec!["zone.mill.fixed"],
+                vec![mill3.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(
+                lower_mill(&ctx, mill3.as_object().unwrap(), &[], &mut derivs).unwrap(),
+                Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count: 3,
+                        player: MillPlayer::Controller,
+                    },
+                },
+                "expected {event} to admit mill 3"
+            );
+        }
+        let dyn_scry = json!({
+            "op": "scry",
+            "player": "$controller",
+            "count": { "kind": "public_query_effect_amount" }
+        });
+        let (srec, sprog) = make_ctx_data(
+            "saga.chapter.3",
+            "battlefield",
+            vec!["library.scry.fixed_controller"],
+            vec![dyn_scry.clone()],
+        );
+        let sbase = LoweringContext::new(&srec, &sprog, 6);
+        let sctx = sbase.for_ability(&sprog.abilities[0]).unwrap().for_instruction(0);
+        assert!(
+            lower_scry(&sctx, dyn_scry.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("dynamic count")
+        );
+
+        // 2. mill `players: "$targets"` (Court of Cunning, Tinybones Joins Up, Riverchurn Monument, Singularity Rupture) fails closed explicitly.
+        let multi_mill = json!({ "op": "mill", "players": "$targets", "count": 2 });
+        let (mrec, mprog) = make_ctx_data(
+            "step.begin",
+            "battlefield",
+            vec!["zone.mill.fixed"],
+            vec![multi_mill.clone()],
+        );
+        let mbase = LoweringContext::new(&mrec, &mprog, 6);
+        let mctx = mbase.for_ability(&mprog.abilities[0]).unwrap().for_instruction(0);
+        assert!(
+            lower_mill(
+                &mctx,
+                multi_mill.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("players")
+        );
+
+        // 3. fixed_impulse_access schema_version 9/13/15/18/22 all fail closed on hidden clauses.
+        for (sv, count, expected_substr) in [
+            (9, 1, "Urza"),
+            (13, 3, "Glimpse the Impossible"),
+            (15, 2, "Bonehoard Dracosaur"),
+            (18, 1, "Mind's Desire"),
+            (22, 1, "Tavern Brawler"),
+        ] {
+            let eff = json!({
+                "op": "fixed_impulse_access",
+                "player": "$controller",
+                "count": count,
+                "duration": "until_end_of_turn",
+                "schema_version": sv
+            });
+            let (irec, iprog) = make_ctx_data(
+                "resolve",
+                "stack",
+                vec!["zone.impulse_access.fixed"],
+                vec![eff.clone()],
+            );
+            let ibase = LoweringContext::new(&irec, &iprog, 6);
+            let ictx = ibase.for_ability(&iprog.abilities[0]).unwrap().for_instruction(0);
+            let msg = lower_fixed_impulse_access(&ictx, eff.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(
+                msg.contains("hidden clause") && msg.contains(expected_substr),
+                "unexpected error for schema_version {sv}: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn wave7r_counter_and_leave_graveyard_events_and_impulse_sv_10_23() {
+        let mut derivs = Vec::new();
+
+        // 1. Accept: counter.put (The Powerful Dragon shape) -> ExileTopAndPermit ThisTurn.
+        let impulse1 = json!({
+            "op": "fixed_impulse_access",
+            "player": "$controller",
+            "count": 1,
+            "duration": "until_end_of_turn"
+        });
+        let (prec, pprog) = make_ctx_data(
+            "counter.put",
+            "battlefield",
+            vec!["zone.impulse_access.fixed"],
+            vec![impulse1.clone()],
+        );
+        let pbase = LoweringContext::new(&prec, &pprog, 6);
+        let pctx = pbase.for_ability(&pprog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_fixed_impulse_access(&pctx, impulse1.as_object().unwrap(), &[], &mut derivs)
+                .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTopAndPermit {
+                    count: 1,
+                    graveyard_free: false,
+                    duration: ImpulseDuration::ThisTurn,
+                },
+            }
+        );
+
+        // 2. Accept: counter.removed (Regenerations Restored) and card.leave_graveyard (Stonebound Mentor) -> Scry 1.
+        let scry1 = json!({ "op": "scry", "player": "$controller", "count": 1 });
+        for event in ["counter.removed", "card.leave_graveyard"] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                "battlefield",
+                vec!["library.scry.fixed_controller"],
+                vec![scry1.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert_eq!(
+                lower_scry(&ctx, scry1.as_object().unwrap(), &[], &mut derivs).unwrap(),
+                Operation::Library {
+                    instruction: LibraryInstruction::Scry { count: 1 },
+                },
+                "expected ({event}, battlefield) to admit scry 1"
+            );
+        }
+
+        // 3. Adjacent reject: exile-zone counter.removed and unadmitted trigger events.
+        for (event, zone) in [
+            ("counter.removed", "exile"),
+            ("permanent.untap", "battlefield"),
+            ("card.discarded.batch", "battlefield"),
+        ] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                zone,
+                vec!["library.scry.fixed_controller"],
+                vec![scry1.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            assert!(
+                lower_scry(&ctx, scry1.as_object().unwrap(), &[], &mut derivs).is_err(),
+                "expected ({event}, {zone}) to be rejected"
+            );
+        }
+
+        // 4. Fail closed: fixed_impulse_access schema_version 10 (Ral, Leyline Prodigy) & 23 (Rundvelt Hordemaster).
+        for (sv, count, duration, expected_substr) in [
+            (10, 8, "until_end_of_turn", "Ral, Leyline Prodigy"),
+            (23, 1, "until_end_of_next_turn", "Rundvelt Hordemaster"),
+        ] {
+            let eff = json!({
+                "op": "fixed_impulse_access",
+                "player": "$controller",
+                "count": count,
+                "duration": duration,
+                "schema_version": sv
+            });
+            let (irec, iprog) = make_ctx_data(
+                "resolve",
+                "stack",
+                vec!["zone.impulse_access.fixed"],
+                vec![eff.clone()],
+            );
+            let ibase = LoweringContext::new(&irec, &iprog, 6);
+            let ictx = ibase.for_ability(&iprog.abilities[0]).unwrap().for_instruction(0);
+            let msg = lower_fixed_impulse_access(&ictx, eff.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(
+                msg.contains("hidden clause") && msg.contains(expected_substr),
+                "unexpected error for schema_version {sv}: {msg}"
+            );
+        }
     }
 }

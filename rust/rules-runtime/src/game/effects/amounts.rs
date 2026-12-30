@@ -490,7 +490,7 @@ pub(super) fn magnitude(
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
             let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            if costs.x_units == 0 {
+            if costs.x_units == 0 && !costs.has_announced_x_life() {
                 return Err(invalid_state("X amount lacks its authored variable cost"));
             }
             return declaration
@@ -627,7 +627,7 @@ fn signed_value_at_depth(
         }
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
             let (costs, declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            if costs.x_units == 0 {
+            if costs.x_units == 0 && !costs.has_announced_x_life() {
                 return Err(invalid_state("X amount lacks its authored variable cost"));
             }
             let x = declaration

@@ -142,7 +142,7 @@ mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, Operation, TargetRequirement, fixture_catalog_with_tokens,
+        ManaCost, Operation, TargetRequirement, fixture_catalog_v6_with_tokens,
     };
     use crate::game::effects::InstructionOutcome;
     use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
@@ -217,7 +217,7 @@ mod tests {
     }
 
     fn build_catalog(spell_ops: Vec<Operation>) -> Catalog {
-        fixture_catalog_with_tokens(
+        fixture_catalog_v6_with_tokens(
             vec![
                 card_def(SPELL, "Test Move", CardType::Instant, spell_ops),
                 card_def(CREATURE_A, "Creature A", CardType::Creature, vec![]),
@@ -262,6 +262,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,

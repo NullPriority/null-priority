@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use super::{effect_error, invalid_artifact, invalid_state};
-use crate::game::artifacts::instruction::TokenCleanup;
+use crate::game::artifacts::instruction::{CopySpecOrigin, TokenCleanup, TokenCopyException};
 use crate::game::artifacts::{CardId, CardType, Catalog, Keyword};
 use crate::game::layers::{self, Modifier};
 use crate::game::scheduler::{self, StackEntry, Step, TurnGrantSource};
@@ -158,6 +158,42 @@ impl TokenCopyOverrides {
             || !self.granted_keywords.is_empty()
             || self.cleanup.is_some()
     }
+
+    /// Build a CR 707.9 [`TokenCopyException`] representing this override's
+    /// copiable changes so `State` persists them on `CopiedTokenForm::exception`
+    /// for Layer 1 projection.
+    pub fn to_copy_exception(&self) -> Option<TokenCopyException> {
+        let mut add_card_types = Vec::new();
+        if let Some(types) = &self.override_types {
+            for &kind in types {
+                if !add_card_types.contains(&kind) {
+                    add_card_types.push(kind);
+                }
+            }
+        }
+        if let Some(extra) = self.additional_type {
+            if !add_card_types.contains(&extra) {
+                add_card_types.push(extra);
+            }
+        }
+        let (power, toughness) = match self.override_pt {
+            Some((p, t)) => (Some(p), Some(t)),
+            None => (None, None),
+        };
+        TokenCopyException {
+            name: self.override_name.clone(),
+            add_card_types,
+            add_subtypes: Vec::new(),
+            add_keywords: Vec::new(),
+            add_colors: Vec::new(),
+            set_colors: None,
+            set_creature_subtypes: self.override_subtypes.clone(),
+            power,
+            toughness,
+            remove_legendary: false,
+        }
+        .into_option()
+    }
 }
 
 /// Effective CR 707.2 / CR 707.9 characteristics resolved for a token copy
@@ -187,10 +223,18 @@ pub fn resolve_copy_characteristics(
     overrides: &TokenCopyOverrides,
 ) -> Result<ResolvedCopyCharacteristics, Error> {
     overrides.validate()?;
-    let mut card_types = overrides
-        .override_types
-        .clone()
-        .unwrap_or_else(|| base_types.to_vec());
+    let exc = form.exception.as_ref();
+    let mut card_types = overrides.override_types.clone().unwrap_or_else(|| {
+        let mut types = base_types.to_vec();
+        if let Some(exc) = exc {
+            for &kind in &exc.add_card_types {
+                if !types.contains(&kind) {
+                    types.push(kind);
+                }
+            }
+        }
+        types
+    });
     let effective_additional = overrides.additional_type.or(form.additional_type);
     if let Some(extra) = effective_additional {
         if !card_types.contains(&extra) {
@@ -200,12 +244,37 @@ pub fn resolve_copy_characteristics(
     let name = overrides
         .override_name
         .clone()
+        .or_else(|| exc.and_then(|e| e.name.clone()))
         .unwrap_or_else(|| base_name.to_string());
     let subtypes = overrides
         .override_subtypes
         .clone()
-        .unwrap_or_else(|| base_subtypes.to_vec());
-    let (power, toughness) = match overrides.override_pt.or(base_pt) {
+        .or_else(|| exc.and_then(|e| e.set_creature_subtypes.clone()))
+        .unwrap_or_else(|| {
+            let mut values = base_subtypes.to_vec();
+            if let Some(exc) = exc {
+                for subtype in &exc.add_subtypes {
+                    if !values
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(subtype))
+                    {
+                        values.push(subtype.clone());
+                    }
+                }
+            }
+            values
+        });
+    let effective_pt = overrides.override_pt.or_else(|| {
+        let base_p = base_pt.map(|(p, _)| p);
+        let base_t = base_pt.map(|(_, t)| t);
+        let power = exc.and_then(|e| e.power).or(base_p);
+        let toughness = exc.and_then(|e| e.toughness).or(base_t);
+        match (power, toughness) {
+            (Some(p), Some(t)) => Some((p, t)),
+            _ => None,
+        }
+    });
+    let (power, toughness) = match effective_pt {
         Some((p, t)) => (Some(p), Some(t)),
         None => (None, None),
     };
@@ -349,8 +418,21 @@ pub(super) fn create_copy_token_with_overrides(
         _ => None,
     };
 
-    let created = super::tokens::create_token_copy(
-        state, catalog, entry, source, controller, count, tapped, attacking, None,
+    let copy_exception = overrides.to_copy_exception();
+    let created = super::tokens::create_token_copy_extended(
+        state,
+        catalog,
+        entry,
+        source,
+        controller,
+        count,
+        tapped,
+        attacking,
+        None,
+        CopySpecOrigin::Target,
+        copy_exception.as_ref(),
+        &[],
+        None,
     )?;
     if created.is_empty() {
         return Ok(CopyTokenResult {
@@ -370,6 +452,7 @@ pub(super) fn create_copy_token_with_overrides(
                 definition: source_definition.clone(),
                 source,
                 additional_type: overrides.additional_type,
+                exception: copy_exception.clone(),
             });
         effective_characteristics.push(resolve_copy_characteristics(
             &form,
@@ -547,6 +630,7 @@ mod tests {
 
     fn dummy_card(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         let pin = "1".repeat(64);
+        let is_creature = card_types.contains(&CardType::Creature);
         CardDefinition {
             snow: false,
             world: false,
@@ -557,8 +641,8 @@ mod tests {
             basic: false,
             token: false,
             subtypes: vec![],
-            power: Some(2),
-            toughness: Some(2),
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
             keywords: vec![],
             colors: vec![ManaColor::Red],
             color_identity: vec![ManaColor::Red],
@@ -581,6 +665,29 @@ mod tests {
             },
             saga_final_chapter: None,
         }
+    }
+
+    fn dummy_parent_card_with_token(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        token_id: &str,
+    ) -> CardDefinition {
+        let mut card = dummy_card(id, name, card_types);
+        card.abilities = vec![fixture_ability(
+            format!("{id}:spell"),
+            AbilityKind::Spell,
+            vec![],
+            vec![crate::game::artifacts::instruction::Operation::CreateToken {
+                token: token_id.to_string(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            }],
+        )];
+        card
     }
 
     fn dummy_token_def(token_id: &str, name: &str, card_types: Vec<CardType>) -> TokenDefinition {
@@ -645,6 +752,7 @@ mod tests {
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,
+            is_copy: false,
             object: StackObject {
                 controller,
                 kind: StackKind::TriggeredAbility,
@@ -684,6 +792,7 @@ mod tests {
                 incarnation: 1,
             },
             additional_type: None,
+            exception: None,
         };
         let resolved = resolve_copy_characteristics(
             &form,
@@ -732,7 +841,12 @@ mod tests {
     fn mishra_copy_token_grants_haste_and_schedules_end_step_sacrifice() {
         let token_id = format!("token:{SPELL_ID}:spell:0");
         let catalog = fixture_catalog_v6_with_tokens(
-            vec![dummy_card(SPELL_ID, "Mishra", vec![CardType::Creature])],
+            vec![dummy_parent_card_with_token(
+                SPELL_ID,
+                "Mishra",
+                vec![CardType::Sorcery],
+                &token_id,
+            )],
             vec![dummy_token_def(&token_id, "Servo", vec![CardType::Creature])],
         )
         .unwrap();
@@ -763,6 +877,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(facts.has_keyword(Keyword::Haste));
+        assert!(facts.has_type(CardType::Artifact));
+        assert!(facts.has_type(CardType::Creature));
+        assert_eq!(facts.power, Some(4));
+        assert_eq!(facts.toughness, Some(4));
+        assert!(state.copied_token_form(copy).unwrap().exception.is_some());
 
         let queue = &state.scheduler.end_cleanups;
         assert_eq!(queue.entries().len(), 1);
@@ -816,12 +935,19 @@ mod tests {
     fn copy_layer_snapshot_and_transformed_return_preserve_identity_and_layer() {
         let token_id = format!("token:{SPELL_ID}:spell:0");
         let catalog = fixture_catalog_v6_with_tokens(
-            vec![dummy_card(SPELL_ID, "DFC", vec![CardType::Creature])],
+            vec![dummy_parent_card_with_token(
+                SPELL_ID,
+                "DFC",
+                vec![CardType::Sorcery],
+                &token_id,
+            )],
             vec![dummy_token_def(&token_id, "Front", vec![CardType::Creature])],
         )
         .unwrap();
         let mut state = test_state(&catalog, Step::PrecombatMain, 2);
-        let arrival = state.create_token(token_id, SeatId(0)).unwrap();
+        let mut arrival = state.create_token(token_id, SeatId(0)).unwrap();
+        state.object_mut(arrival).unwrap().incarnation = 1;
+        arrival.incarnation = 1;
         let entry = dummy_entry(SeatId(0));
 
         let before = snapshot_copy_layer(&state, &catalog, arrival).unwrap();

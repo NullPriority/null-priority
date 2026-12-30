@@ -710,4 +710,127 @@ mod tests {
         assert!(best.possible_edges.is_empty());
         assert!(best.mandatory_participants.is_empty());
     }
+
+    #[test]
+    fn conflicting_must_be_blocked_respects_menace_and_block_cap() {
+        let block_menace = Edge {
+            source: exact(1),
+            opponent: SeatId(10),
+        };
+        let block_other = Edge {
+            source: exact(1),
+            opponent: SeatId(20),
+        };
+        // With only 1 blocker (capacity 1), menace (min 2) is unattainable so
+        // the blocker must satisfy the non-menace MustBeBlockedIfAble attacker.
+        let single_cap = DeclarationProblem {
+            edges: BTreeSet::from([block_menace, block_other]),
+            capacities: BTreeMap::from([(exact(1), 1)]),
+            costed: BTreeSet::new(),
+            restrictions: vec![Restriction::MinimumWhenUsed {
+                opponent: SeatId(10),
+                minimum: 2,
+            }],
+            requirements: vec![
+                Requirement {
+                    acceptable: BTreeSet::from([block_menace]),
+                },
+                Requirement {
+                    acceptable: BTreeSet::from([block_other]),
+                },
+            ],
+        };
+        let best = single_cap.optimum(&BTreeSet::new()).unwrap();
+        assert_eq!(best.satisfied, 1);
+        assert_eq!(best.possible_edges, BTreeSet::from([block_other]));
+        assert_eq!(best.mandatory_participants, BTreeSet::from([exact(1)]));
+        assert!(
+            single_cap
+                .validate_selection(&BTreeSet::from([block_menace]), &BTreeSet::new())
+                .is_err()
+        );
+        assert!(
+            single_cap
+                .validate_selection(&BTreeSet::from([block_other]), &BTreeSet::new())
+                .is_ok()
+        );
+
+        // Two conflicting MustBeBlockedIfAble attackers without menace are both
+        // satisfied when a single blocker has BlockCap 2.
+        let dual_cap = DeclarationProblem {
+            edges: BTreeSet::from([block_menace, block_other]),
+            capacities: BTreeMap::from([(exact(1), 2)]),
+            costed: BTreeSet::new(),
+            restrictions: vec![],
+            requirements: vec![
+                Requirement {
+                    acceptable: BTreeSet::from([block_menace]),
+                },
+                Requirement {
+                    acceptable: BTreeSet::from([block_other]),
+                },
+            ],
+        };
+        let best_dual = dual_cap.optimum(&BTreeSet::new()).unwrap();
+        assert_eq!(best_dual.satisfied, 2);
+        assert_eq!(
+            best_dual.example,
+            BTreeSet::from([block_menace, block_other])
+        );
+        assert!(
+            dual_cap
+                .validate_selection(&BTreeSet::from([block_other]), &BTreeSet::new())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn taxed_attack_and_maximum_restriction_limit_requirements() {
+        let taxed_a = Edge {
+            source: exact(1),
+            opponent: SeatId(2),
+        };
+        let free_b = Edge {
+            source: exact(2),
+            opponent: SeatId(2),
+        };
+        let problem = DeclarationProblem {
+            edges: BTreeSet::from([taxed_a, free_b]),
+            capacities: BTreeMap::new(),
+            costed: BTreeSet::from([taxed_a]),
+            restrictions: vec![Restriction::Maximum {
+                opponent: SeatId(2),
+                maximum: 1,
+            }],
+            requirements: vec![
+                Requirement {
+                    acceptable: BTreeSet::from([taxed_a]),
+                },
+                Requirement {
+                    acceptable: BTreeSet::from([free_b]),
+                },
+            ],
+        };
+        // Without paying the tax, only free_b is available and required.
+        let unpaid = problem.optimum(&BTreeSet::new()).unwrap();
+        assert_eq!(unpaid.satisfied, 1);
+        assert_eq!(unpaid.possible_edges, BTreeSet::from([free_b]));
+        assert!(
+            problem
+                .validate_selection(&BTreeSet::from([free_b]), &BTreeSet::new())
+                .is_ok()
+        );
+        // Even if taxed_a is paid, Maximum(1) prevents both from attacking the
+        // same opponent simultaneously.
+        assert!(
+            problem
+                .validate_selection(&BTreeSet::from([taxed_a, free_b]), &BTreeSet::from([taxed_a]))
+                .is_err()
+        );
+        assert!(
+            problem
+                .validate_selection(&BTreeSet::from([taxed_a]), &BTreeSet::from([taxed_a]))
+                .is_ok()
+        );
+    }
 }

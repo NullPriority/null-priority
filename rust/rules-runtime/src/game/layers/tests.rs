@@ -459,6 +459,10 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         declaration_rule: None,
         keyword_timestamp: None,
         keyword_loss: Vec::new(),
+        added_card_types: Vec::new(),
+        added_subtypes: Vec::new(),
+        base_power: None,
+        base_toughness: None,
     });
     assert_eq!(
         validate_journal(&state, &catalog).unwrap_err().code,
@@ -477,6 +481,10 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         declaration_rule: None,
         keyword_timestamp: None,
         keyword_loss: Vec::new(),
+        added_card_types: Vec::new(),
+        added_subtypes: Vec::new(),
+        base_power: None,
+        base_toughness: None,
     };
     let mut unsupported = serde_json::to_value(entry).unwrap();
     unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
@@ -515,6 +523,10 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         declaration_rule: Some(DeclarationRestriction::CantBlock),
         keyword_timestamp: None,
         keyword_loss: Vec::new(),
+        added_card_types: Vec::new(),
+        added_subtypes: Vec::new(),
+        base_power: None,
+        base_toughness: None,
     };
     state.continuous_effects.push(entry);
     assert_eq!(
@@ -3509,7 +3521,7 @@ fn mana_value_reads_printed_lands_face_down_and_filters() {
     use crate::game::state::FaceDownForm;
 
     let catalog = fixture_catalog_v6(witness_cards()).unwrap();
-    let mut state = State::from_fixture(
+    let state = State::from_fixture(
         &catalog,
         Fixture {
             config: GameConfig {

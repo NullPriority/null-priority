@@ -438,7 +438,8 @@ pub fn graveyard_land_play_candidates(
 mod tests {
     use super::*;
     use crate::game::artifacts::{
-        AbilityKind, CardDefinition, CardProvenance, ManaCost, fixture_ability, fixture_catalog_v6,
+        AbilityKind, ActivationSpec, CardDefinition, CardProvenance, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6,
     };
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
@@ -451,6 +452,7 @@ mod tests {
     fn simple_def(id: &str, name: &str, types: Vec<CardType>) -> CardDefinition {
         let pin = "9".repeat(64);
         let is_land = types.contains(&CardType::Land);
+        let is_creature = types.contains(&CardType::Creature);
         CardDefinition {
             id: id.into(),
             name: name.into(),
@@ -461,18 +463,29 @@ mod tests {
             basic: false,
             token: false,
             subtypes: Vec::new(),
-            power: None,
-            toughness: None,
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
             keywords: Vec::new(),
             colors: Vec::new(),
-            color_identity: Vec::new(),
+            color_identity: if is_land {
+                vec![ManaColor::Green]
+            } else {
+                Vec::new()
+            },
             mana_cost: (!is_land).then_some(ManaCost {
                 generic: 2,
                 colored: [0; 6],
             }),
             aura_enchant: None,
             abilities: if is_land {
-                Vec::new()
+                vec![fixture_ability(
+                    format!("{id}:mana"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec::from_v1(ManaColor::Green),
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )]
             } else {
                 vec![fixture_ability(
                     format!("{id}:spell"),
@@ -835,5 +848,524 @@ mod tests {
             graveyard_land_play_candidates(&state, &catalog, P0, &sources),
             vec![p0_gy_land]
         );
+    }
+
+    #[test]
+    fn exiled_land_and_remaining_validation_edges_fail_closed() {
+        assert!(
+            validate_static_permission(StaticActionPermission::AdditionalLandPlay {
+                scope: LandPlayScope::AllPlayers,
+                amount: 1,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_static_permission(StaticActionPermission::AdditionalLandPlay {
+                scope: LandPlayScope::Controller,
+                amount: 0,
+            })
+            .is_err()
+        );
+
+        let catalog = fixture_catalog_v6(vec![
+            simple_def(PERM_DEF, "Permission Enabler", vec![CardType::Enchantment]),
+            simple_def(LAND_DEF, "Forest", vec![CardType::Land]),
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-static-permissions-exile-edge".into(),
+                seed: 2,
+                first_player: P0,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    card(PERM_DEF, P0, Zone::Battlefield),
+                    card(LAND_DEF, P0, Zone::Exile),
+                    card(LAND_DEF, P1, Zone::Graveyard),
+                ],
+            },
+        )
+        .unwrap();
+
+        let enabler = first_in_zone(&state, P0, Zone::Battlefield);
+        let p0_exiled_land = first_in_zone(&state, P0, Zone::Exile);
+        let p1_gy_land = first_in_zone(&state, P1, Zone::Graveyard);
+        let gy_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LandPlayOwnGraveyard,
+        }];
+        let opening_sources = [StaticPermissionSource {
+            source: p0_exiled_land,
+            controller: P0,
+            permission: StaticActionPermission::OpeningHandBattlefield {
+                requires_complete_card_program: true,
+            },
+        }];
+
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p0_exiled_land,
+            &gy_sources
+        ));
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p1_gy_land,
+            &gy_sources
+        ));
+        assert!(graveyard_land_play_candidates(&state, &catalog, P0, &gy_sources).is_empty());
+        assert!(!is_opening_hand_battlefield_eligible(
+            &state,
+            P0,
+            p0_exiled_land,
+            &opening_sources
+        ));
+    }
+
+    #[test]
+    fn phased_out_and_face_down_sources_and_candidates_fail_closed() {
+        let (catalog, mut state) = build_fixture();
+        let enabler = first_in_zone(&state, P0, Zone::Battlefield);
+        let leyline_in_hand = first_in_zone(&state, P0, Zone::Hand);
+        let p0_gy_land = state
+            .objects_in(P0, Zone::Graveyard)
+            .iter()
+            .filter_map(|id| state.card(*id))
+            .find(|card| card.definition == LAND_DEF)
+            .unwrap()
+            .reference();
+
+        let top_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LibraryTopVisibility {
+                scope: LibraryTopScope::AllPlayers,
+                visibility: LibraryTopVisibility::Public,
+            },
+        }];
+        let land_sources = [
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::Controller,
+                    amount: 1,
+                },
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::AllPlayers,
+                    amount: 1,
+                },
+            },
+        ];
+        let gy_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LandPlayOwnGraveyard,
+        }];
+        let opening_sources = [StaticPermissionSource {
+            source: leyline_in_hand,
+            controller: P0,
+            permission: StaticActionPermission::OpeningHandBattlefield {
+                requires_complete_card_program: true,
+            },
+        }];
+
+        // Phase out the battlefield enabler: all three battlefield permissions shut off.
+        state.object_mut(enabler).unwrap().phased_out = true;
+        assert!(!is_active_battlefield_source(&state, &top_sources[0]));
+        assert_eq!(
+            visible_library_top_for_viewer(&state, Viewer::Seat(P0), P0, &top_sources),
+            None
+        );
+        assert_eq!(
+            visible_library_top_for_viewer(&state, Viewer::Spectator, P1, &top_sources),
+            None
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P0, &land_sources).unwrap(),
+            0
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P1, &land_sources).unwrap(),
+            0
+        );
+        assert!(!has_land_play_own_graveyard_permission(
+            &state,
+            P0,
+            &gy_sources
+        ));
+        assert!(graveyard_land_play_candidates(&state, &catalog, P0, &gy_sources).is_empty());
+
+        // Restore phased_out and turn the enabler face down: still fails closed.
+        state.object_mut(enabler).unwrap().phased_out = false;
+        state.object_mut(enabler).unwrap().face_down = true;
+        assert!(!is_active_battlefield_source(&state, &top_sources[0]));
+        assert_eq!(
+            visible_library_top_for_viewer(&state, Viewer::Seat(P0), P0, &top_sources),
+            None
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P0, &land_sources).unwrap(),
+            0
+        );
+        assert!(!has_land_play_own_graveyard_permission(
+            &state,
+            P0,
+            &gy_sources
+        ));
+
+        // Restore enabler, then phase out / turn face down the graveyard land candidate.
+        state.object_mut(enabler).unwrap().face_down = false;
+        state.object_mut(p0_gy_land).unwrap().phased_out = true;
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p0_gy_land,
+            &gy_sources
+        ));
+        state.object_mut(p0_gy_land).unwrap().phased_out = false;
+        state.object_mut(p0_gy_land).unwrap().face_down = true;
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p0_gy_land,
+            &gy_sources
+        ));
+
+        // Phased-out or face-down opening-hand card is ineligible.
+        state.object_mut(leyline_in_hand).unwrap().phased_out = true;
+        assert!(!is_opening_hand_battlefield_eligible(
+            &state,
+            P0,
+            leyline_in_hand,
+            &opening_sources
+        ));
+        state.object_mut(leyline_in_hand).unwrap().phased_out = false;
+        state.object_mut(leyline_in_hand).unwrap().face_down = true;
+        assert!(!is_opening_hand_battlefield_eligible(
+            &state,
+            P0,
+            leyline_in_hand,
+            &opening_sources
+        ));
+    }
+
+    #[test]
+    fn multiplayer_opponent_scoping_and_privacy_across_three_seats() {
+        const P2: SeatId = SeatId(2);
+        let catalog = fixture_catalog_v6(vec![
+            simple_def(PERM_DEF, "Permission Enabler", vec![CardType::Enchantment]),
+            simple_def(LAND_DEF, "Forest", vec![CardType::Land]),
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w9-static-permissions-multiplayer".into(),
+                seed: 3,
+                first_player: P0,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P2".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    card(PERM_DEF, P0, Zone::Battlefield),
+                    card(LAND_DEF, P0, Zone::Library),
+                    card(LAND_DEF, P1, Zone::Library),
+                    card(LAND_DEF, P2, Zone::Library),
+                    card(PERM_DEF, P0, Zone::Hand),
+                    card(PERM_DEF, P1, Zone::Hand),
+                    card(LAND_DEF, P0, Zone::Graveyard),
+                    card(LAND_DEF, P1, Zone::Graveyard),
+                    card(LAND_DEF, P2, Zone::Graveyard),
+                ],
+            },
+        )
+        .unwrap();
+
+        let enabler = first_in_zone(&state, P0, Zone::Battlefield);
+        let p0_top = state.top_of_library(P0).unwrap();
+        let p1_top = state.top_of_library(P1).unwrap();
+        let p2_top = state.top_of_library(P2).unwrap();
+        let p0_hand = first_in_zone(&state, P0, Zone::Hand);
+        let p1_hand = first_in_zone(&state, P1, Zone::Hand);
+        let p1_gy_land = first_in_zone(&state, P1, Zone::Graveyard);
+        let p2_gy_land = first_in_zone(&state, P2, Zone::Graveyard);
+
+        // 1. LibraryTopVisibility: private controller look hides from P1, P2, Spectator.
+        let look_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LibraryTopVisibility {
+                scope: LibraryTopScope::Controller,
+                visibility: LibraryTopVisibility::Controller,
+            },
+        }];
+        assert_eq!(
+            visible_library_tops_for_viewer(&state, Viewer::Seat(P0), &look_sources),
+            vec![(P0, p0_top)]
+        );
+        assert!(
+            visible_library_tops_for_viewer(&state, Viewer::Seat(P1), &look_sources).is_empty()
+        );
+        assert!(
+            visible_library_tops_for_viewer(&state, Viewer::Seat(P2), &look_sources).is_empty()
+        );
+        assert!(
+            visible_library_tops_for_viewer(&state, Viewer::Spectator, &look_sources).is_empty()
+        );
+
+        // Public reveal of all players exposes all 3 tops sorted by SeatId.
+        let reveal_all = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LibraryTopVisibility {
+                scope: LibraryTopScope::AllPlayers,
+                visibility: LibraryTopVisibility::Public,
+            },
+        }];
+        assert_eq!(
+            visible_library_tops_for_viewer(&state, Viewer::Seat(P2), &reveal_all),
+            vec![(P0, p0_top), (P1, p1_top), (P2, p2_top)]
+        );
+
+        // 2. AdditionalLandPlay: Controller applies only to P0; AllPlayers applies to P0/P1/P2.
+        let land_sources = [
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::Controller,
+                    amount: 2,
+                },
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::AdditionalLandPlay {
+                    scope: LandPlayScope::AllPlayers,
+                    amount: 1,
+                },
+            },
+        ];
+        assert_eq!(
+            additional_land_plays_for_player(&state, P0, &land_sources).unwrap(),
+            3
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P1, &land_sources).unwrap(),
+            1
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P2, &land_sources).unwrap(),
+            1
+        );
+
+        // 3. OpeningHandBattlefield: P0 and P1 candidates never leak across seats or to P2/Spectator.
+        let opening_sources = [
+            StaticPermissionSource {
+                source: p0_hand,
+                controller: P0,
+                permission: StaticActionPermission::OpeningHandBattlefield {
+                    requires_complete_card_program: true,
+                },
+            },
+            StaticPermissionSource {
+                source: p1_hand,
+                controller: P1,
+                permission: StaticActionPermission::OpeningHandBattlefield {
+                    requires_complete_card_program: true,
+                },
+            },
+        ];
+        assert_eq!(
+            visible_opening_hand_candidates_for_viewer(&state, Viewer::Seat(P0), P0, &opening_sources),
+            vec![p0_hand]
+        );
+        assert!(
+            visible_opening_hand_candidates_for_viewer(&state, Viewer::Seat(P0), P1, &opening_sources)
+                .is_empty()
+        );
+        assert!(
+            visible_opening_hand_candidates_for_viewer(&state, Viewer::Seat(P2), P0, &opening_sources)
+                .is_empty()
+        );
+        assert!(
+            visible_opening_hand_candidates_for_viewer(&state, Viewer::Seat(P2), P1, &opening_sources)
+                .is_empty()
+        );
+
+        // 4. LandPlayOwnGraveyard: P0's enabler never grants permission to P1/P2 or access to their graveyards.
+        let gy_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LandPlayOwnGraveyard,
+        }];
+        assert!(!has_land_play_own_graveyard_permission(
+            &state,
+            P1,
+            &gy_sources
+        ));
+        assert!(!has_land_play_own_graveyard_permission(
+            &state,
+            P2,
+            &gy_sources
+        ));
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p1_gy_land,
+            &gy_sources
+        ));
+        assert!(!can_play_land_from_own_graveyard(
+            &state,
+            &catalog,
+            P0,
+            p2_gy_land,
+            &gy_sources
+        ));
+    }
+
+    #[test]
+    fn control_change_elimination_turns_begun_and_overflow_fail_closed() {
+        let (_catalog, mut state) = build_fixture();
+        let enabler = first_in_zone(&state, P0, Zone::Battlefield);
+        let leyline_in_hand = first_in_zone(&state, P0, Zone::Hand);
+
+        // Invalid AllPlayers + Controller combination fails closed even on an active source.
+        let invalid_top = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::LibraryTopVisibility {
+                scope: LibraryTopScope::AllPlayers,
+                visibility: LibraryTopVisibility::Controller,
+            },
+        }];
+        assert!(!can_viewer_see_library_top(
+            &state,
+            Viewer::Seat(P0),
+            P0,
+            &invalid_top
+        ));
+        assert!(!can_viewer_see_library_top(
+            &state,
+            Viewer::Seat(P1),
+            P1,
+            &invalid_top
+        ));
+
+        // Overflow on effective_land_plays_per_turn fails closed.
+        let land_source = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::AdditionalLandPlay {
+                scope: LandPlayScope::Controller,
+                amount: 1,
+            },
+        }];
+        assert!(effective_land_plays_per_turn(&state, P0, u32::MAX, &land_source).is_err());
+
+        // Stale controller record after control change fails closed.
+        state.object_mut(enabler).unwrap().controller = P1;
+        assert!(!is_active_battlefield_source(&state, &land_source[0]));
+        assert_eq!(
+            additional_land_plays_for_player(&state, P0, &land_source).unwrap(),
+            0
+        );
+        assert_eq!(
+            additional_land_plays_for_player(&state, P1, &land_source).unwrap(),
+            0
+        );
+
+        // After P0 begins a turn, OpeningHandBattlefield is no longer eligible.
+        let opening_sources = [StaticPermissionSource {
+            source: leyline_in_hand,
+            controller: P0,
+            permission: StaticActionPermission::OpeningHandBattlefield {
+                requires_complete_card_program: true,
+            },
+        }];
+        state.player_mut(P0).unwrap().turns_begun = 1;
+        assert!(!is_opening_hand_battlefield_eligible(
+            &state,
+            P0,
+            leyline_in_hand,
+            &opening_sources
+        ));
+        assert!(
+            visible_opening_hand_candidates_for_viewer(&state, Viewer::Seat(P0), P0, &opening_sources)
+                .is_empty()
+        );
+
+        // Eliminated seat receives zero permissions across all queries.
+        state.object_mut(enabler).unwrap().controller = P0;
+        state.player_mut(P0).unwrap().turns_begun = 0;
+        state.player_mut(P0).unwrap().in_game = false;
+        assert!(!is_active_battlefield_source(&state, &land_source[0]));
+        assert_eq!(
+            additional_land_plays_for_player(&state, P0, &land_source).unwrap(),
+            0
+        );
+        assert!(!is_opening_hand_battlefield_eligible(
+            &state,
+            P0,
+            leyline_in_hand,
+            &opening_sources
+        ));
+        assert!(!can_viewer_see_library_top(
+            &state,
+            Viewer::Seat(P0),
+            P0,
+            &[StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::LibraryTopVisibility {
+                    scope: LibraryTopScope::Controller,
+                    visibility: LibraryTopVisibility::Public,
+                },
+            }]
+        ));
+        assert!(!has_land_play_own_graveyard_permission(
+            &state,
+            P0,
+            &[StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::LandPlayOwnGraveyard,
+            }]
+        ));
     }
 }

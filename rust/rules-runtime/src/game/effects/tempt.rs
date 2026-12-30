@@ -650,4 +650,45 @@ mod tests {
             Some(own_creature)
         );
     }
+
+    #[test]
+    fn ring_bearer_departure_clears_bearer_keeps_emblem_level() {
+        let (catalog, mut state) = setup(vec![card(
+            CREATURE_ID,
+            CONTROLLER,
+            CONTROLLER,
+            Zone::Battlefield,
+        )]);
+        let own_creature = state
+            .objects_in(CONTROLLER, Zone::Battlefield)
+            .iter()
+            .filter_map(|&id| state.card(id))
+            .find(|c| c.definition == CREATURE_ID)
+            .unwrap()
+            .reference();
+
+        let mut ring = RingState::default();
+        let request = RingBearerRequest::prepare(&mut ring, &state, &catalog, CONTROLLER)
+            .unwrap()
+            .unwrap();
+        request
+            .resume(
+                &mut ring,
+                &state,
+                &catalog,
+                &select_object(own_creature),
+                CONTROLLER,
+            )
+            .unwrap();
+        assert_eq!(
+            ring.current_ring_bearer(&state, CONTROLLER),
+            Some(own_creature)
+        );
+
+        // Move the Ring-bearer off the battlefield; emblem level persists.
+        state.object_mut(own_creature).unwrap().zone = Zone::Graveyard;
+        assert_eq!(ring.current_ring_bearer(&state, CONTROLLER), None);
+        assert_eq!(ring.temptation_count, 1);
+        assert_eq!(ring.emblem_level(), 1);
+    }
 }

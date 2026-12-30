@@ -1078,6 +1078,7 @@ mod tests {
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             object: StackObject {
                 controller: SeatId(0),

@@ -8,11 +8,14 @@
 //!   - Parses printed defense integers into canonical
 //!     `EntryRule::IntrinsicCounter { counter: CounterKind::Defense, amount, required_type: Some(IntrinsicCounterType::Battle) }`
 //!     (CR 310.4b).
+//!   - Lowers canonical CR 310.11a Siege entry mode choice into existing
+//!     `EntryRule::ChooseSiegeMode` and CR 310.11b last-defense trigger timing into existing
+//!     `TriggerEvent::CounterRemoved { kind: Some(CounterKind::Defense), predicate: None, last_only: true }`.
 //!   - Validates closed CR 310.11b Siege defeat trigger envelopes (last defense counter removed
 //!     -> exile -> optional cast transformed back face without paying its mana cost).
-//!     Actual native trigger emission remains fail-closed until `TriggerEvent` / `Operation`
-//!     expose battle-defeat & cast-transformed-free variants and multi-face transform back faces
-//!     are lowered (Gap B2).
+//!     Actual native trigger emission remains fail-closed until `Operation` exposes an
+//!     exile-and-may-cast-transformed-free variant and multi-face transform back faces are
+//!     lowered (Gap B2).
 //! - **Vehicles (`Artifact — Vehicle`):**
 //!   - Full v6 combat-keyword allowlist matching the spec (`Flying`, `Vigilance`, `Menace`,
 //!     `Trample`, `Reach`, `Haste`, `FirstStrike`, `DoubleStrike`, `Lifelink`, `Deathtouch`,
@@ -22,15 +25,18 @@
 //!   - Crew threshold & ability header verification aligned with `lowering::activations`
 //!     (`ability.activated.crew.v1`, CR 702.122).
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use super::context::{
-    exact_bool, exact_str, exact_u32, has_exact_keys, LoweringError, LoweringResult,
+    card_type_from_name, exact_bool, exact_str, exact_str_list, exact_u32, has_exact_keys,
+    LoweringError, LoweringResult,
 };
 use super::input::{AbilityIR, CardRecord, FaceIR};
 use crate::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
 use crate::game::artifacts::instruction::CounterKind;
-use crate::game::artifacts::{AbilityKind, CardType, Keyword};
+use crate::game::artifacts::{AbilityKind, CardType, Keyword, Operation, TriggerEvent};
 
 /// Canonical handler id for Crew activated abilities (`lowering::activations`).
 pub const CREW_HANDLER_ID: &str = "ability.activated.crew.v1";
@@ -40,6 +46,12 @@ pub const CREW_CAPABILITY: &str = "activation.crew.fixed_power";
 pub const SIEGE_DEFEAT_HANDLER_ID: &str = "trigger.battle.siege-defeat.v1";
 /// Canonical capability reserved for CR 310.11b Siege defeat exile-and-cast-transformed.
 pub const SIEGE_DEFEAT_CAPABILITY: &str = "battle.siege.defeat_cast_transformed";
+/// Canonical handler id for Station activated abilities (currently unrepresented in native costs/ops).
+pub const STATION_HANDLER_ID: &str = "ability.activated.station.v1";
+/// Canonical handler id for Station threshold symbol grants (currently unrepresented in continuous effects).
+pub const STATION_SYMBOLS_HANDLER_ID: &str = "continuous.characteristics.station-symbols.v1";
+/// Canonical capability for Station counter producer abilities.
+pub const STATION_CAPABILITY: &str = "counter.producer.station";
 
 const SIEGE_DEFEAT_KEYS: &[&str] = &[
     "handler_id",
@@ -50,6 +62,8 @@ const SIEGE_DEFEAT_KEYS: &[&str] = &[
     "optional_cast",
     "without_paying_mana_cost",
 ];
+
+const ADD_TYPES_UNTIL_EOT_KEYS: &[&str] = &["op", "card", "types"];
 
 // ---------------------------------------------------------------------------
 // Battle — Siege (CR 310)
@@ -85,10 +99,22 @@ pub fn join_primary_face_meta<'a>(
     record: &'a CardRecord,
     primary_program_face: &'a FaceIR,
 ) -> ResolvedPrimaryFaceMeta<'a> {
-    let printed_face = record.faces.iter().find(|face| {
-        face.face_id.trim() == primary_program_face.face_id.trim()
-            && face.name.trim() == primary_program_face.name.trim()
-    });
+    let printed_face = record
+        .faces
+        .iter()
+        .find(|face| {
+            face.face_id.trim() == primary_program_face.face_id.trim()
+                && face.name.trim() == primary_program_face.name.trim()
+        })
+        .or_else(|| {
+            // `corpus_enriched_jsonl` printed faces omit `face_id` (deserialized as `""`) while
+            // `program.faces` sets `face_id` to the face name (37/37 MF Battles, 20/20 MF Vehicles).
+            record.faces.iter().find(|face| {
+                face.face_id.trim().is_empty()
+                    && !primary_program_face.name.trim().is_empty()
+                    && face.name.trim() == primary_program_face.name.trim()
+            })
+        });
 
     let non_empty = |opt: Option<&'a str>| opt.map(str::trim).filter(|s| !s.is_empty());
 
@@ -163,10 +189,60 @@ pub fn battle_defense_entry_rule(
     }
 }
 
+/// Build the canonical CR 310.11a Siege protector-choice entry rule using the existing
+/// `EntryRule::ChooseSiegeMode` artifact variant.
+///
+/// Returns `Ok(None)` for non-Siege cards and rejects schema versions below 6 for Siege Battles.
+pub fn siege_entry_mode_rule(
+    card_types: &[CardType],
+    subtypes: &[String],
+    schema_version: u16,
+) -> LoweringResult<Option<AbilityKind>> {
+    if !is_siege_battle(card_types, subtypes) {
+        return Ok(None);
+    }
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "Siege entry mode choice requires schema-v6",
+        ));
+    }
+    Ok(Some(AbilityKind::Entry {
+        rule: EntryRule::ChooseSiegeMode,
+    }))
+}
+
+/// Build the canonical CR 310.11b Siege defeat trigger timing using the existing
+/// `TriggerEvent::CounterRemoved` artifact variant (`kind: Defense`, `last_only: true`).
+///
+/// Note: emitting the full Siege defeat trigger remains gated on an exile-and-may-cast-transformed
+/// `Operation` variant and multi-face transform back-face lowering.
+pub fn siege_defeat_trigger_event(
+    card_types: &[CardType],
+    subtypes: &[String],
+    schema_version: u16,
+) -> LoweringResult<TriggerEvent> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "Siege defeat trigger requires schema-v6",
+        ));
+    }
+    if !is_siege_battle(card_types, subtypes) {
+        return Err(LoweringError::native(
+            "Siege defeat trigger requires a Battle — Siege card",
+        ));
+    }
+    Ok(TriggerEvent::CounterRemoved {
+        kind: Some(CounterKind::Defense),
+        predicate: None,
+        last_only: true,
+    })
+}
+
 /// Parsed, validated CR 310.11b Siege defeat trigger specification.
 ///
-/// Runtime lowering stays gated until `TriggerEvent` / `Operation` gain battle-defeat and
-/// cast-transformed-free variants and transform back faces are lowered.
+/// Trigger timing maps to `TriggerEvent::CounterRemoved { kind: Some(CounterKind::Defense),
+/// predicate: None, last_only: true }`, while runtime lowering stays gated until `Operation`
+/// gains an exile-and-may-cast-transformed-free variant and transform back faces are lowered.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SiegeDefeatTriggerSpec {
     pub back_face_id: String,
@@ -292,8 +368,9 @@ pub fn validate_siege_defeat_trigger_spec(
 /// Closed fail-closed entry point for CR 310.11b Siege defeat triggers.
 ///
 /// Validates the descriptor completely, then returns an explicit native error identifying the
-/// missing runtime/artifact dependency until `TriggerEvent::BattleLastDefenseRemoved` /
-/// `Operation::ExileAndMayCastTransformed` (and secondary-face transform lowering) land.
+/// missing runtime/artifact dependency until `Operation` exposes an
+/// exile-and-may-cast-transformed-without-paying-mana-cost variant (and secondary-face transform
+/// lowering) lands.
 pub fn check_siege_defeat_trigger_ready(
     record: &CardRecord,
     card_types: &[CardType],
@@ -304,7 +381,7 @@ pub fn check_siege_defeat_trigger_ready(
     let spec =
         validate_siege_defeat_trigger_spec(record, card_types, subtypes, ability, schema_version)?;
     Err(LoweringError::native(format!(
-        "Siege defeat trigger for back face {:?} is validated (CR 310.11b) but blocked on missing runtime TriggerEvent/Operation and transform back-face lowering",
+        "Siege defeat trigger for back face {:?} is validated (CR 310.11b) but blocked on missing runtime exile-and-may-cast-transformed Operation and transform back-face lowering",
         spec.back_face_id
     )))
 }
@@ -405,14 +482,83 @@ pub fn parse_vehicle_printed_pt(
     ))
 }
 
+/// Canonical Crew resolution operation (`Operation::AddSourceTypesUntilEndOfTurn`).
+pub fn crew_operation() -> Operation {
+    Operation::AddSourceTypesUntilEndOfTurn {
+        types: vec![CardType::Artifact, CardType::Creature],
+    }
+}
+
+/// True when `effect` is an `add_types_until_end_of_turn` instruction node.
+pub fn is_add_types_until_end_of_turn_op(effect: &Value) -> bool {
+    effect.get("op").and_then(Value::as_str) == Some("add_types_until_end_of_turn")
+}
+
+/// Lower a closed `add_types_until_end_of_turn` instruction node onto the existing
+/// `Operation::AddSourceTypesUntilEndOfTurn` variant.
+///
+/// - Admits `"$source.zone_object"` unconditionally.
+/// - Admits `"$event.entry_object"` only when `allow_self_entry_object` is `true`
+///   (caller has verified a self-ETB trigger such as Fleetwheel Cruiser / Gastal Thrillroller,
+///   never non-self entry triggers like Kolodin, Triumph Caster).
+/// - Rejects `"$target.N"` and all other bindings fail-closed because `Operation` has no
+///   target-object add-types-until-end-of-turn variant.
+/// - Enforces exact keys `["op", "card", "types"]`, non-empty unique recognized `CardType`s.
+pub fn lower_add_source_types_until_end_of_turn(
+    effect: &Value,
+    allow_self_entry_object: bool,
+) -> LoweringResult<Operation> {
+    let map = has_exact_keys(
+        effect,
+        ADD_TYPES_UNTIL_EOT_KEYS,
+        "add_types_until_end_of_turn",
+    )?;
+    if exact_str(&map["op"], "add_types_until_end_of_turn.op")? != "add_types_until_end_of_turn" {
+        return Err(LoweringError::native(
+            "expected opcode `add_types_until_end_of_turn`",
+        ));
+    }
+    let card = exact_str(&map["card"], "add_types_until_end_of_turn.card")?;
+    match card {
+        "$source.zone_object" => {}
+        "$event.entry_object" if allow_self_entry_object => {}
+        other => {
+            return Err(LoweringError::native(format!(
+                "add_types_until_end_of_turn card binding {other:?} requires a non-source Operation variant"
+            )));
+        }
+    }
+    let raw_types = exact_str_list(&map["types"], "add_types_until_end_of_turn.types")?;
+    if raw_types.is_empty() {
+        return Err(LoweringError::native(
+            "add_types_until_end_of_turn requires at least one card type",
+        ));
+    }
+    let mut types = Vec::with_capacity(raw_types.len());
+    let mut seen = BTreeSet::new();
+    for raw in raw_types {
+        let card_type = card_type_from_name(raw).ok_or_else(|| {
+            LoweringError::native(format!(
+                "unsupported card type {raw:?} in add_types_until_end_of_turn"
+            ))
+        })?;
+        if !seen.insert(card_type) {
+            return Err(LoweringError::native(format!(
+                "duplicate card type {raw:?} in add_types_until_end_of_turn"
+            )));
+        }
+        types.push(card_type);
+    }
+    Ok(Operation::AddSourceTypesUntilEndOfTurn { types })
+}
+
 /// True when `ability` is a synthetic Crew activated ability lowered by `lowering::activations`.
 pub fn is_synthetic_crew_ability(kind: &AbilityKind, ability: &AbilityIR) -> bool {
     matches!(
         kind,
         AbilityKind::Activated { activation } if activation.cost.crew_power.is_some()
     ) && ability.effects.len() == 1
-        && ability.effects[0].get("op").and_then(Value::as_str)
-            == Some("add_types_until_end_of_turn")
+        && is_add_types_until_end_of_turn_op(&ability.effects[0])
 }
 
 /// Validate a Crew threshold integer (positive, bounded to `i32::MAX`, CR 702.122a).
@@ -454,13 +600,70 @@ pub fn parse_crew_ability_threshold(
                 "Crew activation missing handler {CREW_HANDLER_ID:?}"
             ))
         })?;
-    let threshold_value = descriptor
+    if let Some(sv) = descriptor.get("schema_version") {
+        if exact_u32(sv, "Crew handler schema_version")? != 1 {
+            return Err(LoweringError::native(
+                "Crew activation handler schema_version must be 1",
+            ));
+        }
+    }
+    let top_threshold = descriptor
         .get("crew_threshold")
-        .or_else(|| descriptor.get("threshold"))
-        .ok_or_else(|| {
-            LoweringError::native("Crew activation descriptor missing crew_threshold")
-        })?;
+        .or_else(|| descriptor.get("threshold"));
+    let nested_threshold = descriptor
+        .get("ability")
+        .and_then(|a| a.get("threshold"));
+    let threshold_value = match (top_threshold, nested_threshold) {
+        (Some(top), Some(nested)) => {
+            let top_v = validate_crew_threshold(top)?;
+            let nested_v = validate_crew_threshold(nested)?;
+            if top_v != nested_v {
+                return Err(LoweringError::native(format!(
+                    "Crew activation descriptor has conflicting thresholds: top-level {top_v} vs ability.threshold {nested_v}"
+                )));
+            }
+            top
+        }
+        (Some(top), None) => top,
+        (None, Some(nested)) => nested,
+        (None, None) => {
+            return Err(LoweringError::native(
+                "Crew activation descriptor missing crew_threshold",
+            ));
+        }
+    };
     validate_crew_threshold(threshold_value)
+}
+
+// ---------------------------------------------------------------------------
+// Station / Spacecraft (strictly fail-closed)
+// ---------------------------------------------------------------------------
+
+/// True when `handler_id` denotes a Station activated or symbol-grant handler.
+pub fn is_station_handler_id(handler_id: &str) -> bool {
+    matches!(handler_id, STATION_HANDLER_ID | STATION_SYMBOLS_HANDLER_ID)
+}
+
+/// True when `effect` is a `station` instruction node.
+pub fn is_station_op(effect: &Value) -> bool {
+    effect.get("op").and_then(Value::as_str) == Some("station")
+}
+
+/// Strictly fail closed on Station abilities until native Station tap-cost,
+/// charge-counter `Operation`, and threshold-symbol continuous-effect variants exist.
+pub fn reject_station_ability(ability: &AbilityIR) -> LoweringResult<()> {
+    let has_station_handler = ability.handlers.iter().any(|h| {
+        h.get("handler_id")
+            .and_then(Value::as_str)
+            .is_some_and(is_station_handler_id)
+    });
+    let has_station_op = ability.effects.iter().any(is_station_op);
+    if ability.has_capability(STATION_CAPABILITY) || has_station_handler || has_station_op {
+        return Err(LoweringError::native(
+            "Station ability is unsupported: native cost, operation, and threshold-symbol variants are not represented",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -666,5 +869,222 @@ mod tests {
         assert!(parse_crew_ability_threshold(&ability, 5).is_err());
         assert!(validate_crew_threshold(&json!(0)).is_err());
         assert!(validate_crew_threshold(&json!(1)).is_ok());
+    }
+
+    #[test]
+    fn join_primary_face_meta_matches_empty_printed_face_id_by_name() {
+        let mut record = siege_record("back");
+        record.faces[0].face_id = String::new();
+        let program_front = FaceIR {
+            face_id: "Invasion of Zendikar".to_string(),
+            name: "Invasion of Zendikar".to_string(),
+            type_line: "Battle — Siege".to_string(),
+            mana_cost: None,
+            defense: None,
+            ..FaceIR::default()
+        };
+
+        let meta = join_primary_face_meta(&record, &program_front);
+        assert_eq!(meta.mana_cost, Some("{3}{G}"));
+        assert_eq!(meta.defense, Some("3"));
+    }
+
+    #[test]
+    fn siege_entry_mode_and_defeat_trigger_event_reuse_existing_v6_variants() {
+        let types = [CardType::Battle];
+        let subtypes = ["siege".to_string()];
+
+        assert_eq!(
+            siege_entry_mode_rule(&types, &subtypes, 6).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ChooseSiegeMode,
+            })
+        );
+        assert_eq!(siege_entry_mode_rule(&types, &[], 6).unwrap(), None);
+        assert!(siege_entry_mode_rule(&types, &subtypes, 5).is_err());
+
+        assert_eq!(
+            siege_defeat_trigger_event(&types, &subtypes, 6).unwrap(),
+            TriggerEvent::CounterRemoved {
+                kind: Some(CounterKind::Defense),
+                predicate: None,
+                last_only: true,
+            }
+        );
+        assert!(siege_defeat_trigger_event(&types, &[], 6).is_err());
+        assert!(siege_defeat_trigger_event(&types, &subtypes, 5).is_err());
+    }
+
+    #[test]
+    fn lower_add_source_types_until_end_of_turn_matches_existing_operation() {
+        assert_eq!(
+            crew_operation(),
+            Operation::AddSourceTypesUntilEndOfTurn {
+                types: vec![CardType::Artifact, CardType::Creature],
+            }
+        );
+
+        let self_anim = json!({
+            "op": "add_types_until_end_of_turn",
+            "card": "$source.zone_object",
+            "types": ["Artifact", "Creature"]
+        });
+        assert!(is_add_types_until_end_of_turn_op(&self_anim));
+        assert_eq!(
+            lower_add_source_types_until_end_of_turn(&self_anim, false).unwrap(),
+            crew_operation()
+        );
+
+        let entry_anim = json!({
+            "op": "add_types_until_end_of_turn",
+            "card": "$event.entry_object",
+            "types": ["Artifact", "Creature"]
+        });
+        assert!(lower_add_source_types_until_end_of_turn(&entry_anim, false).is_err());
+        assert_eq!(
+            lower_add_source_types_until_end_of_turn(&entry_anim, true).unwrap(),
+            crew_operation()
+        );
+
+        let target_anim = json!({
+            "op": "add_types_until_end_of_turn",
+            "card": "$target.0",
+            "types": ["Artifact", "Creature"]
+        });
+        assert!(lower_add_source_types_until_end_of_turn(&target_anim, true).is_err());
+
+        let dup_types = json!({
+            "op": "add_types_until_end_of_turn",
+            "card": "$source.zone_object",
+            "types": ["Artifact", "artifact"]
+        });
+        assert!(lower_add_source_types_until_end_of_turn(&dup_types, false).is_err());
+
+        let empty_types = json!({
+            "op": "add_types_until_end_of_turn",
+            "card": "$source.zone_object",
+            "types": []
+        });
+        assert!(lower_add_source_types_until_end_of_turn(&empty_types, false).is_err());
+    }
+
+    #[test]
+    fn parse_crew_ability_threshold_accepts_corpus_nested_threshold_and_rejects_adjacent() {
+        let corpus_crew = AbilityIR {
+            key: "oracle:crew".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![CREW_CAPABILITY.to_string()],
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": {
+                    "ability_id": "ab3",
+                    "line_index": 2,
+                    "oracle_line": "Crew 2",
+                    "threshold": 2
+                }
+            })],
+            ..AbilityIR::default()
+        };
+        assert_eq!(parse_crew_ability_threshold(&corpus_crew, 6).unwrap(), 2);
+
+        let missing_threshold = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 1,
+                "ability": {}
+            })],
+            ..corpus_crew.clone()
+        };
+        assert!(parse_crew_ability_threshold(&missing_threshold, 6).is_err());
+
+        let zero_nested = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 1,
+                "ability": { "threshold": 0 }
+            })],
+            ..corpus_crew.clone()
+        };
+        assert!(parse_crew_ability_threshold(&zero_nested, 6).is_err());
+
+        let conflicting = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 1,
+                "crew_threshold": 3,
+                "ability": { "threshold": 2 }
+            })],
+            ..corpus_crew.clone()
+        };
+        assert!(parse_crew_ability_threshold(&conflicting, 6).is_err());
+
+        let bad_schema = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 2,
+                "ability": { "threshold": 2 }
+            })],
+            ..corpus_crew
+        };
+        assert!(parse_crew_ability_threshold(&bad_schema, 6).is_err());
+    }
+
+    #[test]
+    fn station_abilities_fail_closed_without_native_variants() {
+        assert!(is_station_handler_id(STATION_HANDLER_ID));
+        assert!(is_station_handler_id(STATION_SYMBOLS_HANDLER_ID));
+        assert!(!is_station_handler_id(CREW_HANDLER_ID));
+
+        let station_op = json!({
+            "op": "station",
+            "amount": "$station.power",
+            "card": "$source.zone_object",
+            "source": "$source"
+        });
+        assert!(is_station_op(&station_op));
+        assert!(!is_station_op(&json!({ "op": "add_types_until_end_of_turn" })));
+
+        let by_cap = AbilityIR {
+            capability_dependencies: vec![STATION_CAPABILITY.to_string()],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&by_cap).is_err());
+
+        let by_handler = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": STATION_HANDLER_ID,
+                "schema_version": 1
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&by_handler).is_err());
+
+        let by_symbols = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": STATION_SYMBOLS_HANDLER_ID,
+                "schema_version": 1
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&by_symbols).is_err());
+
+        let by_op = AbilityIR {
+            effects: vec![station_op],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&by_op).is_err());
+
+        let crew_ability = AbilityIR {
+            capability_dependencies: vec![CREW_CAPABILITY.to_string()],
+            handlers: vec![json!({
+                "handler_id": CREW_HANDLER_ID,
+                "schema_version": 1,
+                "ability": { "threshold": 1 }
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&crew_ability).is_ok());
     }
 }

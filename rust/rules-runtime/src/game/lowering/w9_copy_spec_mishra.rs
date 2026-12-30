@@ -1,10 +1,16 @@
-//! Standalone extended V6 `copy_spec` lowering module covering *Mishra, Eminent One*,
-//! *Feldon of the Third Path*, and all 26 `copy_spec` cards (20 solo-native).
+//! Extended V6 `copy_spec` lowering module covering *Mishra, Eminent One*,
+//! *Feldon of the Third Path*, and *The Jolly Balloon Man* shapes.
 //!
-//! Standalone module — not yet wired into `game/lowering/mod.rs`,
-//! `game/lowering/instructions.rs`, or `game/artifacts/instruction.rs`.
-//! Reuses `crate::game::artifacts::{CardType, Keyword, ManaColor, instruction::TokenCleanup}`
-//! directly with zero mirror enums and zero card-name dispatch.
+//! Wired into `game/lowering/mod.rs` and `game/lowering/instructions.rs`,
+//! reusing `crate::game::artifacts::instruction::{CopySpecOrigin, TokenCleanup,
+//! TokenCopyException, TokenKeywordDuration}` and `crate::game::artifacts::{CardType,
+//! Keyword, ManaColor}` directly with zero mirror enums and zero card-name dispatch.
+//! Runtime execution of `CopySpecOrigin::Source` and extended `copy_spec`
+//! fields (`create_token_copy_extended`) is live in `game/effects.rs`.
+//! Remaining unrepresented shapes (`add_ability_fragments`, `add_supertypes`,
+//! `post_entry_grant`, `remove_mana_cost`, `retain_source_stats`, non-null
+//! `card_types`, and unmodeled origins) fail closed here until modeled on
+//! `Operation::CreateTokenCopy` / `TokenCopyException`.
 
 use std::collections::BTreeSet;
 
@@ -97,7 +103,7 @@ impl ParsedCopySpec {
 /// Accepts:
 /// - `schema_version` in `{1, 6, 9}`
 /// - `exception.schema_version` in `{1, 3, 10}`
-/// - `origin` in `{"target", "graveyard_target"}`
+/// - `origin` in `{"source", "target", "graveyard_target"}`
 /// - `cleanup` in `{"none", "sacrifice_next_end_step", "exile_next_end_step"}`
 /// - `keyword_duration` in `{"zone_object", "until_end_of_turn"}`
 /// - `temporary_keywords`: array of known keyword names (e.g. `["Haste"]`)
@@ -120,6 +126,7 @@ pub fn parse_extended_copy_spec(raw: &Value) -> LoweringResult<ParsedCopySpec> {
     }
 
     let origin = match exact_nonempty_str(&spec["origin"], "copy_spec.origin")? {
+        "source" => CopySpecOrigin::Source,
         "target" => CopySpecOrigin::Target,
         "graveyard_target" => CopySpecOrigin::GraveyardTarget,
         other => {
@@ -300,6 +307,18 @@ fn parse_copy_exception(raw: &Value) -> LoweringResult<TokenCopyException> {
     })
 }
 
+fn is_permanent_card_type(kind: CardType) -> bool {
+    matches!(
+        kind,
+        CardType::Land
+            | CardType::Creature
+            | CardType::Artifact
+            | CardType::Enchantment
+            | CardType::Planeswalker
+            | CardType::Battle
+    )
+}
+
 fn parse_card_type_list(raw: &Value, label: &str) -> LoweringResult<Vec<CardType>> {
     let items = exact_str_list(raw, label)?;
     let mut out = Vec::with_capacity(items.len());
@@ -307,6 +326,11 @@ fn parse_card_type_list(raw: &Value, label: &str) -> LoweringResult<Vec<CardType
         let card_type = card_type_from_name(name).ok_or_else(|| {
             err(format!("{label}[{index}] has unsupported card type `{name}`"))
         })?;
+        if !is_permanent_card_type(card_type) {
+            return Err(err(format!(
+                "{label}[{index}] must be a permanent card type, got `{name}`"
+            )));
+        }
         out.push(card_type);
     }
     validate_unique_card_types(&out, label)?;
@@ -834,5 +858,233 @@ mod tests {
         let encoded = serde_json::to_string(&sample).unwrap();
         let decoded: ParsedCopySpec = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, sample);
+    }
+
+    #[test]
+    fn merges_cleanup_option_only_and_none_and_accepts_colorless_empty_set_colors() {
+        assert_eq!(
+            merge_copy_spec_cleanup(Some(TokenCleanup::SacrificeAtEndStep), None).unwrap(),
+            Some(TokenCleanup::SacrificeAtEndStep)
+        );
+        assert_eq!(merge_copy_spec_cleanup(None, None).unwrap(), None);
+
+        let colorless_override = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 1,
+                "colors": [],
+                "creature_subtypes": []
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        let parsed = parse_extended_copy_spec(&colorless_override).unwrap();
+        assert_eq!(
+            parsed.copy_exception,
+            Some(TokenCopyException {
+                set_colors: Some(Vec::new()),
+                set_creature_subtypes: Some(Vec::new()),
+                ..TokenCopyException::default()
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_exception_types_subtypes_and_colors_case_insensitively() {
+        let dup_types = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 3,
+                "add_card_types": ["artifact", "Artifact"]
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 9,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&dup_types).is_err());
+
+        let dup_subtypes = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 10,
+                "add_subtypes": ["Balloon", " balloon "]
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&dup_subtypes).is_err());
+
+        let dup_colors = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 10,
+                "add_colors": ["R", "R"]
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&dup_colors).is_err());
+
+        let bad_subtype = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 1,
+                "creature_subtypes": ["   "]
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&bad_subtype).is_err());
+    }
+
+    #[test]
+    fn parses_scute_swarm_source_origin_copy_spec() {
+        let payload = json!({
+            "cleanup": "none",
+            "exception": {
+                "add_ability_fragments": [],
+                "add_card_types": [],
+                "add_keywords": [],
+                "add_subtypes": [],
+                "colors": null,
+                "creature_subtypes": null,
+                "power": null,
+                "remove_legendary": false,
+                "schema_version": 1,
+                "toughness": null
+            },
+            "keyword_duration": "zone_object",
+            "origin": "source",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+
+        let parsed = parse_extended_copy_spec(&payload).unwrap();
+        assert_eq!(parsed.origin, CopySpecOrigin::Source);
+        assert_eq!(parsed.cleanup, None);
+        assert_eq!(parsed.copy_exception, None);
+        assert!(parsed.temporary_keywords.is_empty());
+        assert_eq!(parsed.keyword_duration, TokenKeywordDuration::ZoneObject);
+        assert_eq!(parsed.effective_keyword_duration(), None);
+    }
+
+    #[test]
+    fn forwards_all_ten_token_copy_exception_fields_without_drops() {
+        let payload = json!({
+            "cleanup": "exile_next_end_step",
+            "exception": {
+                "schema_version": 10,
+                "name": "  Mishra's Warform  ",
+                "add_card_types": ["artifact", "creature"],
+                "add_subtypes": ["Construct", "Balloon"],
+                "add_keywords": ["Flying", "Haste"],
+                "add_colors": ["R", "U"],
+                "colors": ["G"],
+                "creature_subtypes": ["Frog"],
+                "power": 4,
+                "toughness": 4,
+                "remove_legendary": true,
+                "add_ability_fragments": [],
+                "card_types": null,
+                "remove_mana_cost": false,
+                "retain_source_stats": false
+            },
+            "keyword_duration": "zone_object",
+            "origin": "graveyard_target",
+            "schema_version": 9,
+            "temporary_keywords": ["Haste"]
+        });
+
+        let parsed = parse_extended_copy_spec(&payload).unwrap();
+        assert_eq!(parsed.origin, CopySpecOrigin::GraveyardTarget);
+        assert_eq!(parsed.cleanup, Some(TokenCleanup::ExileAtEndStep));
+        assert_eq!(parsed.temporary_keywords, vec![Keyword::Haste]);
+        assert_eq!(
+            parsed.effective_keyword_duration(),
+            Some(TokenKeywordDuration::ZoneObject)
+        );
+        assert_eq!(
+            parsed.copy_exception,
+            Some(TokenCopyException {
+                name: Some("Mishra's Warform".to_string()),
+                add_card_types: vec![CardType::Artifact, CardType::Creature],
+                add_subtypes: vec!["construct".to_string(), "balloon".to_string()],
+                add_keywords: vec![Keyword::Flying, Keyword::Haste],
+                add_colors: vec![ManaColor::Red, ManaColor::Blue],
+                set_colors: Some(vec![ManaColor::Green]),
+                set_creature_subtypes: Some(vec!["frog".to_string()]),
+                power: Some(4),
+                toughness: Some(4),
+                remove_legendary: true,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_non_permanent_add_card_types_and_unmodeled_corpus_shapes() {
+        for bad_type in ["instant", "sorcery", "kindred"] {
+            let payload = json!({
+                "cleanup": "none",
+                "exception": {
+                    "schema_version": 1,
+                    "add_card_types": [bad_type]
+                },
+                "keyword_duration": "zone_object",
+                "origin": "target",
+                "schema_version": 1,
+                "temporary_keywords": []
+            });
+            assert!(
+                parse_extended_copy_spec(&payload)
+                    .unwrap_err()
+                    .message
+                    .contains("permanent card type"),
+                "expected permanent card type error for `{bad_type}`"
+            );
+        }
+
+        let add_supertypes = json!({
+            "cleanup": "none",
+            "exception": {
+                "schema_version": 11,
+                "add_supertypes": ["legendary"]
+            },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&add_supertypes).is_err());
+
+        for bad_origin in ["event_object", "source_attachment", "event_spell", "cast_target"] {
+            let payload = json!({
+                "cleanup": "none",
+                "exception": { "schema_version": 1 },
+                "keyword_duration": "zone_object",
+                "origin": bad_origin,
+                "schema_version": 1,
+                "temporary_keywords": []
+            });
+            assert!(parse_extended_copy_spec(&payload).is_err());
+        }
+
+        let exc_sv2 = json!({
+            "cleanup": "none",
+            "exception": { "schema_version": 2, "remove_mana_cost": true },
+            "keyword_duration": "zone_object",
+            "origin": "target",
+            "schema_version": 1,
+            "temporary_keywords": []
+        });
+        assert!(parse_extended_copy_spec(&exc_sv2).is_err());
     }
 }

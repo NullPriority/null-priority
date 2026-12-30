@@ -184,6 +184,43 @@ pub struct DiesObserverFilter {
     pub required_counter: Option<CounterKind>,
 }
 
+impl DiesObserverFilter {
+    /// Validates a `DiesObserverFilter` before promotion into `artifacts/trigger.rs`.
+    ///
+    /// Rejects unfiltered defaults, invalid `subtypes_any` entries (empty, whitespace,
+    /// or non-lowercase), and `required_counter` values without a canonical key in
+    /// [`counter_kind_key`].
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let has_narrowing = self.subject != DiesSubjectFilter::Any
+            || self.controller != DiesControllerRelation::Any
+            || self.owner != DiesOwnerRelation::Any
+            || self.non_token_only
+            || !self.subtypes_any.is_empty()
+            || self.toughness.is_some()
+            || self.required_counter.is_some();
+        if !has_narrowing {
+            return Err("DiesObserverFilter requires at least one narrowing predicate");
+        }
+        for subtype in &self.subtypes_any {
+            if subtype.is_empty()
+                || subtype.chars().any(char::is_whitespace)
+                || subtype.chars().any(char::is_uppercase)
+                || subtype.to_lowercase() != *subtype
+            {
+                return Err(
+                    "DiesObserverFilter subtypes_any entries must be non-empty lowercase tokens without whitespace",
+                );
+            }
+        }
+        if let Some(kind) = self.required_counter {
+            if counter_kind_key(kind).is_none() {
+                return Err("DiesObserverFilter required_counter has no canonical counter key");
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Default for DiesObserverFilter {
     fn default() -> Self {
         Self {
@@ -217,6 +254,8 @@ pub fn counter_kind_key(kind: CounterKind) -> Option<&'static str> {
         CounterKind::Spore => Some("spore"),
         CounterKind::Level => Some("level"),
         CounterKind::Defense => Some("defense"),
+        CounterKind::Bounty => Some("bounty"),
+        CounterKind::Slime => Some("slime"),
         _ => None,
     }
 }
@@ -808,5 +847,354 @@ mod tests {
 
         assert!(!matches_dies_observer(&exiled, obs, &filter, None));
         assert!(!matches_dies_observer(&artifact, obs, &filter, None));
+    }
+
+    #[test]
+    fn validate_accepts_wave6_shapes_and_rejects_invalid_filters() {
+        // Default with no narrowing predicate must be rejected.
+        assert!(DiesObserverFilter::default().validate().is_err());
+
+        // Representative Wave 6 shapes (K1a/K1b/K3a/K3b/K4/K5a-d) validate cleanly.
+        let valid_filters = [
+            DiesObserverFilter {
+                subject: DiesSubjectFilter::AttachedToSource,
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                subject: DiesSubjectFilter::AttachedToSource,
+                subtypes_any: vec!["human".to_string()],
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                subject: DiesSubjectFilter::SelfOrMatching,
+                controller: DiesControllerRelation::SourceController,
+                subtypes_any: vec!["aetherborn".to_string()],
+                non_token_only: true,
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                subject: DiesSubjectFilter::SelfIncarnation,
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                required_counter: Some(CounterKind::PlusOnePlusOne),
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                owner: DiesOwnerRelation::SourceOwner,
+                non_token_only: true,
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                owner: DiesOwnerRelation::SourceController,
+                non_token_only: true,
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                controller: DiesControllerRelation::SourceController,
+                toughness: Some(ToughnessBound::AtLeast(4)),
+                ..DiesObserverFilter::default()
+            },
+            DiesObserverFilter {
+                owner: DiesOwnerRelation::NotSourceController,
+                ..DiesObserverFilter::default()
+            },
+            // permanent.graveyard non-creature shape with require_creature: false
+            DiesObserverFilter {
+                require_creature: false,
+                owner: DiesOwnerRelation::SourceController,
+                non_token_only: true,
+                ..DiesObserverFilter::default()
+            },
+        ];
+        for filter in &valid_filters {
+            assert_eq!(filter.validate(), Ok(()), "expected valid: {filter:?}");
+        }
+
+        // Reject empty, whitespace, and non-lowercase subtypes_any entries.
+        for bad in ["", " ", "human soldier", "Human", "aetherBorn"] {
+            let filter = DiesObserverFilter {
+                subtypes_any: vec![bad.to_string()],
+                ..DiesObserverFilter::default()
+            };
+            assert!(filter.validate().is_err(), "expected invalid subtype: {bad:?}");
+        }
+
+        // Reject unmapped required_counter without a canonical key.
+        let unmapped = DiesObserverFilter {
+            required_counter: Some(CounterKind::Page),
+            ..DiesObserverFilter::default()
+        };
+        assert!(unmapped.validate().is_err());
+
+        // Serde round-trip and deny_unknown_fields check.
+        let round_trip: DiesObserverFilter =
+            serde_json::from_value(serde_json::to_value(&valid_filters[2]).expect("serialize"))
+                .expect("deserialize");
+        assert_eq!(round_trip, valid_filters[2]);
+        assert!(
+            serde_json::from_value::<DiesObserverFilter>(json!({
+                "subject": "attached_to_source",
+                "unknown_field": true
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn attached_to_source_handles_multiple_attachments_and_fail_closed_controller() {
+        let aura = obj(10, 1);
+        let equip = obj(11, 1);
+        let host = obj(20, 1);
+        let obs = observer(aura, 1, 2); // owner=1, controller=2
+
+        let multi = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            2,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            Some(vec![equip, aura]),
+        );
+        let wrong_ctrl = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            Some(vec![equip, aura]),
+        );
+        let empty_attachments = make_receipt(
+            host,
+            "battlefield",
+            "graveyard",
+            1,
+            2,
+            Some(100),
+            &["creature"],
+            &["human"],
+            Some(2),
+            Some(vec![]),
+        );
+
+        let filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::AttachedToSource,
+            controller: DiesControllerRelation::SourceController,
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_dies_observer(&multi, obs, &filter, None));
+        assert!(!matches_dies_observer(&wrong_ctrl, obs, &filter, None));
+        assert!(!matches_dies_observer(&empty_attachments, obs, &filter, None));
+    }
+
+    #[test]
+    fn source_owner_matches_owner_independently_of_controller_and_rejects_tokens() {
+        let obs = observer(obj(10, 1), 1, 2); // owner=1, controller=2
+
+        let stolen_own_card = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            3,
+            Some(200),
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+        let own_token = make_receipt(
+            obj(21, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            None,
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+        let other_owner_same_ctrl = make_receipt(
+            obj(22, 1),
+            "battlefield",
+            "graveyard",
+            2,
+            2,
+            Some(201),
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+
+        let filter = DiesObserverFilter {
+            owner: DiesOwnerRelation::SourceOwner,
+            non_token_only: true,
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(matches_dies_observer(&stolen_own_card, obs, &filter, None));
+        assert!(!matches_dies_observer(&own_token, obs, &filter, None));
+        assert!(!matches_dies_observer(
+            &other_owner_same_ctrl,
+            obs,
+            &filter,
+            None
+        ));
+    }
+
+    #[test]
+    fn required_counter_fails_closed_for_unmapped_or_absent_keys() {
+        let obs = observer(obj(10, 1), 1, 1);
+        let creature = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &[],
+            Some(2),
+            None,
+        );
+
+        let mut counters = BTreeMap::new();
+        counters.insert("shield".to_string(), 1);
+        counters.insert("bounty".to_string(), 1);
+        counters.insert("slime".to_string(), 1);
+        counters.insert("page".to_string(), 3);
+
+        let shield_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::Shield),
+            ..DiesObserverFilter::default()
+        };
+        let bounty_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::Bounty),
+            ..DiesObserverFilter::default()
+        };
+        let slime_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::Slime),
+            ..DiesObserverFilter::default()
+        };
+        let finality_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::Finality),
+            ..DiesObserverFilter::default()
+        };
+        let unmapped_filter = DiesObserverFilter {
+            required_counter: Some(CounterKind::Page),
+            ..DiesObserverFilter::default()
+        };
+
+        assert!(has_required_counter(Some(&counters), CounterKind::Shield));
+        assert!(has_required_counter(Some(&counters), CounterKind::Bounty));
+        assert!(has_required_counter(Some(&counters), CounterKind::Slime));
+        assert!(matches_dies_observer(
+            &creature,
+            obs,
+            &shield_filter,
+            Some(&counters)
+        ));
+        assert!(matches_dies_observer(
+            &creature,
+            obs,
+            &bounty_filter,
+            Some(&counters)
+        ));
+        assert!(matches_dies_observer(
+            &creature,
+            obs,
+            &slime_filter,
+            Some(&counters)
+        ));
+        assert!(!matches_dies_observer(
+            &creature,
+            obs,
+            &finality_filter,
+            Some(&counters)
+        ));
+        assert!(!has_required_counter(Some(&counters), CounterKind::Page));
+        assert!(!matches_dies_observer(
+            &creature,
+            obs,
+            &unmapped_filter,
+            Some(&counters)
+        ));
+        assert!(!matches_dies_observer(&creature, obs, &shield_filter, None));
+    }
+
+    #[test]
+    fn toughness_and_self_or_matching_fail_closed_edge_cases() {
+        let self_ref = obj(10, 1);
+        let obs = observer(self_ref, 1, 1);
+
+        let missing_toughness = make_receipt(
+            obj(20, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            Some(100),
+            &["creature"],
+            &[],
+            None,
+            None,
+        );
+        let at_least_filter = DiesObserverFilter {
+            toughness: Some(ToughnessBound::AtLeast(0)),
+            ..DiesObserverFilter::default()
+        };
+        let at_most_filter = DiesObserverFilter {
+            toughness: Some(ToughnessBound::AtMost(5)),
+            ..DiesObserverFilter::default()
+        };
+        assert!(!matches_dies_observer(
+            &missing_toughness,
+            obs,
+            &at_least_filter,
+            None
+        ));
+        assert!(!matches_dies_observer(
+            &missing_toughness,
+            obs,
+            &at_most_filter,
+            None
+        ));
+
+        let matching_token = make_receipt(
+            obj(21, 1),
+            "battlefield",
+            "graveyard",
+            1,
+            1,
+            None,
+            &["creature"],
+            &["aetherborn"],
+            Some(2),
+            None,
+        );
+        let k3a_nontoken = DiesObserverFilter {
+            subject: DiesSubjectFilter::SelfOrMatching,
+            controller: DiesControllerRelation::SourceController,
+            subtypes_any: vec!["aetherborn".to_string()],
+            non_token_only: true,
+            ..DiesObserverFilter::default()
+        };
+        assert!(!matches_dies_observer(
+            &matching_token,
+            obs,
+            &k3a_nontoken,
+            None
+        ));
     }
 }

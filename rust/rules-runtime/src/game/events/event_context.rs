@@ -161,6 +161,21 @@ fn same_event_time(
     index.and_then(|index| index.time(first)) == index.and_then(|index| index.time(second))
 }
 
+fn is_resolving_effect_cause(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::SpellCast { .. }
+            | EventKind::AbilityActivated { .. }
+            | EventKind::TriggerDiscovered { .. }
+            | EventKind::DelayedTriggerFired { .. }
+            | EventKind::Scheduler(
+                SchedulerEvent::StackAdded { .. }
+                    | SchedulerEvent::StackResolved { .. }
+                    | SchedulerEvent::TriggerDeclared { .. }
+            )
+    )
+}
+
 pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), EventError> {
     use crate::game::scheduler::Step;
     use std::collections::BTreeSet;
@@ -171,22 +186,38 @@ pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), Event
         let EventKind::PermanentPhased { active, phased_in, phased_out } = &row.kind else {
             continue;
         };
-        let boundary = row.cause.and_then(|id| event_at(state, id));
-        let mut affected = BTreeSet::new();
-        if !boundary.is_some_and(|boundary| {
-            committed_boundaries.insert(boundary.id)
-                && same_event_time(time_index, boundary.id, row.id)
-                && matches!(boundary.kind,
-                    EventKind::Scheduler(SchedulerEvent::StepBegan { active: owner, step: Step::Untap })
-                        if owner == *active)
-        })
-            || (phased_in.is_empty() && phased_out.is_empty())
-            || !is_strictly_sorted(phased_in)
-            || !is_strictly_sorted(phased_out)
-            || !phased_in.iter().chain(phased_out)
-                .all(|&object| affected.insert(object) && state.recognized_incarnation(object))
-        {
+        let Some(cause) = row.cause.and_then(|id| event_at(state, id)) else {
             return Err(EventError::Invalid("phasing receipt lacks its exact untap occurrence"));
+        };
+        let mut affected = BTreeSet::new();
+        let valid_objects = !(phased_in.is_empty() && phased_out.is_empty())
+            && is_strictly_sorted(phased_in)
+            && is_strictly_sorted(phased_out)
+            && phased_in.iter().chain(phased_out)
+                .all(|&object| affected.insert(object) && state.recognized_incarnation(object));
+        let is_untap_boundary = matches!(
+            cause.kind,
+            EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::Untap, .. })
+        );
+        if is_untap_boundary {
+            let valid_boundary = committed_boundaries.insert(cause.id)
+                && same_event_time(time_index, cause.id, row.id)
+                && matches!(cause.kind,
+                    EventKind::Scheduler(SchedulerEvent::StepBegan { active: owner, step: Step::Untap })
+                        if owner == *active);
+            if !valid_boundary || !valid_objects {
+                return Err(EventError::Invalid("phasing receipt lacks its exact untap occurrence"));
+            }
+        } else {
+            let valid_effect_phase_out = time_index.is_some()
+                && cause.id < row.id
+                && phased_in.is_empty()
+                && !phased_out.is_empty()
+                && state.player(*active).is_ok()
+                && is_resolving_effect_cause(&cause.kind);
+            if !valid_effect_phase_out || !valid_objects {
+                return Err(EventError::Invalid("phasing receipt lacks its exact resolving effect cause"));
+            }
         }
     }
     Ok(())

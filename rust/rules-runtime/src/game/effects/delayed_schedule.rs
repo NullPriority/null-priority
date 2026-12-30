@@ -313,6 +313,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: Some(created),
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -355,6 +356,19 @@ mod tests {
         state.scheduler.turn.active = active;
         state.scheduler.turn.step = step;
         state.scheduler.step_occurrence += 1;
+        if step == Step::Upkeep
+            && catalog.schema_version() >= 5
+            && state
+                .rules_profile()
+                .state_modes()
+                .control_history
+                .records_acquisition_timestamps()
+        {
+            let occurrence = state.scheduler.step_occurrence;
+            state
+                .begin_player_upkeep(active, number, occurrence)
+                .unwrap();
+        }
         events::publish_step(state, catalog, number, active, step).unwrap()
     }
 

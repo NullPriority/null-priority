@@ -7,7 +7,7 @@ use crate::game::artifacts::instruction::{
     DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
 };
 use crate::game::artifacts::prevention_scope::{
-    DamagePreventionScope, ResolvedScopeRefs, ScopeObjectRef,
+    DamagePreventionScope, ResolvedScopeRefs, ScopeObjectRef, ScopeTargetKind,
 };
 use crate::game::events::{
     self, DamageModifierEffect, DamageScope, DamageTarget, DynamicShieldFilter, NewDamageModifier,
@@ -307,6 +307,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -556,5 +557,464 @@ mod tests {
         events::expire_damage_modifiers(&mut state, current_turn);
         deal_damage(&mut state, &catalog, OPPONENT, 2, true);
         assert_eq!(state.player(OPPONENT).unwrap().life, 38);
+    }
+
+    const CREATURE_A: &str = "10000000-0000-0000-0000-0000000000f2";
+    const CREATURE_B: &str = "10000000-0000-0000-0000-0000000000f3";
+
+    fn creature_definition(id: &str, name: &str) -> CardDefinition {
+        let pin = "2".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn setup_with_creatures(
+        targets: Vec<TargetRequirement>,
+        operation: Operation,
+    ) -> (Catalog, State, StackEntry, ObjectRef, ObjectRef) {
+        let catalog = fixture_catalog_v6(vec![
+            spell_definition(targets, operation),
+            creature_definition(CREATURE_A, "Creature A"),
+            creature_definition(CREATURE_B, "Creature B"),
+        ])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-prevention-scope".into(),
+                seed: 11,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_A.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_B.into(),
+                        owner: OPPONENT,
+                        controller: OPPONENT,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(CASTER, Zone::Hand)[0];
+        let spell_ref = state.card(hand_id).unwrap().reference();
+        let stack_source = state
+            .move_object(spell_ref, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let creature_a = state
+            .card(state.objects_in(CASTER, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let creature_b = state
+            .card(state.objects_in(OPPONENT, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}{ABILITY_SUFFIX}")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        (catalog, state, entry, creature_a, creature_b)
+    }
+
+    fn deal_damage_from(
+        state: &mut State,
+        catalog: &Catalog,
+        source_object: Option<ObjectRef>,
+        source_controller: SeatId,
+        target: DamageTarget,
+        amount: u32,
+        combat: bool,
+    ) {
+        let proposal = DamageProposal {
+            source: DamageSource {
+                object: source_object,
+                controller: source_controller,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target,
+            amount,
+            combat,
+        };
+        match events::prepare_damage_with_catalog(state, catalog, vec![proposal]).unwrap() {
+            DamageProgress::Complete(draft) => {
+                events::commit_damage_with_catalog(state, catalog, draft).unwrap();
+            }
+            DamageProgress::Awaiting(_) => panic!("expected unambiguous damage resolution"),
+        }
+    }
+
+    #[test]
+    fn defend_the_hearth_prevents_combat_damage_to_players_only() {
+        let scope = DamagePreventionScope {
+            target_kinds: vec![ScopeTargetKind::Player],
+            ..DamagePreventionScope::default()
+        };
+        let (catalog, mut state, entry, creature_a, creature_b) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(scope.clone()),
+            },
+        );
+
+        let applied = apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Any,
+            &DamagePreventionMode::All,
+            DamagePreventionKind::Combat,
+            None,
+            Some(&scope),
+        )
+        .unwrap();
+        assert!(applied);
+
+        // Combat damage to player is prevented.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            3,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        // Combat damage to creature is NOT prevented.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Object(creature_a),
+            1,
+            true,
+        );
+        assert_eq!(state.object(creature_a).unwrap().marked_damage, 1);
+        // Noncombat damage to player is NOT prevented.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            2,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(prevented_events(&state), vec![3]);
+    }
+
+    #[test]
+    fn terrifying_presence_excludes_targeted_creature_only() {
+        let scope = DamagePreventionScope {
+            source_characteristics_all: vec!["creature".into()],
+            excluded_source_ref: Some(ScopeObjectRef::Target { slot: 0 }),
+            ..DamagePreventionScope::default()
+        };
+        let (catalog, mut state, mut entry, creature_a, creature_b) = setup_with_creatures(
+            vec![TargetRequirement::Creature],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(scope.clone()),
+            },
+        );
+        entry.object.targets = vec![Target::Object { object: creature_a }];
+
+        let applied = apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Any,
+            &DamagePreventionMode::All,
+            DamagePreventionKind::Combat,
+            None,
+            Some(&scope),
+        )
+        .unwrap();
+        assert!(applied);
+
+        // Excluded target creature deals combat damage normally.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_a),
+            CASTER,
+            DamageTarget::Player(OPPONENT),
+            2,
+            true,
+        );
+        assert_eq!(state.player(OPPONENT).unwrap().life, 38);
+        // Other creature's combat damage is prevented.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            3,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        // Non-creature combat source is not matched by source_characteristics_all: ["creature"].
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            None,
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            1,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 39);
+        assert_eq!(prevented_events(&state), vec![3]);
+    }
+
+    #[test]
+    fn goblin_snowman_to_and_from_shields_isolate_source() {
+        let from_scope = DamagePreventionScope {
+            source_ref: Some(ScopeObjectRef::Source),
+            ..DamagePreventionScope::default()
+        };
+        let (catalog, mut state, mut entry, creature_a, creature_b) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: Some("$stack".to_string()),
+                scope: Some(from_scope.clone()),
+            },
+        );
+        // Stack source is not on the battlefield, so the source_ref shield must fail closed.
+        let skipped = apply(
+            &mut state,
+            &catalog,
+            &entry,
+            &DamagePreventionSubject::Any,
+            &DamagePreventionMode::All,
+            DamagePreventionKind::Combat,
+            Some("$stack"),
+            Some(&from_scope),
+        )
+        .unwrap();
+        assert!(!skipped);
+
+        entry.object.source = Some(creature_a);
+        // "to" shield: prevent combat damage dealt to Goblin Snowman.
+        assert!(
+            apply(
+                &mut state,
+                &catalog,
+                &entry,
+                &DamagePreventionSubject::Source,
+                &DamagePreventionMode::All,
+                DamagePreventionKind::Combat,
+                Some("$stack"),
+                None,
+            )
+            .unwrap()
+        );
+        // "from" shield: prevent combat damage dealt by Goblin Snowman.
+        assert!(
+            apply(
+                &mut state,
+                &catalog,
+                &entry,
+                &DamagePreventionSubject::Any,
+                &DamagePreventionMode::All,
+                DamagePreventionKind::Combat,
+                Some("$stack"),
+                Some(&from_scope),
+            )
+            .unwrap()
+        );
+
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Object(creature_a),
+            2,
+            true,
+        );
+        assert_eq!(state.object(creature_a).unwrap().marked_damage, 0);
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_a),
+            CASTER,
+            DamageTarget::Player(OPPONENT),
+            2,
+            true,
+        );
+        assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+        // Unrelated creature combat damage is untouched.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            2,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(prevented_events(&state), vec![2, 2]);
+    }
+
+    #[test]
+    fn scope_with_none_optional_refs_preserves_creature_filter() {
+        let scope = DamagePreventionScope {
+            source_characteristics_all: vec!["creature".into()],
+            source_ref: None,
+            target_ref: None,
+            excluded_source_ref: None,
+            excluded_target_ref: None,
+            source_power_max: None,
+            ..DamagePreventionScope::default()
+        };
+        let (catalog, mut state, entry, _creature_a, creature_b) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::All,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: Some(scope.clone()),
+            },
+        );
+
+        assert!(
+            apply(
+                &mut state,
+                &catalog,
+                &entry,
+                &DamagePreventionSubject::Any,
+                &DamagePreventionMode::All,
+                DamagePreventionKind::Combat,
+                None,
+                Some(&scope),
+            )
+            .unwrap()
+        );
+
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            3,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            None,
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            2,
+            true,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(prevented_events(&state), vec![3]);
     }
 }

@@ -14,9 +14,10 @@
 //! - `participation.untap-step.conditional.v1`:
 //!   - `prohibition` + `source`/`attached_object` + `query_count_at_least`
 //!     -> [`UntapStepRuleKind::Conditional`]
+//! - `participation.untap-step.choose-type.v1`:
+//!   - `choose_types` + `source_state` -> [`UntapStepRuleKind::ChooseType`]
 //!
 //! Intentionally fails closed on:
-//! - `participation.untap-step.choose-type.v1` (e.g. `Storage Matrix`)
 //! - `controller_is_monarch` public condition
 //! - `public_fact_at_least` public condition (e.g. `Bombur, Gentle Dreamer`)
 //! - `source_counter_at_least` / conditional `additional` / conditional `query`
@@ -43,7 +44,7 @@ use super::context::{
     is_version_one,
 };
 use super::input::AbilityIR;
-use super::predicates::lower_object_predicate_ext;
+use super::predicates::{lower_object_predicate_ext, parse_card_type};
 use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use crate::game::artifacts::untap_rule::{
     UntapPublicCondition, UntapStepRule, UntapStepRuleKind, UntapSubject,
@@ -77,6 +78,14 @@ const CONDITIONAL_HANDLER_KEYS: &[&str] = &[
     "public_condition",
     "schema_version",
     "subject",
+];
+
+const CHOOSE_TYPE_HANDLER_KEYS: &[&str] = &[
+    "choose_types",
+    "event",
+    "handler_id",
+    "schema_version",
+    "source_state",
 ];
 
 const CONDITION_KEYS: &[&str] = &["source_state", "turn_relation"];
@@ -152,25 +161,24 @@ fn parse_controller_relation(raw: &str, label: &str) -> LoweringResult<Controlle
     }
 }
 
+fn parse_source_state(value: &Value) -> LoweringResult<bool> {
+    match exact_str(value, "untap step source_state")? {
+        "any" => Ok(false),
+        "untapped" => Ok(true),
+        other => Err(LoweringError::native(format!(
+            "unsupported untap step source_state {other:?}"
+        ))),
+    }
+}
+
 fn parse_condition(value: &Value) -> LoweringResult<(bool, TurnRelation)> {
     let map = value
         .as_object()
         .ok_or_else(|| LoweringError::native("untap step condition must be an object"))?;
     reject_unknown_keys(map, CONDITION_KEYS, "untap step condition")?;
 
-    let source_state = exact_str(
-        require_present(map, "source_state", "untap step condition")?,
-        "untap step source_state",
-    )?;
-    let source_must_be_untapped = match source_state {
-        "any" => false,
-        "untapped" => true,
-        other => {
-            return Err(LoweringError::native(format!(
-                "unsupported untap step source_state {other:?}"
-            )));
-        }
-    };
+    let source_must_be_untapped =
+        parse_source_state(require_present(map, "source_state", "untap step condition")?)?;
 
     let turn_relation = match exact_str(
         require_present(map, "turn_relation", "untap step condition")?,
@@ -487,9 +495,43 @@ pub fn lower_untap_step_handler(handler: &Value, schema_version: u16) -> Lowerin
     )?;
 
     if handler_id == HANDLER_CHOOSE_TYPE {
-        return Err(LoweringError::native(
-            "participation.untap-step.choose-type.v1 is not enabled in lower_untap_step_handler",
-        ));
+        reject_unknown_keys(map, CHOOSE_TYPE_HANDLER_KEYS, "untap step choose-type handler")?;
+        if !is_version_one(map.get("schema_version").unwrap_or(&Value::Null)) {
+            return Err(LoweringError::native(
+                "untap step choose-type handler requires schema_version 1",
+            ));
+        }
+        let event = exact_str(
+            require_present(map, "event", "untap step choose-type handler")?,
+            "untap step choose-type handler event",
+        )?;
+        if event != UNTAP_STEP_EVENT {
+            return Err(LoweringError::native(format!(
+                "untap step handler event must be {UNTAP_STEP_EVENT:?}, got {event:?}"
+            )));
+        }
+        let source_must_be_untapped = parse_source_state(require_present(
+            map,
+            "source_state",
+            "untap step choose-type handler",
+        )?)?;
+        let raw_choices = require_present(map, "choose_types", "untap step choose-type handler")?
+            .as_array()
+            .ok_or_else(|| {
+                LoweringError::native("untap step choose_types must be an array of card types")
+            })?;
+        let mut choices = Vec::with_capacity(raw_choices.len());
+        for entry in raw_choices {
+            let name = exact_str(entry, "untap step choose_types entry")?;
+            choices.push(parse_card_type(name)?);
+        }
+        let rule = UntapStepRule::new(UntapStepRuleKind::ChooseType {
+            choices,
+            source_must_be_untapped,
+        });
+        rule.validate()
+            .map_err(|err| LoweringError::native(err.detail))?;
+        return Ok(rule);
     }
 
     let allowed_keys = match handler_id {
@@ -524,7 +566,7 @@ pub fn lower_untap_step_handler(handler: &Value, schema_version: u16) -> Lowerin
     let (source_must_be_untapped, turn_relation) =
         parse_condition(require_present(map, "condition", "untap step handler")?)?;
     let instruction = parse_instruction(require_present(map, "instruction", "untap step handler")?)?;
-    let (subject_relation, _controller_relation, subject_predicate) = parse_subject(
+    let (subject_relation, controller_relation, subject_predicate) = parse_subject(
         require_present(map, "subject", "untap step handler")?,
         schema_version,
     )?;
@@ -585,7 +627,13 @@ pub fn lower_untap_step_handler(handler: &Value, schema_version: u16) -> Lowerin
                 ));
             }
             if let Some(pred) = subject_predicate {
-                if !is_trivial_battlefield_predicate(&pred) {
+                let mut check = pred;
+                if controller_relation == ControllerRelation::ContextController
+                    && check.controller == ControllerRelation::ContextController
+                {
+                    check.controller = ControllerRelation::Any;
+                }
+                if !is_trivial_battlefield_predicate(&check) {
                     return Err(LoweringError::native(
                         "untap step optional_source does not accept extra predicate filters",
                     ));
@@ -886,6 +934,14 @@ mod tests {
                 source_must_be_untapped: false
             }
         );
+
+        let mut with_extra_filter = handler.clone();
+        with_extra_filter["subject"]["predicate"] = creature_battlefield_pred();
+        assert!(lower_untap_step_handler(&with_extra_filter, 6).is_err());
+
+        let mut with_opponent = handler;
+        with_opponent["subject"]["controller_relation"] = json!("opponent");
+        assert!(lower_untap_step_handler(&with_opponent, 6).is_err());
     }
 
     #[test]
@@ -1044,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn fails_closed_on_choose_type_monarch_public_fact_and_quest_counter() {
+    fn lowers_storage_matrix_choose_type_and_rejects_invalid() {
         let storage_matrix = json!({
             "choose_types": ["artifact", "creature", "land"],
             "event": "untap.step",
@@ -1052,8 +1108,49 @@ mod tests {
             "schema_version": 1,
             "source_state": "untapped"
         });
-        assert!(lower_untap_step_handler(&storage_matrix, 6).is_err());
+        let rule = lower_untap_step_handler(&storage_matrix, 6).expect("lower Storage Matrix");
+        assert_eq!(rule.handler_id(), HANDLER_CHOOSE_TYPE);
+        assert_eq!(rule.effect(), UntapStepEffect::ChooseType);
+        assert_eq!(rule.turn_relation(), UntapTurnRelation::SubjectController);
+        assert!(rule.source_must_be_untapped());
+        assert_eq!(
+            rule.rule,
+            UntapStepRuleKind::ChooseType {
+                choices: vec![CardType::Artifact, CardType::Creature, CardType::Land],
+                source_must_be_untapped: true,
+            }
+        );
 
+        // Adjacent rejects: schema < 6, single choice, duplicate choice, non-permanent type,
+        // unsupported source_state, extra key.
+        assert!(lower_untap_step_handler(&storage_matrix, 5).is_err());
+
+        let mut single = storage_matrix.clone();
+        single["choose_types"] = json!(["artifact"]);
+        assert!(lower_untap_step_handler(&single, 6).is_err());
+
+        let mut duplicate = storage_matrix.clone();
+        duplicate["choose_types"] = json!(["artifact", "artifact"]);
+        assert!(lower_untap_step_handler(&duplicate, 6).is_err());
+
+        let mut non_permanent = storage_matrix.clone();
+        non_permanent["choose_types"] = json!(["artifact", "instant"]);
+        assert!(lower_untap_step_handler(&non_permanent, 6).is_err());
+
+        let mut bad_state = storage_matrix.clone();
+        bad_state["source_state"] = json!("tapped");
+        assert!(lower_untap_step_handler(&bad_state, 6).is_err());
+
+        let mut extra_key = storage_matrix;
+        extra_key
+            .as_object_mut()
+            .unwrap()
+            .insert("extra".to_string(), json!(true));
+        assert!(lower_untap_step_handler(&extra_key, 6).is_err());
+    }
+
+    #[test]
+    fn fails_closed_on_monarch_public_fact_and_quest_counter() {
         let bombur = json!({
             "condition": { "source_state": "any", "turn_relation": "subject_controller" },
             "event": "untap.step",

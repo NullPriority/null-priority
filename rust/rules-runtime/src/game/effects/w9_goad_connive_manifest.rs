@@ -14,27 +14,30 @@
 //! 5. **Suspect** (CR 701.60) — self-contained designation tracker granting
 //!    menace and can't-block until cleared or the permanent leaves the battlefield.
 //!
-//! # Wiring notes (no existing files were modified in this blitz)
+//! # Wiring notes (status against `state.rs` / `effects.rs`)
 //!
-//! - Register module in `src/game/effects.rs`:
-//!   `mod w9_goad_connive_manifest;`
+//! - Module is already registered in `src/game/effects.rs`:
+//!   `pub mod w9_goad_connive_manifest;`
+//! - `State::detain_designations: Vec<DetainDesignation>` and
+//!   `Card::suspected: bool` (cleared on zone change in `state/objects.rs`)
+//!   are already live and serde round-trip tested.
 //! - **Goad**: `events::commit_goad` is already live; wire `Operation::Goad`
 //!   dispatch to `execute_goad` / `execute_goad_many`.
-//! - **Connive**: add `Operation::Connive` (or continuation variant holding the
-//!   chosen discard card(s) for hidden-information hand selection) and dispatch
-//!   to `execute_connive_step` / `execute_connive`.
+//! - **Connive**: add `Operation::Connive` (plus a persisted continuation
+//!   variant holding the chosen discard card(s) for hidden-information hand
+//!   selection) and dispatch to `execute_connive`.
 //! - **Manifest / Manifest Dread**: add `Operation::Manifest` /
 //!   `Operation::ManifestDread` and dispatch to `execute_manifest_top` /
 //!   `execute_manifest_dread`. Face-up special action reuses
 //!   `turn_manifested_face_up`.
-//! - **Detain**: add `detain_designations: Vec<DetainDesignation>` to `State`
-//!   (or `Card`), hook `expire_for_turn` into the player's next-turn untap
+//! - **Detain**: `State::detain_designations` is already present; add a
+//!   `State`-level mutator/expiry hook at the player's next-turn untap
 //!   boundary alongside `state::goad`, and consult `prevents_attack`,
 //!   `prevents_block`, and `prevents_activation` in combat/activation checks.
-//! - **Suspect**: add `suspected: BTreeSet<ObjectRef>` to `State` (or
-//!   `suspected: bool` on `Card`, cleared on zone change), hook `grants_menace`
-//!   into layer characteristic calculation and `prevents_block` into combat
-//!   blocking legality.
+//! - **Suspect**: `Card::suspected` (`is_suspected` / `set_suspected`) is
+//!   already live on `Card`; wire `Operation::Suspect` / `Operation::ClearSuspect`,
+//!   hook menace into layer characteristic calculation, and block prevention
+//!   into combat blocking legality.
 
 #![allow(dead_code)]
 
@@ -182,13 +185,19 @@ fn discard_one_card(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    controller: SeatId,
     card: ObjectRef,
 ) -> Result<bool, Error> {
     let proposal = ZoneProposal::for_object(state, card, Zone::Graveyard, None)
         .map_err(|error| effect_error(entry, error))?;
-    if proposal.origin != Zone::Hand {
-        return Err(invalid_state("connive discard must originate in hand"));
+    if proposal.origin != Zone::Hand || proposal.owner != controller {
+        return Err(invalid_state(
+            "connive discard must originate in the conniving controller's hand",
+        ));
     }
+    let proposal = proposal
+        .with_discard_actor(controller)
+        .map_err(|error| effect_error(entry, error))?;
     let op_cause = cause(entry);
     let draft = match events::prepare_zone_with_options(
         state,
@@ -284,7 +293,7 @@ where
             break;
         };
         let was_nonland = !is_land_card(state, catalog, chosen);
-        if discard_one_card(state, catalog, entry, chosen)? {
+        if discard_one_card(state, catalog, entry, controller, chosen)? {
             result.discarded.push(chosen);
             if was_nonland {
                 result.nonland_discarded = result.nonland_discarded.saturating_add(1);
@@ -669,8 +678,8 @@ impl SuspectTracker {
 mod tests {
     use super::*;
     use crate::game::artifacts::{
-        CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
-        fixture_catalog_v6_with_tokens,
+        AbilityKind, ActivationSpec, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6_with_tokens,
     };
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
@@ -701,7 +710,12 @@ mod tests {
                 colored: [0, 0, 0, 0, 1, 0],
             }),
             aura_enchant: None,
-            abilities: vec![],
+            abilities: vec![fixture_ability(
+                format!("{CREATURE}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),
@@ -723,7 +737,7 @@ mod tests {
             legendary: false,
             basic: true,
             token: false,
-            subtypes: vec!["Forest".into()],
+            subtypes: vec!["forest".into()],
             power: None,
             toughness: None,
             keywords: vec![],
@@ -731,7 +745,14 @@ mod tests {
             color_identity: vec![ManaColor::Green],
             mana_cost: None,
             aura_enchant: None,
-            abilities: vec![],
+            abilities: vec![fixture_ability(
+                format!("{LAND}:mana"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Green),
+                },
+                vec![],
+                vec![],
+            )],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),

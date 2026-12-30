@@ -371,8 +371,7 @@ pub(crate) fn synchronize_control_effects(
         for (target, new_controller) in transitions {
             // CR 506.4: a permanent whose controller changes is removed from combat.
             combat::remove_from_combat(state, target)?;
-            let _ = cause;
-            events::change_permanent_control(state, target, new_controller)?;
+            events::change_permanent_control_caused(state, target, new_controller, cause)?;
             transitioned.insert(target);
             changed = true;
         }
@@ -433,7 +432,13 @@ pub fn prune_stale_control_effects(state: &State, journal: &mut Vec<ControlEffec
         .filter(|effect| !effect.is_origin())
         .map(|effect| effect.target)
         .collect();
-    journal.retain(|effect| !effect.is_origin() || active_targets.contains(&effect.target));
+    journal.retain(|effect| {
+        !effect.is_origin()
+            || active_targets.contains(&effect.target)
+            || state
+                .object(effect.target)
+                .is_ok_and(|card| card.phased_out)
+    });
     initial - journal.len()
 }
 
@@ -621,8 +626,13 @@ pub fn validate_control_journal(
                 let valid_source = effect
                     .duration_source
                     .is_some_and(|source| state.recognized_incarnation(source));
-                let valid_controller =
-                    effect.duration_controller.is_some() == effect.duration.requires_source_controller();
+                let valid_controller = if effect.duration.requires_source_controller() {
+                    effect
+                        .duration_controller
+                        .is_some_and(|seat| state.player(seat).is_ok())
+                } else {
+                    effect.duration_controller.is_none()
+                };
                 if !valid_source || effect.duration_snapshot.is_none() || !valid_controller {
                     return Err(invalid_state(
                         "malformed source-bound control effect metadata",
@@ -781,6 +791,7 @@ mod tests {
             previous_effect_result: None,
             action_announcement: None,
             counter_target_snapshot: None,
+            is_copy: false,
             ward_payment: None,
             trigger_context: Default::default(),
             trigger_source_damage: None,
@@ -1288,5 +1299,17 @@ mod tests {
             duration_snapshot: None,
         };
         assert!(validate_control_journal(&state, &catalog, &[missing_snapshot]).is_err());
+
+        let unknown_duration_controller = ControlEffect {
+            target,
+            controller: B,
+            timestamp: state.next_timestamp().unwrap(),
+            applied_turn: state.turn_sequence(),
+            duration: Duration::UntilSourceControlChanges,
+            duration_source: Some(target),
+            duration_controller: Some(SeatId(99)),
+            duration_snapshot: Some(SourceContinuitySnapshot::default()),
+        };
+        assert!(validate_control_journal(&state, &catalog, &[unknown_duration_controller]).is_err());
     }
 }

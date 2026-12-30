@@ -9,13 +9,13 @@
 //! - `mill_and_return` -> fail-closed (or pre-targeted `Operation::Sequence([Mill, ReturnToHand])`)
 //! - `shuffle_graveyard_into_library` -> fail-closed (`PublicZoneSelection::Filtered` rejects `Zone::Library`)
 //!
-//! Wave 5 corpus audit (`np_project_v6_wave5/results.jsonl` + `corpus_enriched_jsonl`):
-//! - `reanimate`: 287 corpus occurrences, 155 blocked ability findings in wave 5.
+//! Wave 6 corpus audit (`np_project_v6_wave6/results.jsonl` + `corpus_enriched_jsonl`):
+//! - `reanimate`: 295 corpus occurrences (95 lowered, 134 blocked_native ability findings in wave 6).
 //! - `return_from_graveyard`: 0 literal occurrences (corpus uses `return_graveyard_card_to_owner_hand` [80 blocked],
-//!   `return_graveyard_targets_to_owner_hand` [57], `choose_own_graveyard_return` [22], `return_random_graveyard_cards` [10]).
+//!   `return_graveyard_targets_to_owner_hand` [24], `choose_own_graveyard_return` [22], `return_random_graveyard_cards` [10]).
 //! - `exile_graveyard`: 0 literal occurrences (corpus uses `move_public_zone_set` and `choose_target_player_graveyard_exile` [6]).
-//! - `exile_from_graveyard`: 0 literal occurrences (corpus uses `exile_public_graveyard_card` [56],
-//!   `exile_public_graveyard_targets` [46]).
+//! - `exile_from_graveyard`: 0 literal occurrences (corpus uses `exile_public_graveyard_targets` [35],
+//!   `exile_public_graveyard_card` [21]).
 //! - `mill_and_return`: 0 literal occurrences (corpus uses `etb_mill_return_type_or_counter` [3]).
 //! - `shuffle_graveyard_into_library`: 0 literal occurrences (corpus uses `recycle_graveyards_into_libraries` [29],
 //!   `shuffle_target_player_selected_graveyard` [5]).
@@ -107,16 +107,37 @@ fn is_graveyard_target(target: &TargetRequirement) -> bool {
     matches!(
         target,
         TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
+    ) || matches!(
+        target,
+        TargetRequirement::Object { predicate } if predicate.zones == [Zone::Graveyard]
     )
 }
 
 fn is_player_target(target: &TargetRequirement) -> bool {
     matches!(
         target,
-        TargetRequirement::Player
-            | TargetRequirement::OpponentPlayer
-            | TargetRequirement::TargetController
+        TargetRequirement::Player | TargetRequirement::OpponentPlayer
     )
+}
+
+fn is_non_spell_graveyard_target(target: &TargetRequirement) -> bool {
+    let predicate = match target {
+        TargetRequirement::OwnGraveyard { predicate, .. }
+        | TargetRequirement::AnyGraveyard { predicate, .. } => predicate,
+        TargetRequirement::Object { predicate } if predicate.zones == [Zone::Graveyard] => {
+            predicate
+        }
+        _ => return false,
+    };
+    predicate.zones == [Zone::Graveyard]
+        && predicate
+            .types_all
+            .iter()
+            .all(|t| !matches!(t, CardType::Instant | CardType::Sorcery))
+        && predicate
+            .types_any
+            .iter()
+            .all(|t| !matches!(t, CardType::Instant | CardType::Sorcery))
 }
 
 fn parse_card_type_name(name: &str) -> LoweringResult<CardType> {
@@ -129,6 +150,9 @@ fn infer_unambiguous_target_card_type(target: &TargetRequirement) -> Option<Card
     let predicate = match target {
         TargetRequirement::OwnGraveyard { predicate, .. }
         | TargetRequirement::AnyGraveyard { predicate, .. } => predicate,
+        TargetRequirement::Object { predicate } if predicate.zones == [Zone::Graveyard] => {
+            predicate
+        }
         _ => return None,
     };
     if predicate.types_all.len() == 1 {
@@ -241,11 +265,24 @@ fn reanimate_known_gap(map: &Map<String, Value>) -> Option<&'static str> {
         || map.contains_key("granted_self_death_arrivals")
         || map.contains_key("sacrificed_public_arrivals")
         || map.contains_key("revival_death_arrivals")
+        || map.contains_key("death_equipment_arrivals")
+        || map.contains_key("death_equipment_return_version")
+        || map.contains_key("opponent_committed_graveyard_arrivals")
         || map.contains_key("counterless_death_stun_return_version")
         || map.contains_key("sacrifice_return_version")
     {
         return Some(
             "`reanimate` with arrival-batch context requires missing batch arrival return variant",
+        );
+    }
+    if map.contains_key("transformed_entry") {
+        return Some(
+            "`reanimate` with `transformed_entry` requires missing transformed-entry flag on Operation::Reanimate",
+        );
+    }
+    if map.contains_key("returned_creature_toughness_life") {
+        return Some(
+            "`reanimate` with `returned_creature_toughness_life` requires missing toughness-life follow-up on Operation::Reanimate",
         );
     }
     if map
@@ -255,6 +292,11 @@ fn reanimate_known_gap(map: &Map<String, Value>) -> Option<&'static str> {
     {
         return Some(
             "`reanimate` with `$target_group.*` binding requires named target-group slot resolution",
+        );
+    }
+    if map.get("controller").and_then(Value::as_str) == Some("$target.owner.0") {
+        return Some(
+            "`reanimate` with controller `$target.owner.0` requires missing target-owner controller field on Operation::Reanimate/ReanimateTargets",
         );
     }
     None
@@ -304,6 +346,13 @@ pub fn lower_reanimate(
     if !is_graveyard_target(&targets[0]) {
         return Err(err("reanimate requires a single graveyard target"));
     }
+    if matches!(&targets[0], TargetRequirement::Object { .. })
+        && !is_non_spell_graveyard_target(&targets[0])
+    {
+        return Err(err(
+            "reanimate with Object graveyard target requires a non-instant/non-sorcery predicate",
+        ));
+    }
 
     if map.contains_key("entry_counter") {
         require_exact_keys(
@@ -339,8 +388,7 @@ pub fn lower_reanimate(
 
         let entry_counter = match ec_schema {
             6 => {
-                if !spell || tapped || !ctx.has_capability(CAP_REANIMATE_CONDITIONAL_ENTRY_COUNTERS)
-                {
+                if !ctx.has_capability(CAP_REANIMATE_CONDITIONAL_ENTRY_COUNTERS) {
                     return Err(err(
                         "reanimation entry counter v6 lacks its exact selected result",
                     ));
@@ -401,6 +449,11 @@ pub fn lower_reanimate(
         };
 
         if tapped || !spell || !matches!(targets, [TargetRequirement::OwnGraveyard { .. }]) {
+            if ctx.schema_version < 6 {
+                return Err(err(
+                    "reanimate entry_counter with tapped=true, non-spell source, or non-own-graveyard target requires schema version 6+",
+                ));
+            }
             return Ok(Operation::ReanimateTargets {
                 targets: vec![0],
                 tapped,
@@ -492,6 +545,13 @@ pub fn lower_return_from_graveyard(
             if ctx.schema_version < 3 {
                 return Err(err(
                     "`return_from_graveyard` to `hand` requires schema version 3+",
+                ));
+            }
+            if !matches!(targets[0], TargetRequirement::OwnGraveyard { .. })
+                && ctx.schema_version < 6
+            {
+                return Err(err(
+                    "`return_from_graveyard` to `hand` with non-own-graveyard target requires schema version 6+",
                 ));
             }
             Ok(Operation::ReturnToHand { target: 0 })
@@ -955,6 +1015,139 @@ mod tests {
     }
 
     #[test]
+    fn reanimate_lowers_battlefield_and_tapped_entry_counters_w7() {
+        let mut derivs = Vec::new();
+
+        // v6 entry_counter on a battlefield-admitted triggered ability (e.g. creature.attacks)
+        // lowers faithfully to ReanimateTargets with tapped + entry_counter preserved.
+        let (bf_v6_rec, bf_v6_prog) = make_ctx(
+            "creature.attacks",
+            "battlefield",
+            vec![
+                CAP_REANIMATE_FIXED_TARGET,
+                CAP_REANIMATE_CONDITIONAL_ENTRY_COUNTERS,
+            ],
+        );
+        let bf_v6_base = LoweringContext::new(&bf_v6_rec, &bf_v6_prog, 6);
+        let bf_v6_ctx = bf_v6_base
+            .for_ability(&bf_v6_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let ec_v6_tapped = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "entry_counter": {
+                "amount": 1,
+                "counter_name": "+1/+1",
+                "required_entry_type": "creature",
+            },
+            "schema_version": 6,
+            "source": "$stack",
+            "tapped": true,
+        });
+        assert_eq!(
+            lower_reanimate(
+                &bf_v6_ctx,
+                as_map(&ec_v6_tapped),
+                &[own_gy_creature()],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: true,
+                entry_counter: Some(EntryCounterOperand {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                    required_type: CardType::Creature,
+                }),
+            }
+        );
+
+        // v6 entry_counter still fails closed without its capability.
+        let (nocap_rec, nocap_prog) = make_ctx(
+            "creature.attacks",
+            "battlefield",
+            vec![CAP_REANIMATE_FIXED_TARGET],
+        );
+        let nocap_base = LoweringContext::new(&nocap_rec, &nocap_prog, 6);
+        let nocap_ctx = nocap_base
+            .for_ability(&nocap_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_reanimate(
+                &nocap_ctx,
+                as_map(&ec_v6_tapped),
+                &[own_gy_creature()],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("reanimation entry counter v6")
+        );
+
+        // v3 entry_counter on a battlefield-admitted triggered ability (e.g. permanent.enter.self)
+        let (bf_v3_rec, bf_v3_prog) = make_ctx(
+            "permanent.enter.self",
+            "battlefield",
+            vec![CAP_REANIMATE_FIXED_TARGET, CAP_REANIMATE_ENTRY_COUNTERS],
+        );
+        let bf_v3_base = LoweringContext::new(&bf_v3_rec, &bf_v3_prog, 6);
+        let bf_v3_ctx = bf_v3_base
+            .for_ability(&bf_v3_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let ec_v3_bf = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "entry_counter": { "amount": 2, "counter_name": "+1/+1" },
+            "schema_version": 3,
+            "source": "$stack",
+            "tapped": false,
+        });
+        assert_eq!(
+            lower_reanimate(
+                &bf_v3_ctx,
+                as_map(&ec_v3_bf),
+                &[own_gy_creature()],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: false,
+                entry_counter: Some(EntryCounterOperand {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 2,
+                    required_type: CardType::Creature,
+                }),
+            }
+        );
+
+        // controller "$target.owner.0" (Kenrith / Bilbo shape) fails closed with exact gap message.
+        let owner_ctrl = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$target.owner.0",
+            "tapped": false,
+        });
+        assert!(
+            lower_reanimate(
+                &bf_v3_ctx,
+                as_map(&owner_ctrl),
+                &[any_gy_creature()],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("$target.owner.0")
+        );
+    }
+
+    #[test]
     fn reanimate_fails_closed_on_known_wave5_gaps() {
         let (rec, prog) = make_ctx("resolve", "stack", vec![CAP_REANIMATE_FIXED_TARGET]);
         let base = LoweringContext::new(&rec, &prog, 6);
@@ -1135,6 +1328,134 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("Zone::Library")
+        );
+    }
+
+    #[test]
+    fn graveyard_object_targets_and_admission_guards_w7q() {
+        let (rec, prog) = make_ctx("resolve", "stack", vec![CAP_REANIMATE_FIXED_TARGET]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let base_v4 = LoweringContext::new(&rec, &prog, 4);
+        let ctx_v4 = base_v4.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let obj_gy_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+        let obj_gy_instant = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_all: vec![CardType::Instant],
+                ..ObjectPredicate::default()
+            },
+        };
+
+        // Accept: Object[Graveyard, Creature] reanimates via ReanimateTargets on v6+.
+        let basic = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "tapped": false,
+        });
+        assert_eq!(
+            lower_reanimate(&ctx_v6, as_map(&basic), &[obj_gy_creature.clone()], &mut derivs)
+                .unwrap(),
+            Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: false,
+                entry_counter: None,
+            }
+        );
+
+        // Adjacent reject: Object[Graveyard, Instant] is not a permanent graveyard target.
+        assert!(
+            lower_reanimate(&ctx_v6, as_map(&basic), &[obj_gy_instant], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("non-instant/non-sorcery")
+        );
+
+        // Accept: Object[Graveyard, Creature] works for return_from_graveyard (hand) and exile_from_graveyard on v6+.
+        let r_hand = json!({ "op": "return_from_graveyard", "card": "$target.0" });
+        assert_eq!(
+            lower_return_from_graveyard(
+                &ctx_v6,
+                as_map(&r_hand),
+                &[obj_gy_creature.clone()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+        // Adjacent reject: return_from_graveyard to hand with AnyGraveyard/Object[Graveyard] rejects on v4.
+        assert!(
+            lower_return_from_graveyard(
+                &ctx_v4,
+                as_map(&r_hand),
+                &[obj_gy_creature.clone()],
+                &mut derivs
+            )
+            .unwrap_err()
+            .message
+            .contains("schema version 6+")
+        );
+        let ex_one = json!({ "op": "exile_from_graveyard", "card": "$target.0" });
+        assert_eq!(
+            lower_exile_from_graveyard(
+                &ctx_v6,
+                as_map(&ex_one),
+                &[obj_gy_creature],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Exile { target: 0 }
+        );
+
+        // Adjacent reject: exile_graveyard $target.0 rejects TargetController (only Player/OpponentPlayer admitted).
+        let ex_target = json!({ "op": "exile_graveyard", "player": "$target.0" });
+        assert!(
+            lower_exile_graveyard(
+                &ctx_v6,
+                as_map(&ex_target),
+                &[TargetRequirement::TargetController],
+                &mut derivs
+            )
+            .unwrap_err()
+            .message
+            .contains("single player target")
+        );
+
+        // Adjacent reject: newly listed rare corpus keys fail closed cleanly.
+        let transformed = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "transformed_entry": true,
+            "tapped": false,
+        });
+        assert!(
+            lower_reanimate(&ctx_v6, as_map(&transformed), &[own_gy_creature()], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("transformed_entry")
+        );
+        let toughness_life = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "returned_creature_toughness_life": true,
+            "tapped": false,
+        });
+        assert!(
+            lower_reanimate(&ctx_v6, as_map(&toughness_life), &[own_gy_creature()], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("returned_creature_toughness_life")
         );
     }
 }

@@ -2239,6 +2239,7 @@ mod tests {
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,
+            is_copy: false,
             object: crate::game::scheduler::StackObject {
                 controller,
                 kind: StackKind::Spell,
@@ -2259,14 +2260,22 @@ mod tests {
         let card_id = "00000000-0000-0000-0000-000000000001";
         let def = creature_def(
             card_id,
-            vec![crate::game::artifacts::fixture_ability(
-                format!("{card_id}:entry"),
-                AbilityKind::Entry {
-                    rule: EntryRule::Bloodthirst { amount: 2 },
-                },
-                Vec::new(),
-                Vec::new(),
-            )],
+            vec![
+                crate::game::artifacts::fixture_ability(
+                    format!("{card_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{card_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Bloodthirst { amount: 2 },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
         );
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def]).unwrap();
         let mut state = test_state_players(&catalog, 2);
@@ -2491,42 +2500,66 @@ mod tests {
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
             creature_def(
                 riot_id,
-                vec![crate::game::artifacts::fixture_ability(
-                    format!("{riot_id}:entry"),
-                    AbilityKind::Entry {
-                        rule: EntryRule::Riot { amount: 1 },
-                    },
-                    Vec::new(),
-                    Vec::new(),
-                )],
+                vec![
+                    crate::game::artifacts::fixture_ability(
+                        format!("{riot_id}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        format!("{riot_id}:entry"),
+                        AbilityKind::Entry {
+                            rule: EntryRule::Riot { amount: 1 },
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
             ),
             creature_def(
                 opt_id,
-                vec![crate::game::artifacts::fixture_ability(
-                    format!("{opt_id}:entry"),
-                    AbilityKind::Entry {
-                        rule: EntryRule::OptionalCounters {
-                            counter: CounterKind::PlusOnePlusOne,
-                            amount: 2,
+                vec![
+                    crate::game::artifacts::fixture_ability(
+                        format!("{opt_id}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        format!("{opt_id}:entry"),
+                        AbilityKind::Entry {
+                            rule: EntryRule::OptionalCounters {
+                                counter: CounterKind::PlusOnePlusOne,
+                                amount: 2,
+                            },
                         },
-                    },
-                    Vec::new(),
-                    Vec::new(),
-                )],
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
             ),
             creature_def(
                 trib_id,
-                vec![crate::game::artifacts::fixture_ability(
-                    format!("{trib_id}:entry"),
-                    AbilityKind::Entry {
-                        rule: EntryRule::Tribute {
-                            amount: 3,
-                            link_id: "trib_1".into(),
+                vec![
+                    crate::game::artifacts::fixture_ability(
+                        format!("{trib_id}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        format!("{trib_id}:entry"),
+                        AbilityKind::Entry {
+                            rule: EntryRule::Tribute {
+                                amount: 3,
+                                link_id: "trib_1".into(),
+                            },
                         },
-                    },
-                    Vec::new(),
-                    Vec::new(),
-                )],
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
             ),
         ])
         .unwrap();

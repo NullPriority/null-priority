@@ -7,14 +7,15 @@
 //! (schema-v6+, e.g. `Utopia Sprawl trigger:n3`), and
 //! `ImmediateManaRider::TriggeredManaChoice { scope, output, subtypes_any, basic_only, requires_monarch }`
 //! (`fixed_triggered_mana` `schema_version: 2`, e.g. `Fertile Ground`, `Dawn's Reflection`,
-//! `Dictate of Karametra`, `Mirari's Wake`, `Lavaleaper`, `Keeper of Progenitus`), without
-//! card-name dispatch.
+//! `Dictate of Karametra`, `Mirari's Wake`, `Lavaleaper`, `Keeper of Progenitus`, and
+//! `schema_version: 3` non-attached chosen-color riders such as `Caged Sun` and
+//! `Gauntlet of Power`), without card-name dispatch.
 //!
-//! Unsupported riders (generic `permanent`/`creature`/`nonland` subjects, non-`attached` scopes
-//! on v1/v3 riders, `produced_color` filters, `schema_version: 4` descriptors,
-//! `requires_monarch: true` riders such as `Regal Behemoth`, non-basic `subtypes_any`, any-color
-//! non-chosen output on v3, dynamic amounts, `fixed_alternative`, or spending restrictions) fail
-//! closed with explicit diagnostics matching `artifacts::mana_rider::ImmediateManaRider`.
+//! Unsupported riders (generic `permanent`/`creature`/`nonland` subjects, `produced_color`
+//! filters, `schema_version: 4` descriptors, `requires_monarch: true` riders such as
+//! `Regal Behemoth`, non-basic `subtypes_any`, any-color non-chosen output on v3, dynamic
+//! amounts, `fixed_alternative`, or spending restrictions) fail closed with explicit
+//! diagnostics matching `artifacts::mana_rider::ImmediateManaRider`.
 
 use serde_json::{Map, Value};
 
@@ -287,12 +288,17 @@ fn lower_chosen_color_rider(
             "chosen-color attached mana rider requires schema_version 3",
         ));
     }
-    let scope = exact_str(&binding["scope"], "mana_rider.scope")?;
-    if scope != "attached" {
-        return Err(LoweringError::native(format!(
-            "chosen-color mana rider scope {scope:?} is unsupported (expected \"attached\")"
-        )));
-    }
+    let scope = match exact_str(&binding["scope"], "mana_rider.scope")? {
+        "attached" => ManaRiderScope::Attached,
+        "controller" => ManaRiderScope::Controller,
+        "any" => ManaRiderScope::Any,
+        other => {
+            return Err(LoweringError::native(format!(
+                "chosen-color mana rider scope {other:?} is unsupported \
+                 (expected \"attached\", \"controller\", or \"any\")"
+            )));
+        }
+    };
     if !binding["produced_color"].is_null() {
         return Err(LoweringError::native(
             "chosen-color mana rider does not support a produced_color filter",
@@ -348,13 +354,46 @@ fn lower_chosen_color_rider(
         None => 0,
         Some(value) => nonnegative_i32_bound(value, "mana_rider.output.snow_amount")?,
     };
-    Ok(ImmediateManaRider::AttachedChosenColor {
-        subject,
-        amount,
-        include_colorless,
-        snow_amount,
-        basic_only,
-    })
+    if scope == ManaRiderScope::Attached {
+        Ok(ImmediateManaRider::AttachedChosenColor {
+            subject,
+            amount,
+            include_colorless,
+            snow_amount,
+            basic_only,
+        })
+    } else {
+        if include_colorless {
+            return Err(LoweringError::native(
+                "include_colorless in non-attached chosen-color mana rider is unsupported \
+                 (TriggeredManaOutput::ChosenColor only emits colored mana)",
+            ));
+        }
+        if snow_amount > 0 {
+            return Err(LoweringError::native(
+                "snow_amount in non-attached chosen-color mana rider is unsupported \
+                 (TriggeredManaOutput::ChosenColor has no snow_amount field)",
+            ));
+        }
+        let subtypes_any = match subject {
+            ManaRiderSubject::Land => Vec::new(),
+            s => match s.basic_land_subtype() {
+                Some(sub) => vec![sub.to_string()],
+                None => {
+                    return Err(LoweringError::native(format!(
+                        "non-attached chosen-color mana rider subject {subject_name:?} is unsupported \
+                         (expected \"land\" or a basic land subtype)"
+                    )));
+                }
+            },
+        };
+        Ok(ImmediateManaRider::TriggeredManaChoice {
+            scope,
+            output: TriggeredManaOutput::ChosenColor { amount },
+            subtypes_any,
+            basic_only,
+        })
+    }
 }
 
 fn lower_triggered_choice_rider(binding: &Map<String, Value>) -> LoweringResult<ImmediateManaRider> {
@@ -1083,6 +1122,185 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("snow_land")
+        );
+    }
+
+    #[test]
+    fn lowers_scoped_chosen_color_riders_into_triggered_mana_choice() {
+        let cases = [
+            // Caged Sun
+            (
+                json!({
+                    "schema_version": 3,
+                    "scope": "controller",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "output": {
+                        "schema_version": 1,
+                        "kind": "source_chosen_color_mana",
+                        "amount": 1,
+                        "fixed_alternative": null,
+                        "restriction": null
+                    }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::ChosenColor { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: false,
+                },
+            ),
+            // Gauntlet of Power
+            (
+                json!({
+                    "schema_version": 3,
+                    "scope": "any",
+                    "subject": "land",
+                    "produced_color": null,
+                    "basic_only": true,
+                    "output": {
+                        "schema_version": 1,
+                        "kind": "source_chosen_color_mana",
+                        "amount": 1,
+                        "fixed_alternative": null,
+                        "restriction": null
+                    }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Any,
+                    output: TriggeredManaOutput::ChosenColor { amount: 1 },
+                    subtypes_any: vec![],
+                    basic_only: true,
+                },
+            ),
+            // Basic land subtype on non-attached chosen-color rider
+            (
+                json!({
+                    "schema_version": 3,
+                    "scope": "controller",
+                    "subject": "island",
+                    "produced_color": null,
+                    "basic_only": false,
+                    "output": {
+                        "schema_version": 1,
+                        "kind": "source_chosen_color_mana",
+                        "amount": 1,
+                        "fixed_alternative": null,
+                        "restriction": null
+                    }
+                }),
+                ImmediateManaRider::TriggeredManaChoice {
+                    scope: ManaRiderScope::Controller,
+                    output: TriggeredManaOutput::ChosenColor { amount: 1 },
+                    subtypes_any: vec!["island".to_string()],
+                    basic_only: false,
+                },
+            ),
+        ];
+
+        for (binding, expected) in cases {
+            let ability = make_rider_ability(binding);
+            assert_eq!(
+                run_lower(6, &ability).unwrap(),
+                Some(AbilityKind::ImmediateManaRider { rider: expected })
+            );
+            assert!(
+                run_lower(5, &ability)
+                    .unwrap_err()
+                    .message
+                    .contains("schema-v6")
+            );
+        }
+
+        // include_colorless on non-attached chosen-color rider stays fail-closed.
+        let colorless_scoped = make_rider_ability(json!({
+            "schema_version": 3,
+            "scope": "controller",
+            "subject": "land",
+            "produced_color": null,
+            "basic_only": false,
+            "output": {
+                "schema_version": 1,
+                "kind": "source_chosen_color_mana",
+                "amount": 1,
+                "include_colorless": true,
+                "fixed_alternative": null,
+                "restriction": null
+            }
+        }));
+        assert!(
+            run_lower(6, &colorless_scoped)
+                .unwrap_err()
+                .message
+                .contains("include_colorless")
+        );
+
+        // snow_amount > 0 on non-attached chosen-color rider stays fail-closed.
+        let snow_scoped = make_rider_ability(json!({
+            "schema_version": 3,
+            "scope": "any",
+            "subject": "land",
+            "produced_color": null,
+            "basic_only": true,
+            "output": {
+                "schema_version": 1,
+                "kind": "source_chosen_color_mana",
+                "amount": 1,
+                "snow_amount": 1,
+                "fixed_alternative": null,
+                "restriction": null
+            }
+        }));
+        assert!(
+            run_lower(6, &snow_scoped)
+                .unwrap_err()
+                .message
+                .contains("snow_amount")
+        );
+
+        // snow_land subject on non-attached chosen-color rider stays fail-closed.
+        let snow_land_scoped = make_rider_ability(json!({
+            "schema_version": 3,
+            "scope": "controller",
+            "subject": "snow_land",
+            "produced_color": null,
+            "basic_only": false,
+            "output": {
+                "schema_version": 1,
+                "kind": "source_chosen_color_mana",
+                "amount": 1,
+                "fixed_alternative": null,
+                "restriction": null
+            }
+        }));
+        assert!(
+            run_lower(6, &snow_land_scoped)
+                .unwrap_err()
+                .message
+                .contains("snow_land")
+        );
+
+        // Unknown scope stays fail-closed.
+        let bad_scope = make_rider_ability(json!({
+            "schema_version": 3,
+            "scope": "opponent",
+            "subject": "land",
+            "produced_color": null,
+            "basic_only": false,
+            "output": {
+                "schema_version": 1,
+                "kind": "source_chosen_color_mana",
+                "amount": 1,
+                "fixed_alternative": null,
+                "restriction": null
+            }
+        }));
+        assert!(
+            run_lower(6, &bad_scope)
+                .unwrap_err()
+                .message
+                .contains("opponent")
         );
     }
 

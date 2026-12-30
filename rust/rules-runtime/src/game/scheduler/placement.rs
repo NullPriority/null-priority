@@ -16,7 +16,7 @@ use crate::game::events::{
     TriggerReceiptId,
 };
 use crate::game::state::{ObjectKind, SeatId, StackId, State, Zone};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use std::collections::BTreeSet;
 
 pub(super) fn place_waiting(
@@ -536,6 +536,82 @@ fn place_storm_copies(
     Ok(())
 }
 
+/// CR 707.10: Copy a spell or ability currently on the stack.
+///
+/// Spells create a real `ObjectKind::Copy` object in `Zone::Stack` via
+/// `state.create_copy_of_object`; activated and triggered abilities keep the
+/// original entry's `source`. Both copy `triggered_modes` and
+/// `triggered_target_groups`, mark `is_copy = true`, and omit cast/trigger
+/// receipts (`action_announcement`, `paid_cost`, `trigger_occurrence`, etc.).
+pub(crate) fn copy_stack_item(
+    catalog: &Catalog,
+    state: &mut State,
+    original_id: StackId,
+    controller: SeatId,
+    override_targets: Option<Vec<Target>>,
+) -> Result<Option<StackId>, Error> {
+    let (kind, orig_source, program, orig_targets, triggered_modes, triggered_target_groups) = {
+        let Some(entry) = stack(state).iter().find(|entry| entry.id == original_id) else {
+            return Ok(None);
+        };
+        (
+            entry.object.kind,
+            entry.object.source,
+            entry.object.program.clone(),
+            entry.object.targets.clone(),
+            entry.triggered_modes.clone(),
+            entry.triggered_target_groups.clone(),
+        )
+    };
+    if !live(state, controller) {
+        return Ok(None);
+    }
+    let copy_source = match kind {
+        StackKind::Spell => {
+            let Some(source) = orig_source else {
+                return Ok(None);
+            };
+            let eligible = state
+                .object(source)
+                .is_ok_and(|card| !card.face_down && card.zone != Zone::Outside)
+                && catalog.card(&program.card).is_some_and(|card| !card.token);
+            if !eligible {
+                return Ok(None);
+            }
+            Some(state.create_copy_of_object(
+                catalog,
+                controller,
+                controller,
+                source,
+                Zone::Stack,
+                false,
+                None,
+            )?)
+        }
+        StackKind::ActivatedAbility | StackKind::TriggeredAbility => orig_source,
+    };
+    let copy_object = StackObject {
+        controller,
+        kind,
+        source: copy_source,
+        program,
+        targets: override_targets.unwrap_or(orig_targets),
+    };
+    let copy_stack =
+        insert_stack(state, copy_object, TriggerContext::None, None, None, None)?;
+    {
+        let entry = top_stack_mut(state, copy_stack.0, "Copied stack item lost its entry")?;
+        entry.triggered_modes = triggered_modes;
+        entry.triggered_target_groups = triggered_target_groups;
+        entry.is_copy = true;
+    }
+    // Copies are not cast or triggered (`action_announcement: None`,
+    // `trigger_occurrence: None`), so `report_stack_added` emits with
+    // `cause: None` and `public_activation: None`.
+    report_stack_added(state, copy_stack, None, None)?;
+    Ok(Some(copy_stack.0))
+}
+
 pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
     let mut placements = events::journal(state).iter().filter(|event| matches!(
         event.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, .. }) if stack == entry.id
@@ -627,6 +703,7 @@ fn insert_stack(
         ward_payment: None,
         triggered_target_groups: Vec::new(),
         trigger_declaration: None,
+        is_copy: false,
     });
     Ok((id, controller))
 }
@@ -870,6 +947,16 @@ pub(super) fn validate_stack_receipt(
         return Ok(());
     }
     let Some(receipt) = entry.trigger_occurrence else {
+        // CR 707.10: Copied triggered abilities are placed on the stack
+        // without a fresh trigger occurrence receipt.
+        if entry.is_copy
+            && entry.action_announcement.is_none()
+            && entry.paid_cost.is_none()
+            && entry.trigger_source_damage.is_none()
+            && matches!(entry.trigger_context, TriggerContext::None)
+        {
+            return Ok(());
+        }
         // M1.1 emitted only an untargeted self-entry trigger without these
         // receipts. Restrict the compatibility path to that exact shape.
         if catalog.schema_version() == 1

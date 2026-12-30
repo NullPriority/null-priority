@@ -1,7 +1,8 @@
 //! Announcement-time activation prerequisites and exact source counter payment.
 
 use crate::game::artifacts::activation_requirements::{
-    ActivationRequirements, AttachmentActivation, PaidCounterCost, SourceCounterCost,
+    ActivationRequirements, ActivationUseLimit, AttachmentActivation, PaidCounterCost,
+    SourceCounterCost,
 };
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::{AbilityId, CardType, Catalog};
@@ -35,6 +36,15 @@ pub(super) fn limits_permit(
     requirements.validate_limits()?;
     if !requirements.has_limits() {
         return Ok(true);
+    }
+    if requirements.all_limits().any(|limit| {
+        matches!(
+            limit,
+            ActivationUseLimit::ExhaustOnce | ActivationUseLimit::OncePerObject
+        )
+    }) && state.activation_exhausted(card.reference(), ability)
+    {
+        return Ok(false);
     }
     let uses = state.activation_uses_this_turn(card.reference(), ability);
     let your_turn = context.is_some_and(|ctx| ctx.is_active_player);
@@ -187,4 +197,102 @@ pub(super) fn pay_source_counter(
         amount: price.amount,
         removal: actual.event,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::actions::PriorityContext;
+    use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+    #[test]
+    fn limits_permit_checks_exhausted_sentinel_for_exhaust_and_once_per_object() {
+        let mut state = State::empty(
+            "once-per-object-limits".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let permanent = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-once-per-object".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert permanent");
+        let own_main = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let opp_turn = PriorityContext {
+            is_active_player: false,
+            in_main_phase: false,
+            stack_is_empty: true,
+        };
+
+        for (limit, ability_id) in [
+            (ActivationUseLimit::ExhaustOnce, "exhaust-ab".to_string()),
+            (
+                ActivationUseLimit::OncePerObject,
+                "once-per-object-ab".to_string(),
+            ),
+        ] {
+            let requirements = ActivationRequirements {
+                limit: Some(limit),
+                extra_limits: vec![ActivationUseLimit::YourTurnOnly],
+                ..ActivationRequirements::default()
+            };
+            let card = state.object(permanent).expect("card");
+            assert!(
+                limits_permit(&state, card, &ability_id, &requirements, Some(own_main))
+                    .expect("limits_permit")
+            );
+            assert!(
+                !limits_permit(&state, card, &ability_id, &requirements, Some(opp_turn))
+                    .expect("limits_permit")
+            );
+            state
+                .record_exhaust_activation(permanent, &ability_id)
+                .expect("record exhaust");
+            let card = state.object(permanent).expect("card");
+            assert!(state.activation_exhausted(permanent, &ability_id));
+            assert_eq!(state.activation_uses_this_turn(permanent, &ability_id), 0);
+            assert!(
+                !limits_permit(&state, card, &ability_id, &requirements, Some(own_main))
+                    .expect("limits_permit")
+            );
+        }
+
+        // Zone change creates a new incarnation and clears the exhausted sentinel.
+        let grave = state
+            .move_object(permanent, Zone::Graveyard, None)
+            .expect("move to graveyard");
+        let returned = state
+            .move_object(grave, Zone::Battlefield, Some(SeatId(0)))
+            .expect("return to battlefield");
+        let returned_card = state.object(returned).expect("returned card");
+        let reqs = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerObject),
+            ..ActivationRequirements::default()
+        };
+        assert!(
+            limits_permit(
+                &state,
+                returned_card,
+                &"once-per-object-ab".to_string(),
+                &reqs,
+                Some(own_main),
+            )
+            .expect("limits_permit after zone change")
+        );
+    }
 }

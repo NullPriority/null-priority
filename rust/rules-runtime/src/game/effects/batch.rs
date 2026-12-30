@@ -426,32 +426,57 @@ impl<'a> Binding<'a> {
                 Ok(vec![bound.into()])
             }
             RecipientRef::TargetController { slot } => {
-                let Some(Target::Object { object }) =
-                    self.entry.object.targets.get(usize::from(*slot))
-                else {
-                    return Err(invalid_state(
-                        "target controller requires its exact announced object",
-                    ));
-                };
-                let controller = match self.state.object(*object) {
-                    Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => {
-                        card.controller
-                    }
-                    _ => {
-                        let receipt = events::departure(self.state, *object).ok_or_else(|| {
-                            self.unsupported(
-                                "resolution.target_controller_information",
-                                "current or committed target departure is unavailable",
-                            )
-                        })?;
-                        if receipt.before.object != *object
-                            || receipt.before.origin != Zone::Battlefield
+                let target = self
+                    .entry
+                    .object
+                    .targets
+                    .get(usize::from(*slot))
+                    .ok_or_else(|| invalid_state("missing announced instruction target"))?;
+                let controller = match *target {
+                    Target::Object { object } => match self.state.object(object) {
+                        Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => {
+                            card.controller
+                        }
+                        _ => {
+                            let receipt = events::departure(self.state, object).ok_or_else(|| {
+                                self.unsupported(
+                                    "resolution.target_controller_information",
+                                    "current or committed target departure is unavailable",
+                                )
+                            })?;
+                            if receipt.before.object != object
+                                || receipt.before.origin != Zone::Battlefield
+                            {
+                                return Err(invalid_state(
+                                    "target controller receipt names another prior object",
+                                ));
+                            }
+                            receipt.before.controller
+                        }
+                    },
+                    Target::Stack { stack: id } => {
+                        if let Some(snapshot) = self
+                            .entry
+                            .counter_target_snapshot
+                            .as_ref()
+                            .filter(|snap| snap.stack == id && snap.countered)
                         {
+                            snapshot.controller
+                        } else if let Some(live) = scheduler::stack(self.state)
+                            .iter()
+                            .find(|candidate| candidate.id == id)
+                        {
+                            live.object.controller
+                        } else {
                             return Err(invalid_state(
-                                "target controller receipt names another prior object",
+                                "target controller requires a live or countered stack snapshot",
                             ));
                         }
-                        receipt.before.controller
+                    }
+                    Target::Player { .. } => {
+                        return Err(invalid_state(
+                            "target controller requires its exact announced object or stack entry",
+                        ));
                     }
                 };
                 self.player(controller)
@@ -483,6 +508,7 @@ impl<'a> Binding<'a> {
                     .collect())
             }
             RecipientRef::AnnouncedPlayerSet { .. }
+            | RecipientRef::ContextPlayer
             | RecipientRef::OpponentGroup { .. }
             | RecipientRef::TargetControllers { .. }
             | RecipientRef::HandOfTarget { .. }
@@ -696,6 +722,7 @@ pub(super) fn token_controllers(
     if !matches!(
         recipient,
         RecipientRef::Controller
+            | RecipientRef::AnnouncedTarget { .. }
             | RecipientRef::TargetController { .. }
             | RecipientRef::AllPlayers
             | RecipientRef::Opponents
@@ -703,6 +730,17 @@ pub(super) fn token_controllers(
         return Err(invalid_state(
             "token creation lacks a supported controller binding",
         ));
+    }
+    if let RecipientRef::AnnouncedTarget { slot } = recipient {
+        match entry.object.targets.get(usize::from(*slot)) {
+            Some(Target::Player { .. }) => {}
+            Some(_) => {
+                return Err(invalid_state("token creation requires a player recipient"));
+            }
+            None => {
+                return Err(invalid_state("missing announced instruction target"));
+            }
+        }
     }
     Binding::new(state, catalog, entry)
         .bind_players(recipient, "token creation requires a player recipient")
@@ -728,4 +766,235 @@ pub(super) fn bound_player(
     recipient: &RecipientRef,
 ) -> Result<Option<SeatId>, Error> {
     Binding::new(state, catalog, entry).controller(recipient)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{token_controller, token_controllers};
+    use crate::game::artifacts::recipient::RecipientRef;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, Catalog,
+        ManaColor, ManaCost, Operation, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::scheduler::{ProgramRef, StackEntry, StackKind, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, StackId, State, Zone,
+    };
+    use crate::game::wire::{ErrorCode, Target};
+
+    const CASTER: SeatId = SeatId(0);
+    const OPPONENT: SeatId = SeatId(1);
+    const SPELL: &str = "91000000-0000-0000-0000-000000000001";
+    const CREATURE: &str = "91000000-0000-0000-0000-000000000002";
+
+    fn fixture_def(id: &str, card_type: CardType) -> CardDefinition {
+        let is_creature = card_type == CardType::Creature;
+        let pin = "1".repeat(64);
+        CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: if is_creature { "Creature" } else { "Spell" }.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: if is_creature {
+                    Vec::new()
+                } else {
+                    vec![Operation::Draw { amount: 1 }]
+                },
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn setup() -> (Catalog, State, ObjectRef, ObjectRef) {
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                fixture_def(SPELL, CardType::Sorcery),
+                fixture_def(CREATURE, CardType::Creature),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-token-controllers".into(),
+                seed: 17,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SPELL.into(),
+                        owner: CASTER,
+                        controller: CASTER,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE.into(),
+                        owner: OPPONENT,
+                        controller: OPPONENT,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let spell_id = state.objects_in(CASTER, Zone::Hand)[0];
+        let spell_ref = state.card(spell_id).unwrap().reference();
+        let stack_source = state
+            .move_object(spell_ref, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let creature_id = state.objects_in(OPPONENT, Zone::Battlefield)[0];
+        let creature_ref = state.card(creature_id).unwrap().reference();
+        (catalog, state, stack_source, creature_ref)
+    }
+
+    fn make_entry(source: ObjectRef, targets: Vec<Target>) -> StackEntry {
+        StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(source),
+                program: ProgramRef {
+                    card: SPELL.into(),
+                    ability: Some(format!("{SPELL}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn token_controllers_admits_announced_player_target_and_skips_departed_player() {
+        let (catalog, mut state, stack_source, _creature) = setup();
+        let entry = make_entry(stack_source, vec![Target::Player { seat: OPPONENT }]);
+        let recipient = RecipientRef::AnnouncedTarget { slot: 0 };
+
+        assert_eq!(
+            token_controllers(&state, &catalog, &entry, Some(&recipient)).unwrap(),
+            vec![OPPONENT]
+        );
+        assert_eq!(
+            token_controller(&state, &catalog, &entry, Some(&recipient)).unwrap(),
+            Some(OPPONENT)
+        );
+
+        state.player_mut(OPPONENT).unwrap().in_game = false;
+        assert_eq!(
+            token_controllers(&state, &catalog, &entry, Some(&recipient)).unwrap(),
+            Vec::<SeatId>::new()
+        );
+        assert_eq!(
+            token_controller(&state, &catalog, &entry, Some(&recipient)).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn token_controllers_rejects_non_player_missing_and_unsupported_announced_targets() {
+        let (catalog, mut state, stack_source, creature) = setup();
+        let slot0 = RecipientRef::AnnouncedTarget { slot: 0 };
+        let slot1 = RecipientRef::AnnouncedTarget { slot: 1 };
+
+        // Live object target fails closed.
+        let obj_entry = make_entry(stack_source, vec![Target::Object { object: creature }]);
+        let err = token_controllers(&state, &catalog, &obj_entry, Some(&slot0)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert!(err.detail.contains("player recipient"));
+
+        // Phased-out (non-existent) object target still fails closed rather than skipping.
+        state.object_mut(creature).unwrap().phased_out = true;
+        let err = token_controllers(&state, &catalog, &obj_entry, Some(&slot0)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert!(err.detail.contains("player recipient"));
+
+        // Stack target fails closed.
+        let stack_entry = make_entry(stack_source, vec![Target::Stack { stack: StackId(99) }]);
+        let err = token_controllers(&state, &catalog, &stack_entry, Some(&slot0)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert!(err.detail.contains("player recipient"));
+
+        // Missing slot fails closed.
+        let player_entry = make_entry(stack_source, vec![Target::Player { seat: OPPONENT }]);
+        let err = token_controllers(&state, &catalog, &player_entry, Some(&slot1)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert!(err.detail.contains("missing announced instruction target"));
+
+        // Empty targets fail closed.
+        let empty_entry = make_entry(stack_source, Vec::new());
+        let err = token_controllers(&state, &catalog, &empty_entry, Some(&slot0)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+        assert!(err.detail.contains("missing announced instruction target"));
+
+        // Unsupported variants remain rejected.
+        for unsupported in [
+            RecipientRef::TargetOwner { slot: 0 },
+            RecipientRef::DeclaredAttack,
+            RecipientRef::AnnouncedPlayerSet { group: 0 },
+        ] {
+            let err =
+                token_controllers(&state, &catalog, &player_entry, Some(&unsupported)).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidState);
+            assert!(err.detail.contains("supported controller binding"));
+        }
+    }
 }

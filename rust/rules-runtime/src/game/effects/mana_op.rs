@@ -285,7 +285,7 @@ mod tests {
     use crate::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaCost,
-        ObjectPredicate, Operation, fixture_catalog_with_tokens,
+        ObjectPredicate, Operation, fixture_catalog_v6_with_tokens,
     };
     use crate::game::events::{TriggerContext, TriggerId, TriggerReceiptId};
     use crate::game::scheduler::{ProgramRef, StackKind, StackObject, Step};
@@ -363,9 +363,9 @@ mod tests {
                 target_groups: vec![],
             },
         );
-        let catalog = fixture_catalog_with_tokens(vec![spell, creature], vec![])
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, creature], vec![])
             .expect("valid mana_op fixture catalog");
-        let state = State::from_fixture(
+        let mut state = State::from_fixture(
             &catalog,
             Fixture {
                 game_id: "mana-op-unit".into(),
@@ -381,7 +381,7 @@ mod tests {
                         definition: SPELL_ID.into(),
                         owner: A,
                         controller: A,
-                        zone: Zone::Stack,
+                        zone: Zone::Hand,
                         tapped: false,
                         commander: false,
                     },
@@ -397,7 +397,11 @@ mod tests {
             },
         )
         .expect("valid mana_op fixture state");
-        let source = state.objects_in(A, Zone::Stack)[0];
+        let hand_id = state.objects_in(A, Zone::Hand)[0];
+        let hand_ref = state.card(hand_id).unwrap().reference();
+        let source = state
+            .move_object(hand_ref, Zone::Stack, Some(A))
+            .expect("move fixture spell to stack");
         let entry = StackEntry {
             id: StackId(1),
             trigger_context: TriggerContext::None,
@@ -413,13 +417,11 @@ mod tests {
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,
+            is_copy: false,
             object: StackObject {
                 kind: StackKind::Spell,
                 controller: A,
-                source: Some(ObjectRef {
-                    id: source,
-                    incarnation: 0,
-                }),
+                source: Some(source),
                 program: ProgramRef {
                     card: SPELL_ID.into(),
                     ability: Some(format!("{SPELL_ID}:spell")),
@@ -579,6 +581,10 @@ mod tests {
         assert!(resolve_recipient(&state, &entry, ManaRecipient::ContextPlayer).is_err());
 
         // Publish a StepBegan event for seat B and bind it to trigger_occurrence.
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = B;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
         let step_event = events::publish_step(&mut state, &catalog, 1, B, Step::PrecombatMain)
             .expect("publish StepBegan");
         entry.trigger_occurrence = Some(TriggerReceiptId {

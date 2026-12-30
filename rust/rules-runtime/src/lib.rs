@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #[cfg(feature = "python")]
 mod activated_companion;
 pub mod affected_permanents;

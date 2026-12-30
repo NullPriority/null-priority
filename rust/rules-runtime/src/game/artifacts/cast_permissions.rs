@@ -9,7 +9,7 @@ use super::{CardType, ManaCost};
 use crate::game::state::Zone;
 
 /// Public eligibility predicate for fixed-mana alternative spell costs.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AlternativeCastCondition {
     #[default]
@@ -18,6 +18,106 @@ pub enum AlternativeCastCondition {
     ControllerCastAnotherSpell,
     NotYourTurn,
     YourTurn,
+    ControlledCommander,
+    ControlsBasicLandType {
+        subtype: String,
+    },
+    LandPair {
+        basic_land_type: String,
+        opponent_basic_land_type: String,
+    },
+    Freerunning,
+    MinimumBattlefieldCreatures {
+        minimum_creature_count: u32,
+    },
+    AtLeastFourAttackingCreatures,
+    AtLeastThreeAttackingCreatures,
+    ExactlyOneAttackingCreature,
+    OpponentGainedLife,
+    OpponentDrewThree,
+    OpponentCastThreeSpells,
+    OpponentCreatureArrivals,
+    OpponentLandArrivals,
+}
+
+impl AlternativeCastCondition {
+    /// True when this condition requires pack schema v6 or newer.
+    pub const fn requires_v6(&self) -> bool {
+        matches!(
+            self,
+            Self::ControlledCommander
+                | Self::ControlsBasicLandType { .. }
+                | Self::LandPair { .. }
+                | Self::Freerunning
+                | Self::MinimumBattlefieldCreatures { .. }
+                | Self::AtLeastFourAttackingCreatures
+                | Self::AtLeastThreeAttackingCreatures
+                | Self::ExactlyOneAttackingCreature
+                | Self::OpponentGainedLife
+                | Self::OpponentDrewThree
+                | Self::OpponentCastThreeSpells
+                | Self::OpponentCreatureArrivals
+                | Self::OpponentLandArrivals
+        )
+    }
+
+    /// Validate condition-local invariants.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::ControlsBasicLandType { subtype } => {
+                let trimmed = subtype.trim();
+                if trimmed.is_empty() || trimmed != subtype {
+                    return Err(
+                        "ControlsBasicLandType subtype must be a non-empty trimmed string",
+                    );
+                }
+                Ok(())
+            }
+            Self::LandPair {
+                basic_land_type,
+                opponent_basic_land_type,
+            } => {
+                let basic_trimmed = basic_land_type.trim();
+                if basic_trimmed.is_empty() || basic_trimmed != basic_land_type {
+                    return Err(
+                        "LandPair basic_land_type must be a non-empty trimmed string",
+                    );
+                }
+                let opponent_trimmed = opponent_basic_land_type.trim();
+                if opponent_trimmed.is_empty() || opponent_trimmed != opponent_basic_land_type {
+                    return Err(
+                        "LandPair opponent_basic_land_type must be a non-empty trimmed string",
+                    );
+                }
+                Ok(())
+            }
+            Self::MinimumBattlefieldCreatures {
+                minimum_creature_count,
+            } => {
+                if *minimum_creature_count == 0 {
+                    return Err(
+                        "MinimumBattlefieldCreatures minimum_creature_count must be positive",
+                    );
+                }
+                Ok(())
+            }
+            Self::Always
+            | Self::OpponentLostLife
+            | Self::ControllerCastAnotherSpell
+            | Self::NotYourTurn
+            | Self::YourTurn
+            | Self::ControlledCommander
+            | Self::Freerunning
+            | Self::AtLeastFourAttackingCreatures
+            | Self::AtLeastThreeAttackingCreatures
+            | Self::ExactlyOneAttackingCreature
+            | Self::OpponentGainedLife
+            | Self::OpponentDrewThree
+            | Self::OpponentCastThreeSpells
+            | Self::OpponentCreatureArrivals
+            | Self::OpponentLandArrivals => Ok(()),
+        }
+    }
 }
 
 /// Public condition authorizing instant-speed casting (conditional Flash).
@@ -433,11 +533,11 @@ impl CastPermission {
 
     /// Return the public eligibility condition for conditional alternate-cost
     /// permissions (`Spectacle`, `AlternativeFixedMana`, `AlternateCostWithObjectCost`).
-    pub const fn alternative_cast_condition(&self) -> Option<AlternativeCastCondition> {
+    pub fn alternative_cast_condition(&self) -> Option<AlternativeCastCondition> {
         match self {
             Self::Spectacle { .. } => Some(AlternativeCastCondition::OpponentLostLife),
             Self::AlternativeFixedMana { condition, .. }
-            | Self::AlternateCostWithObjectCost { condition, .. } => Some(*condition),
+            | Self::AlternateCostWithObjectCost { condition, .. } => Some(condition.clone()),
             _ => None,
         }
     }
@@ -659,9 +759,17 @@ impl CastPermission {
                 }
                 Ok(())
             }
-            Self::AlternateCostWithObjectCost { object_cost, .. } => object_cost
-                .validate()
-                .map_err(|_| "Alternate cost object operand is invalid"),
+            Self::AlternateCostWithObjectCost {
+                object_cost,
+                condition,
+                ..
+            } => {
+                condition.validate()?;
+                object_cost
+                    .validate()
+                    .map_err(|_| "Alternate cost object operand is invalid")
+            }
+            Self::AlternativeFixedMana { condition, .. } => condition.validate(),
             Self::CastFromExile { timing, mana }
                 if *timing == ExileCastTiming::MayPlayLand && mana.is_some() =>
             {
@@ -696,8 +804,8 @@ impl CastPermission {
                 if let Some(ext) = extended_mana {
                     ext.validate()
                         .map_err(|_| "Disguise extended mana cost is invalid")?;
-                    if ext.is_empty() || ext.x_count != 0 {
-                        return Err("Disguise extended mana cost must contain only hybrid symbols");
+                    if ext.is_empty() {
+                        return Err("Disguise extended mana cost must be non-empty when present");
                     }
                     if !ext
                         .symbols
@@ -705,7 +813,7 @@ impl CastPermission {
                         .all(|sym| matches!(sym, SpecialManaSymbol::Hybrid { .. }))
                     {
                         return Err(
-                            "Disguise extended mana cost must contain only hybrid symbols",
+                            "Disguise extended mana cost must contain only hybrid or X symbols",
                         );
                     }
                 }
@@ -740,7 +848,6 @@ impl CastPermission {
             | Self::Cloak { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
-            | Self::AlternativeFixedMana { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => Ok(()),
         }
@@ -1140,19 +1247,47 @@ mod tests {
             serde_json::from_str(&encoded).expect("deserialize hybrid Disguise");
         assert_eq!(round_tripped, hybrid_disguise);
 
-        for invalid in [
-            ExtendedManaCost::default(),
-            ExtendedManaCost {
+        let x_only_disguise = CastPermission::Disguise {
+            mana: mana(3, [1, 0, 0, 0, 0, 0]),
+            extended_mana: Some(ExtendedManaCost {
                 symbols: vec![],
                 x_count: 1,
-            },
-            ExtendedManaCost {
+            }),
+        };
+        assert!(x_only_disguise.validate().is_ok());
+        assert!(x_only_disguise.requires_v6());
+        assert!(x_only_disguise.has_colored_mana_floor());
+        let x_only_encoded = serde_json::to_string(&x_only_disguise).expect("serialize X Disguise");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&x_only_encoded).expect("deserialize X Disguise"),
+            x_only_disguise
+        );
+
+        let generic_x_disguise = CastPermission::Disguise {
+            mana: mana(2, [0; 6]),
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![],
+                x_count: 1,
+            }),
+        };
+        assert!(generic_x_disguise.validate().is_ok());
+        assert!(!generic_x_disguise.has_colored_mana_floor());
+
+        let hybrid_x_disguise = CastPermission::Disguise {
+            mana: mana(0, [0; 6]),
+            extended_mana: Some(ExtendedManaCost {
                 symbols: vec![SpecialManaSymbol::Hybrid {
                     left: ManaColor::Green,
                     right: ManaColor::White,
                 }],
                 x_count: 1,
-            },
+            }),
+        };
+        assert!(hybrid_x_disguise.validate().is_ok());
+        assert!(hybrid_x_disguise.has_colored_mana_floor());
+
+        for invalid in [
+            ExtendedManaCost::default(),
             ExtendedManaCost {
                 symbols: vec![SpecialManaSymbol::Snow { amount: 1 }],
                 x_count: 0,
@@ -1182,5 +1317,217 @@ mod tests {
         let encoded = serde_json::to_string(&sneak).expect("serialize Sneak");
         let decoded: CastPermission = serde_json::from_str(&encoded).expect("deserialize Sneak");
         assert_eq!(decoded, sneak);
+    }
+
+    #[test]
+    fn alternative_cast_condition_v6_validation_and_serde() {
+        for legacy in [
+            AlternativeCastCondition::Always,
+            AlternativeCastCondition::OpponentLostLife,
+            AlternativeCastCondition::ControllerCastAnotherSpell,
+            AlternativeCastCondition::NotYourTurn,
+            AlternativeCastCondition::YourTurn,
+        ] {
+            assert!(!legacy.requires_v6(), "{legacy:?} must not require v6");
+            assert!(legacy.validate().is_ok(), "{legacy:?} must validate");
+        }
+
+        let commander = AlternativeCastCondition::ControlledCommander;
+        assert!(commander.requires_v6());
+        assert!(commander.validate().is_ok());
+        let encoded_commander =
+            serde_json::to_string(&commander).expect("serialize ControlledCommander");
+        assert_eq!(encoded_commander, r#""controlled_commander""#);
+        let decoded_commander: AlternativeCastCondition =
+            serde_json::from_str(&encoded_commander).expect("deserialize ControlledCommander");
+        assert_eq!(decoded_commander, commander);
+
+        let commander_perm = CastPermission::AlternativeFixedMana {
+            mana: mana(0, [0; 6]),
+            condition: commander.clone(),
+        };
+        assert!(commander_perm.requires_v6());
+        assert!(commander_perm.validate().is_ok());
+        assert_eq!(commander_perm.alternative_cast_condition(), Some(commander));
+
+        for subtype in ["Swamp", "Forest", "Island", "Mountain", "Plains"] {
+            let cond = AlternativeCastCondition::ControlsBasicLandType {
+                subtype: subtype.into(),
+            };
+            assert!(cond.requires_v6());
+            assert!(cond.validate().is_ok());
+            let encoded =
+                serde_json::to_string(&cond).expect("serialize ControlsBasicLandType");
+            if subtype == "Swamp" {
+                assert_eq!(encoded, r#"{"controls_basic_land_type":{"subtype":"Swamp"}}"#);
+            }
+            let decoded: AlternativeCastCondition =
+                serde_json::from_str(&encoded).expect("deserialize ControlsBasicLandType");
+            assert_eq!(decoded, cond);
+
+            let perm = CastPermission::AlternativeFixedMana {
+                mana: mana(0, [0; 6]),
+                condition: cond.clone(),
+            };
+            assert!(perm.requires_v6());
+            assert!(perm.validate().is_ok());
+            assert_eq!(perm.alternative_cast_condition(), Some(cond));
+        }
+
+        for bad_subtype in ["", "   ", " Swamp", "Swamp ", "\tIsland\n"] {
+            let bad = AlternativeCastCondition::ControlsBasicLandType {
+                subtype: bad_subtype.into(),
+            };
+            assert!(bad.requires_v6());
+            assert!(bad.validate().is_err(), "{bad:?} must fail validation");
+            let bad_perm = CastPermission::AlternativeFixedMana {
+                mana: mana(0, [0; 6]),
+                condition: bad.clone(),
+            };
+            assert!(bad_perm.validate().is_err(), "{bad_perm:?} must fail validation");
+            let bad_obj_perm = CastPermission::AlternateCostWithObjectCost {
+                mana: mana(0, [0; 6]),
+                object_cost: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    predicate: None,
+                },
+                condition: bad,
+            };
+            assert!(
+                bad_obj_perm.validate().is_err(),
+                "{bad_obj_perm:?} must fail validation"
+            );
+        }
+
+        let land_pair = AlternativeCastCondition::LandPair {
+            basic_land_type: "Mountain".into(),
+            opponent_basic_land_type: "Island".into(),
+        };
+        assert!(land_pair.requires_v6());
+        assert!(land_pair.validate().is_ok());
+        let encoded_land_pair =
+            serde_json::to_string(&land_pair).expect("serialize LandPair");
+        assert_eq!(
+            encoded_land_pair,
+            r#"{"land_pair":{"basic_land_type":"Mountain","opponent_basic_land_type":"Island"}}"#
+        );
+        let decoded_land_pair: AlternativeCastCondition =
+            serde_json::from_str(&encoded_land_pair).expect("deserialize LandPair");
+        assert_eq!(decoded_land_pair, land_pair);
+
+        let land_pair_perm = CastPermission::AlternativeFixedMana {
+            mana: mana(0, [0; 6]),
+            condition: land_pair.clone(),
+        };
+        assert!(land_pair_perm.requires_v6());
+        assert!(land_pair_perm.validate().is_ok());
+        assert_eq!(land_pair_perm.alternative_cast_condition(), Some(land_pair));
+
+        for (basic, opponent) in [
+            ("", "Island"),
+            ("   ", "Island"),
+            (" Mountain", "Island"),
+            ("Mountain ", "Island"),
+            ("\tMountain\n", "Island"),
+            ("Mountain", ""),
+            ("Mountain", "   "),
+            ("Mountain", " Island"),
+            ("Mountain", "Island "),
+            ("Mountain", "\tIsland\n"),
+        ] {
+            let bad = AlternativeCastCondition::LandPair {
+                basic_land_type: basic.into(),
+                opponent_basic_land_type: opponent.into(),
+            };
+            assert!(bad.requires_v6());
+            assert!(bad.validate().is_err(), "{bad:?} must fail validation");
+            let bad_perm = CastPermission::AlternativeFixedMana {
+                mana: mana(0, [0; 6]),
+                condition: bad.clone(),
+            };
+            assert!(bad_perm.validate().is_err(), "{bad_perm:?} must fail validation");
+            let bad_obj_perm = CastPermission::AlternateCostWithObjectCost {
+                mana: mana(0, [0; 6]),
+                object_cost: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    predicate: None,
+                },
+                condition: bad,
+            };
+            assert!(
+                bad_obj_perm.validate().is_err(),
+                "{bad_obj_perm:?} must fail validation"
+            );
+        }
+
+        let min_creatures = AlternativeCastCondition::MinimumBattlefieldCreatures {
+            minimum_creature_count: 13,
+        };
+        assert!(min_creatures.requires_v6());
+        assert!(min_creatures.validate().is_ok());
+        let encoded_min =
+            serde_json::to_string(&min_creatures).expect("serialize MinimumBattlefieldCreatures");
+        assert_eq!(
+            encoded_min,
+            r#"{"minimum_battlefield_creatures":{"minimum_creature_count":13}}"#
+        );
+        let decoded_min: AlternativeCastCondition =
+            serde_json::from_str(&encoded_min).expect("deserialize MinimumBattlefieldCreatures");
+        assert_eq!(decoded_min, min_creatures);
+        let zero_min = AlternativeCastCondition::MinimumBattlefieldCreatures {
+            minimum_creature_count: 0,
+        };
+        assert!(zero_min.requires_v6());
+        assert!(zero_min.validate().is_err());
+
+        for (cond, expected_json) in [
+            (AlternativeCastCondition::Freerunning, r#""freerunning""#),
+            (
+                AlternativeCastCondition::AtLeastFourAttackingCreatures,
+                r#""at_least_four_attacking_creatures""#,
+            ),
+            (
+                AlternativeCastCondition::AtLeastThreeAttackingCreatures,
+                r#""at_least_three_attacking_creatures""#,
+            ),
+            (
+                AlternativeCastCondition::ExactlyOneAttackingCreature,
+                r#""exactly_one_attacking_creature""#,
+            ),
+            (
+                AlternativeCastCondition::OpponentGainedLife,
+                r#""opponent_gained_life""#,
+            ),
+            (
+                AlternativeCastCondition::OpponentDrewThree,
+                r#""opponent_drew_three""#,
+            ),
+            (
+                AlternativeCastCondition::OpponentCastThreeSpells,
+                r#""opponent_cast_three_spells""#,
+            ),
+            (
+                AlternativeCastCondition::OpponentCreatureArrivals,
+                r#""opponent_creature_arrivals""#,
+            ),
+            (
+                AlternativeCastCondition::OpponentLandArrivals,
+                r#""opponent_land_arrivals""#,
+            ),
+        ] {
+            assert!(cond.requires_v6(), "{cond:?} must require v6");
+            assert!(cond.validate().is_ok(), "{cond:?} must validate");
+            let encoded = serde_json::to_string(&cond).expect("serialize unit alt condition");
+            assert_eq!(encoded, expected_json);
+            let decoded: AlternativeCastCondition =
+                serde_json::from_str(&encoded).expect("deserialize unit alt condition");
+            assert_eq!(decoded, cond);
+        }
     }
 }

@@ -83,9 +83,12 @@ def load_pack_card_index(pack_path: Path | str) -> tuple[dict[str, str], dict[st
         if not isinstance(card, dict):
             continue
         cid = card.get("id")
+        oracle_id = card.get("oracle_id")
         name = card.get("name")
         if isinstance(cid, str) and cid:
             by_id[cid] = cid
+            if isinstance(oracle_id, str) and oracle_id:
+                by_id[oracle_id] = cid
             if isinstance(name, str) and name:
                 by_name[name.strip().casefold()] = cid
     schema_version = int(data.get("schema_version") or 1)
@@ -120,7 +123,7 @@ def _resolve_card_id(
                     return by_id[val], None
                 if val in extra_map:
                     return extra_map[val], None
-        name = ref.get("name")
+        name = ref.get("name") or ref.get("printed_name")
         if isinstance(name, str) and name:
             if name in extra_map:
                 return extra_map[name], None
@@ -128,7 +131,7 @@ def _resolve_card_id(
             if hit is not None:
                 return hit, None
             return None, name
-        raise UnsupportedVectorShapeError(f"card descriptor lacks 'id'/'oracle_id'/'name': {ref!r}")
+        raise UnsupportedVectorShapeError(f"card descriptor lacks 'id'/'oracle_id'/'name'/'printed_name': {ref!r}")
     if isinstance(ref, str) and ref:
         if ref in by_id:
             return by_id[ref], None

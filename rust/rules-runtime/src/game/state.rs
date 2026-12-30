@@ -29,7 +29,7 @@ pub use links::ObjectLki;
 pub use mana::{
     ManaClearBoundary, ManaRetention, ManaSourceLot, ReversibleManaStamp, SpentManaPortion,
 };
-pub use object_forms::{CopiedTokenForm, FaceDownForm, FaceState};
+pub use object_forms::{CopiedTokenForm, FaceDownForm, FaceState, SyntheticTokenForm};
 pub use objects::LibraryPosition;
 pub(crate) use play_permissions::ConsumedPlayPermission;
 pub(crate) use play_permissions::ExileDesignationKind;
@@ -209,6 +209,10 @@ fn is_zero_u8(value: &u8) -> bool {
     *value == 0
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Card {
@@ -252,9 +256,13 @@ pub struct Card {
     saga_final_chapter: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     copied_token_form: Option<CopiedTokenForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    synthetic_token_form: Option<SyntheticTokenForm>,
     pub phased_out: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     goad_designations: Vec<GoadDesignation>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    suspected: bool,
     #[serde(default, skip_serializing_if = "PermanentStatuses::is_empty")]
     permanent_statuses: PermanentStatuses,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +307,14 @@ pub struct Card {
 impl Card {
     pub fn goad_designations(&self) -> &[GoadDesignation] {
         &self.goad_designations
+    }
+
+    pub fn is_suspected(&self) -> bool {
+        self.suspected
+    }
+
+    pub(crate) fn set_suspected(&mut self, value: bool) {
+        self.suspected = value;
     }
 
     pub fn permanent_statuses(&self) -> PermanentStatuses {
@@ -393,11 +409,21 @@ pub struct Player {
     shuffle_count: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ring_state: Option<crate::game::effects::tempt::RingState>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    citys_blessing: bool,
 }
 
 impl Player {
     pub fn attachments(&self) -> &BTreeSet<ObjectRef> {
         &self.attachments
+    }
+
+    pub fn has_citys_blessing(&self) -> bool {
+        self.citys_blessing
+    }
+
+    pub(crate) fn set_citys_blessing(&mut self, value: bool) {
+        self.citys_blessing = value;
     }
 
     pub(super) fn clear_mana_state(&mut self) {
@@ -433,6 +459,7 @@ impl Player {
             attachments: BTreeSet::new(),
             shuffle_count: 0,
             ring_state: None,
+            citys_blessing: false,
         }
     }
 }
@@ -775,6 +802,8 @@ pub struct State {
     pub(crate) continuous_effects: Vec<TimedModifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) control_effects: Vec<super::effects::ControlEffect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) detain_designations: Vec<super::effects::w9_goad_connive_manifest::DetainDesignation>,
 }
 
 fn designations_is_empty(designations: &super::effects::designations::DesignationState) -> bool {
@@ -1084,6 +1113,7 @@ impl State {
             combat: CombatState::default(),
             continuous_effects: Vec::new(),
             control_effects: Vec::new(),
+            detain_designations: Vec::new(),
         })
     }
 
@@ -1121,6 +1151,25 @@ impl State {
         if let Some(player) = self.players.iter_mut().find(|player| player.id == seat) {
             player.ring_state = (!ring.is_empty()).then_some(ring);
         }
+    }
+
+    pub fn has_citys_blessing(&self, seat: SeatId) -> bool {
+        self.player(seat).is_ok_and(Player::has_citys_blessing)
+    }
+
+    /// CR 702.131: Grant the city's blessing to `seat` for the rest of the game.
+    /// Returns `Ok(true)` if the player did not already have it.
+    pub(crate) fn grant_citys_blessing(&mut self, seat: SeatId) -> Result<bool, StateError> {
+        let player = self.player_mut(seat)?;
+        let gained = !player.citys_blessing;
+        player.set_citys_blessing(true);
+        Ok(gained)
+    }
+
+    pub fn detain_designations(
+        &self,
+    ) -> &[super::effects::w9_goad_connive_manifest::DetainDesignation] {
+        &self.detain_designations
     }
 
     pub fn snapshot(&self, catalog_fingerprint: &str) -> Snapshot {

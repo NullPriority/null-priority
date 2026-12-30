@@ -20,24 +20,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::game::artifacts::{CardType, ManaColor};
 use crate::game::scheduler::Step;
-use crate::game::state::{ObjectRef, SeatId, Zone};
+use crate::game::state::{ObjectId, ObjectRef, SeatId, Zone};
 
-pub(crate) const STATIC_CAST_RULE_EVENT: &str = "cast.static.rule";
-pub(crate) const STATIC_CAST_TIMING_HANDLER_ID: &str = "rule.cast.timing.fixed-query.v1";
-pub(crate) const STATIC_CAST_PROHIBITION_HANDLER_ID: &str = "rule.cast.prohibition.fixed-public.v1";
-pub(crate) const STATIC_CAST_LIMIT_HANDLER_ID: &str = "rule.cast.limit.once-per-turn.v1";
-pub(crate) const STATIC_UNCOUNTERABLE_HANDLER_ID: &str = "rule.stack.uncounterable.fixed-query.v1";
-pub(crate) const SPLIT_SECOND_HANDLER_ID: &str = "rule.stack.split-second.v1";
-pub(crate) const SPLIT_SECOND_GRANT_HANDLER_ID: &str = "rule.stack.controller-spell-split-second.v1";
-pub(crate) const LINKED_EXILE_NAMES_PROHIBITION_HANDLER_ID: &str =
+pub const STATIC_CAST_RULE_EVENT: &str = "cast.static.rule";
+pub const STATIC_CAST_TIMING_HANDLER_ID: &str = "rule.cast.timing.fixed-query.v1";
+pub const STATIC_CAST_PROHIBITION_HANDLER_ID: &str = "rule.cast.prohibition.fixed-public.v1";
+pub const STATIC_CAST_LIMIT_HANDLER_ID: &str = "rule.cast.limit.once-per-turn.v1";
+pub const STATIC_UNCOUNTERABLE_HANDLER_ID: &str = "rule.stack.uncounterable.fixed-query.v1";
+pub const SPLIT_SECOND_HANDLER_ID: &str = "rule.stack.split-second.v1";
+pub const SPLIT_SECOND_GRANT_HANDLER_ID: &str = "rule.stack.controller-spell-split-second.v1";
+pub const LINKED_EXILE_NAMES_PROHIBITION_HANDLER_ID: &str =
     "rule.cast.prohibition.linked-exile-names.v1";
 
-pub(crate) const FIRST_CREATURE_GENERIC_REDUCTION: u32 = 2;
+pub const FIRST_CREATURE_GENERIC_REDUCTION: u32 = 2;
 
 /// Closed static cast-rule family.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StaticCastRuleKind {
+pub enum StaticCastRuleKind {
     TimingPermission,
     CastProhibition,
     CastLimit,
@@ -46,7 +46,7 @@ pub(crate) enum StaticCastRuleKind {
 }
 
 impl StaticCastRuleKind {
-    pub(crate) const fn handler_id(self) -> &'static str {
+    pub const fn handler_id(self) -> &'static str {
         match self {
             Self::TimingPermission => STATIC_CAST_TIMING_HANDLER_ID,
             Self::CastProhibition => STATIC_CAST_PROHIBITION_HANDLER_ID,
@@ -60,7 +60,7 @@ impl StaticCastRuleKind {
 /// Closed player-scope selector for static cast rules.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StaticCastPlayerScope {
+pub enum StaticCastPlayerScope {
     SourceController,
     SourceOpponents,
     AllPlayers,
@@ -70,7 +70,7 @@ pub(crate) enum StaticCastPlayerScope {
 /// Closed public condition for static cast rules.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StaticCastCondition {
+pub enum StaticCastCondition {
     Always,
     Combat,
     SourceControllerTurn,
@@ -89,7 +89,7 @@ pub(crate) enum StaticCastCondition {
 }
 
 impl StaticCastCondition {
-    pub(crate) const fn is_mana_value_condition(self) -> bool {
+    pub const fn is_mana_value_condition(self) -> bool {
         matches!(
             self,
             Self::CasterLandManaValueLimit
@@ -102,13 +102,13 @@ impl StaticCastCondition {
 /// Closed origin-zone filter allowed on `cast_prohibition` rules.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StaticCastOriginZone {
+pub enum StaticCastOriginZone {
     Graveyard,
     Library,
 }
 
 impl StaticCastOriginZone {
-    pub(crate) const fn matches_zone(self, zone: Zone) -> bool {
+    pub const fn matches_zone(self, zone: Zone) -> bool {
         match self {
             Self::Graveyard => matches!(zone, Zone::Graveyard),
             Self::Library => matches!(zone, Zone::Library),
@@ -119,15 +119,16 @@ impl StaticCastOriginZone {
 /// Closed `player_restriction` sub-family carried on `static-player-restriction-v1`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StaticPlayerRestrictionKind {
+pub enum StaticPlayerRestrictionKind {
     OpponentNonhand,
     SourceTurnOpponents,
     NonartifactLimit,
     SourceAttachedCreatureAllPlayers,
+    ActorOtherTurn,
 }
 
 impl StaticPlayerRestrictionKind {
-    pub(crate) fn applies(
+    pub fn applies(
         self,
         actor: SeatId,
         active_player: SeatId,
@@ -141,6 +142,7 @@ impl StaticPlayerRestrictionKind {
             }
             Self::NonartifactLimit => true,
             Self::SourceAttachedCreatureAllPlayers => source_attached_creature,
+            Self::ActorOtherTurn => actor != active_player,
         }
     }
 }
@@ -148,14 +150,14 @@ impl StaticPlayerRestrictionKind {
 /// Closed prohibition reason returned by [`cast_prohibition`].
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum CastProhibitionReason {
+pub enum CastProhibitionReason {
     SplitSecond,
     StaticCastProhibition,
     StaticCastLimit,
 }
 
 impl CastProhibitionReason {
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::SplitSecond => "split_second",
             Self::StaticCastProhibition => "static_cast_prohibition",
@@ -166,7 +168,7 @@ impl CastProhibitionReason {
 
 /// Validation failure for malformed static cast-rule descriptors.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CastRuleError {
+pub struct CastRuleError {
     message: &'static str,
 }
 
@@ -175,7 +177,7 @@ impl CastRuleError {
         Self { message }
     }
 
-    pub(crate) const fn message(&self) -> &'static str {
+    pub const fn message(&self) -> &'static str {
         self.message
     }
 }
@@ -191,32 +193,34 @@ impl std::error::Error for CastRuleError {}
 /// Closed query predicate matching a prospective spell or stack object.
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SpellQuery {
+pub struct SpellQuery {
     #[serde(default)]
-    pub(crate) types_all: BTreeSet<CardType>,
+    pub types_all: BTreeSet<CardType>,
     #[serde(default)]
-    pub(crate) types_any: BTreeSet<CardType>,
+    pub types_any: BTreeSet<CardType>,
     #[serde(default)]
-    pub(crate) excluded_types: BTreeSet<CardType>,
+    pub excluded_types: BTreeSet<CardType>,
     #[serde(default)]
-    pub(crate) subtypes_all: BTreeSet<String>,
+    pub subtypes_all: BTreeSet<String>,
     #[serde(default)]
-    pub(crate) subtypes_any: BTreeSet<String>,
+    pub subtypes_any: BTreeSet<String>,
     #[serde(default)]
-    pub(crate) excluded_subtypes: BTreeSet<String>,
+    pub excluded_subtypes: BTreeSet<String>,
     #[serde(default)]
-    pub(crate) colors_all: BTreeSet<ManaColor>,
+    pub colors_all: BTreeSet<ManaColor>,
     #[serde(default)]
-    pub(crate) colors_any: BTreeSet<ManaColor>,
+    pub colors_any: BTreeSet<ManaColor>,
     #[serde(default)]
-    pub(crate) colors_none: BTreeSet<ManaColor>,
+    pub colors_none: BTreeSet<ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) legendary: Option<bool>,
+    pub legendary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colorless: Option<bool>,
 }
 
 impl SpellQuery {
     /// Query matching any nonland spell (`excluded_types = {Land}`).
-    pub(crate) fn nonland() -> Self {
+    pub fn nonland() -> Self {
         let mut excluded_types = BTreeSet::new();
         excluded_types.insert(CardType::Land);
         Self {
@@ -226,7 +230,7 @@ impl SpellQuery {
     }
 
     /// Query matching noncreature, nonland spells.
-    pub(crate) fn noncreature_nonland() -> Self {
+    pub fn noncreature_nonland() -> Self {
         let mut excluded_types = BTreeSet::new();
         excluded_types.insert(CardType::Creature);
         excluded_types.insert(CardType::Land);
@@ -237,7 +241,7 @@ impl SpellQuery {
     }
 
     /// Query matching nonartifact, nonland spells.
-    pub(crate) fn nonartifact_nonland() -> Self {
+    pub fn nonartifact_nonland() -> Self {
         let mut excluded_types = BTreeSet::new();
         excluded_types.insert(CardType::Artifact);
         excluded_types.insert(CardType::Land);
@@ -248,7 +252,7 @@ impl SpellQuery {
     }
 
     /// Query matching creature spells (`types_all = {Creature}`, `excluded_types = {Land}`).
-    pub(crate) fn creature_spell() -> Self {
+    pub fn creature_spell() -> Self {
         let mut types_all = BTreeSet::new();
         types_all.insert(CardType::Creature);
         let mut excluded_types = BTreeSet::new();
@@ -261,7 +265,7 @@ impl SpellQuery {
     }
 
     /// Query matching instant or sorcery spells (battlefield split-second grant shape).
-    pub(crate) fn instant_or_sorcery_spell() -> Self {
+    pub fn instant_or_sorcery_spell() -> Self {
         let mut types_any = BTreeSet::new();
         types_any.insert(CardType::Instant);
         types_any.insert(CardType::Sorcery);
@@ -274,7 +278,7 @@ impl SpellQuery {
         }
     }
 
-    pub(crate) fn matches_spell(&self, spell: &SpellQueryView) -> bool {
+    pub fn matches_spell(&self, spell: &SpellQueryView) -> bool {
         if !self.types_all.is_subset(&spell.types) {
             return false;
         }
@@ -325,12 +329,17 @@ impl SpellQuery {
         {
             return false;
         }
+        if let Some(colorless) = self.colorless
+            && spell.colors.is_empty() != colorless
+        {
+            return false;
+        }
         true
     }
 
     /// History-only match used by `cast_limit_once_per_turn`.
     /// Matches Python `_history_event_matches_query`: requires no subtype filters.
-    pub(crate) fn matches_history(&self, event: &SpellCastHistoryEvent) -> bool {
+    pub fn matches_history(&self, event: &SpellCastHistoryEvent) -> bool {
         self.types_all.is_subset(&event.types)
             && (self.types_any.is_empty() || !self.types_any.is_disjoint(&event.types))
             && self.excluded_types.is_disjoint(&event.types)
@@ -340,43 +349,117 @@ impl SpellQuery {
     }
 }
 
+/// Pure card-definition descriptor for a static cast/stack rule (no live instance fields).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticCastRuleSpec {
+    pub kind: StaticCastRuleKind,
+    pub player_scope: StaticCastPlayerScope,
+    pub spell_queries: Vec<SpellQuery>,
+    pub condition: StaticCastCondition,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub origin_zones: BTreeSet<StaticCastOriginZone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_per_turn: Option<u8>,
+    #[serde(default)]
+    pub chosen_name: bool,
+    #[serde(default)]
+    pub affects_abilities: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_enchant_spec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_restriction: Option<StaticPlayerRestrictionKind>,
+}
+
+impl StaticCastRuleSpec {
+    /// Bind this static card-definition rule to its live battlefield source context.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bind(
+        &self,
+        source: ObjectRef,
+        source_controller: SeatId,
+        source_tapped: bool,
+        source_chosen_name: String,
+        source_attached_player: Option<SeatId>,
+        source_attached_creature: bool,
+        linked_exile_names: BTreeSet<String>,
+    ) -> StaticCastRule {
+        StaticCastRule {
+            kind: self.kind,
+            player_scope: self.player_scope,
+            spell_queries: self.spell_queries.clone(),
+            condition: self.condition,
+            origin_zones: self.origin_zones.clone(),
+            maximum_per_turn: self.maximum_per_turn,
+            chosen_name: self.chosen_name,
+            affects_abilities: self.affects_abilities,
+            required_enchant_spec: self.required_enchant_spec.clone(),
+            player_restriction: self.player_restriction,
+            linked_exile_names,
+            source,
+            source_controller,
+            source_tapped,
+            source_chosen_name,
+            source_attached_player,
+            source_attached_creature,
+        }
+    }
+
+    /// Validate structural invariants against [`StaticCastRule::validate`].
+    pub fn validate(&self) -> Result<(), CastRuleError> {
+        self.bind(
+            ObjectRef {
+                id: ObjectId(0),
+                incarnation: 0,
+            },
+            SeatId(0),
+            false,
+            String::new(),
+            None,
+            false,
+            BTreeSet::new(),
+        )
+        .validate()
+    }
+}
+
 /// One validated static battlefield cast/stack rule bound to its live source.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StaticCastRule {
-    pub(crate) kind: StaticCastRuleKind,
-    pub(crate) player_scope: StaticCastPlayerScope,
-    pub(crate) spell_queries: Vec<SpellQuery>,
-    pub(crate) condition: StaticCastCondition,
+pub struct StaticCastRule {
+    pub kind: StaticCastRuleKind,
+    pub player_scope: StaticCastPlayerScope,
+    pub spell_queries: Vec<SpellQuery>,
+    pub condition: StaticCastCondition,
     #[serde(default)]
-    pub(crate) origin_zones: BTreeSet<StaticCastOriginZone>,
+    pub origin_zones: BTreeSet<StaticCastOriginZone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) maximum_per_turn: Option<u8>,
+    pub maximum_per_turn: Option<u8>,
     #[serde(default)]
-    pub(crate) chosen_name: bool,
+    pub chosen_name: bool,
     #[serde(default)]
-    pub(crate) affects_abilities: bool,
+    pub affects_abilities: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) required_enchant_spec: Option<String>,
+    pub required_enchant_spec: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) player_restriction: Option<StaticPlayerRestrictionKind>,
+    pub player_restriction: Option<StaticPlayerRestrictionKind>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(crate) linked_exile_names: BTreeSet<String>,
-    pub(crate) source: ObjectRef,
-    pub(crate) source_controller: SeatId,
+    pub linked_exile_names: BTreeSet<String>,
+    pub source: ObjectRef,
+    pub source_controller: SeatId,
     #[serde(default)]
-    pub(crate) source_tapped: bool,
+    pub source_tapped: bool,
     #[serde(default)]
-    pub(crate) source_chosen_name: String,
+    pub source_chosen_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source_attached_player: Option<SeatId>,
+    pub source_attached_player: Option<SeatId>,
     #[serde(default)]
-    pub(crate) source_attached_creature: bool,
+    pub source_attached_creature: bool,
 }
 
 impl StaticCastRule {
     /// Closed structural validation mirroring `StaticCastRuleHandler._validate_cast_prohibition`.
-    pub(crate) fn validate(&self) -> Result<(), CastRuleError> {
+    pub fn validate(&self) -> Result<(), CastRuleError> {
         if self.spell_queries.is_empty()
             || self
                 .spell_queries
@@ -425,6 +508,15 @@ impl StaticCastRule {
                 "only cast prohibitions may match linked exile names",
             ));
         }
+        if self
+            .linked_exile_names
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            return Err(CastRuleError::new(
+                "linked exile names must not be empty or whitespace",
+            ));
+        }
         if self.affects_abilities && self.kind != StaticCastRuleKind::Uncounterable {
             return Err(CastRuleError::new(
                 "only uncounterable rules may affect abilities",
@@ -445,7 +537,8 @@ impl StaticCastRule {
             || self.player_scope != StaticCastPlayerScope::SourceOpponents
             || self.spell_queries != [SpellQuery::nonland()]
             || !self.origin_zones.is_empty()
-            || self.chosen_name)
+            || self.chosen_name
+            || !self.linked_exile_names.is_empty())
         {
             return Err(CastRuleError::new(
                 "attack-history and sorcery-timing rules require an all-spell opponent prohibition",
@@ -464,7 +557,8 @@ impl StaticCastRule {
                     StaticCastPlayerScope::SourceOpponents
                 }
                 StaticPlayerRestrictionKind::NonartifactLimit
-                | StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers => {
+                | StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers
+                | StaticPlayerRestrictionKind::ActorOtherTurn => {
                     StaticCastPlayerScope::AllPlayers
                 }
             };
@@ -477,6 +571,7 @@ impl StaticCastRule {
                 || self.condition != StaticCastCondition::Always
                 || !self.origin_zones.is_empty()
                 || self.chosen_name
+                || !self.linked_exile_names.is_empty()
                 || self.player_scope != expected_scope
                 || self.spell_queries != [expected_query]
             {
@@ -522,6 +617,7 @@ impl StaticCastRule {
                 || self.spell_queries != [SpellQuery::noncreature_nonland()]
                 || !self.origin_zones.is_empty()
                 || self.chosen_name
+                || !self.linked_exile_names.is_empty()
                 || self.required_enchant_spec.is_some()
                 || self.player_restriction.is_some()
             {
@@ -567,6 +663,7 @@ impl StaticCastRule {
                 || self.spell_queries != [SpellQuery::nonland()]
                 || !self.origin_zones.is_empty()
                 || self.chosen_name
+                || !self.linked_exile_names.is_empty()
                 || self.affects_abilities
                 || self.required_enchant_spec.is_some()
                 || self.player_restriction.is_some())
@@ -579,7 +676,7 @@ impl StaticCastRule {
         Ok(())
     }
 
-    pub(crate) fn scope_applies(&self, player: SeatId) -> bool {
+    pub fn scope_applies(&self, player: SeatId) -> bool {
         match self.player_scope {
             StaticCastPlayerScope::AllPlayers => true,
             StaticCastPlayerScope::SourceController => player == self.source_controller,
@@ -588,7 +685,7 @@ impl StaticCastRule {
         }
     }
 
-    pub(crate) fn matches_spell(&self, spell: &SpellQueryView) -> bool {
+    pub fn matches_spell(&self, spell: &SpellQueryView) -> bool {
         if self.chosen_name {
             let target = normalize_card_name(&self.source_chosen_name);
             let announced = normalize_card_name(spell.effective_name());
@@ -610,19 +707,19 @@ impl StaticCastRule {
 /// Read-only view of one spell-cast event from the current turn's history.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SpellCastHistoryEvent {
-    pub(crate) actor: SeatId,
-    pub(crate) object: ObjectRef,
+pub struct SpellCastHistoryEvent {
+    pub actor: SeatId,
+    pub object: ObjectRef,
     #[serde(default)]
-    pub(crate) types: BTreeSet<CardType>,
+    pub types: BTreeSet<CardType>,
     #[serde(default)]
-    pub(crate) mana_value: u32,
+    pub mana_value: u32,
 }
 
 /// Kind of stack item evaluated by [`stack_uncounterable_query`] / [`split_second_granted_active`].
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StackItemKind {
+pub enum StackItemKind {
     Spell,
     SpellCopy,
     Ability,
@@ -635,33 +732,33 @@ fn default_origin_zone() -> Zone {
 /// Read-only characteristics view of a prospective spell being cast or queried.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SpellQueryView {
+pub struct SpellQueryView {
     #[serde(default)]
-    pub(crate) printed_name: String,
+    pub printed_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) announced_face_name: Option<String>,
+    pub announced_face_name: Option<String>,
     #[serde(default)]
-    pub(crate) face_down: bool,
+    pub face_down: bool,
     #[serde(default)]
-    pub(crate) types: BTreeSet<CardType>,
+    pub types: BTreeSet<CardType>,
     #[serde(default)]
-    pub(crate) subtypes: BTreeSet<String>,
+    pub subtypes: BTreeSet<String>,
     #[serde(default)]
-    pub(crate) colors: BTreeSet<ManaColor>,
+    pub colors: BTreeSet<ManaColor>,
     #[serde(default)]
-    pub(crate) legendary: bool,
+    pub legendary: bool,
     #[serde(default = "default_origin_zone")]
-    pub(crate) origin_zone: Zone,
+    pub origin_zone: Zone,
     #[serde(default)]
-    pub(crate) base_mana_value: u32,
+    pub base_mana_value: u32,
     #[serde(default)]
-    pub(crate) mana_value_per_x: u32,
+    pub mana_value_per_x: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) enchant_spec: Option<String>,
+    pub enchant_spec: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) effective_power: Option<i32>,
+    pub effective_power: Option<i32>,
     #[serde(default)]
-    pub(crate) alternate_rules_names: BTreeSet<String>,
+    pub alternate_rules_names: BTreeSet<String>,
 }
 
 impl Default for SpellQueryView {
@@ -686,7 +783,7 @@ impl Default for SpellQueryView {
 
 impl SpellQueryView {
     /// Face-down spells explicitly have no name; never fall back to `printed_name`.
-    pub(crate) fn effective_name(&self) -> &str {
+    pub fn effective_name(&self) -> &str {
         if self.face_down {
             return "";
         }
@@ -696,7 +793,7 @@ impl SpellQueryView {
     }
 
     /// All normalized names checked by linked-exile card-name prohibitions.
-    pub(crate) fn normalized_rules_names(&self) -> BTreeSet<String> {
+    pub fn normalized_rules_names(&self) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         let primary = normalize_card_name(self.effective_name());
         if !primary.is_empty() {
@@ -714,7 +811,7 @@ impl SpellQueryView {
     }
 
     /// Effective mana value for a chosen X value (face-down has no printed X).
-    pub(crate) fn mana_value_for_x(&self, x_value: u32) -> u32 {
+    pub fn mana_value_for_x(&self, x_value: u32) -> u32 {
         if self.face_down {
             return 0;
         }
@@ -726,13 +823,13 @@ impl SpellQueryView {
 /// Read-only view of one stack item for uncounterability / split-second queries.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StackItemView {
-    pub(crate) kind: StackItemKind,
-    pub(crate) controller: SeatId,
+pub struct StackItemView {
+    pub kind: StackItemKind,
+    pub controller: SeatId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) object: Option<ObjectRef>,
+    pub object: Option<ObjectRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) spell: Option<SpellQueryView>,
+    pub spell: Option<SpellQueryView>,
 }
 
 /// Pure, read-only world snapshot for static `cast.static.rule` evaluation.
@@ -740,24 +837,24 @@ pub(crate) struct StackItemView {
 /// Constructed by the scheduler / actions layer from live `State` + `Catalog`
 /// + `layers::current_characteristics` so this helper stays side-effect-free.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct CastRuleWorld {
-    pub(crate) rules: Vec<StaticCastRule>,
-    pub(crate) active_seats: BTreeSet<SeatId>,
-    pub(crate) active_player: SeatId,
-    pub(crate) step: Step,
-    pub(crate) intrinsic_split_second_active: bool,
-    pub(crate) spell_cast_history: Vec<SpellCastHistoryEvent>,
-    pub(crate) attacked_players_this_turn: BTreeSet<SeatId>,
-    pub(crate) sorcery_timing_seats: BTreeSet<SeatId>,
-    pub(crate) land_counts: BTreeMap<SeatId, u32>,
+pub struct CastRuleWorld {
+    pub rules: Vec<StaticCastRule>,
+    pub active_seats: BTreeSet<SeatId>,
+    pub active_player: SeatId,
+    pub step: Step,
+    pub intrinsic_split_second_active: bool,
+    pub spell_cast_history: Vec<SpellCastHistoryEvent>,
+    pub attacked_players_this_turn: BTreeSet<SeatId>,
+    pub sorcery_timing_seats: BTreeSet<SeatId>,
+    pub land_counts: BTreeMap<SeatId, u32>,
 }
 
 impl CastRuleWorld {
-    pub(crate) fn has_sorcery_timing(&self, player: SeatId) -> bool {
+    pub fn has_sorcery_timing(&self, player: SeatId) -> bool {
         self.sorcery_timing_seats.contains(&player)
     }
 
-    pub(crate) fn condition_applies(
+    pub fn condition_applies(
         &self,
         rule: &StaticCastRule,
         player: Option<SeatId>,
@@ -795,7 +892,7 @@ impl CastRuleWorld {
         }
     }
 
-    pub(crate) fn sorted_rules(&self) -> Vec<&StaticCastRule> {
+    pub fn sorted_rules(&self) -> Vec<&StaticCastRule> {
         let mut refs: Vec<&StaticCastRule> = self.rules.iter().collect();
         refs.sort_by_key(|rule| (rule.kind, rule.source));
         refs
@@ -804,7 +901,7 @@ impl CastRuleWorld {
 
 /// Normalize a card name for chosen-name and linked-exile comparisons:
 /// trims ends, collapses internal whitespace to single spaces, and lowercases.
-pub(crate) fn normalize_card_name(name: &str) -> String {
+pub fn normalize_card_name(name: &str) -> String {
     name.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -813,7 +910,7 @@ pub(crate) fn normalize_card_name(name: &str) -> String {
 
 /// Evaluates `rule.cast.timing.fixed-query.v1` (`cast_timing_query`).
 /// Returns `true` when at least one active timing permission grants instant-speed casting.
-pub(crate) fn cast_timing_query(
+pub fn cast_timing_query(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
@@ -828,7 +925,7 @@ pub(crate) fn cast_timing_query(
 
 /// Returns the total generic mana reduction granted by active
 /// `static-first-creature-flash-and-reduction-v1` rules for `caster` casting `spell`.
-pub(crate) fn first_creature_generic_cost_reduction(
+pub fn first_creature_generic_cost_reduction(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
@@ -840,7 +937,8 @@ pub(crate) fn first_creature_generic_cost_reduction(
         .sorted_rules()
         .into_iter()
         .filter(|rule| {
-            rule.condition == StaticCastCondition::FirstCreatureThisTurn
+            rule.kind == StaticCastRuleKind::TimingPermission
+                && rule.condition == StaticCastCondition::FirstCreatureThisTurn
                 && rule.scope_applies(caster)
                 && world.condition_applies(rule, Some(caster))
                 && rule.matches_spell(spell)
@@ -851,7 +949,7 @@ pub(crate) fn first_creature_generic_cost_reduction(
 
 /// Computes the maximum legal X value under mana-value cast prohibition rules.
 /// Returns `None` when unbounded, or `Some(-1)` when the spell is forbidden for all X >= 0.
-pub(crate) fn static_cast_maximum_x(
+pub fn static_cast_maximum_x(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
@@ -860,7 +958,8 @@ pub(crate) fn static_cast_maximum_x(
         .rules
         .iter()
         .filter(|rule| {
-            rule.condition.is_mana_value_condition()
+            rule.kind == StaticCastRuleKind::CastProhibition
+                && rule.condition.is_mana_value_condition()
                 && rule.scope_applies(caster)
                 && rule.matches_spell(spell)
         })
@@ -905,13 +1004,16 @@ pub(crate) fn static_cast_maximum_x(
 }
 
 /// Returns `(even_x_allowed, odd_x_allowed)` when an `EvenManaValue` opponent prohibition applies.
-pub(crate) fn opponent_cast_x_permissions(
+pub fn opponent_cast_x_permissions(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
 ) -> Option<(bool, bool)> {
     let active = world.rules.iter().any(|rule| {
-        rule.condition == StaticCastCondition::EvenManaValue && rule.scope_applies(caster)
+        rule.kind == StaticCastRuleKind::CastProhibition
+            && rule.condition == StaticCastCondition::EvenManaValue
+            && rule.scope_applies(caster)
+            && rule.matches_spell(spell)
     });
     if !active {
         return None;
@@ -926,7 +1028,7 @@ pub(crate) fn opponent_cast_x_permissions(
 
 /// Evaluates `rule.cast.limit.once-per-turn.v1` (`cast_limit_once_per_turn`).
 /// Returns `true` when `caster` is blocked from casting `spell` by a once-per-turn cast limit.
-pub(crate) fn cast_limit_once_per_turn(
+pub fn cast_limit_once_per_turn(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
@@ -969,7 +1071,7 @@ pub(crate) fn cast_limit_once_per_turn(
 /// Evaluates `rule.cast.prohibition.fixed-public.v1` (incl. chosen card name, linked exile
 /// names, origin zones, player restrictions, mana-value caps, even-MV parity),
 /// `rule.cast.limit.once-per-turn.v1`, and active split second.
-pub(crate) fn cast_prohibition(
+pub fn cast_prohibition(
     world: &CastRuleWorld,
     caster: SeatId,
     spell: &SpellQueryView,
@@ -1070,7 +1172,7 @@ pub(crate) fn cast_prohibition(
 }
 
 /// Evaluates `rule.stack.uncounterable.fixed-query.v1` (`stack_uncounterable_query`).
-pub(crate) fn stack_uncounterable_query(world: &CastRuleWorld, item: &StackItemView) -> bool {
+pub fn stack_uncounterable_query(world: &CastRuleWorld, item: &StackItemView) -> bool {
     if item.kind == StackItemKind::Spell
         && let Some(object) = item.object
     {
@@ -1124,7 +1226,7 @@ pub(crate) fn stack_uncounterable_query(world: &CastRuleWorld, item: &StackItemV
 }
 
 /// Evaluates `rule.stack.controller-spell-split-second.v1` against current stack items.
-pub(crate) fn split_second_granted_active(
+pub fn split_second_granted_active(
     world: &CastRuleWorld,
     stack_items: &[StackItemView],
 ) -> bool {
@@ -1152,7 +1254,6 @@ pub(crate) fn split_second_granted_active(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::state::ObjectId;
 
     const ALICE: SeatId = SeatId(0);
     const BOB: SeatId = SeatId(1);
@@ -1542,5 +1643,338 @@ mod tests {
         assert!(split_second_granted_active(&world, &[instant]));
         assert!(!split_second_granted_active(&world, &[opp_instant]));
         assert!(!split_second_granted_active(&world, &[creature]));
+
+        let instant_copy = StackItemView {
+            kind: StackItemKind::SpellCopy,
+            controller: ALICE,
+            object: None,
+            spell: Some(spell_with_types("Opt", &[CardType::Instant])),
+        };
+        assert!(split_second_granted_active(&world, &[instant_copy]));
+
+        let mut intrinsic_world = world_with(vec![]);
+        intrinsic_world.intrinsic_split_second_active = true;
+        assert!(split_second_granted_active(&intrinsic_world, &[]));
+    }
+
+    #[test]
+    fn validation_rejects_linked_exile_on_closed_subfamilies_and_blank_names() {
+        let mut timing_linked = base_rule(StaticCastRuleKind::TimingPermission);
+        timing_linked.linked_exile_names.insert("Opt".to_owned());
+        assert!(timing_linked.validate().is_err());
+
+        let mut blank_linked = base_rule(StaticCastRuleKind::CastProhibition);
+        blank_linked.linked_exile_names.insert("   ".to_owned());
+        assert!(blank_linked.validate().is_err());
+
+        let mut even_linked = base_rule(StaticCastRuleKind::CastProhibition);
+        even_linked.player_scope = StaticCastPlayerScope::SourceOpponents;
+        even_linked.condition = StaticCastCondition::EvenManaValue;
+        assert!(even_linked.validate().is_ok());
+        even_linked.linked_exile_names.insert("Opt".to_owned());
+        assert!(even_linked.validate().is_err());
+
+        let mut teferi_linked = base_rule(StaticCastRuleKind::CastProhibition);
+        teferi_linked.player_scope = StaticCastPlayerScope::SourceOpponents;
+        teferi_linked.condition = StaticCastCondition::OutsideSorceryTiming;
+        assert!(teferi_linked.validate().is_ok());
+        teferi_linked.linked_exile_names.insert("Opt".to_owned());
+        assert!(teferi_linked.validate().is_err());
+
+        let mut dup_queries = base_rule(StaticCastRuleKind::TimingPermission);
+        dup_queries.spell_queries = vec![SpellQuery::nonland(), SpellQuery::nonland()];
+        assert!(dup_queries.validate().is_err());
+
+        let mut enchant_on_prohibition = base_rule(StaticCastRuleKind::CastProhibition);
+        enchant_on_prohibition.required_enchant_spec = Some("creature".to_owned());
+        assert!(enchant_on_prohibition.validate().is_err());
+
+        let mut abilities_on_timing = base_rule(StaticCastRuleKind::TimingPermission);
+        abilities_on_timing.affects_abilities = true;
+        assert!(abilities_on_timing.validate().is_err());
+
+        let mut mv5_ok = base_rule(StaticCastRuleKind::Uncounterable);
+        mv5_ok.condition = StaticCastCondition::OwnCastManaValueAtLeastFive;
+        assert!(mv5_ok.validate().is_ok());
+        mv5_ok.affects_abilities = true;
+        assert!(mv5_ok.validate().is_err());
+
+        let mut pow5_ok = base_rule(StaticCastRuleKind::Uncounterable);
+        pow5_ok.condition = StaticCastCondition::ControlledCreaturePowerAtLeastFive;
+        pow5_ok.spell_queries = vec![SpellQuery::creature_spell()];
+        assert!(pow5_ok.validate().is_ok());
+        pow5_ok.spell_queries = vec![SpellQuery::nonland()];
+        assert!(pow5_ok.validate().is_err());
+    }
+
+    #[test]
+    fn mana_value_x_and_face_down_edge_cases() {
+        let mut no_x_rule = base_rule(StaticCastRuleKind::CastProhibition);
+        no_x_rule.player_scope = StaticCastPlayerScope::AllPlayers;
+        no_x_rule.condition = StaticCastCondition::NoncreatureManaCostHasX;
+        no_x_rule.spell_queries = vec![SpellQuery::noncreature_nonland()];
+        assert!(no_x_rule.validate().is_ok());
+
+        let mut mv4_rule = base_rule(StaticCastRuleKind::CastProhibition);
+        mv4_rule.player_scope = StaticCastPlayerScope::AllPlayers;
+        mv4_rule.condition = StaticCastCondition::NoncreatureManaValueAtLeastFour;
+        mv4_rule.spell_queries = vec![SpellQuery::noncreature_nonland()];
+        assert!(mv4_rule.validate().is_ok());
+
+        let mut land_rule = base_rule(StaticCastRuleKind::CastProhibition);
+        land_rule.player_scope = StaticCastPlayerScope::SourceOpponents;
+        land_rule.condition = StaticCastCondition::CasterLandManaValueLimit;
+        land_rule.spell_queries = vec![SpellQuery::noncreature_nonland()];
+        assert!(land_rule.validate().is_ok());
+
+        let mut x_spell = spell_with_types("Banefire", &[CardType::Sorcery]);
+        x_spell.base_mana_value = 1;
+        x_spell.mana_value_per_x = 1;
+        let non_x_spell = spell_with_types("Opt", &[CardType::Instant]);
+
+        let world_x = world_with(vec![no_x_rule]);
+        assert_eq!(static_cast_maximum_x(&world_x, BOB, &x_spell), Some(-1));
+        assert_eq!(static_cast_maximum_x(&world_x, BOB, &non_x_spell), None);
+
+        let world_mv4 = world_with(vec![mv4_rule]);
+        assert_eq!(static_cast_maximum_x(&world_mv4, BOB, &x_spell), Some(2));
+        let mut mv4_spell = spell_with_types("Wrath of God", &[CardType::Sorcery]);
+        mv4_spell.base_mana_value = 4;
+        assert_eq!(static_cast_maximum_x(&world_mv4, BOB, &mv4_spell), Some(-1));
+
+        let world_missing_lands = world_with(vec![land_rule]);
+        assert_eq!(
+            static_cast_maximum_x(&world_missing_lands, BOB, &non_x_spell),
+            Some(-1)
+        );
+
+        let mut even_rule = base_rule(StaticCastRuleKind::CastProhibition);
+        even_rule.player_scope = StaticCastPlayerScope::SourceOpponents;
+        even_rule.condition = StaticCastCondition::EvenManaValue;
+        let world_even = world_with(vec![even_rule]);
+        let mut face_down = non_x_spell.clone();
+        face_down.face_down = true;
+        assert_eq!(
+            opponent_cast_x_permissions(&world_even, BOB, &face_down),
+            Some((false, false))
+        );
+    }
+
+    #[test]
+    fn serde_round_trip_and_deny_unknown_fields() {
+        let rule = base_rule(StaticCastRuleKind::TimingPermission);
+        let json = serde_json::to_string(&rule).expect("serialize StaticCastRule");
+        let decoded: StaticCastRule =
+            serde_json::from_str(&json).expect("deserialize StaticCastRule");
+        assert_eq!(decoded, rule);
+
+        let mut bad_val: serde_json::Value =
+            serde_json::from_str(&json).expect("parse rule json");
+        bad_val["unknown_extra_field"] = serde_json::Value::Bool(true);
+        assert!(serde_json::from_value::<StaticCastRule>(bad_val).is_err());
+
+        let query = SpellQuery::instant_or_sorcery_spell();
+        let qjson = serde_json::to_string(&query).expect("serialize SpellQuery");
+        let qdec: SpellQuery = serde_json::from_str(&qjson).expect("deserialize SpellQuery");
+        assert_eq!(qdec, query);
+        let mut bad_q: serde_json::Value = serde_json::from_str(&qjson).expect("parse query json");
+        bad_q["bogus"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<SpellQuery>(bad_q).is_err());
+
+        // ActorOtherTurn applies iff actor != active_player.
+        assert!(!StaticPlayerRestrictionKind::ActorOtherTurn.applies(ALICE, ALICE, ALICE, false));
+        assert!(StaticPlayerRestrictionKind::ActorOtherTurn.applies(BOB, ALICE, ALICE, false));
+        assert!(StaticPlayerRestrictionKind::ActorOtherTurn.applies(ALICE, BOB, ALICE, false));
+
+        // SpellQuery.colorless matches spell.colors.is_empty().
+        let colorless_q = SpellQuery {
+            colorless: Some(true),
+            ..SpellQuery::default()
+        };
+        let mut colored_spell = spell_with_types("Bolt", &[CardType::Instant]);
+        colored_spell.colors.insert(ManaColor::Red);
+        assert!(colorless_q.matches_spell(&spell_with_types("Sol Ring", &[CardType::Artifact])));
+        assert!(!colorless_q.matches_spell(&colored_spell));
+        let colored_q = SpellQuery {
+            colorless: Some(false),
+            ..SpellQuery::default()
+        };
+        assert!(!colored_q.matches_spell(&spell_with_types("Sol Ring", &[CardType::Artifact])));
+        assert!(colored_q.matches_spell(&colored_spell));
+
+        let item = StackItemView {
+            kind: StackItemKind::Spell,
+            controller: ALICE,
+            object: Some(obj(1)),
+            spell: Some(spell_with_types("Opt", &[CardType::Instant])),
+        };
+        let ijson = serde_json::to_string(&item).expect("serialize StackItemView");
+        let idec: StackItemView =
+            serde_json::from_str(&ijson).expect("deserialize StackItemView");
+        assert_eq!(idec, item);
+        let mut bad_i: serde_json::Value = serde_json::from_str(&ijson).expect("parse item json");
+        bad_i["extra"] = serde_json::Value::from(1);
+        assert!(serde_json::from_value::<StackItemView>(bad_i).is_err());
+    }
+
+    #[test]
+    fn static_cast_rule_spec_validate_bind_and_serde() {
+        let spec = StaticCastRuleSpec {
+            kind: StaticCastRuleKind::CastProhibition,
+            player_scope: StaticCastPlayerScope::SourceOpponents,
+            spell_queries: vec![SpellQuery::nonland()],
+            condition: StaticCastCondition::Always,
+            origin_zones: [StaticCastOriginZone::Graveyard].into_iter().collect(),
+            maximum_per_turn: None,
+            chosen_name: false,
+            affects_abilities: false,
+            required_enchant_spec: None,
+            player_restriction: None,
+        };
+        assert!(spec.validate().is_ok());
+
+        let sjson = serde_json::to_string(&spec).expect("serialize StaticCastRuleSpec");
+        let sdec: StaticCastRuleSpec =
+            serde_json::from_str(&sjson).expect("deserialize StaticCastRuleSpec");
+        assert_eq!(sdec, spec);
+
+        let mut bad_s: serde_json::Value = serde_json::from_str(&sjson).expect("parse spec json");
+        bad_s["source_controller"] = serde_json::Value::from(0);
+        assert!(serde_json::from_value::<StaticCastRuleSpec>(bad_s).is_err());
+
+        let linked: BTreeSet<String> = ["Counterspell".to_owned()].into_iter().collect();
+        let bound = spec.bind(
+            obj(42),
+            ALICE,
+            true,
+            "Bolt".to_owned(),
+            Some(BOB),
+            false,
+            linked.clone(),
+        );
+        assert_eq!(bound.source, obj(42));
+        assert_eq!(bound.source_controller, ALICE);
+        assert!(bound.source_tapped);
+        assert_eq!(bound.source_chosen_name, "Bolt");
+        assert_eq!(bound.source_attached_player, Some(BOB));
+        assert!(!bound.source_attached_creature);
+        assert_eq!(bound.linked_exile_names, linked);
+        assert!(bound.validate().is_ok());
+
+        let mut invalid = spec;
+        invalid.kind = StaticCastRuleKind::CastLimit;
+        invalid.origin_zones.clear();
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn multiplayer_cast_restrictions_and_liberator_edge_cases() {
+        const CAROL: SeatId = SeatId(2);
+
+        let make_mp_world = |rules: Vec<StaticCastRule>, active_player: SeatId| CastRuleWorld {
+            rules,
+            active_seats: [ALICE, BOB, CAROL].into_iter().collect(),
+            active_player,
+            step: Step::PrecombatMain,
+            ..CastRuleWorld::default()
+        };
+
+        let instant = spell_with_types("Opt", &[CardType::Instant]);
+        let mut exile_instant = instant.clone();
+        exile_instant.origin_zone = Zone::Exile;
+
+        // City of Solitude / Dosan: only active player can cast spells.
+        let mut dosan = base_rule(StaticCastRuleKind::CastProhibition);
+        dosan.player_scope = StaticCastPlayerScope::AllPlayers;
+        dosan.player_restriction = Some(StaticPlayerRestrictionKind::ActorOtherTurn);
+        assert!(dosan.validate().is_ok());
+        let dosan_world = make_mp_world(vec![dosan], BOB);
+        assert_eq!(cast_prohibition(&dosan_world, ALICE, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+        assert_eq!(cast_prohibition(&dosan_world, BOB, &instant, None, false), None);
+        assert_eq!(cast_prohibition(&dosan_world, CAROL, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+
+        // SourceTurnOpponents: blocks all opponents only on source controller's turn.
+        let mut abolisher = base_rule(StaticCastRuleKind::CastProhibition);
+        abolisher.player_scope = StaticCastPlayerScope::SourceOpponents;
+        abolisher.player_restriction = Some(StaticPlayerRestrictionKind::SourceTurnOpponents);
+        assert!(abolisher.validate().is_ok());
+        let mut ab_world = make_mp_world(vec![abolisher], ALICE);
+        assert_eq!(cast_prohibition(&ab_world, ALICE, &instant, None, false), None);
+        assert_eq!(cast_prohibition(&ab_world, BOB, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+        assert_eq!(cast_prohibition(&ab_world, CAROL, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+        ab_world.active_player = BOB;
+        assert_eq!(cast_prohibition(&ab_world, CAROL, &instant, None, false), None);
+
+        // Drannith Magistrate: blocks both opponents from non-hand zones only.
+        let mut drannith = base_rule(StaticCastRuleKind::CastProhibition);
+        drannith.player_scope = StaticCastPlayerScope::SourceOpponents;
+        drannith.player_restriction = Some(StaticPlayerRestrictionKind::OpponentNonhand);
+        assert!(drannith.validate().is_ok());
+        let dr_world = make_mp_world(vec![drannith], BOB);
+        assert_eq!(cast_prohibition(&dr_world, ALICE, &exile_instant, None, false), None);
+        assert_eq!(cast_prohibition(&dr_world, BOB, &instant, None, false), None);
+        assert_eq!(cast_prohibition(&dr_world, BOB, &exile_instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+        assert_eq!(cast_prohibition(&dr_world, CAROL, &exile_instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+
+        // SourceAttachedCreatureAllPlayers: only active while attached to a creature.
+        let mut attached = base_rule(StaticCastRuleKind::CastProhibition);
+        attached.player_scope = StaticCastPlayerScope::AllPlayers;
+        attached.player_restriction = Some(StaticPlayerRestrictionKind::SourceAttachedCreatureAllPlayers);
+        assert!(attached.validate().is_ok());
+        attached.source_attached_creature = false;
+        let att_off = make_mp_world(vec![attached.clone()], ALICE);
+        assert_eq!(cast_prohibition(&att_off, ALICE, &instant, None, false), None);
+        attached.source_attached_creature = true;
+        let att_on = make_mp_world(vec![attached], ALICE);
+        assert_eq!(cast_prohibition(&att_on, ALICE, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+        assert_eq!(cast_prohibition(&att_on, BOB, &instant, None, false), Some(CastProhibitionReason::StaticCastProhibition));
+
+        // Liberator / Skittering Cicada: colorless nonland or artifact nonland.
+        let mut liberator = base_rule(StaticCastRuleKind::TimingPermission);
+        liberator.spell_queries = vec![
+            SpellQuery {
+                colorless: Some(true),
+                ..SpellQuery::nonland()
+            },
+            SpellQuery {
+                types_all: [CardType::Artifact].into_iter().collect(),
+                ..SpellQuery::nonland()
+            },
+        ];
+        assert!(liberator.validate().is_ok());
+        let lib_world = make_mp_world(vec![liberator], BOB);
+        let mut colored_artifact = spell_with_types("Sharding Sphinx", &[CardType::Artifact, CardType::Creature]);
+        colored_artifact.colors.insert(ManaColor::Blue);
+        let colorless_eldrazi = spell_with_types("All Is Dust", &[CardType::Sorcery]);
+        let mut colored_sorcery = spell_with_types("Divination", &[CardType::Sorcery]);
+        colored_sorcery.colors.insert(ManaColor::Blue);
+        assert!(cast_timing_query(&lib_world, ALICE, &colored_artifact));
+        assert!(cast_timing_query(&lib_world, ALICE, &colorless_eldrazi));
+        assert!(!cast_timing_query(&lib_world, ALICE, &colored_sorcery));
+        assert!(!cast_timing_query(&lib_world, BOB, &colorless_eldrazi));
+
+        // EvenManaValue ignores lands via rule.matches_spell(spell).
+        let mut even_rule = base_rule(StaticCastRuleKind::CastProhibition);
+        even_rule.player_scope = StaticCastPlayerScope::SourceOpponents;
+        even_rule.condition = StaticCastCondition::EvenManaValue;
+        let even_world = make_mp_world(vec![even_rule], BOB);
+        let land = spell_with_types("Island", &[CardType::Land]);
+        assert_eq!(opponent_cast_x_permissions(&even_world, BOB, &land), None);
+
+        // Two FirstCreatureThisTurn rules stack reduction for controller creatures only.
+        let mut fc1 = base_rule(StaticCastRuleKind::TimingPermission);
+        fc1.condition = StaticCastCondition::FirstCreatureThisTurn;
+        fc1.spell_queries = vec![SpellQuery::creature_spell()];
+        let mut fc2 = fc1.clone();
+        fc2.source = obj(101);
+        let fc_world = make_mp_world(vec![fc1.clone(), fc2], BOB);
+        let creature = spell_with_types("Grizzly Bears", &[CardType::Creature]);
+        assert_eq!(first_creature_generic_cost_reduction(&fc_world, ALICE, &creature), 4);
+        assert_eq!(first_creature_generic_cost_reduction(&fc_world, ALICE, &instant), 0);
+        assert_eq!(first_creature_generic_cost_reduction(&fc_world, BOB, &creature), 0);
+
+        let mut bad_fc = fc1;
+        bad_fc.player_scope = StaticCastPlayerScope::AllPlayers;
+        assert!(bad_fc.validate().is_err());
     }
 }
