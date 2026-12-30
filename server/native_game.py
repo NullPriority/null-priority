@@ -186,6 +186,11 @@ def _redact_face_down_card(card: dict[str, Any], seat: str | None) -> tuple[dict
     return safe, True
 
 
+def _is_player_eliminated(pdata: Mapping[str, Any]) -> bool:
+    in_game = pdata.get("in")
+    return in_game == 0 or in_game is False or pdata.get("eliminated") is True
+
+
 def _sanitize_observation_state(
     state: dict[str, Any],
     seat: str | None,
@@ -193,13 +198,17 @@ def _sanitize_observation_state(
     hidden_refs: set[str] = set()
     cards_by_ref: dict[str, Mapping[str, Any]] = {}
     players = state.get("players")
+    effective_seat = seat
     if isinstance(players, dict):
+        own_data = players.get(seat) if seat is not None else None
+        if isinstance(own_data, Mapping) and _is_player_eliminated(own_data):
+            effective_seat = None
         valid_seats = set(players)
         for player_label, pdata in players.items():
             if not isinstance(pdata, dict):
                 continue
-            # Strict seat isolation: foreign hands are never projected to another seat or spectator.
-            if player_label != seat:
+            # Strict seat isolation: foreign and eliminated hands are never projected.
+            if player_label != effective_seat or _is_player_eliminated(pdata):
                 pdata.pop("hand", None)
             for zone_key in _ZONE_CARD_LIST_KEYS:
                 cards = pdata.get(zone_key)
@@ -210,7 +219,7 @@ def _sanitize_observation_state(
                     if isinstance(card, dict):
                         if zone_key == "bf" and "protect" in card and card["protect"] not in valid_seats:
                             card.pop("protect", None)
-                        card, redacted = _redact_face_down_card(card, seat)
+                        card, redacted = _redact_face_down_card(card, effective_seat)
                         ref = card.get("id")
                         if type(ref) is str and ref:
                             cards_by_ref[ref] = card
@@ -224,7 +233,7 @@ def _sanitize_observation_state(
             if not isinstance(item, dict):
                 continue
             if _is_face_down_card(item) or item.get("n") == "?":
-                if seat is None or item.get("ctl") != seat or item.get("n") == "?":
+                if effective_seat is None or item.get("ctl") != effective_seat or item.get("n") == "?":
                     for hidden_key in ("n", "name", "cid", "printing", "notes", "trace"):
                         item.pop(hidden_key, None)
                     item["label"] = "Face-down spell"
@@ -833,8 +842,11 @@ class NativeGames:
         if not isinstance(state, dict):
             raise GameActorUnavailable("The native observation is missing its state object")
         state, hidden_refs, cards_by_ref = _sanitize_observation_state(state, seat)
+        players = state.get("players")
+        own_data = players.get(seat) if seat is not None and isinstance(players, dict) else None
+        decision_seat = None if isinstance(own_data, Mapping) and _is_player_eliminated(own_data) else seat
         raw_decision = capture.get("decision") if owner.status == "active" else None
-        decision = _sanitize_decision(raw_decision, seat, hidden_refs, cards_by_ref)
+        decision = _sanitize_decision(raw_decision, decision_seat, hidden_refs, cards_by_ref)
         packet_no = owner.cursors.get(cursor_key, 0) + 1
         owner.cursors[cursor_key] = packet_no
         principal = capture["principal"]

@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 SCHEMA_VERSION = 1
@@ -568,30 +569,137 @@ def run_np_project(
     }
 
 
-def run_admit_deck(
+def _assert_np_native_binary(binary: Path) -> None:
+    """Refuse invoking np_project or non-standalone executables from np_native runners."""
+    if binary.stem.casefold() == PROJECT_BINARY.casefold():
+        raise ValueError(
+            f"np_native acceptance runner refuses to invoke {PROJECT_BINARY}: {binary}"
+        )
+
+
+def timing_breakdown(payload: dict, *, wall_ms: float) -> dict[str, float | None]:
+    """Return separate timing breakdown fields without fabricating missing sub-timers."""
+    def _num(*keys: str) -> float | None:
+        for key in keys:
+            value = payload.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return round(float(value), 3)
+        return None
+
+    execution = _num("execution_ms", "execute_ms", "elapsed_ms")
+    return {
+        "startup_ms": _num("startup_ms", "setup_ms"),
+        "policy_ms": _num("policy_ms"),
+        "recording_ms": _num("recording_ms"),
+        "execution_ms": execution if execution is not None else round(float(wall_ms), 3),
+        "wall_ms": round(float(wall_ms), 3),
+    }
+
+
+def _check_privacy_and_save(
+    payload: dict,
+    *,
+    expect_save_roundtrip: bool = False,
+    expect_visibility_audit: bool = False,
+    expect_privacy_audit: bool = False,
+) -> tuple[bool, list[str]]:
+    """Verify privacy/visibility and save-roundtrip flags reported by np_native."""
+    issues: list[str] = []
+    if expect_save_roundtrip:
+        report = payload.get("save_roundtrip")
+        if not isinstance(report, dict) or not report.get("ok"):
+            issues.append("save_roundtrip_failed_or_missing")
+    if expect_visibility_audit:
+        audit = payload.get("visibility_audit")
+        if not isinstance(audit, dict) or not audit.get("ok"):
+            issues.append("visibility_audit_failed_or_missing")
+    if expect_privacy_audit:
+        audit = payload.get("privacy_audit")
+        if not isinstance(audit, dict) or not audit.get("ok"):
+            issues.append("privacy_audit_failed_or_missing")
+    return (not issues), issues
+
+
+def run_check_pack(
     binary: Path,
     pack: Path,
-    decks: list[str],
     *,
     review_profile: str = "commander_review",
     scratch: Path,
     timeout: int = 120,
 ) -> dict:
-    """Invoke S24 `np_native admit-deck` with zero Python fallback."""
-    if not decks:
-        raise ValueError("admit-deck requires at least one --deck name")
-    cmd = [binary, "admit-deck", "--artifact", pack, "--review-profile", review_profile]
-    for deck in decks:
-        cmd.extend(["--deck", deck])
-    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
-    payload = _parse_last_json(result.stdout, "np_native admit-deck")
+    """Invoke standalone `np_native check-pack` with zero Python fallback."""
+    _assert_np_native_binary(binary)
+    cmd = [binary, "check-pack", "--artifact", pack, "--review-profile", review_profile]
+    started = time.perf_counter()
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3, 4), timeout=timeout)
+    wall_ms = (time.perf_counter() - started) * 1000.0
+    payload = _parse_last_json(result.stdout, "np_native check-pack")
+    issues = payload.get("issues")
+    admitted = (
+        result.returncode == 0
+        and payload.get("status") == "pack_admitted"
+        and (issues is None or (isinstance(issues, list) and not issues))
+    )
     return {
         "exit_code": result.returncode,
-        "admitted": result.returncode == 0 and payload.get("status") in ("admitted", "deck_admitted", "pack_admitted"),
+        "admitted": admitted,
         "pack_sha256": file_hash(pack),
         "binary_sha256": file_hash(binary),
         "review_profile": review_profile,
-        "decks": list(decks),
+        "timing": timing_breakdown(payload, wall_ms=wall_ms),
+        "response": payload,
+    }
+
+
+def run_admit_deck(
+    binary: Path,
+    pack: Path,
+    decks: list[str] | None = None,
+    *,
+    registrations: list[str] | None = None,
+    decklists: list[Path] | None = None,
+    format_name: str | None = None,
+    review_profile: str = "commander_review",
+    scratch: Path,
+    timeout: int = 120,
+) -> dict:
+    """Invoke standalone `np_native admit-deck` with zero Python fallback."""
+    _assert_np_native_binary(binary)
+    decks = list(decks or [])
+    registrations = list(registrations or [])
+    decklists = list(decklists or [])
+    if not decks and not registrations and not decklists:
+        raise ValueError("admit-deck requires at least one --deck, --registration, or --decklist")
+    cmd = [binary, "admit-deck", "--artifact", pack, "--review-profile", review_profile]
+    if format_name is not None:
+        cmd.extend(["--format", format_name])
+    for deck in decks:
+        cmd.extend(["--deck", deck])
+    for reg in registrations:
+        cmd.extend(["--registration", reg])
+    for path in decklists:
+        cmd.extend(["--decklist", path])
+    started = time.perf_counter()
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    wall_ms = (time.perf_counter() - started) * 1000.0
+    payload = _parse_last_json(result.stdout, "np_native admit-deck")
+    admitted = (
+        result.returncode == 0
+        and payload.get("status") == "decks_admitted"
+        and int(payload.get("seats_rejected", 0)) == 0
+    )
+    return {
+        "exit_code": result.returncode,
+        "admitted": admitted,
+        "pack_sha256": file_hash(pack),
+        "binary_sha256": file_hash(binary),
+        "review_profile": review_profile,
+        "format": format_name,
+        "decks": decks,
+        "registrations": registrations,
+        "decklists": [str(path) for path in decklists],
+        "timing": timing_breakdown(payload, wall_ms=wall_ms),
         "response": payload,
     }
 
@@ -602,28 +710,92 @@ def run_native_replay(
     commands: Path,
     *,
     resume: Path | None = None,
+    format_name: str | None = None,
+    decks: list[str] | None = None,
+    registrations: list[str] | None = None,
+    labels: list[str] | None = None,
+    seed: int | None = None,
+    first: int | None = None,
+    life: int | None = None,
+    review_profile: str | None = None,
+    verify_save: bool = True,
+    verify_visibility: bool = True,
+    roundtrip_every: int | None = None,
+    expected_hash: str | None = None,
+    expected_events: int | None = None,
     expected_revision: int | None = None,
+    max_ms: int | None = None,
     scratch: Path,
     timeout: int = 120,
 ) -> dict:
-    """Invoke S24 `np_native replay` with zero Python fallback."""
-    expected = read_json(commands)
-    if not isinstance(expected, list) or not expected:
-        raise ValueError("Replay requires a nonempty JSON array of typed native commands")
+    """Invoke standalone `np_native replay` with zero Python fallback."""
+    _assert_np_native_binary(binary)
+    raw_commands = read_json(commands)
+    if isinstance(raw_commands, list):
+        command_count = len(raw_commands)
+    elif isinstance(raw_commands, dict) and isinstance(raw_commands.get("commands"), list):
+        command_count = len(raw_commands["commands"])
+    else:
+        raise ValueError("Replay requires a JSON array of commands or a replay envelope with `commands`")
+    if command_count == 0:
+        raise ValueError("Replay requires at least one typed native command")
     cmd = [binary, "replay", "--artifact", pack, "--commands", commands]
     if resume is not None:
         cmd.extend(["--resume", resume])
+    if format_name is not None:
+        cmd.extend(["--format", format_name])
+    for deck in decks or []:
+        cmd.extend(["--deck", deck])
+    for reg in registrations or []:
+        cmd.extend(["--registration", reg])
+    for label in labels or []:
+        cmd.extend(["--label", label])
+    if seed is not None:
+        cmd.extend(["--seed", str(seed)])
+    if first is not None:
+        cmd.extend(["--first", str(first)])
+    if life is not None:
+        cmd.extend(["--life", str(life)])
+    if review_profile is not None:
+        cmd.extend(["--review-profile", review_profile])
+    if verify_save:
+        cmd.append("--verify-save")
+    if verify_visibility:
+        cmd.append("--verify-visibility")
+    if roundtrip_every is not None:
+        cmd.extend(["--roundtrip-every", str(roundtrip_every)])
+    if expected_hash is not None:
+        cmd.extend(["--expected-hash", expected_hash])
+    if expected_events is not None:
+        cmd.extend(["--expected-events", str(expected_events)])
     if expected_revision is not None:
         cmd.extend(["--expected-revision", str(expected_revision)])
+    if max_ms is not None:
+        cmd.extend(["--max-ms", str(max_ms)])
+    started = time.perf_counter()
     result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    wall_ms = (time.perf_counter() - started) * 1000.0
     payload = _parse_last_json(result.stdout, "np_native replay")
+    checks_ok, check_issues = _check_privacy_and_save(
+        payload,
+        expect_save_roundtrip=verify_save,
+        expect_visibility_audit=verify_visibility,
+    )
+    verified = result.returncode == 0 and payload.get("status") == "replay_verified" and checks_ok
     return {
         "exit_code": result.returncode,
+        "verified": verified,
+        "verification_issues": check_issues,
         "commands_sha256": file_hash(commands),
         "starting_checkpoint_sha256": file_hash(resume) if resume else None,
-        "command_count": len(expected),
+        "command_count": command_count,
+        "format": format_name,
+        "verify_save": verify_save,
+        "verify_visibility": verify_visibility,
+        "roundtrip_every": roundtrip_every,
         "pack_sha256": file_hash(pack),
         "binary_sha256": file_hash(binary),
+        "timing": timing_breakdown(payload, wall_ms=wall_ms),
         "response": payload,
     }
 
@@ -631,51 +803,135 @@ def run_native_replay(
 def run_native_duel(
     binary: Path,
     pack: Path,
-    decks: list[str],
+    decks: list[str] | None = None,
     *,
+    format_name: str = "duel",
+    registrations: list[str] | None = None,
+    labels: list[str] | None = None,
     seed: int = 1,
     first: int = 0,
-    life: int = 40,
+    life: int | None = None,
     policy: str | None = None,
     policy_seed: int | None = None,
+    max_steps: int | None = None,
     max_decisions: int | None = None,
     max_ms: int | None = None,
     review_profile: str = "commander_review",
+    verify_save: bool = True,
     scratch: Path,
     timeout: int = 300,
 ) -> dict:
-    """Invoke S24 `np_native duel` with zero Python fallback."""
-    if len(decks) != 2:
-        raise ValueError("duel requires exactly two --deck names")
+    """Invoke standalone `np_native duel` for 2P duels or 4P pods with zero Python fallback."""
+    _assert_np_native_binary(binary)
+    decks = list(decks or [])
+    registrations = list(registrations or [])
+    labels = list(labels or [])
+    if decks and registrations:
+        raise ValueError("duel cannot combine --deck and --registration")
+    expected_seats = {"duel": 2, "pod": 4, "constructed": 2}
+    if format_name not in expected_seats:
+        raise ValueError(f"Unsupported format {format_name!r}; expected duel, pod, or constructed")
+    seats = len(registrations) if registrations else len(decks)
+    if seats != expected_seats[format_name]:
+        raise ValueError(f"{format_name} requires exactly {expected_seats[format_name]} seats, got {seats}")
+    if labels and len(labels) != seats:
+        raise ValueError(f"--label count ({len(labels)}) must match seat count ({seats})")
+    if life is None:
+        life = 20 if format_name == "constructed" else 40
+    steps = max_steps if max_steps is not None else max_decisions
     cmd = [
         binary, "duel",
         "--artifact", pack,
-        "--deck", decks[0],
-        "--deck", decks[1],
+        "--format", format_name,
         "--seed", str(seed),
         "--first", str(first),
         "--life", str(life),
         "--review-profile", review_profile,
     ]
+    for deck in decks:
+        cmd.extend(["--deck", deck])
+    for reg in registrations:
+        cmd.extend(["--registration", reg])
+    for label in labels:
+        cmd.extend(["--label", label])
     if policy is not None:
         cmd.extend(["--policy", policy])
     if policy_seed is not None:
         cmd.extend(["--policy-seed", str(policy_seed)])
-    if max_decisions is not None:
-        cmd.extend(["--max-decisions", str(max_decisions)])
+    if steps is not None:
+        cmd.extend(["--max-steps", str(steps)])
     if max_ms is not None:
         cmd.extend(["--max-ms", str(max_ms)])
+    if verify_save:
+        cmd.append("--verify-save")
+    started = time.perf_counter()
     result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    wall_ms = (time.perf_counter() - started) * 1000.0
     payload = _parse_last_json(result.stdout, "np_native duel")
+    checks_ok, check_issues = _check_privacy_and_save(
+        payload,
+        expect_save_roundtrip=verify_save,
+        expect_privacy_audit=True,
+    )
+    completed = result.returncode == 0 and payload.get("status") == "duel_completed" and checks_ok
     return {
         "exit_code": result.returncode,
+        "completed": completed,
+        "verification_issues": check_issues,
+        "format": format_name,
+        "seats": seats,
         "seed": seed,
         "first": first,
         "life": life,
-        "decks": list(decks),
+        "decks": decks,
+        "registrations": registrations,
         "policy": policy,
+        "verify_save": verify_save,
         "pack_sha256": file_hash(pack),
         "binary_sha256": file_hash(binary),
+        "timing": timing_breakdown(payload, wall_ms=wall_ms),
+        "response": payload,
+    }
+
+
+def run_inspect_save(
+    binary: Path,
+    save_path: Path,
+    *,
+    pack: Path | None = None,
+    scratch: Path,
+    timeout: int = 120,
+) -> dict:
+    """Invoke standalone `np_native inspect-save` with zero Python fallback."""
+    _assert_np_native_binary(binary)
+    cmd = [binary, "inspect-save", "--save", save_path]
+    if pack is not None:
+        cmd.extend(["--artifact", pack])
+    started = time.perf_counter()
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    wall_ms = (time.perf_counter() - started) * 1000.0
+    payload = _parse_last_json(result.stdout, "np_native inspect-save")
+    checks_ok, check_issues = _check_privacy_and_save(
+        payload,
+        expect_privacy_audit=(pack is not None),
+    )
+    catalog_ok = (pack is None) or bool(payload.get("catalog_verified"))
+    valid = (
+        result.returncode == 0
+        and payload.get("status") == "save_valid"
+        and catalog_ok
+        and checks_ok
+    )
+    if pack is not None and not catalog_ok:
+        check_issues.append("catalog_not_verified")
+    return {
+        "exit_code": result.returncode,
+        "valid": valid,
+        "verification_issues": check_issues,
+        "save_sha256": file_hash(save_path),
+        "pack_sha256": file_hash(pack) if pack is not None else None,
+        "binary_sha256": file_hash(binary),
+        "timing": timing_breakdown(payload, wall_ms=wall_ms),
         "response": payload,
     }
 
@@ -707,12 +963,31 @@ def inspect(args):
             "python_fallback_detected": False,
             "metrics": metric_buckets(translation=translation),
         }
+    if args.mode == "check-pack":
+        with tempfile.TemporaryDirectory(prefix="np-check-pack-", dir=args.scratch) as directory:
+            admission = run_check_pack(
+                args.binary.resolve(strict=True),
+                args.pack.resolve(strict=True),
+                review_profile=args.review_profile,
+                scratch=Path(directory),
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-check-pack",
+            "result": "passed" if admission["admitted"] else "failed",
+            "python_fallback_detected": False,
+            "timing": admission["timing"],
+            "metrics": metric_buckets(admission=admission),
+        }
     if args.mode == "admit-deck":
         with tempfile.TemporaryDirectory(prefix="np-admit-deck-", dir=args.scratch) as directory:
             admission = run_admit_deck(
                 args.binary.resolve(strict=True),
                 args.pack.resolve(strict=True),
                 args.deck,
+                registrations=args.registration,
+                decklists=[path.resolve(strict=True) for path in (args.decklist or [])],
+                format_name=args.format,
                 review_profile=args.review_profile,
                 scratch=Path(directory),
             )
@@ -721,6 +996,7 @@ def inspect(args):
             "kind": "native-admit-deck",
             "result": "passed" if admission["admitted"] else "failed",
             "python_fallback_detected": False,
+            "timing": admission["timing"],
             "metrics": metric_buckets(admission=admission),
         }
     if args.mode == "replay":
@@ -730,14 +1006,29 @@ def inspect(args):
                 args.pack.resolve(strict=True),
                 args.commands.resolve(strict=True),
                 resume=args.resume.resolve(strict=True) if args.resume else None,
+                format_name=args.format,
+                decks=args.deck,
+                registrations=args.registration,
+                labels=args.label,
+                seed=args.seed,
+                first=args.first,
+                life=args.life,
+                review_profile=args.review_profile,
+                verify_save=args.verify_save,
+                verify_visibility=args.verify_visibility,
+                roundtrip_every=args.roundtrip_every,
+                expected_hash=args.expected_hash,
+                expected_events=args.expected_events,
                 expected_revision=args.expected_revision,
+                max_ms=args.max_ms,
                 scratch=Path(directory),
             )
         return {
             "schema_version": SCHEMA_VERSION,
             "kind": "native-replay",
-            "result": "passed" if replay_result["exit_code"] == 0 else "failed",
+            "result": "passed" if replay_result["verified"] else "failed",
             "python_fallback_detected": False,
+            "timing": replay_result["timing"],
             "metrics": metric_buckets(live_play=replay_result),
         }
     if args.mode == "duel":
@@ -746,22 +1037,43 @@ def inspect(args):
                 args.binary.resolve(strict=True),
                 args.pack.resolve(strict=True),
                 args.deck,
+                format_name=args.format,
+                registrations=args.registration,
+                labels=args.label,
                 seed=args.seed,
                 first=args.first,
                 life=args.life,
                 policy=args.policy,
                 policy_seed=args.policy_seed,
-                max_decisions=args.max_decisions,
+                max_steps=args.max_steps,
                 max_ms=args.max_ms,
                 review_profile=args.review_profile,
+                verify_save=args.verify_save,
                 scratch=Path(directory),
             )
         return {
             "schema_version": SCHEMA_VERSION,
             "kind": "native-duel",
-            "result": "passed" if duel_result["exit_code"] == 0 else "failed",
+            "result": "passed" if duel_result["completed"] else "failed",
             "python_fallback_detected": False,
+            "timing": duel_result["timing"],
             "metrics": metric_buckets(live_play=duel_result),
+        }
+    if args.mode == "inspect-save":
+        with tempfile.TemporaryDirectory(prefix="np-inspect-save-", dir=args.scratch) as directory:
+            save_result = run_inspect_save(
+                args.binary.resolve(strict=True),
+                args.save.resolve(strict=True),
+                pack=args.pack.resolve(strict=True) if args.pack else None,
+                scratch=Path(directory),
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-inspect-save",
+            "result": "passed" if save_result["valid"] else "failed",
+            "python_fallback_detected": False,
+            "timing": save_result["timing"],
+            "metrics": metric_buckets(live_play=save_result),
         }
 
     repo = args.repo.resolve()
@@ -840,10 +1152,20 @@ def main():
     project.add_argument("--scratch", type=Path)
     project.add_argument("--output", type=Path)
 
+    check_pack = modes.add_parser("check-pack")
+    check_pack.add_argument("--binary", type=Path, required=True)
+    check_pack.add_argument("--pack", type=Path, required=True)
+    check_pack.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
+    check_pack.add_argument("--scratch", type=Path)
+    check_pack.add_argument("--output", type=Path)
+
     admit = modes.add_parser("admit-deck")
     admit.add_argument("--binary", type=Path, required=True)
     admit.add_argument("--pack", type=Path, required=True)
-    admit.add_argument("--deck", action="append", required=True)
+    admit.add_argument("--format", choices=["commander", "duel", "pod", "constructed", "traditional"])
+    admit.add_argument("--deck", action="append", default=[])
+    admit.add_argument("--registration", action="append", default=[])
+    admit.add_argument("--decklist", action="append", type=Path, default=[])
     admit.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
     admit.add_argument("--scratch", type=Path)
     admit.add_argument("--output", type=Path)
@@ -853,30 +1175,63 @@ def main():
     replay.add_argument("--pack", type=Path, required=True)
     replay.add_argument("--commands", type=Path, required=True)
     replay.add_argument("--resume", type=Path)
+    replay.add_argument("--format", choices=["duel", "pod", "constructed"])
+    replay.add_argument("--deck", action="append", default=[])
+    replay.add_argument("--registration", action="append", default=[])
+    replay.add_argument("--label", action="append", default=[])
+    replay.add_argument("--seed", type=int)
+    replay.add_argument("--first", type=int)
+    replay.add_argument("--life", type=int, choices=[20, 40])
+    replay.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"])
+    replay.add_argument("--verify-save", action=argparse.BooleanOptionalAction, default=True)
+    replay.add_argument("--verify-visibility", action=argparse.BooleanOptionalAction, default=True)
+    replay.add_argument("--roundtrip-every", type=int)
+    replay.add_argument("--expected-hash")
+    replay.add_argument("--expected-events", type=int)
     replay.add_argument("--expected-revision", type=int)
+    replay.add_argument("--max-ms", type=int)
     replay.add_argument("--scratch", type=Path)
     replay.add_argument("--output", type=Path)
 
     duel = modes.add_parser("duel")
     duel.add_argument("--binary", type=Path, required=True)
     duel.add_argument("--pack", type=Path, required=True)
-    duel.add_argument("--deck", action="append", required=True)
+    duel.add_argument("--format", choices=["duel", "pod", "constructed"], default="duel")
+    duel.add_argument("--deck", action="append", default=[])
+    duel.add_argument("--registration", action="append", default=[])
+    duel.add_argument("--label", action="append", default=[])
     duel.add_argument("--seed", type=int, default=1)
-    duel.add_argument("--first", type=int, choices=[0, 1], default=0)
-    duel.add_argument("--life", type=int, choices=[20, 40], default=40)
+    duel.add_argument("--first", type=int, default=0)
+    duel.add_argument("--life", type=int, choices=[20, 40])
     duel.add_argument("--policy")
     duel.add_argument("--policy-seed", type=int)
-    duel.add_argument("--max-decisions", type=int)
+    duel.add_argument("--max-steps", type=int)
+    duel.add_argument("--max-decisions", dest="max_steps", type=int)
     duel.add_argument("--max-ms", type=int)
     duel.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
+    duel.add_argument("--verify-save", action=argparse.BooleanOptionalAction, default=True)
     duel.add_argument("--scratch", type=Path)
     duel.add_argument("--output", type=Path)
+
+    inspect_save = modes.add_parser("inspect-save")
+    inspect_save.add_argument("--binary", type=Path, required=True)
+    inspect_save.add_argument("--save", type=Path, required=True)
+    inspect_save.add_argument("--pack", type=Path)
+    inspect_save.add_argument("--scratch", type=Path)
+    inspect_save.add_argument("--output", type=Path)
 
     args = parser.parse_args()
     if args.mode == "boundary" and args.resume and not args.commands:
         boundary.error("--resume requires --commands")
-    if args.mode == "duel" and len(args.deck) != 2:
-        duel.error("duel requires exactly two --deck names")
+    if args.mode == "admit-deck" and not (args.deck or args.registration or args.decklist):
+        admit.error("admit-deck requires at least one --deck, --registration, or --decklist")
+    if args.mode == "duel":
+        if args.deck and args.registration:
+            duel.error("duel cannot combine --deck and --registration")
+        needed = 4 if args.format == "pod" else 2
+        count = len(args.registration) if args.registration else len(args.deck)
+        if count != needed:
+            duel.error(f"{args.format} requires exactly {needed} --deck or --registration entries")
     result = inspect(args)
     data = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

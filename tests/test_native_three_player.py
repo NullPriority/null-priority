@@ -85,3 +85,201 @@ class NativeThreePlayerTests(NativeApplicationFixture, unittest.TestCase):
             public = self.observe(client, game, observer)
             self.assertEqual("spectator", public["principal"])
             self.assertEqual({"A", "C", "D"}, set(public["state"]["players"]))
+
+    def _concede_command(self, packet, game, name):
+        offer = next(row for row in packet["decision"]["legal_actions"] if row["action"] == "concede")
+        field = next(f for f in offer["form"]["fields"] if f["name"] == "concede")
+        return self.action(packet, game, "concede", name, choices={"concede": [field["options"][0]["value"]]})
+
+    def _assert_private_hand_isolation(self, client, game, seats_by_auth, observer):
+        for seat, auth in seats_by_auth:
+            packet = self.observe(client, game, auth)
+            self.assertEqual(f"pilot:{seat}", packet["principal"])
+            players = packet["state"]["players"]
+            if players[seat].get("in", 1) == 1:
+                self.assertIn("hand", players[seat])
+            else:
+                self.assertNotIn("hand", players[seat])
+            for other, row in players.items():
+                if other != seat:
+                    self.assertNotIn("hand", row)
+            if packet["decision"] is not None:
+                self.assertEqual(seat, packet["decision"]["actor"])
+        public = self.observe(client, game, observer)
+        self.assertEqual("spectator", public["principal"])
+        self.assertIsNone(public["decision"])
+        self.assertTrue(all("hand" not in row for row in public["state"]["players"].values()))
+
+    def _advance_human_seats(self, client, game, seats_by_auth, stop, *, prefix="multi-step"):
+        until = monotonic() + 20
+        step = 0
+        while True:
+            for seat, auth in seats_by_auth:
+                packet = self.observe(client, game, auth)
+                if stop(packet, seat):
+                    return packet, seat
+            if monotonic() >= until:
+                self.fail(f"Multiplayer native game did not reach expected state after {step} steps")
+            for seat, auth in seats_by_auth:
+                packet = self.observe(client, game, auth)
+                decision = packet["decision"]
+                if decision is None:
+                    continue
+                issued = {offer["action"] for offer in decision["legal_actions"]}
+                kind = next((action for action in ("keep", "pass") if action in issued), None)
+                if kind is None:
+                    continue
+                receipt = self.submit(client, game, auth, self.action(packet, game, kind, f"{prefix}-{step}"))
+                self.assertTrue(receipt["ok"], receipt)
+                step += 1
+                break
+            else:
+                sleep(0.05)
+
+    def test_four_player_private_visibility_and_seat_isolation(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, c, observer = [self.guest(client, name) for name in ("Seat A", "Seat B", "Seat C", "Observer")]
+            room = self.room(client, [a, b, c], 6174001, player_count=4)
+            assigned = client.put(f"/api/v1/rooms/{room}/local-ai-seats/D", headers=a, json=self.deck(0))
+            self.assertEqual(200, assigned.status_code, assigned.text)
+            watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a)
+
+            seats = (("A", a), ("B", b), ("C", c))
+            opening = self.observe(client, game, a)
+            self.assertEqual({"A", "B", "C", "D"}, set(opening["state"]["players"]))
+            self.assertEqual([1, 1, 1, 1], [row["in"] for row in opening["state"]["players"].values()])
+            self._assert_private_hand_isolation(client, game, seats, observer)
+
+            stolen = self.action(opening, game, "keep", "four-player-stolen-cap")
+            for intruder in (b, c, observer):
+                self.assertEqual("unauthorized_capability", self.submit(client, game, intruder, stolen)["code"])
+
+            main, active_seat = self._advance_human_seats(
+                client, game, seats,
+                lambda pkt, _seat: (
+                    pkt["state"]["turn"]["phase"] == "precombat_main"
+                    and pkt["decision"] is not None
+                ),
+                prefix="four-player-main",
+            )
+            self.assertEqual(active_seat, main["state"]["turn"]["active"])
+            self._assert_private_hand_isolation(client, game, seats, observer)
+
+    def test_three_player_concede_eliminates_seat_and_continues_turn_order(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, c, observer = [self.guest(client, name) for name in ("Seat A", "Seat B", "Seat C", "Observer")]
+            room = self.room(client, [a, b, c], 6174002, player_count=3)
+            watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a)
+
+            seats = (("A", a), ("B", b), ("C", c))
+            at_a_main, _ = self._advance_human_seats(
+                client, game, seats,
+                lambda pkt, seat: (
+                    seat == "A"
+                    and pkt["state"]["turn"]["active"] == "A"
+                    and pkt["state"]["turn"]["phase"] == "precombat_main"
+                    and pkt["decision"] is not None
+                ),
+                prefix="three-elim-open",
+            )
+            stale_cap = self.action(at_a_main, game, "pass", "stale-after-concede")
+            concede_receipt = self.submit(client, game, a, self._concede_command(at_a_main, game, "seat-a-concede"))
+            self.assertTrue(concede_receipt["ok"], concede_receipt)
+
+            for viewer in (a, b, c, observer):
+                observed = self.observe(client, game, viewer)
+                players = observed["state"]["players"]
+                self.assertEqual(0, players["A"]["in"])
+                self.assertEqual(1, players["B"]["in"])
+                self.assertEqual(1, players["C"]["in"])
+                self.assertFalse(observed["state"]["game"]["over"])
+                self.assertNotIn("hand", players["A"])
+
+            self.assertIsNone(self.observe(client, game, a)["decision"])
+            self.assertEqual("unauthorized_capability", self.submit(client, game, a, stale_cap)["code"])
+
+            survivors = (("B", b), ("C", c))
+            next_turn, _ = self._advance_human_seats(
+                client, game, survivors,
+                lambda pkt, seat: (
+                    seat == "B"
+                    and pkt["state"]["turn"]["active"] == "B"
+                    and pkt["state"]["turn"]["number"] >= 2
+                    and pkt["state"]["turn"]["phase"] == "precombat_main"
+                ),
+                prefix="three-elim-to-b",
+            )
+            self.assertEqual("B", next_turn["state"]["turn"]["active"])
+            third_turn, _ = self._advance_human_seats(
+                client, game, survivors,
+                lambda pkt, seat: (
+                    seat == "C"
+                    and pkt["state"]["turn"]["active"] == "C"
+                    and pkt["state"]["turn"]["number"] >= next_turn["state"]["turn"]["number"] + 1
+                    and pkt["state"]["turn"]["phase"] == "precombat_main"
+                ),
+                prefix="three-elim-to-c",
+            )
+            self.assertEqual("C", third_turn["state"]["turn"]["active"])
+            fourth_turn, _ = self._advance_human_seats(
+                client, game, survivors,
+                lambda pkt, seat: (
+                    seat == "B"
+                    and pkt["state"]["turn"]["active"] == "B"
+                    and pkt["state"]["turn"]["number"] >= third_turn["state"]["turn"]["number"] + 1
+                    and pkt["state"]["turn"]["phase"] == "precombat_main"
+                ),
+                prefix="three-elim-wrap-b",
+            )
+            self.assertEqual("B", fourth_turn["state"]["turn"]["active"])
+            self.assertEqual(0, fourth_turn["state"]["players"]["A"]["in"])
+
+    def test_departed_spectator_loses_access_while_seated_departure_downgrades_on_elimination(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, c, observer = [self.guest(client, name) for name in ("Seat A", "Seat B", "Seat C", "Observer")]
+            room = self.room(client, [a, b, c], 6174003, player_count=3)
+            watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a)
+
+            obs_leave = client.delete(f"/api/v1/games/{game}/room-membership", headers=observer)
+            self.assertEqual(200, obs_leave.status_code, obs_leave.text)
+            self.assertEqual({"left": True}, obs_leave.json())
+            denied = client.get(f"/api/v1/games/{game}/state?full=true", headers=observer)
+            self.assertEqual(403, denied.status_code, denied.text)
+
+            seat_b_leave = client.delete(f"/api/v1/games/{game}/room-membership", headers=b)
+            self.assertEqual(200, seat_b_leave.status_code, seat_b_leave.text)
+            self.assertEqual({"left": True}, seat_b_leave.json())
+
+            still_b = self.observe(client, game, b)
+            self.assertEqual("pilot:B", still_b["principal"])
+            self.assertNotIn("hand", still_b["state"]["players"]["A"])
+            self.assertNotIn("hand", still_b["state"]["players"]["C"])
+
+            seats = (("A", a), ("B", b), ("C", c))
+            at_b_decision, _ = self._advance_human_seats(
+                client, game, seats,
+                lambda pkt, seat: (
+                    seat == "B"
+                    and pkt["decision"] is not None
+                    and any(offer["action"] == "concede" for offer in pkt["decision"]["legal_actions"])
+                ),
+                prefix="departed-b-turn",
+            )
+            concede_b = self.submit(client, game, b, self._concede_command(at_b_decision, game, "departed-b-concede"))
+            self.assertTrue(concede_b["ok"], concede_b)
+
+            after_b = self.observe(client, game, b)
+            self.assertEqual(0, after_b["state"]["players"]["B"]["in"])
+            self.assertIsNone(after_b["decision"])
+            self.assertTrue(all("hand" not in row for row in after_b["state"]["players"].values()))
+            self.assertFalse(after_b["state"]["game"]["over"])
+            for survivor_auth in (a, c):
+                view = self.observe(client, game, survivor_auth)
+                self.assertEqual(0, view["state"]["players"]["B"]["in"])
+                self.assertNotIn("hand", view["state"]["players"]["B"])

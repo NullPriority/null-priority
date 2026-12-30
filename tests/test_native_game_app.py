@@ -532,6 +532,327 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             self.assert_revoked_waiter(client, game, b, b_move)
             self.assertEqual(receipt["state_revision"], self.observe(client, game, a)["view_revision"])
 
+    def _keep_all(self, client, game, pilots, prefix="keep"):
+        for index, auth in enumerate(pilots):
+            packet = self.observe(client, game, auth)
+            if packet["decision"] and packet["decision"]["kind"] == "mulligan.declare":
+                self.assertTrue(self.submit(client, game, auth, self.action(packet, game, "keep", f"{prefix}-{index}"))["ok"])
+
+    def _assert_no_face_down_leaks(self, packet, seat: str | None):
+        hidden_keys = {"n", "name", "cid", "printing", "notes", "trace"}
+        for label, pdata in packet["state"]["players"].items():
+            if label != seat:
+                self.assertNotIn("hand", pdata)
+            for zone in ("hand", "bf", "gy", "ex", "cmd"):
+                for card in pdata.get(zone, ()):
+                    if isinstance(card, dict) and (card.get("fd") == 1 or card.get("fd") is True or card.get("face_down") is True):
+                        authorized = seat is not None and (card.get("ctl") == seat or card.get("owner") == seat) and card.get("n") != "?"
+                        if not authorized:
+                            for key in hidden_keys:
+                                if key == "n" and card.get("n") == "?":
+                                    continue
+                                self.assertNotIn(key, card)
+        for item in packet["state"].get("stack", ()):
+            if isinstance(item, dict) and (item.get("fd") == 1 or item.get("fd") is True or item.get("n") == "?"):
+                if seat is None or item.get("ctl") != seat or item.get("n") == "?":
+                    for key in hidden_keys:
+                        self.assertNotIn(key, item)
+
+    def test_http_auth_foreign_pilot_redaction_and_stale_revision_denial(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, outsider, watcher = [self.guest(client, label) for label in ("Auth A", "Auth B", "Outsider", "Watcher")]
+            room = self.room(client, [a, b], 7)
+            game = self.start(client, room, a, priority=True)
+            base = f"/api/v1/games/{game}"
+            opening = self.observe(client, game, a)
+            keep_a = self.action(opening, game, "keep", "auth-keep-a")
+
+            # Unauthenticated access is rejected across game routes.
+            for route in (f"{base}/state", f"{base}/priority-holds", f"{base}/rewind"):
+                self.assertEqual(401, client.get(route).status_code)
+            self.assertEqual(401, client.post(f"{base}/commands", json=keep_a).status_code)
+            self.assertEqual(401, client.post(f"{base}/stop", json={"reason": "anon"}).status_code)
+            self.assertEqual(401, client.post(f"{base}/resume", json={}).status_code)
+
+            # Non-member outsider is forbidden from reading or mutating match state.
+            for route in (f"{base}/state", f"{base}/priority-holds", f"{base}/rewind"):
+                self.assertEqual(403, client.get(route, headers=outsider).status_code)
+            self.assertEqual(403, client.post(f"{base}/commands", headers=outsider, json=keep_a).status_code)
+            self.assertEqual(403, client.post(f"{base}/stop", headers=outsider, json={"reason": "outsider"}).status_code)
+            self.assertEqual(403, client.post(f"{base}/resume", headers=outsider, json={}).status_code)
+
+            # Public spectator receives redacted state with no decision or pilot controls.
+            watched = client.post("/api/v1/rooms/watch", headers=watcher, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            public = self.observe(client, game, watcher)
+            self.assertEqual("spectator", public["principal"])
+            self.assertIsNone(public["decision"])
+            self._assert_no_face_down_leaks(public, None)
+            self.assertEqual(403, client.post(f"{base}/commands", headers=watcher, json=keep_a).status_code)
+            self.assertEqual(403, client.get(f"{base}/priority-holds", headers=watcher).status_code)
+            self.assertEqual(403, client.get(f"{base}/rewind", headers=watcher).status_code)
+            self.assertEqual(403, client.post(f"{base}/stop", headers=watcher, json={"reason": "watcher"}).status_code)
+
+            # Foreign pilot B cannot see A's hand/decision or use A's capability.
+            view_b = self.observe(client, game, b)
+            self.assertEqual("pilot:B", view_b["principal"])
+            self.assertIsNone(view_b["decision"])
+            self._assert_no_face_down_leaks(view_b, "B")
+            foreign = self.submit(client, game, b, keep_a)
+            self.assertFalse(foreign["ok"])
+            self.assertEqual("unauthorized_capability", foreign["code"])
+
+            # Stale view revision is rejected before advancing, and after advancing.
+            stale_rev = {**keep_a, "command_id": "stale-before-commit", "expected_view_revision": max(0, opening["view_revision"] - 1)}
+            if stale_rev["expected_view_revision"] != opening["view_revision"]:
+                stale_receipt = self.submit(client, game, a, stale_rev)
+                self.assertEqual("stale_view", stale_receipt["code"])
+            self.assertTrue(self.submit(client, game, a, keep_a)["ok"])
+            after_a = self.observe(client, game, b)
+            stale_after = self.action(after_a, game, "keep", "stale-after-commit")
+            stale_after["expected_view_revision"] = opening["view_revision"]
+            self.assertEqual("stale_view", self.submit(client, game, b, stale_after)["code"])
+
+            # Revoked session loses access immediately.
+            client.app.state.runtime.store.revoke_session(outsider["Authorization"].removeprefix("Bearer "))
+            self.assertEqual(401, client.get(f"{base}/state", headers=outsider).status_code)
+
+    def test_eliminated_seat_is_downgraded_from_pilot_controls_and_hand_view(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, c = [self.guest(client, label) for label in ("Survive A", "Elim B", "Survive C")]
+            room = self.room(client, [a, b, c], 17, player_count=3)
+            game = self.start(client, room, a, priority=True)
+            base = f"/api/v1/games/{game}"
+            self._keep_all(client, game, (a, b, c), prefix="elim-keep")
+
+            # Advance until seat B can concede via its ordinary legal action menu.
+            conceded = False
+            for step in range(40):
+                packet_b = self.observe(client, game, b)
+                if packet_b["decision"]:
+                    offer = next((row for row in packet_b["decision"]["legal_actions"] if row["action"] == "concede"), None)
+                    if offer is not None:
+                        choices = {}
+                        for field in (offer.get("form") or {}).get("fields", ()):
+                            if field.get("name") == "confirm_concede":
+                                choices["confirm_concede"] = True
+                        command = self.action(packet_b, game, "concede", f"elim-concede-{step}", choices=choices)
+                        self.assertTrue(self.submit(client, game, b, command)["ok"])
+                        conceded = True
+                        break
+                    kind = next((row["action"] for row in packet_b["decision"]["legal_actions"] if row["action"] == "pass"), None)
+                    if kind:
+                        self.assertTrue(self.submit(client, game, b, self.action(packet_b, game, kind, f"elim-pass-b-{step}"))["ok"])
+                        continue
+                for label, auth in (("A", a), ("C", c)):
+                    pkt = self.observe(client, game, auth)
+                    if pkt["decision"]:
+                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"elim-pass-{label}-{step}"))["ok"])
+                        break
+            if not conceded:
+                self.skipTest("Cert pack did not offer a concede legal action during opening turns")
+
+            elim = self.observe(client, game, b)
+            self.assertEqual(0, elim["state"]["players"]["B"]["in"])
+            self.assertEqual(1, elim["state"]["players"]["A"]["in"])
+            self.assertEqual(1, elim["state"]["players"]["C"]["in"])
+            self.assertIsNone(elim["decision"])
+            self.assertNotIn("hand", elim["state"]["players"]["A"])
+            self.assertNotIn("hand", elim["state"]["players"]["C"])
+            self.assertIn(client.get(f"{base}/rewind", headers=b).status_code, (403, 409))
+            controls_b = client.get(f"{base}/priority-holds", headers=b)
+            if controls_b.status_code == 200:
+                bad_edit = {
+                    "steps": ["upkeep"], "preserve_empty": True,
+                    "policy": {"version": 1, "expected_revision": controls_b.json()["policy"]["revision"], "request_id": "3" * 32},
+                }
+                self.assertIn(client.put(f"{base}/priority-holds", headers=b, json=bad_edit).status_code, (403, 409))
+            else:
+                self.assertIn(controls_b.status_code, (403, 409))
+
+    def test_pause_resume_and_priority_yield_expiry(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, watcher = [self.guest(client, label) for label in ("Pause A", "Pause B", "Pause watcher")]
+            room = self.room(client, [a, b], 19)
+            watched = client.post("/api/v1/rooms/watch", headers=watcher, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a, priority=True)
+            base = f"/api/v1/games/{game}"
+            self._keep_all(client, game, (a, b), prefix="yield-keep")
+
+            current = self.observe(client, game, a)
+            controls = client.get(f"{base}/priority-holds", headers=a)
+            self.assertEqual(200, controls.status_code, controls.text)
+            rev = controls.json()["policy"]["revision"]
+
+            # concede_on_return requires resume_turn_after.
+            invalid_yield = {
+                "steps": [], "preserve_empty": True, "concede_on_return": True,
+                "policy": {"version": 1, "expected_revision": rev, "request_id": "4" * 32},
+            }
+            self.assertIn(client.put(f"{base}/priority-holds", headers=a, json=invalid_yield).status_code, (409, 422))
+
+            # Pause hides active decisions and rejects commands with game_paused.
+            pending = next((pkt for pkt in (self.observe(client, game, a), self.observe(client, game, b)) if pkt["decision"]), None)
+            self.assertIsNotNone(pending)
+            pending_auth = a if pending["decision"]["actor"] == "A" else b
+            held_cmd = self.action(pending, game, "pass", "held-during-pause")
+            stopped = client.post(f"{base}/stop", headers=a, json={"reason": "Yield pause check"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
+            self.assertIsNone(self.observe(client, game, pending_auth)["decision"])
+            self.assertEqual("game_paused", self.submit(client, game, pending_auth, held_cmd)["code"])
+            self.assertEqual(403, client.post(f"{base}/resume", headers=watcher, json={}).status_code)
+
+            # Resume restores the same decision with a rotated capability.
+            resumed = client.post(f"{base}/resume", headers=a, json={})
+            self.assertEqual("active", resumed.json()["game"]["status"])
+            reopened = self.observe(client, game, pending_auth)
+            self.assertEqual(pending["decision"]["id"], reopened["decision"]["id"])
+            self.assertNotEqual(pending["decision"]["cap"], reopened["decision"]["cap"])
+            self.assertEqual("unauthorized_capability", self.submit(client, game, pending_auth, held_cmd)["code"])
+
+            # Configure a turn-limited yield that expires after the next turn begins.
+            yield_after = current["state"]["turn"]["number"] + 1
+            yield_edit = {
+                "steps": [], "preserve_empty": True, "resume_turn_after": yield_after,
+                "policy": {"version": 1, "expected_revision": rev, "request_id": "5" * 32},
+            }
+            applied = client.put(f"{base}/priority-holds", headers=a, json=yield_edit)
+            self.assertEqual(200, applied.status_code, applied.text)
+            self.assertEqual(yield_after, applied.json()["holds"]["resume_turn_after"])
+
+            for step in range(80):
+                pkt_a = self.observe(client, game, a)
+                if pkt_a["state"]["turn"]["number"] > yield_after:
+                    break
+                for label, auth in (("A", a), ("B", b)):
+                    pkt = self.observe(client, game, auth)
+                    if pkt["decision"]:
+                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"yield-pass-{label}-{step}"))["ok"])
+                        break
+            else:
+                self.fail(f"Did not advance past yield expiry turn {yield_after}")
+
+            after_controls = client.get(f"{base}/priority-holds", headers=a)
+            self.assertEqual(200, after_controls.status_code, after_controls.text)
+            self.assertIsNone(after_controls.json()["holds"].get("resume_turn_after"))
+
+    def test_rewind_across_more_than_64_commands_crosses_page_and_reopens(self):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, watcher = [self.guest(client, label) for label in ("Long A", "Long B", "Long watcher")]
+            room = self.room(client, [a, b], 23)
+            watched = client.post("/api/v1/rooms/watch", headers=watcher, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a, priority=True)
+            base = f"/api/v1/games/{game}"
+            self._keep_all(client, game, (a, b), prefix="long-keep")
+
+            submitted = 2
+            while submitted < 68:
+                moved = False
+                for label, auth in (("A", a), ("B", b)):
+                    pkt = self.observe(client, game, auth)
+                    if pkt["decision"]:
+                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"long-pass-{submitted}-{label}"))["ok"])
+                        submitted += 1
+                        moved = True
+                        break
+                self.assertTrue(moved, f"No player had a decision after {submitted} commands")
+
+            boundary = self.observe(client, game, a)
+            stopped = client.post(f"{base}/stop", headers=a, json={"reason": "Long rewind page check"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
+
+            page0 = client.get(f"{base}/rewind?offset=0", headers=a)
+            page1 = client.get(f"{base}/rewind?offset=60", headers=a)
+            self.assertEqual(200, page0.status_code, page0.text)
+            self.assertEqual(200, page1.status_code, page1.text)
+            recent = page0.json()["targets"]
+            older = page1.json()["targets"]
+            self.assertTrue(recent)
+            self.assertTrue(older)
+            self.assertGreater(recent[-1]["command"], older[0]["command"])
+
+            old_target = next(row for row in older if row["revision"] < boundary["view_revision"])
+            proposed = client.post(f"{base}/rewind", headers=a, json={
+                "revision": boundary["view_revision"], "command": old_target["command"],
+            })
+            self.assertEqual(200, proposed.status_code, proposed.text)
+            proposal = proposed.json()["proposal"]
+            self.assertEqual(403, client.post(f"{base}/rewind/vote", headers=watcher, json={"proposal_id": proposal["id"], "approve": True}).status_code)
+            voted = client.post(f"{base}/rewind/vote", headers=b, json={"proposal_id": proposal["id"], "approve": True})
+            self.assertEqual(200, voted.status_code, voted.text)
+            until = monotonic() + 15
+            while True:
+                restored = client.get(f"{base}/state?full=true", headers=a).json()
+                if restored["game"]["rewind"]["status"] in {"complete", "failed"} or monotonic() >= until:
+                    break
+                sleep(0.05)
+            self.assertEqual("complete", restored["game"]["rewind"]["status"], restored["game"])
+            self.assertEqual("paused", restored["game"]["status"])
+            self.assertEqual(proposal["id"], restored["game"]["timeline_id"])
+            self.assertEqual(old_target["revision"], restored["packet"]["view_revision"])
+
+        with TestClient(create_app(self.settings)) as client:
+            reopened = client.get(f"{base}/state?full=true", headers=watcher).json()
+            self.assertEqual(proposal["id"], reopened["game"]["timeline_id"])
+            self.assertEqual(old_target["revision"], reopened["packet"]["view_revision"])
+            self.assertEqual("spectator", reopened["packet"]["principal"])
+            self.assertTrue(all("hand" not in row for row in reopened["packet"]["state"]["players"].values()))
+            resumed = client.post(f"{base}/resume", headers=a, json={})
+            self.assertEqual("active", resumed.json()["game"]["status"])
+
+
+class NativeSanitizationUnitTests(unittest.TestCase):
+    def test_private_hand_and_face_down_redaction_rules(self):
+        from server.native_game import _sanitize_decision, _sanitize_observation_state
+
+        raw_state = {
+            "players": {
+                "A": {
+                    "hand": [{"id": "h1", "n": "Lightning Bolt"}],
+                    "bf": [{"id": "m1", "fd": 1, "ctl": "A", "owner": "A", "n": "Secret Morph", "cid": "c1", "notes": "note"}],
+                    "ex": [{"id": "e1", "fd": 1, "ctl": "B", "owner": "B", "n": "?", "cid": "secret"}],
+                    "gy": [],
+                    "cmd": [],
+                },
+                "B": {
+                    "hand": [{"id": "h2", "n": "Counterspell"}],
+                    "bf": [{"id": "m2", "face_down": True, "ctl": "B", "owner": "B", "n": "Hidden Beast", "printing": "p1"}],
+                    "gy": [],
+                    "ex": [],
+                    "cmd": [],
+                },
+            },
+            "stack": [{"id": "s1", "fd": 1, "ctl": "A", "n": "Secret Spell", "notes": "private"}],
+        }
+        import copy
+        for_a, hidden_a, _ = _sanitize_observation_state(copy.deepcopy(raw_state), "A")
+        self.assertIn("hand", for_a["players"]["A"])
+        self.assertNotIn("hand", for_a["players"]["B"])
+        self.assertEqual("Secret Morph", for_a["players"]["A"]["bf"][0]["n"])
+        self.assertNotIn("n", for_a["players"]["B"]["bf"][0])
+        self.assertNotIn("printing", for_a["players"]["B"]["bf"][0])
+        self.assertEqual("?", for_a["players"]["A"]["ex"][0]["n"])
+        self.assertNotIn("cid", for_a["players"]["A"]["ex"][0])
+        self.assertEqual("Secret Spell", for_a["stack"][0]["n"])
+        self.assertIn("m2", hidden_a)
+
+        for_spec, hidden_spec, _ = _sanitize_observation_state(copy.deepcopy(raw_state), None)
+        self.assertNotIn("hand", for_spec["players"]["A"])
+        self.assertNotIn("hand", for_spec["players"]["B"])
+        self.assertNotIn("n", for_spec["players"]["A"]["bf"][0])
+        self.assertNotIn("notes", for_spec["players"]["A"]["bf"][0])
+        self.assertNotIn("n", for_spec["stack"][0])
+        self.assertEqual("Face-down spell", for_spec["stack"][0]["label"])
+        self.assertIn("m1", hidden_spec)
+        self.assertIn("m2", hidden_spec)
+
+        decision = {"id": "d1", "actor": "A", "legal_actions": []}
+        self.assertIs(_sanitize_decision(decision, "A", hidden_a, {}), decision)
+        self.assertIsNone(_sanitize_decision(decision, "B", hidden_a, {}))
+        self.assertIsNone(_sanitize_decision(decision, None, hidden_spec, {}))
+
 
 @unittest.skipUnless(NATIVE_APP_INPUTS, "requires the approved Forest power pack and packaged adapter")
 class NativePrintedPowerApplicationTests(NativeApplicationFixture, unittest.TestCase):

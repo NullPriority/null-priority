@@ -9,7 +9,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from server import create_app
-from server.native_rewind_tape import NativeRewindTape, TapeHead
+from server.native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 from tests.test_native_game_app import NATIVE_APP_INPUTS, NativeApplicationFixture
 
 
@@ -53,6 +53,198 @@ class NativeRewindTapeTests(unittest.TestCase):
             path.write_bytes(corrupted)
             with self.assertRaisesRegex(ValueError, "different scope"):
                 list(tape.committed(final))
+
+    def test_over_64_command_replay_is_deterministic_across_reopens(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            timeline = "c" * 32
+            writer = NativeRewindTape(root, timeline)
+            heads = [TapeHead()]
+            for index in range(96):
+                step = AcceptedStep(
+                    boundary={"revision": index},
+                    revision=index + 1,
+                    snapshot=f"{index:064x}",
+                    companion=f"{index + 1000:064x}" if index % 2 == 0 else None,
+                    issued=f"command-receipt-{index:03d}".encode("ascii"),
+                )
+                heads.append(writer.stage(heads[-1], step.encode()))
+
+            reader_a = NativeRewindTape(root, timeline)
+            reader_b = NativeRewindTape(root, timeline)
+            pass_a = list(reader_a.committed(heads[-1]))
+            pass_b = list(reader_b.committed(heads[-1]))
+            self.assertEqual(96, len(pass_a))
+            self.assertEqual(pass_a, pass_b)
+            self.assertEqual(pass_a[64:], list(reader_a.committed(heads[-1], heads[64])))
+            self.assertEqual(pass_a[:65], list(reader_b.committed(heads[65], heads[0])))
+            for index, entry in enumerate(pass_a):
+                decoded = AcceptedStep.decode(entry.receipt)
+                self.assertEqual(index, entry.ordinal)
+                self.assertEqual(index + 1, decoded.revision)
+                self.assertEqual(f"{index:064x}", decoded.snapshot)
+                self.assertEqual(f"command-receipt-{index:03d}".encode("ascii"), decoded.issued)
+
+    def test_tail_digest_and_chain_hash_mismatches_are_denied(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            tape = NativeRewindTape(root, "d" * 32)
+            first = tape.stage(TapeHead(), b"first-receipt")
+            second = tape.stage(first, b"second-receipt")
+            third = tape.stage(second, b"third-receipt")
+
+            wrong_head = TapeHead(
+                rows=third.rows,
+                extent=third.extent,
+                tail_offset=third.tail_offset,
+                tail_digest="f" * 64,
+            )
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                list(tape.committed(wrong_head))
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                tape.stage(wrong_head, b"after-bad-head")
+
+            path = root / "rewind-tape.jsonl"
+            original = path.read_bytes()
+            lines = original.splitlines(keepends=True)
+
+            # Tamper the interior row's previous digest (chain break).
+            bad_prev = lines[1].replace(first.tail_digest.encode("ascii"), b"e" * 64, 1)
+            self.assertEqual(len(lines[1]), len(bad_prev))
+            path.write_bytes(lines[0] + bad_prev + lines[2])
+            with self.assertRaisesRegex(ValueError, "different scope"):
+                list(tape.committed(third))
+
+            # Tamper the final row's payload while keeping byte extent intact.
+            path.write_bytes(original)
+            idx = lines[2].index(b'"receipt":"') + len(b'"receipt":"')
+            flipped = b"A" if lines[2][idx:idx + 1] != b"A" else b"B"
+            bad_tail = lines[2][:idx] + flipped + lines[2][idx + 1:]
+            self.assertEqual(len(lines[2]), len(bad_tail))
+            path.write_bytes(lines[0] + lines[1] + bad_tail)
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                list(tape.committed(third))
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                tape.stage(third, b"after-corrupt-tail")
+
+    def test_truncated_tape_is_rejected_on_read_and_stage(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            tape = NativeRewindTape(root, "e" * 32)
+            first = tape.stage(TapeHead(), b"first")
+            second = tape.stage(first, b"second")
+            third = tape.stage(second, b"third")
+            path = root / "rewind-tape.jsonl"
+            original = path.read_bytes()
+
+            # Drop bytes inside the final row.
+            path.write_bytes(original[:-10])
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                list(tape.committed(third))
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                tape.stage(third, b"after-mid-row-truncation")
+
+            # Drop an entire trailing row back to the first boundary.
+            path.write_bytes(original[:first.extent])
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                list(tape.committed(third))
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                tape.stage(third, b"after-row-truncation")
+
+            # Preserve byte length but remove trailing newline delimiter.
+            path.write_bytes(original[:-1] + b" ")
+            with self.assertRaisesRegex(ValueError, "Incomplete committed"):
+                list(tape.committed(third))
+
+    def test_corrupt_receipt_rows_and_malformed_heads_are_rejected(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            tape = NativeRewindTape(root, "1" * 32)
+            first = tape.stage(TapeHead(), b"alpha")
+            second = tape.stage(first, b"beta")
+            path = root / "rewind-tape.jsonl"
+            original = path.read_bytes()
+            lines = original.splitlines(keepends=True)
+
+            # Empty receipt rejection on stage.
+            with self.assertRaisesRegex(ValueError, "did not return a replay receipt"):
+                tape.stage(second, b"")
+
+            # Malformed JSON row preserving length and newline.
+            garbage = b"{" + b"x" * (len(lines[0]) - 2) + b"\n"
+            path.write_bytes(garbage + lines[1])
+            with self.assertRaises(ValueError):
+                list(tape.committed(second))
+
+            # Wrong version number in earlier row.
+            wrong_version = lines[0].replace(b'"version":1', b'"version":2', 1)
+            self.assertEqual(len(lines[0]), len(wrong_version))
+            path.write_bytes(wrong_version + lines[1])
+            with self.assertRaisesRegex(ValueError, "different scope"):
+                list(tape.committed(second))
+
+            # Wrong ordinal in earlier row.
+            wrong_ordinal = lines[0].replace(b'"ordinal":0', b'"ordinal":9', 1)
+            self.assertEqual(len(lines[0]), len(wrong_ordinal))
+            path.write_bytes(wrong_ordinal + lines[1])
+            with self.assertRaisesRegex(ValueError, "different scope"):
+                list(tape.committed(second))
+
+            # Invalid base64 payload in earlier row (same length).
+            row0 = json.loads(lines[0])
+            row0["receipt"] = "!" * len(row0["receipt"])
+            bad_b64 = json.dumps(row0, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n"
+            self.assertEqual(len(lines[0]), len(bad_b64))
+            path.write_bytes(bad_b64 + lines[1])
+            with self.assertRaises(ValueError):
+                list(tape.committed(second))
+
+            # Empty base64 receipt in earlier row (adjust head to verify _entry check).
+            empty_row = json.dumps(
+                {"version": 1, "timeline": "1" * 32, "ordinal": 0, "previous": "0" * 64, "receipt": ""},
+                ensure_ascii=True,
+                separators=(",", ":"),
+            ).encode("ascii") + b"\n"
+            path.write_bytes(empty_row)
+            empty_head = TapeHead(rows=1, extent=len(empty_row), tail_offset=0, tail_digest="0" * 64)
+            with self.assertRaisesRegex(ValueError, "Empty authoritative"):
+                list(tape.committed(empty_head))
+
+            # Ancestor ahead of head is rejected.
+            path.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "outside this branch"):
+                list(tape.committed(first, second))
+
+            # Malformed TapeHead invariants.
+            for kwargs in (
+                {"rows": -1},
+                {"rows": 0, "extent": 1},
+                {"rows": 1, "extent": 10, "tail_offset": 10, "tail_digest": "a" * 64},
+                {"rows": 1, "extent": 10, "tail_offset": 0, "tail_digest": "not-a-digest"},
+            ):
+                with self.assertRaises(ValueError):
+                    TapeHead(**kwargs)
+
+            # AcceptedStep.decode rejects bad schema, revision delta, digest, and empty issued bytes.
+            valid = AcceptedStep({"revision": 1}, 2, "a" * 64, None, b"ok").encode()
+            self.assertEqual(2, AcceptedStep.decode(valid).revision)
+            for payload in (
+                json.dumps({"unexpected": True}).encode(),
+                AcceptedStep({"revision": 1}, 3, "a" * 64, None, b"ok").encode(),
+                AcceptedStep({"revision": 1}, 2, "bad", None, b"ok").encode(),
+                json.dumps(
+                    {
+                        "boundary": {"revision": 1},
+                        "revision": 2,
+                        "snapshot": "a" * 64,
+                        "companion": None,
+                        "issued": "",
+                        "client_receipt": None,
+                    }
+                ).encode(),
+            ):
+                with self.assertRaises(ValueError):
+                    AcceptedStep.decode(payload)
 
 
 @unittest.skipUnless(NATIVE_APP_INPUTS, "requires an approved native extension, review pack and card database")

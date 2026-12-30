@@ -401,6 +401,9 @@ class NativeHistoryIndex:
             previous_turn = old[-1].turn if old else None
             for position, step in source.steps:
                 point = validate_boundary_point(step.boundary)
+                if ("timeline" in point and point["timeline"] is not None
+                        and point["timeline"] != source.record.get("timeline")):
+                    raise ValueError("The native rewind boundary has a different timeline")
                 if not step.advances or point.get("decision_id") is None:
                     continue
                 revision = point["revision"]

@@ -1,6 +1,8 @@
 """Private native checkpoint boundary tests for the next app cohort."""
 
+from base64 import b64encode
 from dataclasses import asdict
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -15,15 +17,24 @@ from server.request_auth import COOKIE_NAME
 from quorune.native_rules import native
 from tests.test_native_game_app import NATIVE_APP_INPUTS, NativeApplicationFixture
 
+from server.native_game import (
+    _redact_face_down_card,
+    _sanitize_decision,
+    _sanitize_observation_state,
+)
 from server.native_game_history import (
+    SAVE_NAME,
     NativeBoundary,
     NativeCheckpointPrefix,
+    NativeHistoryIndex,
+    checkpoint_hashes,
     paired_checkpoint,
     policy_wire_revision,
     read_prefix,
     rewind_rows,
     scheduler_policy_revision,
 )
+from server.native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 
 
 def library_setup_seed(catalog, contents, spell, basic, deck_index):
@@ -126,6 +137,295 @@ class NativeCheckpointHistoryTests(unittest.TestCase):
         self.assertEqual(rust_revision, scheduler_policy_revision("b" * 32, child))
         with self.assertRaisesRegex(ValueError, "timeline changed"):
             scheduler_policy_revision("b" * 32, parent)
+
+    def _stage_chain(self, directory: Path, count: int, *, timeline: str | None = None,
+                     game_id: str = "native_tape_fixture", catalog: str = "pinned",
+                     start_revision: int = 0) -> tuple[TapeHead, dict[int, TapeHead], dict[str, object]]:
+        tape = NativeRewindTape(directory, timeline)
+        head = TapeHead()
+        heads_by_rev: dict[int, TapeHead] = {start_revision: head}
+        last_snapshot = b""
+        last_companion = b"policy-0"
+        for idx in range(count):
+            rev = start_revision + idx
+            turn = 1 + (rev // 16)
+            active = "AB"[(turn - 1) % 2]
+            snapshot = f"snap-{rev + 1}".encode("ascii")
+            companion = f"policy-{rev + 1}".encode("ascii")
+            snap_hash, comp_hash = checkpoint_hashes(snapshot, companion)
+            step = AcceptedStep(
+                boundary={
+                    "revision": rev,
+                    "turn": turn,
+                    "phase": "precombat_main",
+                    "step": "precombat_main",
+                    "decision": "priority",
+                    "active_seat": active,
+                    "seat": active,
+                    "decision_id": str(rev + 1),
+                },
+                revision=rev + 1,
+                snapshot=snap_hash,
+                companion=comp_hash,
+                issued=f"issued-{rev}".encode("ascii"),
+                client_receipt=None,
+            )
+            head = tape.stage(head, step.encode())
+            heads_by_rev[rev + 1] = head
+            last_snapshot = snapshot
+            last_companion = companion
+        record: dict[str, object] = {
+            "game_id": game_id,
+            "catalog": catalog,
+            "revision": start_revision + count,
+            "timeline": timeline,
+            "local_ai": ["B"],
+            "snapshot": b64encode(last_snapshot).decode("ascii"),
+            "policy_checkpoint": b64encode(last_companion).decode("ascii"),
+            "tape_head": asdict(head),
+            "history": [],
+        }
+        return head, heads_by_rev, record
+
+    def test_paging_spans_multiple_pages_without_gaps_or_digest_leaks(self):
+        prefix = tuple(
+            NativeBoundary(index, index, 1 + index // 16, "AB"[index % 2], "precombat_main",
+                           "precombat_main", "priority", "AB"[index % 2], f"{index:064x}")
+            for index in range(195)
+        )
+        seen: list[int] = []
+        for offset in (0, 60, 120, 180):
+            page = rewind_rows(prefix, offset)
+            self.assertTrue(all("digest" not in row for row in page))
+            seen.extend(row["command"] for row in page)
+        self.assertEqual(list(range(194, -1, -1)), seen)
+        self.assertEqual([], rewind_rows(prefix, 240))
+        for target in (0, 59, 60, 120, 194):
+            self.assertEqual([prefix[target].public_row()], rewind_rows(prefix, command=target))
+        self.assertEqual([], rewind_rows(prefix, command=195))
+        with self.assertRaisesRegex(ValueError, "Invalid native rewind offset"):
+            rewind_rows(prefix, -1)
+        with self.assertRaisesRegex(ValueError, "Invalid native rewind command"):
+            rewind_rows(prefix, command=-1)
+
+    def test_over_64_command_rewind_reconstructs_and_pages_boundaries(self):
+        command_count = 75
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            match_dir = root / "match"
+            match_dir.mkdir()
+            head, heads_by_rev, record = self._stage_chain(match_dir, command_count)
+            self.assertEqual(command_count, head.rows)
+            (match_dir / SAVE_NAME).write_text(json.dumps(record), encoding="utf-8")
+
+            index = NativeHistoryIndex(root)
+            candidates = index.candidates("native_tape_fixture", match_dir, record)
+            self.assertEqual(command_count, len(candidates))
+            boundaries = tuple(row for _, row, _ in candidates)
+            self.assertEqual(list(range(command_count)), [row.command for row in boundaries])
+            self.assertTrue(boundaries[0].turn_start)
+            self.assertTrue(boundaries[16].turn_start)
+            self.assertFalse(boundaries[17].turn_start)
+            self.assertTrue(boundaries[64].turn_start)
+
+            # Page across >64 reconstructed boundaries.
+            page0 = rewind_rows(boundaries, 0)
+            page1 = rewind_rows(boundaries, 60)
+            self.assertEqual(list(range(74, 14, -1)), [row["command"] for row in page0])
+            self.assertEqual(list(range(14, -1, -1)), [row["command"] for row in page1])
+            self.assertEqual([boundaries[65].public_row()], rewind_rows(boundaries, command=65))
+
+            # Replay committed tape tail from an ancestor >64 steps earlier.
+            tape = NativeRewindTape(match_dir, None)
+            ancestor = heads_by_rev[5]
+            replayed = list(tape.committed(head, ancestor))
+            self.assertEqual(command_count - 5, len(replayed))
+            self.assertEqual(5, replayed[0].ordinal)
+            self.assertEqual(command_count - 1, replayed[-1].ordinal)
+
+            # Persisted prefix accepts >64 strictly ordered rows and rejects regression.
+            raw_prefix = [asdict(row) for row in boundaries]
+            self.assertEqual(command_count, len(read_prefix(raw_prefix)))
+            bad_prefix = list(raw_prefix)
+            bad_prefix[70] = raw_prefix[69]
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                read_prefix(bad_prefix)
+
+    def test_private_event_redaction_for_spectator_and_eliminated_seats(self):
+        hidden_card = {
+            "id": "card-secret-1",
+            "n": "Morph Creature",
+            "name": "Morph Creature",
+            "cid": "oracle-123",
+            "printing": "set-1",
+            "notes": ["secret"],
+            "trace": ["hidden"],
+            "ctl": "A",
+            "owner": "A",
+            "fd": 1,
+        }
+        placeholder_card = {
+            "id": "card-unknown-2",
+            "n": "?",
+            "cid": "oracle-999",
+            "ctl": "A",
+            "owner": "A",
+            "fd": 1,
+            "foretold": True,
+        }
+        def build_state() -> dict[str, object]:
+            return {
+                "players": {
+                    "A": {
+                        "life": 35,
+                        "hand": [{"id": "h-a1", "n": "Counterspell"}],
+                        "bf": [dict(hidden_card)],
+                        "exile": [dict(placeholder_card)],
+                    },
+                    "B": {
+                        "life": 0,
+                        "eliminated": True,
+                        "hand": [],
+                        "bf": [],
+                    },
+                },
+                "stack": [{
+                    "id": "stack-fd-1",
+                    "ctl": "A",
+                    "fd": 1,
+                    "n": "Secret Morph Spell",
+                    "cid": "oracle-456",
+                    "printing": "set-2",
+                    "notes": ["private"],
+                    "trace": ["private"],
+                }],
+            }
+
+        decision = {
+            "id": "42",
+            "actor": "A",
+            "legal_actions": [{
+                "action": "choose",
+                "form": {
+                    "fields": [{
+                        "name": "target",
+                        "control": "refs",
+                        "options": [
+                            {"value": "card-secret-1", "label": "Morph Creature"},
+                            {"value": "card-unknown-2", "label": "Secret Foretold"},
+                        ],
+                    }],
+                },
+            }],
+        }
+
+        # Spectator sees no hands, no hidden identities, no stack secret, and no decision.
+        spec_state, spec_hidden, spec_cards = _sanitize_observation_state(build_state(), None)
+        self.assertNotIn("hand", spec_state["players"]["A"])
+        self.assertNotIn("hand", spec_state["players"]["B"])
+        self.assertEqual({"card-secret-1", "card-unknown-2"}, spec_hidden)
+        for hidden_key in ("n", "name", "cid", "printing", "notes", "trace"):
+            self.assertNotIn(hidden_key, spec_state["players"]["A"]["bf"][0])
+            self.assertNotIn(hidden_key, spec_state["stack"][0])
+        self.assertEqual("Face-down spell", spec_state["stack"][0]["label"])
+        self.assertEqual("?", spec_state["players"]["A"]["exile"][0]["n"])
+        self.assertIsNone(_sanitize_decision(json.loads(json.dumps(decision)), None, spec_hidden, spec_cards))
+
+        # Eliminated seat B cannot inspect active seat A's hand, face-down cards, stack secret, or decision.
+        elim_state, elim_hidden, elim_cards = _sanitize_observation_state(build_state(), "B")
+        self.assertNotIn("hand", elim_state["players"]["A"])
+        self.assertIn("hand", elim_state["players"]["B"])
+        self.assertEqual({"card-secret-1", "card-unknown-2"}, elim_hidden)
+        self.assertNotIn("n", elim_state["players"]["A"]["bf"][0])
+        self.assertNotIn("cid", elim_state["players"]["A"]["exile"][0])
+        self.assertEqual("Face-down spell", elim_state["stack"][0]["label"])
+        self.assertIsNone(_sanitize_decision(json.loads(json.dumps(decision)), "B", elim_hidden, elim_cards))
+
+        # Active controller A keeps its own face-down card identity, but "?" placeholder stays redacted.
+        pilot_state, pilot_hidden, pilot_cards = _sanitize_observation_state(build_state(), "A")
+        self.assertIn("hand", pilot_state["players"]["A"])
+        self.assertEqual("Morph Creature", pilot_state["players"]["A"]["bf"][0]["n"])
+        self.assertEqual({"card-unknown-2"}, pilot_hidden)
+        sanitized_decision = _sanitize_decision(json.loads(json.dumps(decision)), "A", pilot_hidden, pilot_cards)
+        self.assertIsNotNone(sanitized_decision)
+        labels = {opt["value"]: opt["label"]
+                  for opt in sanitized_decision["legal_actions"][0]["form"]["fields"][0]["options"]}
+        self.assertEqual("Morph Creature", labels["card-secret-1"])
+        self.assertEqual("Foretold card", labels["card-unknown-2"])
+        redacted_card, was_redacted = _redact_face_down_card(dict(placeholder_card), "A")
+        self.assertTrue(was_redacted)
+        self.assertEqual("?", redacted_card["n"])
+
+    def test_cold_reopen_verifies_hashes_offsets_trailing_bytes_and_ancestry(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            match_dir = root / "match"
+            match_dir.mkdir()
+            head, _, record = self._stage_chain(match_dir, 12)
+            tape_path = match_dir / "rewind-tape.jsonl"
+
+            # Unpublished bytes appended after head.extent simulate an interrupted write.
+            original_bytes = tape_path.read_bytes()
+            tape_path.write_bytes(original_bytes + b'{"incomplete":true}\n')
+            cold_tape = NativeRewindTape(match_dir, None)
+            self.assertEqual(12, len(list(cold_tape.committed(head))))
+
+            # Next stage truncates the unpublished tail cleanly.
+            next_head = cold_tape.stage(head, b"unpublished-tail-reset")
+            self.assertEqual(13, next_head.rows)
+            self.assertEqual(head.extent, next_head.tail_offset)
+
+            # Restore clean 12-row tape to test hash and offset tamper detection.
+            tape_path.write_bytes(original_bytes)
+            index = NativeHistoryIndex(root)
+            self.assertEqual(12, len(index.candidates("native_tape_fixture", match_dir, record)))
+
+            # Wrong tail_digest fails cold verification.
+            bad_digest_record = {**record, "tape_head": asdict(TapeHead(head.rows, head.extent, head.tail_offset, "f" * 64))}
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                list(index.sources("native_tape_fixture", match_dir, bad_digest_record))
+
+            # Wrong tail_offset fails cold verification.
+            bad_offset_record = {**record, "tape_head": asdict(TapeHead(head.rows, head.extent, head.tail_offset + 1, head.tail_digest))}
+            with self.assertRaisesRegex(ValueError, "different scope|Incomplete|head changed"):
+                list(index.sources("native_tape_fixture", match_dir, bad_offset_record))
+
+            # Mismatched snapshot hash against committed tail fails verification.
+            bad_snap_record = {**record, "snapshot": b64encode(b"wrong-snapshot").decode("ascii")}
+            with self.assertRaisesRegex(ValueError, "does not verify the current saved boundary"):
+                list(index.sources("native_tape_fixture", match_dir, bad_snap_record))
+
+            # Truncated tape below head.extent fails cold verification.
+            tape_path.write_bytes(original_bytes[:head.extent - 5])
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                list(index.sources("native_tape_fixture", match_dir, record))
+
+            # Byte flip inside committed tape fails cold verification.
+            corrupted = bytearray(original_bytes)
+            corrupted[10] ^= 0x01
+            tape_path.write_bytes(bytes(corrupted))
+            with self.assertRaises((ValueError, json.JSONDecodeError)):
+                list(index.sources("native_tape_fixture", match_dir, record))
+
+            # Ancestor record_sha256 mismatch fails cold ancestry verification.
+            tape_path.write_bytes(original_bytes)
+            proposal = "a" * 32
+            ancestor_dir = root / ".rewinds" / "native_tape_fixture" / proposal / "original"
+            ancestor_dir.mkdir(parents=True)
+            ancestor_bytes = json.dumps({
+                "game_id": "native_tape_fixture", "catalog": "pinned", "revision": 5, "timeline": None, "history": [],
+            }).encode("utf-8")
+            (ancestor_dir / SAVE_NAME).write_bytes(ancestor_bytes)
+            valid_parent = {
+                **record,
+                "history_parent": {
+                    "archive": proposal, "before_revision": 5, "record_sha256": sha256(ancestor_bytes).hexdigest(),
+                },
+            }
+            self.assertEqual(2, len(list(index.sources("native_tape_fixture", match_dir, valid_parent))))
+            (ancestor_dir / SAVE_NAME).write_bytes(ancestor_bytes + b" ")
+            with self.assertRaisesRegex(ValueError, "ancestor bytes changed"):
+                list(index.sources("native_tape_fixture", match_dir, valid_parent))
 
 
 @unittest.skipUnless(NATIVE_APP_INPUTS, "requires the native-game extension, approved pack and its pinned card database")

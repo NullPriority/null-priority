@@ -21,6 +21,19 @@ _TIMELINE_ID = re.compile(r"[a-f0-9]{32}")
 _EMPTY_DIGEST = "0" * 64
 
 
+def _reject_json_constant(value: str) -> Any:
+    raise ValueError(f"Invalid JSON constant in native rewind tape: {value}")
+
+
+def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate key in native rewind tape record")
+        result[key] = value
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class TapeHead:
     rows: int = 0
@@ -34,7 +47,9 @@ class TapeHead:
         if self.rows == 0 and (self.extent or self.tail_offset or self.tail_digest != _EMPTY_DIGEST):
             raise ValueError("Invalid empty native rewind tape")
         if (self.rows < 0 or self.extent < 0 or min(self.extent, self.tail_offset) < 0
+                or self.rows == 1 and self.tail_offset != 0
                 or self.rows > 0 and self.tail_offset >= self.extent
+                or not isinstance(self.tail_digest, str)
                 or not _SEMANTIC_DIGEST.fullmatch(self.tail_digest)):
             raise ValueError("Invalid native rewind tape head")
 
@@ -65,20 +80,26 @@ class AcceptedStep:
 
     @classmethod
     def decode(cls, data: bytes) -> AcceptedStep:
-        row = json.loads(data)
+        row = json.loads(data, parse_constant=_reject_json_constant, object_pairs_hook=_strict_object)
         if not isinstance(row, dict) or set(row) != {"boundary", "revision", "snapshot", "companion", "issued", "client_receipt"}:
             raise ValueError("Invalid native accepted tape entry")
         boundary, revision = row["boundary"], row["revision"]
         if (not isinstance(boundary, dict) or type(boundary.get("revision")) is not int
-                or type(revision) is not int or revision - boundary["revision"] not in (0, 1)
-                or not _SEMANTIC_DIGEST.fullmatch(row["snapshot"])
-                or row["companion"] is not None and not _SEMANTIC_DIGEST.fullmatch(row["companion"])):
+                or boundary["revision"] < 0 or type(revision) is not int or revision < 0
+                or revision - boundary["revision"] not in (0, 1)
+                or not isinstance(row["snapshot"], str) or not _SEMANTIC_DIGEST.fullmatch(row["snapshot"])
+                or row["companion"] is not None and (
+                    not isinstance(row["companion"], str) or not _SEMANTIC_DIGEST.fullmatch(row["companion"]))):
             raise ValueError("The native tape entry has a different checkpoint scope")
+        if not isinstance(row["issued"], str):
+            raise ValueError("Missing accepted native response")
         issued = b64decode(row["issued"], validate=True)
         if not issued:
             raise ValueError("Missing accepted native response")
         client_receipt = row["client_receipt"]
         if client_receipt is not None:
+            if not isinstance(client_receipt, (list, tuple)) or len(client_receipt) != 3:
+                raise ValueError("Invalid native response receipt")
             key, digest, receipt = client_receipt
             if not isinstance(key, str) or not isinstance(digest, str) or not isinstance(receipt, dict):
                 raise ValueError("Invalid native response receipt")
@@ -94,7 +115,7 @@ class NativeRewindTape:
     """Protect the persisted append boundary without parsing native Game state."""
 
     def __init__(self, directory: Path, timeline: str | None) -> None:
-        if timeline is not None and not _TIMELINE_ID.fullmatch(timeline):
+        if timeline is not None and (not isinstance(timeline, str) or not _TIMELINE_ID.fullmatch(timeline)):
             raise ValueError("Invalid native rewind tape timeline")
         path = directory / "rewind-tape.jsonl"
         if path.resolve() != path:
@@ -113,12 +134,14 @@ class NativeRewindTape:
         raw = stream.readline(head.extent - offset)
         if not raw.endswith(b"\n"):
             raise ValueError("Incomplete committed native rewind receipt")
-        value = json.loads(raw)
+        value = json.loads(raw, parse_constant=_reject_json_constant, object_pairs_hook=_strict_object)
         if (not isinstance(value, dict) or set(value) != {"version", "timeline", "ordinal", "previous", "receipt"}
                 or type(value["version"]) is not int or value["version"] != 1 or value["timeline"] != self.timeline
                 or type(value["ordinal"]) is not int or value["ordinal"] != expected_ordinal
                 or not isinstance(value["previous"], str) or not _SEMANTIC_DIGEST.fullmatch(value["previous"])
-                or predecessor is not None and value["previous"] != predecessor):
+                or expected_ordinal == 0 and value["previous"] != _EMPTY_DIGEST
+                or predecessor is not None and value["previous"] != predecessor
+                or not isinstance(value["receipt"], str)):
             raise ValueError("The committed native rewind receipt has a different scope")
         body = b64decode(value["receipt"], validate=True)
         if not body:
@@ -159,6 +182,8 @@ class NativeRewindTape:
             raise ValueError("The native rewind ancestor is outside this branch")
         if ancestor == head:
             return
+        if ancestor.rows == head.rows:
+            raise ValueError("The native rewind ancestor is outside this branch")
         with self._path.open("rb") as stream:
             self._check_head(stream, head)
             self._check_head(stream, ancestor)

@@ -214,3 +214,62 @@ General transpilers and schema generators can support additional batches.
 Py2many emits Rust for typed Python, while Typify generates Rust models from
 JSON Schema. RustPython implements a Python interpreter, which can be useful
 for compatibility during a migration. [Py2many](https://github.com/py2many/py2many) · [Typify](https://github.com/oxidecomputer/typify) · [RustPython](https://github.com/RustPython/RustPython)
+
+## Standalone `np_native` acceptance (CPython-free)
+
+Build `np_native` without CPython using `--no-default-features --features native-game`
+(see `rust/rules-runtime/Cargo.toml`). The acceptance CLI subcommands are:
+
+- `check-pack`: `--artifact PATH --review-profile commander_review|commander_duel|traditional`
+- `admit-deck`: `--artifact PATH [--review-profile NAME] [--format commander|duel|pod|constructed|traditional] [--deck NAME ... | --registration ID ... | --decklist PATH ...]`
+- `duel`: `--artifact PATH [--format duel|pod|constructed] [--deck NAME ... | --registration ID ...] [--label LABEL ...] [--seed N] [--first N] [--life N] [--review-profile NAME] [--policy NAME] [--policy-seed N] [--max-steps N] [--max-ms N] [--verify-save]`
+- `replay`: `--artifact PATH --commands PATH [--format duel|pod|constructed --deck NAME ... | --registration ID ... | --resume PATH] [--verify-save] [--verify-visibility] [--roundtrip-every N] [--expected-hash SHA256] [--expected-events N] [--expected-revision N] [--max-ms N]`
+- `inspect-save`: `--save PATH [--artifact PATH]`
+
+Verify the compiled binary and selected Cargo feature graph without rebuilding
+using `rust/migration/verify_native_game.py` (fails closed if any Python crate
+or runtime fallback appears). When measuring latency, report `startup`, `policy`,
+`recording`, and `execution` timings separately rather than folding them into a
+single wall-clock total. Use `--features native-profile` (and `--profile-out`
+in `play`) only for instrumented timing captures; leave tracing/profiling
+disabled for baseline throughput checks.
+
+## Differential vector workflow (5 invariants)
+
+`export_test_vectors.py` exports JSONL differential test vectors consumed by
+`_np_rules_native::game::diff_runner` via the integration harness in
+`rust/rules-runtime/tests/game_differential_vectors.rs`:
+
+- Built-in synthetic E2E vectors run in parallel by default under
+  `--no-default-features --features native-game`.
+- External exported JSONL vectors run through the `#[ignore]` test
+  `external_jsonl_differential_vectors_from_env` with `NP_DIFF_VECTORS_PATH`
+  pointing to the exported file.
+
+Every vector checks five invariants:
+
+1. **Legal delta** — accepted commands advance state hash and revision.
+2. **Rejected/stale unchanged hash** — invalid, foreign, or stale commands leave
+   the state hash unchanged.
+3. **Privacy sentinels** — no private hand/library information leaks to other
+   seats or spectators.
+4. **Cold save/reopen hash** — snapshot JSON round-trip and `Game::restore`
+   preserve the state hash.
+5. **Deterministic replay** — replaying accepted commands reproduces the same
+   hash and event stream.
+
+## `HOLD-V6.md` status
+
+Per `HOLD-V6.md`, `census/` and `np_project` work are paused/cancelled. Do not
+resume or modify those tracks without explicit authorization.
+
+## Portable CI/build recommendations
+
+- Use `debug = "line-tables-only"` under `[profile.dev]` and `[profile.test]`
+  to keep symbol size and link times down while preserving backtraces.
+- Prefer portable `lld` / `rust-lld` as the linker on Windows MSVC targets.
+- Keep separate cache keys for the `python` feature build and the CPython-free
+  `native-game` build so feature graphs do not thrash each other.
+- Pass `--no-fail-fast` to test runs so all failing targets report in one pass.
+- Updates to `.github/workflows/generated-artifacts.yml` await explicit user
+  approval before editing.
