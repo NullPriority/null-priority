@@ -15,6 +15,7 @@ use super::artifacts::{
     AbilityKind, ActivationResult, CardDefinition, CardType, Catalog, TargetRequirement,
 };
 use super::events::{EventError, EventKind, ZoneProposal, move_zone};
+use super::layers::CharacteristicRead;
 use super::scheduler::{ProgramRef, StackKind, StackObject};
 use super::state::{Card, ManaPool, ObjectRef, Player, SeatId, State, Zone};
 use super::wire::{
@@ -137,6 +138,7 @@ pub(crate) fn priority_offers(
     let _profile = crate::game::profile::scope("actions.offers");
     let player = live_player(state, *actor)?;
     let funding = funding::discover(state, catalog, player)?;
+    let frame = CharacteristicRead::new(state, catalog);
     let mut offers = Vec::new();
     for zone in [Zone::Hand, Zone::Command] {
         for &id in state.objects_in(*actor, zone) {
@@ -156,9 +158,8 @@ pub(crate) fn priority_offers(
             if !payment.payable() {
                 continue;
             }
-            let Some(mut choices) = target_slots(
-                state,
-                catalog,
+            let Some(mut choices) = targets::target_slots_in(
+                &frame,
                 TargetContext::announcing(*actor, source),
                 quote.ability,
             )?
@@ -182,7 +183,7 @@ pub(crate) fn priority_offers(
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Battlefield object is missing"))?;
         for ability in &definition(catalog, card)?.abilities {
             if let Some(choices) =
-                activation::offer_choices(state, catalog, player, context, card, ability, &funding)?
+                activation::offer_choices(&frame, player, context, card, ability, &funding)?
             {
                 add_offer(
                     &mut offers,

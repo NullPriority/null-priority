@@ -12,7 +12,7 @@ use super::artifacts::continuous::RecipientBinding;
 use super::artifacts::object_predicate::ObjectPredicate;
 use super::artifacts::{CardId, CardType, Catalog, Keyword, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
-use super::layers::current_characteristics;
+use super::layers::CharacteristicRead;
 use super::scheduler::{self, StackKind, TurnState};
 use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
 use super::wire::{
@@ -159,12 +159,13 @@ pub fn observe(
         Viewer::Spectator => None,
     };
     let viewer = viewer_seat.map_or(Viewer::Spectator, Viewer::Seat);
+    let characteristics = CharacteristicRead::new(state, catalog);
     let mut players = Vec::new();
     for player in state.players() {
         let seat = player.id;
         let zone = |zone| cards_in(state, seat, zone);
         let authorized = |card: &Card| hidden_visible(state, card, viewer_seat);
-        let project = |card| card_view(state, catalog, card, authorized(card));
+        let project = |card| card_view(&characteristics, card, authorized(card));
         let hand = zone(Zone::Hand)
             .filter(|card| authorized(card))
             .map(project);
@@ -399,8 +400,7 @@ fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
 }
 
 fn card_view(
-    state: &State,
-    catalog: &Catalog,
+    characteristics: &CharacteristicRead<'_>,
     card: &Card,
     authorized: bool,
 ) -> Result<CardView, Error> {
@@ -425,17 +425,20 @@ fn card_view(
         keywords: Vec::new(),
     };
     if visible {
-        let definition = catalog.card(&card.definition).ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidState,
-                "The observed object has no catalog entry",
-            )
-        })?;
+        let definition = characteristics
+            .catalog()
+            .card(&card.definition)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "The observed object has no catalog entry",
+                )
+            })?;
         view.definition = Some(definition.id.clone());
         view.name = Some(definition.name.clone());
         view.card_types = definition.card_types.clone();
         if card.zone == Zone::Battlefield && !card.face_down {
-            if let Some(facts) = current_characteristics(state, catalog, card.reference())? {
+            if let Some(facts) = characteristics.current(card.reference())? {
                 view.card_types = facts.types;
                 view.power = facts.power;
                 view.toughness = facts.toughness;

@@ -252,6 +252,104 @@ fn anthem_and_counters_follow_live_control_and_source_presence() {
 }
 
 #[test]
+fn characteristic_batch_reads_exactly_one_immutable_board() {
+    let (catalog, mut state) = setup();
+    let anthem = permanent(&state, ANTHEM);
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let sibling = state.clone();
+    {
+        let read = CharacteristicRead::new(&state, &catalog);
+        let original_bears = read.current(bears).unwrap().unwrap();
+        assert_eq!(
+            (original_bears.power, original_bears.toughness),
+            (Some(3), Some(3))
+        );
+        assert_eq!(read.current(drake).unwrap().unwrap().power, Some(2));
+        assert_eq!(read.current(bears).unwrap(), Some(original_bears));
+    }
+
+    state.change_control(anthem, B).unwrap();
+    assert_eq!(state.revision(), sibling.revision());
+    let current = CharacteristicRead::new(&state, &catalog);
+    let old = CharacteristicRead::new(&sibling, &catalog);
+    assert_eq!(current.current(bears).unwrap().unwrap().power, Some(2));
+    assert_eq!(old.current(bears).unwrap().unwrap().power, Some(3));
+    assert_eq!(current.current(drake).unwrap().unwrap().power, Some(3));
+    assert_eq!(old.current(drake).unwrap().unwrap().power, Some(2));
+}
+
+#[test]
+fn characteristic_batch_preserves_nonbattlefield_and_early_guards() {
+    let (catalog, mut state) = setup();
+    let anthem = permanent(&state, ANTHEM);
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let forest = permanent(&state, FOREST);
+    let departed = state.move_object(bears, Zone::Graveyard, None).unwrap();
+    state.object_mut(drake).unwrap().phased_out = true;
+    state.object_mut(forest).unwrap().face_down = true;
+    state.object_mut(anthem).unwrap().definition = "missing static source definition".into();
+
+    let read = CharacteristicRead::new(&state, &catalog);
+    assert_eq!(read.current(bears).unwrap(), None);
+    assert_eq!(read.current(drake).unwrap(), None);
+    assert_eq!(
+        read.current(forest).unwrap_err().code,
+        ErrorCode::UnsupportedCapability
+    );
+    let printed = read.current(departed).unwrap().unwrap();
+    assert_eq!((printed.zone, printed.power), (Zone::Graveyard, Some(2)));
+    assert_eq!(
+        read.current(anthem).unwrap_err().code,
+        ErrorCode::InvalidState
+    );
+}
+
+#[cfg(feature = "native-profile")]
+#[test]
+fn characteristic_batch_profiles_one_lazy_static_source_collection() {
+    let (catalog, state) = setup();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let hand = state
+        .cards()
+        .find(|card| card.zone == Zone::Hand)
+        .unwrap()
+        .reference();
+    let stale = ObjectRef {
+        incarnation: hand.incarnation + 1,
+        ..hand
+    };
+    let read = CharacteristicRead::new(&state, &catalog);
+    let (_, early) = crate::game::profile::capture(|| {
+        assert_eq!(read.current(hand).unwrap().unwrap().zone, Zone::Hand);
+        assert_eq!(read.current(stale).unwrap(), None);
+    })
+    .unwrap();
+    let (_, battlefield) = crate::game::profile::capture(|| {
+        for target in [bears, drake, bears] {
+            assert!(read.current(target).unwrap().is_some());
+        }
+    })
+    .unwrap();
+    let calls = |profile: &crate::game::profile::Profile, path: &[&str]| {
+        assert_eq!(profile.omitted_spans, 0);
+        profile
+            .paths
+            .iter()
+            .find(|row| row.scopes.as_slice() == path)
+            .map_or(0, |row| row.calls)
+    };
+    let read_scope = "layers.current_characteristics";
+    let collect_scope = [read_scope, "layers.static_sources"];
+    assert_eq!(calls(&early, &[read_scope]), 2);
+    assert_eq!(calls(&early, &collect_scope), 0);
+    assert_eq!(calls(&battlefield, &[read_scope]), 3);
+    assert_eq!(calls(&battlefield, &collect_scope), 1);
+}
+
+#[test]
 fn giant_growth_locks_only_the_resolving_incarnation_and_expires_in_cleanup() {
     let (catalog, mut state) = setup();
     let bears = permanent(&state, BEARS);

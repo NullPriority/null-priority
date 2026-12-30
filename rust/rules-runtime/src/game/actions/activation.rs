@@ -2,16 +2,17 @@
 
 use super::funding::{FundingGroup, FundingStep};
 use super::payment::{PaymentPlan, PaymentWindow, Price};
+use super::targets::target_slots_in;
 use super::{
     ActionOutcome, PriorityContext, TargetContext, announced_targets, choice_values, definition,
-    event_error, live_player, reject, target_slots,
+    event_error, live_player, reject,
 };
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationResult, ActivationSpec, ActivationTiming, CardType,
     Catalog, Keyword, ManaBundle, ManaColorDomain, ManaOutput,
 };
 use crate::game::events::{EventKind, ZoneProposal, move_zone, publish_action_event};
-use crate::game::layers::{EffectiveCreature, effective_creature};
+use crate::game::layers::{CharacteristicRead, EffectiveCreature, effective_creature};
 use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
 use crate::game::state::{Card, ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ManaModeId, Selection};
@@ -134,14 +135,15 @@ pub(super) fn window<'a>(
 }
 
 pub(super) fn offer_choices(
-    state: &State,
-    catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
     player: &Player,
     context: PriorityContext,
     card: &Card,
     ability: &AbilityDefinition,
     discovered: &[FundingGroup],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     let AbilityKind::Activated { activation: spec } = &ability.kind else {
         return Ok(None);
     };
@@ -172,7 +174,7 @@ pub(super) fn offer_choices(
                 return Ok(None);
             }
             let context = TargetContext::announcing(player.id, card.reference());
-            let Some(mut choices) = target_slots(state, catalog, context, ability)? else {
+            let Some(mut choices) = target_slots_in(frame, context, ability)? else {
                 return Ok(None);
             };
             choices.extend(payment.slots()?);

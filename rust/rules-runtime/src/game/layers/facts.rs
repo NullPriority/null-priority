@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use serde::{Deserialize, Serialize};
 
 use super::modifiers;
@@ -75,31 +77,70 @@ fn assemble_characteristics(
     }
 }
 
-/// Derive authorized rules facts; caller establishes scope before exposing any read.
+/// Reuse the static sources discovered during one immutable batch of rules reads.
+pub(crate) struct CharacteristicRead<'a> {
+    state: &'a State,
+    catalog: &'a Catalog,
+    sources: OnceCell<Result<modifiers::StaticSources<'a>, Error>>,
+}
+
+impl<'a> CharacteristicRead<'a> {
+    pub(crate) fn new(state: &'a State, catalog: &'a Catalog) -> Self {
+        Self {
+            state,
+            catalog,
+            sources: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn state(&self) -> &'a State {
+        self.state
+    }
+
+    pub(crate) fn catalog(&self) -> &'a Catalog {
+        self.catalog
+    }
+
+    /// Derive rules facts. The caller establishes scope before exposing them.
+    pub(crate) fn current(&self, target: ObjectRef) -> Result<Option<CharacteristicFacts>, Error> {
+        #[cfg(feature = "native-profile")]
+        let _profile = crate::game::profile::scope("layers.current_characteristics");
+        let Some(card) = available_card(self.state, target)? else {
+            return Ok(None);
+        };
+        let printed = definition(self.catalog, card)?;
+        let values = if card.zone == Zone::Battlefield {
+            let sources = self.sources.get_or_init(|| {
+                #[cfg(feature = "native-profile")]
+                let _profile = crate::game::profile::scope("layers.static_sources");
+                modifiers::StaticSources::collect(self.state, self.catalog)
+            });
+            modifiers::current_values(
+                self.state,
+                card,
+                printed,
+                sources.as_ref().map_err(Clone::clone)?,
+            )?
+        } else {
+            modifiers::ResultValues::printed(printed)
+        };
+        Ok(Some(assemble_characteristics(
+            card,
+            printed,
+            card.zone,
+            card.controller,
+            values,
+        )))
+    }
+}
+
+/// Derive a single authorized rules read without retaining a batch.
 pub fn current_characteristics(
     state: &State,
     catalog: &Catalog,
     target: ObjectRef,
 ) -> Result<Option<CharacteristicFacts>, Error> {
-    #[cfg(feature = "native-profile")]
-    let _profile = crate::game::profile::scope("layers.current_characteristics");
-    let Some(card) = available_card(state, target)? else {
-        return Ok(None);
-    };
-    let printed = definition(catalog, card)?;
-    let values = if card.zone == Zone::Battlefield {
-        let sources = modifiers::StaticSources::collect(state, catalog)?;
-        modifiers::current_values(state, card, printed, &sources)?
-    } else {
-        modifiers::ResultValues::printed(printed)
-    };
-    Ok(Some(assemble_characteristics(
-        card,
-        printed,
-        card.zone,
-        card.controller,
-        values,
-    )))
+    CharacteristicRead::new(state, catalog).current(target)
 }
 
 /// The admitted single-face spell placed prospectively on the stack for pricing.

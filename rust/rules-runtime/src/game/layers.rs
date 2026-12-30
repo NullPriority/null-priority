@@ -12,6 +12,7 @@ use super::artifacts::{CardDefinition, Catalog, Keyword};
 use super::state::Card;
 use super::wire::{Error, ErrorCode};
 
+pub(crate) use facts::CharacteristicRead;
 pub use facts::{
     CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
     effective_creature,

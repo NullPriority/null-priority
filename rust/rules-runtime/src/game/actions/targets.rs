@@ -2,7 +2,7 @@
 
 use super::choice_values;
 use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, Keyword, TargetRequirement};
-use crate::game::layers::{MatchContext, current_characteristics, matches};
+use crate::game::layers::{CharacteristicRead, MatchContext, matches};
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -31,6 +31,21 @@ pub fn target_is_legal(
     requirement: &TargetRequirement,
     target: &Target,
 ) -> Result<bool, Error> {
+    target_is_legal_in(
+        &CharacteristicRead::new(state, catalog),
+        context,
+        requirement,
+        target,
+    )
+}
+
+fn target_is_legal_in(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    requirement: &TargetRequirement,
+    target: &Target,
+) -> Result<bool, Error> {
+    let state = frame.state();
     match target {
         Target::Player { seat } => Ok(matches!(
             requirement,
@@ -53,7 +68,7 @@ pub fn target_is_legal(
             {
                 return Ok(false);
             }
-            let Some(facts) = current_characteristics(state, catalog, *object)? else {
+            let Some(facts) = frame.current(*object)? else {
                 return Ok(false);
             };
             if card.zone == Zone::Battlefield
@@ -147,13 +162,21 @@ pub(crate) fn target_slots(
     context: TargetContext,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    target_slots_in(&CharacteristicRead::new(state, catalog), context, ability)
+}
+
+pub(super) fn target_slots_in(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("actions.targets");
     let mut slots = Vec::with_capacity(ability.targets.len());
     for (index, requirement) in ability.targets.iter().enumerate() {
         let mut options = Vec::new();
-        for target in candidates(state, requirement) {
-            if target_is_legal(state, catalog, context, requirement, &target)? {
+        for target in candidates(frame.state(), requirement) {
+            if target_is_legal_in(frame, context, requirement, &target)? {
                 options.push(ChoiceValue::Target { target });
             }
         }
@@ -177,6 +200,7 @@ pub(crate) fn announced_targets(
     ability: &AbilityDefinition,
     selection: &Selection,
 ) -> Result<Vec<Target>, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
     let mut targets = Vec::with_capacity(ability.targets.len());
     for (index, requirement) in ability.targets.iter().enumerate() {
         let [ChoiceValue::Target { target }] = choice_values(selection, &target_slot_id(index))
@@ -186,7 +210,7 @@ pub(crate) fn announced_targets(
                 "Each announced target slot requires one target",
             ));
         };
-        if !target_is_legal(state, catalog, context, requirement, target)? {
+        if !target_is_legal_in(&frame, context, requirement, target)? {
             return Err(Error::new(
                 ErrorCode::IllegalAction,
                 "An announced target is no longer legal",

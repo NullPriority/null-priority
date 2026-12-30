@@ -5,7 +5,7 @@ use super::{
 };
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::events::{self, ZoneDraft, ZoneProgress, ZoneProposal};
-use crate::game::layers::{CharacteristicFacts, current_characteristics};
+use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::state_based::{
     AttachmentStateBasedAction, CreatureStateBasedAction, attachment_state_based_action,
@@ -61,6 +61,7 @@ pub(super) fn capture(
             "State-based player order differs from live APNAP order",
         ));
     }
+    let characteristics = CharacteristicRead::new(state, catalog);
     let mut basis = PassBasis {
         apnap: apnap.to_vec(),
         defeated: Vec::new(),
@@ -97,7 +98,7 @@ pub(super) fn capture(
         if card.phased_out {
             continue;
         }
-        let Some(facts) = current_characteristics(state, catalog, object)? else {
+        let Some(facts) = characteristics.current(object)? else {
             continue;
         };
         if facts.legendary {
@@ -123,7 +124,7 @@ pub(super) fn capture(
                 _ => {}
             }
         }
-        match attachment_outcome(catalog, state, card, &facts)? {
+        match attachment_outcome(&characteristics, card, &facts)? {
             Some(AttachmentStateBasedAction::PutIntoGraveyard) => {
                 basis.graveyard.insert(object);
             }
@@ -189,8 +190,7 @@ pub(super) fn capture(
 }
 
 fn attachment_outcome(
-    catalog: &Catalog,
-    state: &State,
+    characteristics: &CharacteristicRead<'_>,
     card: &Card,
     facts: &CharacteristicFacts,
 ) -> Result<Option<AttachmentStateBasedAction>, Error> {
@@ -212,7 +212,7 @@ fn attachment_outcome(
             ));
         }
         Some(AttachmentTarget::Object(target)) if equipment || fortification => {
-            let target = current_characteristics(state, catalog, target)?;
+            let target = characteristics.current(target)?;
             !target.is_some_and(|target| {
                 target.zone == Zone::Battlefield
                     && ((equipment && target.types.contains(&CardType::Creature))
