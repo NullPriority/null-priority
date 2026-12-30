@@ -331,3 +331,5 @@ def commit_graveyard_cast_grants(host, proposal, card, selected_option):
     if proposal.origin == "graveyard":
         from ...semantic_runtime.static_control_07_runtime import commit_eighth_doctor_spell_cast
         commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)
+        from ..equipped_combat_damage_effects import commit_damaged_player_gy_cast_use
+        commit_damaged_player_gy_cast_use(host, proposal, card, selected_option)

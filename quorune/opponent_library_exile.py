@@ -308,6 +308,9 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context, *, se
                               and not permission.get("color_only")):
         if linked_emblem_play_source_for_view(state, seat, card) is not None:
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
+        from .rules.equipped_combat_damage_effects import damaged_player_gy_cast_allows_spend
+        if damaged_player_gy_cast_allows_spend(state, seat, card, selected_type_line=selected_type_line):
+            return exile_play_mana_spend_context(spend_context, seat, color_only=True)
         return spend_context
     return exile_play_mana_spend_context(
         spend_context, seat, color_only=permission["duration"] == "while_exiled" or permission.get("color_only") is True,

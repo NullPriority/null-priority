@@ -112,6 +112,7 @@ GY_CAST_FIELD = "equipped_combat_damage_gy_cast_version"
 GY_CAST_VERSION = 1
 GY_CAST_MECHANIC = "equipped-combat-damage-graveyard-creature-cast"
 GY_CAST_STATE_ANNOTATION = "equipped_combat_damage_gy_cast_grants"
+GY_CAST_OPTION_FIELD = "equipped_combat_damage_gy_cast_permission_id"
 ANY_COLOR_SPENDING_CAPABILITY = "mana.spending.any_color_all_players"
 
 GY_CAST_CORE_MECHANICS: tuple[str, ...] = (
@@ -436,14 +437,89 @@ def equipped_gy_cast_program_dependencies(program: Any) -> tuple[str, ...]:
     return required
 
 
-def _grants_list(state: Any) -> list[dict[str, Any]]:
+def _grants_list(state: Any, actor: str) -> list[dict[str, Any]]:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping) and actor in players:
+        stats = getattr(players[actor], "stats", None)
+        if isinstance(stats, dict):
+            existing = stats.get(GY_CAST_STATE_ANNOTATION)
+            return list(existing) if existing is not None else []
     annotations = getattr(state, "annotations", None)
-    if annotations is None:
-        raise GameRuleError("Game state lacks annotations storage for graveyard cast grants.")
-    existing = annotations.get(GY_CAST_STATE_ANNOTATION)
-    if existing is None:
-        return []
-    return list(existing)
+    if isinstance(annotations, Mapping):
+        existing = annotations.get(GY_CAST_STATE_ANNOTATION)
+        return list(existing) if existing is not None else []
+    raise GameRuleError("Game state lacks storage for graveyard cast grants.")
+
+
+def _save_grants(state: Any, actor: str, grants: list[dict[str, Any]]) -> None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping) and actor in players:
+        stats = getattr(players[actor], "stats", None)
+        if isinstance(stats, dict):
+            stats[GY_CAST_STATE_ANNOTATION] = grants
+            return
+    annotations = getattr(state, "annotations", None)
+    if isinstance(annotations, dict):
+        annotations[GY_CAST_STATE_ANNOTATION] = grants
+        return
+    raise GameRuleError("Game state lacks writable storage for graveyard cast grants.")
+
+
+def _matches_resolved_gy_cast_effect(
+    effect: Any,
+    *,
+    actor: str,
+    damaged_player: str,
+) -> bool:
+    if not isinstance(effect, Mapping):
+        return False
+    raw = thaw_value(effect)
+    if not isinstance(raw, Mapping):
+        return False
+    allowed = _ALLOWED_GY_CAST_KEYS | {"source", "_runtime_source"}
+    if not set(raw).issubset(allowed) or not _ALLOWED_GY_CAST_KEYS.issubset(set(raw)):
+        return False
+    expected = equipped_gy_cast_effect()
+    version = raw.get(GY_CAST_FIELD)
+    return (
+        type(version) is int
+        and version == GY_CAST_VERSION
+        and raw.get("op") == expected["op"]
+        and raw.get("card_types_any") == expected["card_types_any"]
+        and raw.get("duration") == expected["duration"]
+        and raw.get("spend_mana_as_any_color") is True
+        and raw.get("player") in ("$controller", actor)
+        and raw.get("target_player") in ("$event.target_player", damaged_player)
+    )
+
+
+def prepare_equipped_gy_cast_instruction(
+    host: Any,
+    item: Any,
+    effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Bind the damaged player and source ref from trigger context into a GY cast effect."""
+    if not _matches_gy_cast_effect(effect):
+        raise GameRuleError("Invalid equipped combat-damage graveyard cast effect payload.")
+    context = getattr(item, "context", None)
+    if not isinstance(context, Mapping):
+        raise GameRuleError("Equipped combat-damage graveyard cast requires trigger event context.")
+    damaged_player = (
+        context.get("target")
+        or context.get("target_player")
+        or context.get("damaged_player")
+    )
+    if type(damaged_player) is not str or not damaged_player:
+        raise GameRuleError("Equipped combat-damage graveyard cast lacks damaged player identity.")
+    if context.get("target_kind") not in (None, "player"):
+        raise GameRuleError("Equipped combat-damage graveyard cast requires a player recipient.")
+    source_ref = context.get("source") or getattr(item, "source_ref", "") or ""
+    return {
+        **dict(effect),
+        "player": item.controller,
+        "target_player": damaged_player,
+        "source": source_ref,
+    }
 
 
 def grant_damaged_player_graveyard_creature_cast(
@@ -458,14 +534,16 @@ def grant_damaged_player_graveyard_creature_cast(
 
     No card is chosen during resolution (Ruling 2020-09-25).
     """
-    if not _matches_gy_cast_effect(effect):
+    if not _matches_resolved_gy_cast_effect(effect, actor=actor, damaged_player=damaged_player):
         raise GameRuleError("Invalid equipped combat-damage graveyard cast effect payload.")
+    if not source_ref and isinstance(effect.get("_runtime_source"), Mapping):
+        source_ref = str(effect["_runtime_source"].get("card_ref") or "")
     players = host.state.players
     if actor not in players or not players[actor].in_game:
         raise GameRuleError("Graveyard cast permission requires an in-game controller.")
     if damaged_player not in players or not players[damaged_player].in_game:
         raise GameRuleError("Graveyard cast permission requires an in-game damaged player.")
-    grants = _grants_list(host.state)
+    grants = _grants_list(host.state, actor)
     turn_sequence = host.state.turn_sequence
     permission_id = f"eq-gy-cast-{turn_sequence}-{len(grants) + 1}"
     grant = DamagedPlayerGraveyardCastGrant(
@@ -476,7 +554,7 @@ def grant_damaged_player_graveyard_creature_cast(
         source_ref=source_ref,
     )
     grants.append(grant.to_dict())
-    host.state.annotations[GY_CAST_STATE_ANNOTATION] = grants
+    _save_grants(host.state, actor, grants)
     return grant
 
 
@@ -507,11 +585,8 @@ def active_damaged_player_graveyard_cast_grant(
     normalized_types = {str(t).casefold() for t in raw_types}
     if "creature" not in normalized_types:
         return None
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, Mapping):
-        return None
     turn_sequence = getattr(state, "turn_sequence", None)
-    for entry in annotations.get(GY_CAST_STATE_ANNOTATION, ()):
+    for entry in _grants_list(state, actor):
         if (
             isinstance(entry, Mapping)
             and entry.get("schema_version") == 1
@@ -532,7 +607,7 @@ def consume_damaged_player_graveyard_cast_grant(
     actor: str,
 ) -> dict[str, Any]:
     """Mark one matching turn-scoped graveyard cast permission as consumed."""
-    grants = _grants_list(state)
+    grants = _grants_list(state, actor)
     turn_sequence = getattr(state, "turn_sequence", None)
     for idx, entry in enumerate(grants):
         if (
@@ -543,7 +618,7 @@ def consume_damaged_player_graveyard_cast_grant(
         ):
             updated = {**dict(entry), "used": True}
             grants[idx] = updated
-            state.annotations[GY_CAST_STATE_ANNOTATION] = grants
+            _save_grants(state, actor, grants)
             return updated
     raise GameRuleError(f"Graveyard cast permission {permission_id!r} is unavailable or already used.")
 
@@ -557,11 +632,8 @@ def damaged_player_gy_cast_allows_any_color(
     """Return True if ``permission_id`` grants spending mana as any color for ``actor``."""
     if not permission_id:
         return False
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, Mapping):
-        return False
     turn_sequence = getattr(state, "turn_sequence", None)
-    for entry in annotations.get(GY_CAST_STATE_ANNOTATION, ()):
+    for entry in _grants_list(state, actor):
         if (
             isinstance(entry, Mapping)
             and entry.get("permission_id") == permission_id
@@ -571,6 +643,123 @@ def damaged_player_gy_cast_allows_any_color(
         ):
             return True
     return False
+
+
+def _card_types_from_type_line(card: Any, selected_type_line: str | None) -> tuple[str, ...]:
+    if type(selected_type_line) is str and selected_type_line.strip():
+        head = selected_type_line.split("\u2014", 1)[0].split("—", 1)[0]
+        return tuple(tok.casefold() for tok in head.split() if tok)
+    return tuple(str(t).casefold() for t in getattr(card, "types", ()))
+
+
+def damaged_player_graveyard_cast_permission(
+    host: Any,
+    seat: str,
+    card: Any,
+) -> dict[str, Any] | None:
+    """Return temporary-play permission dict if ``seat`` may cast ``card`` from a damaged player's graveyard."""
+    if (
+        getattr(card, "zone", None) != "graveyard"
+        or getattr(card, "face_down", False)
+        or not getattr(card, "is_card_object", False)
+        or getattr(card, "owner", None) == seat
+    ):
+        return None
+    type_line = str(host._effective_card_data(card).get("type_line") or "")
+    card_types, _, _ = host._type_parts(type_line)
+    grant = active_damaged_player_graveyard_cast_grant(
+        host.state, actor=seat, card=card, card_types=card_types
+    )
+    if grant is None:
+        return None
+    return {
+        "player": seat,
+        "zone": "graveyard",
+        "without_mana_cost": False,
+        "allow_land": False,
+        "allow_spell": True,
+        "duration": "this_turn",
+        "color_only": True,
+        "turn_sequence": host.state.turn_sequence,
+        "source": grant["source_ref"],
+        GY_CAST_OPTION_FIELD: grant["permission_id"],
+    }
+
+
+def damaged_player_gy_cast_allows_spend(
+    state: Any,
+    seat: str,
+    card: Any,
+    *,
+    selected_type_line: str | None = None,
+) -> bool:
+    """Return True if an active damaged-player graveyard cast grant authorizes any-color mana."""
+    if (
+        getattr(card, "zone", None) != "graveyard"
+        or getattr(card, "face_down", False)
+        or not getattr(card, "is_card_object", False)
+        or getattr(card, "owner", None) == seat
+    ):
+        return False
+    card_types = _card_types_from_type_line(card, selected_type_line)
+    grant = active_damaged_player_graveyard_cast_grant(
+        state, actor=seat, card=card, card_types=card_types
+    )
+    if grant is None:
+        return False
+    return damaged_player_gy_cast_allows_any_color(
+        state, actor=seat, permission_id=grant["permission_id"]
+    )
+
+
+def mark_damaged_player_gy_cast_options(
+    options: list[dict[str, Any]],
+    temporary_permission: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Attach the active damaged-player graveyard grant id onto eligible cast options."""
+    if not isinstance(temporary_permission, Mapping):
+        return options
+    permission_id = temporary_permission.get(GY_CAST_OPTION_FIELD)
+    if not permission_id:
+        return options
+    result: list[dict[str, Any]] = []
+    for option in options:
+        opt_id = str(option.get("id") or "").casefold()
+        if (
+            option.get("source_cast_grant") is not None
+            or option.get("opponents_graveyard_exile_cast") is not None
+            or option.get("loyalty_graveyard_cast_source") is not None
+            or any(
+                term in opt_id
+                for term in ("flashback", "escape", "disturb", "aftermath", "jump-start", "retrace")
+            )
+        ):
+            result.append(option)
+        else:
+            result.append({**option, GY_CAST_OPTION_FIELD: permission_id})
+    return result
+
+
+def commit_damaged_player_gy_cast_use(
+    host: Any,
+    proposal: Any,
+    card: Any,
+    selected_option: Mapping[str, Any],
+) -> None:
+    """Consume a damaged-player graveyard cast permission once the spell is placed on the stack."""
+    permission_id = selected_option.get(GY_CAST_OPTION_FIELD)
+    if permission_id is None:
+        return
+    if (
+        type(permission_id) is not str
+        or not permission_id
+        or getattr(proposal, "origin", None) != "graveyard"
+        or getattr(card, "zone", None) != "stack"
+    ):
+        raise GameRuleError("Damaged-player graveyard cast lost its original permission.")
+    consume_damaged_player_graveyard_cast_grant(
+        host.state, permission_id, actor=proposal.seat
+    )
 
 
 __all__ = [
@@ -592,13 +781,17 @@ __all__ = [
     "GY_CAST_FIELD",
     "GY_CAST_MECHANIC",
     "GY_CAST_OPERATION",
+    "GY_CAST_OPTION_FIELD",
     "GY_CAST_STATE_ANNOTATION",
     "GY_CAST_TEMPLATE",
     "GY_CAST_VERSION",
     "active_damaged_player_graveyard_cast_grant",
     "apply_equipped_connive_x_departure",
+    "commit_damaged_player_gy_cast_use",
     "consume_damaged_player_graveyard_cast_grant",
+    "damaged_player_graveyard_cast_permission",
     "damaged_player_gy_cast_allows_any_color",
+    "damaged_player_gy_cast_allows_spend",
     "equipped_connive_x_effect",
     "equipped_connive_x_node_capabilities",
     "equipped_connive_x_program_dependencies",
@@ -606,5 +799,7 @@ __all__ = [
     "equipped_gy_cast_node_capabilities",
     "equipped_gy_cast_program_dependencies",
     "grant_damaged_player_graveyard_creature_cast",
+    "mark_damaged_player_gy_cast_options",
     "prepare_equipped_connive_x_instruction",
+    "prepare_equipped_gy_cast_instruction",
 ]

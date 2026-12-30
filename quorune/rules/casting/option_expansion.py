@@ -224,4 +224,5 @@ def attach_cast_context(host, card, expanded, schema, temporary_permission, *, e
     from ..opponents_graveyards_exile_cast import RIDER
     if temporary_permission and RIDER in temporary_permission:
         expanded = [{**option, RIDER: temporary_permission[RIDER]} for option in expanded]
-    return expanded
+    from ..equipped_combat_damage_effects import mark_damaged_player_gy_cast_options
+    return mark_damaged_player_gy_cast_options(expanded, temporary_permission)

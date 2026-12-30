@@ -121,6 +121,10 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
         from ..semantic_runtime.static_control_07_runtime import eighth_doctor_spell_cast_permission
         if eighth_doctor_spell_cast_permission(host, seat, card):
             return True
+    if card.zone == "graveyard" and include_source_grants and card.owner != seat:
+        from .equipped_combat_damage_effects import damaged_player_graveyard_cast_permission
+        if damaged_player_graveyard_cast_permission(host, seat, card) is not None:
+            return True
     if compiled_paid_graveyard_specs(host, seat, card):
         return True
     if compiled_self_graveyard_discard_specs(host,seat,card):

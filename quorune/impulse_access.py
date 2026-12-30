@@ -691,6 +691,9 @@ def temporary_play_permission_for_view(host, seat, card):
             permission = None
     from .rules.random_hand_exile_cast import current_permission as current_hand_exile
     hand = current_hand_exile(host.state, seat, card) if card.zone == "exile" else None
+    if permission is None and card.zone == "graveyard" and card.owner != seat:
+        from .rules.equipped_combat_damage_effects import damaged_player_graveyard_cast_permission
+        permission = damaged_player_graveyard_cast_permission(host, seat, card)
     if hand is not None:
         if permission is None:
             permission = hand

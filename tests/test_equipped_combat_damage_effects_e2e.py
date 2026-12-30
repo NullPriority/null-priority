@@ -529,6 +529,145 @@ class EquippedCombatDamageE2ECatalogActionTests(InheritedNativeFixture, unittest
         assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
         assert_replay_hash_match(self, self, game)
 
+    def test_e2e_catalog_action_whispersteel_dagger(self) -> None:
+        dagger = require_catalog_card(self, self.db, DAGGER_NAME)
+        self.assertEqual(dagger.oracle_id, DAGGER_ORACLE_ID)
+        for profile in ALL_PROFILES:
+            ir = compile_oracle_card(
+                dagger, capability_registry=self.registry, capability_profile=profile
+            )
+            self.assertEqual(ir.status, "exact", f"{DAGGER_NAME} ({profile}) compiled as {ir.status!r}")
+
+        game = self.session(584902)
+        p1, p2 = "A", "B"
+        sentinel = make_unique_sentinel("whispersteel-dagger", "p2-hand")
+        hidden = self.add(game.engine, "Island", seat=p2, zone="hand", ref=sentinel)
+        hidden.annotations["privacy_sentinel"] = sentinel
+
+        # A controls a 2/2 creature, Whispersteel Dagger, and 5 Mountains (zero green mana!).
+        bear = self.add(game.engine, "Grizzly Bears", seat=p1, zone="battlefield", ref="wd-bear")
+        dagger_card = self.add(game.engine, dagger.name, seat=p1, zone="battlefield", ref="wd-dagger")
+        for idx in range(5):
+            self.add(game.engine, "Mountain", seat=p1, zone="battlefield", ref=f"wd-mtn-{idx}")
+
+        # B has two creature cards ({1}{G}) and one non-creature card in B's graveyard.
+        opp_bear1 = self.add(game.engine, "Grizzly Bears", seat=p2, zone="graveyard", ref="wd-b-bear-1")
+        opp_bear2 = self.add(game.engine, "Grizzly Bears", seat=p2, zone="graveyard", ref="wd-b-bear-2")
+        opp_sorc = self.add(game.engine, "Divination", seat=p2, zone="graveyard", ref="wd-b-noncre")
+        opp_bear1_id = opp_bear1.object_id
+
+        self.prepare(game, actor=p1, active=p1, mana={})
+        self.checkpoint(game)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+
+        # Before combat damage, none of B's graveyard cards may be cast.
+        pre_actions = game.packet(f"pilot:{p1}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        pre_cast_cards = {a.get("card") for a in pre_actions if a.get("action") == "cast"}
+        self.assertNotIn(opp_bear1.ref, pre_cast_cards)
+        self.assertNotIn(opp_bear2.ref, pre_cast_cards)
+        self.assertNotIn(opp_sorc.ref, pre_cast_cards)
+
+        # Equip Whispersteel Dagger onto A's bear via live activate offer.
+        equip_act = next(
+            (
+                a
+                for a in pre_actions
+                if a.get("action") == "activate" and a.get("source") == dagger_card.ref
+            ),
+            None,
+        )
+        self.assertIsNotNone(equip_act, "Missing equip offer for Whispersteel Dagger")
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(
+                f"pilot:{p1}", {"action_id": equip_act["id"], "targets": [dagger_card.ref], "pay": "auto"}
+            ),
+        )
+        res = game.act(
+            f"pilot:{p1}", {"action_id": equip_act["id"], "targets": [bear.ref], "pay": "auto"}
+        )
+        self.assertTrue(res.ok, res.summary)
+        self._pass_priority_until_prompt_or_empty(game)
+
+        # Attack B unblocked; Whispersteel Dagger gives +2/+0 -> deals 4 combat damage.
+        b_life_before = game.state.players[p2].life
+        for _ in range(30):
+            principal, dec = self._pass_priority_until_prompt_or_empty(game)
+            if dec is None:
+                break
+            kind = dec.get("kind")
+            if kind == "priority":
+                if game.state.phase == "postcombat_main" and principal == f"pilot:{p1}":
+                    break
+                res = game.act(principal, {"a": "pass"})
+                self.assertTrue(res.ok, res.summary)
+            elif kind == "combat.attackers":
+                res = game.act(principal, {"a": "attack", "attackers": {bear.ref: p2}})
+                self.assertTrue(res.ok, res.summary)
+            elif kind == "combat.blockers":
+                res = game.act(principal, {"a": "block", "blockers": {}})
+                self.assertTrue(res.ok, res.summary)
+            else:
+                self.fail(f"Unexpected decision kind {kind!r}: {dec!r}")
+
+        self._pass_priority_until_prompt_or_empty(game)
+        self.assertEqual(game.state.players[p2].life, b_life_before - 4)
+
+        grants = game.state.players[p1].stats.get(GY_CAST_STATE_ANNOTATION, ())
+        self.assertEqual(len(grants), 1)
+        self.assertEqual(grants[0]["controller"], p1)
+        self.assertEqual(grants[0]["graveyard_owner"], p2)
+        self.assertFalse(grants[0]["used"])
+        self.assertTrue(grants[0]["spend_mana_as_any_color"])
+
+        # Legal actions offer casting both creatures from B's graveyard, NOT the non-creature.
+        post_actions = game.packet(f"pilot:{p1}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        bear1_offer = next(
+            (a for a in post_actions if a.get("action") == "cast" and a.get("card") == opp_bear1.ref),
+            None,
+        )
+        bear2_offer = next(
+            (a for a in post_actions if a.get("action") == "cast" and a.get("card") == opp_bear2.ref),
+            None,
+        )
+        noncre_offer = next(
+            (a for a in post_actions if a.get("action") == "cast" and a.get("card") == opp_sorc.ref),
+            None,
+        )
+        self.assertIsNotNone(bear1_offer, f"Missing cast offer for {opp_bear1.ref} in {post_actions!r}")
+        self.assertIsNotNone(bear2_offer, f"Missing cast offer for {opp_bear2.ref} in {post_actions!r}")
+        self.assertIsNone(noncre_offer, "Must not offer casting non-creature from B's graveyard")
+
+        # Negative rollback: bogus payment / uncastable non-creature action leaves state unchanged.
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(f"pilot:{p1}", {"action_id": f"cast:{opp_sorc.ref}", "pay": "auto"}),
+        )
+
+        # Cast opp_bear1 ({1}{G}) paying red mana ONLY ({R}{R}) via live cast offer!
+        res = game.act(f"pilot:{p1}", {"action_id": bear1_offer["id"], "pay": "auto"})
+        self.assertTrue(res.ok, res.summary)
+        self._pass_priority_until_prompt_or_empty(game)
+
+        # Creature entered battlefield under A's control.
+        cast_card = game.state.cards[opp_bear1_id]
+        self.assertEqual(cast_card.zone, "battlefield")
+        self.assertEqual(cast_card.controller, p1)
+        self.assertEqual(cast_card.owner, p2)
+
+        # Grant is consumed -> cannot cast a 2nd creature from B's graveyard.
+        updated_grants = game.state.players[p1].stats.get(GY_CAST_STATE_ANNOTATION, ())
+        self.assertTrue(updated_grants[0]["used"])
+        after_actions = game.packet(f"pilot:{p1}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(
+            any(a.get("action") == "cast" and a.get("card") == opp_bear2.ref for a in after_actions),
+            "Consumed Whispersteel Dagger grant must not allow casting a second creature",
+        )
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+        assert_replay_hash_match(self, self, game)
+
 
 if __name__ == "__main__":
     unittest.main()
