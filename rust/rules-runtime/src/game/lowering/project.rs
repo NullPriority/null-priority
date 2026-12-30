@@ -405,6 +405,68 @@ pub fn decode_capture_value(
 
     let mut program_value = program_value;
     normalize_corpus_program_abilities(&mut program_value);
+    // Propagate exact oracle_text from uniquely name-matched printed.faces[] (or top-level
+    // oracle_text for single-face records) into program.faces[] when absent or empty, without
+    // overwriting any existing non-empty program.faces[i].oracle_text.
+    let printed_face_oracle_texts: std::collections::BTreeMap<String, String> = {
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        let mut texts: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        if let Some(faces) = object
+            .get("printed")
+            .and_then(|printed| printed.get("faces"))
+            .and_then(Value::as_array)
+        {
+            for face in faces {
+                if let Some(name) = face.get("name").and_then(Value::as_str).map(str::trim)
+                    && !name.is_empty()
+                {
+                    *counts.entry(name.to_owned()).or_insert(0) += 1;
+                    if let Some(oracle_text) = face.get("oracle_text").and_then(Value::as_str)
+                        && !oracle_text.trim().is_empty()
+                    {
+                        texts.insert(name.to_owned(), oracle_text.to_owned());
+                    }
+                }
+            }
+        }
+        texts
+            .into_iter()
+            .filter(|(name, _)| counts.get(name) == Some(&1))
+            .collect()
+    };
+    let record_oracle_text = object
+        .get("oracle_text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty());
+    if let Some(faces) = program_value.get_mut("faces").and_then(Value::as_array_mut) {
+        let face_count = faces.len();
+        for face in faces {
+            let Some(obj) = face.as_object_mut() else {
+                continue;
+            };
+            let missing_oracle_text = obj
+                .get("oracle_text")
+                .and_then(Value::as_str)
+                .is_none_or(|s| s.trim().is_empty());
+            if !missing_oracle_text {
+                continue;
+            }
+            if let Some(text) = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .and_then(|name| printed_face_oracle_texts.get(name))
+            {
+                obj.insert("oracle_text".to_owned(), Value::String(text.clone()));
+            } else if face_count == 1
+                && let Some(text) = record_oracle_text
+            {
+                obj.insert("oracle_text".to_owned(), Value::String(text.to_owned()));
+            }
+        }
+    }
     // Extract unique name -> face_id mappings from program.faces before consuming it.
     let program_face_ids: std::collections::BTreeMap<String, String> = {
         let mut counts: std::collections::BTreeMap<String, usize> =

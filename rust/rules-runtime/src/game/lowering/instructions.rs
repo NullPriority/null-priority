@@ -73,6 +73,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("life", lower_life),
     ("lose_life", lower_lose_life),
     ("drain_each_opponent", lower_life_batch),
+    ("drain_opponent", lower_drain_opponent),
     ("lose_life_each_opponent", lower_life_batch),
     ("life_loss_then_gain_actual", lower_life_batch),
     // Draw
@@ -788,6 +789,41 @@ fn lower_life_batch(
             amount,
             losers: RecipientRef::Opponents,
             gain,
+        },
+    })
+}
+
+fn lower_drain_opponent(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("drain_opponent requires schema version 6+"));
+    }
+    require_resolving_source(ctx, true, false)?;
+    require_exact_keys(map, &["op", "target", "amount"])?;
+    if str_field(map, "target") != Some("$target.0") {
+        return Err(err("drain_opponent requires `target: \"$target.0\"`"));
+    }
+    if !matches!(
+        targets,
+        [TargetRequirement::Player] | [TargetRequirement::OpponentPlayer]
+    ) {
+        return Err(err(
+            "drain_opponent requires one announced player or opponent target",
+        ));
+    }
+    let fixed = req_positive_u32(map, "amount")? as i32;
+    Ok(Operation::LifeBatch {
+        batch: LifeBatch {
+            amount: AmountExpr::Fixed(fixed),
+            losers: RecipientRef::AnnouncedTarget { slot: 0 },
+            gain: CompanionGain::Simultaneous {
+                amount: AmountExpr::Fixed(fixed),
+                recipient: RecipientRef::Controller,
+            },
         },
     })
 }
@@ -4861,5 +4897,115 @@ mod tests {
         let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
         let err = lower_instruction(&ctx, &node, &[]).unwrap_err();
         assert!(err.message.contains("MAX_CHILD_DEPTH"));
+    }
+
+    #[test]
+    fn drain_opponent_lowers_to_life_batch_and_rejects_invalid_shapes() {
+        let effect = json!({
+            "op": "drain_opponent",
+            "target": "$target.0",
+            "amount": 2,
+        });
+
+        // Positive: V6 card.second_draw battlefield trigger targeting an opponent (Zimone and Dina trigger:front:n1 shape).
+        let (rec, mut prog) = make_ctx_data(
+            "card.second_draw",
+            "battlefield",
+            Some("{1}{B}{G}{U}"),
+            vec!["life.change.effect", "target.revalidate_resolution"],
+            vec![effect.clone()],
+        );
+        prog.abilities[0]
+            .coverage
+            .push("current_ability_fragment_required".to_string());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(&ctx, &effect, &[TargetRequirement::OpponentPlayer]).unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(2),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::Simultaneous {
+                        amount: AmountExpr::Fixed(2),
+                        recipient: RecipientRef::Controller,
+                    },
+                },
+            }
+        );
+
+        // Positive: V6 resolving spell targeting any player.
+        let spell_effect = json!({
+            "op": "drain_opponent",
+            "target": "$target.0",
+            "amount": 3,
+        });
+        let (sp_rec, sp_prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{2}{B}"),
+            vec!["life.change.effect", "target.revalidate_resolution"],
+            vec![spell_effect.clone()],
+        );
+        let sp_base = LoweringContext::new(&sp_rec, &sp_prog, 6);
+        let sp_ctx = sp_base.for_ability(&sp_prog.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(
+            lower_instruction(&sp_ctx, &spell_effect, &[TargetRequirement::Player]).unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(3),
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::Simultaneous {
+                        amount: AmountExpr::Fixed(3),
+                        recipient: RecipientRef::Controller,
+                    },
+                },
+            }
+        );
+
+        // Reject: schema version < 6.
+        let v5_base = LoweringContext::new(&sp_rec, &sp_prog, 5);
+        let v5_ctx = v5_base.for_ability(&sp_prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_instruction(&v5_ctx, &spell_effect, &[TargetRequirement::Player]).is_err());
+
+        // Reject: battlefield occurrence trigger without current_ability_fragment_required.
+        let (no_cov_rec, no_cov_prog) = make_ctx_data(
+            "card.second_draw",
+            "battlefield",
+            Some("{1}{B}{G}{U}"),
+            vec!["life.change.effect"],
+            vec![effect.clone()],
+        );
+        let no_cov_base = LoweringContext::new(&no_cov_rec, &no_cov_prog, 6);
+        let no_cov_ctx = no_cov_base
+            .for_ability(&no_cov_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_instruction(&no_cov_ctx, &effect, &[TargetRequirement::OpponentPlayer]).is_err());
+
+        // Reject: missing, non-player, or multiple targets.
+        assert!(lower_instruction(&ctx, &effect, &[]).is_err());
+        assert!(lower_instruction(&ctx, &effect, &[TargetRequirement::Creature]).is_err());
+        assert!(
+            lower_instruction(
+                &ctx,
+                &effect,
+                &[TargetRequirement::OpponentPlayer, TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+
+        // Reject: wrong target slot, zero/negative amount, unexpected key.
+        for bad in [
+            json!({ "op": "drain_opponent", "target": "$target.1", "amount": 2 }),
+            json!({ "op": "drain_opponent", "target": "$target.0", "amount": 0 }),
+            json!({ "op": "drain_opponent", "target": "$target.0", "amount": -2 }),
+            json!({ "op": "drain_opponent", "target": "$target.0", "amount": 2, "extra": true }),
+        ] {
+            assert!(
+                lower_instruction(&ctx, &bad, &[TargetRequirement::OpponentPlayer]).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
     }
 }

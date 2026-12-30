@@ -50,6 +50,19 @@ const COUNTED_ENTRY_OPPONENT_HANDLER_ID: &str = "replacement.zone.chosen-opponen
 const ENTRY_COPY_CAPABILITY: &str = "zone.entry.fixed_copy";
 const KICKED_ENTRY_HANDLER_ID: &str = "replacement.zone.kicked-entry.v1";
 const KICKED_ENTRY_CAPABILITY_ID: &str = "replacement.kicker.fixed_entry";
+const KICKED_ENTRY_COVERAGE: &[&str] = &[
+    "kicked_cast_fact",
+    "replacement_aware_entry_counters",
+    "zone_object_entry_keyword",
+    "kicker",
+];
+const SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.self-entry-counter.v1";
+const MODULAR_COVERAGE: &[&str] = &["replacement_aware_self_entry_counter", "modular"];
+const VANISHING_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "vanishing"];
+const GRAFT_COVERAGE: &[&str] = &["fixed_keyword_self_entry_counter", "graft"];
+const COUNTER_PRODUCER_MODULAR_CAPABILITY: &str = "counter.producer.modular";
+const COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY: &str =
+    "counter.producer.fixed_keyword_entry";
 const DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID: &str = "replacement.zone.dynamic-self-entry-counter.v1";
 const DYNAMIC_SELF_ENTRY_CAPABILITY_ID: &str = "counter.producer.dynamic_self_entry";
 const OPPONENT_DISCARD_ENTRY_HANDLER: &str = "replacement.zone.opponent-discard-entry.v1";
@@ -248,7 +261,15 @@ fn require_capabilities(ability: &AbilityIR, required: &[&str], label: &str) -> 
     Ok(())
 }
 
-fn zone_change_handler<'a>(
+fn has_all_coverage(ability: &AbilityIR, required: &[&str]) -> bool {
+    required.iter().all(|tag| ability.has_coverage(tag))
+}
+
+fn has_all_capabilities(ability: &AbilityIR, required: &[&str]) -> bool {
+    required.iter().all(|cap| ability.has_capability(cap))
+}
+
+fn zone_change_envelope_handler<'a>(
     ability: &'a AbilityIR,
     min_version: u16,
     schema_version: u16,
@@ -262,13 +283,23 @@ fn zone_change_handler<'a>(
         || ability.target_schema.is_some()
         || ability.cost_schema.is_some()
         || ability.trigger_limit.is_some()
-        || !ability.has_coverage("current_ability_fragment_required")
         || ability.handlers.len() != 1
     {
         return None;
     }
     let handler = &ability.handlers[0];
     handler.is_object().then_some(handler)
+}
+
+fn zone_change_handler<'a>(
+    ability: &'a AbilityIR,
+    min_version: u16,
+    schema_version: u16,
+) -> Option<&'a Value> {
+    if !ability.has_coverage("current_ability_fragment_required") {
+        return None;
+    }
+    zone_change_envelope_handler(ability, min_version, schema_version)
 }
 
 fn parse_kicker_entry_keyword(name: &str) -> LoweringResult<KickerEntryKeyword> {
@@ -592,6 +623,77 @@ fn lower_fixed_self_entry_counter(
         return Ok(None);
     };
     Ok(Some(EntryRule::Counters { counter, amount }))
+}
+
+fn lower_keyword_self_entry_counter(
+    ability: &AbilityIR,
+    handler: &Value,
+    schema_version: u16,
+) -> LoweringResult<Option<EntryRule>> {
+    if schema_version < 6 {
+        return Ok(None);
+    }
+    let Ok(map) = has_exact_keys(handler, SELF_ENTRY_COUNTER_KEYS, "self-entry counter") else {
+        return Ok(None);
+    };
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || map["optional"].as_bool() != Some(false)
+    {
+        return Ok(None);
+    }
+    let Ok(amount) = exact_u32(&map["amount"], "self-entry counter amount") else {
+        return Ok(None);
+    };
+    if !is_bounded_positive(amount) {
+        return Ok(None);
+    }
+    let (Some(rule_id), Some(counter_name)) = (
+        map["rule_id"].as_str(),
+        map["counter_name"].as_str(),
+    ) else {
+        return Ok(None);
+    };
+    match (rule_id, counter_name) {
+        ("702.43a", "+1/+1")
+            if has_all_coverage(ability, MODULAR_COVERAGE)
+                && has_all_capabilities(
+                    ability,
+                    &[
+                        COUNTER_QUANTITY_CAPABILITY,
+                        COUNTER_PRODUCER_MODULAR_CAPABILITY,
+                    ],
+                ) =>
+        {
+            Ok(Some(EntryRule::PlusOneCounters { amount }))
+        }
+        ("702.63a", "time")
+            if has_all_coverage(ability, VANISHING_COVERAGE)
+                && has_all_capabilities(
+                    ability,
+                    &[
+                        COUNTER_QUANTITY_CAPABILITY,
+                        COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+                    ],
+                ) =>
+        {
+            let counter = lower_entry_counter_kind("time", schema_version)?;
+            Ok(Some(EntryRule::Counters { counter, amount }))
+        }
+        ("702.58a", "+1/+1")
+            if has_all_coverage(ability, GRAFT_COVERAGE)
+                && has_all_capabilities(
+                    ability,
+                    &[
+                        COUNTER_QUANTITY_CAPABILITY,
+                        COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+                    ],
+                ) =>
+        {
+            Ok(Some(EntryRule::PlusOneCounters { amount }))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn lower_entry_designation(
@@ -1391,7 +1493,22 @@ pub fn lower_entry(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     let Some(handler) = zone_change_handler(ability, 3, ctx.schema_version) else {
-        return Ok(None);
+        let Some(handler) = zone_change_envelope_handler(ability, 6, ctx.schema_version) else {
+            return Ok(None);
+        };
+        let Some(handler_id) = handler.get("handler_id").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        let rule = match handler_id {
+            KICKED_ENTRY_HANDLER_ID if has_all_coverage(ability, KICKED_ENTRY_COVERAGE) => {
+                Some(lower_kicked_entry(ability, handler)?)
+            }
+            SELF_ENTRY_COUNTER_HANDLER_ID => {
+                lower_keyword_self_entry_counter(ability, handler, ctx.schema_version)?
+            }
+            _ => None,
+        };
+        return Ok(rule.map(|rule| AbilityKind::Entry { rule }));
     };
     let Some(handler_id) = handler.get("handler_id").and_then(Value::as_str) else {
         return Ok(None);
@@ -1399,7 +1516,7 @@ pub fn lower_entry(
 
     let rule = match handler_id {
         ENTRY_STATE_HANDLER_ID => lower_entry_state(handler, ctx.schema_version)?,
-        "replacement.zone.self-entry-counter.v1" => {
+        SELF_ENTRY_COUNTER_HANDLER_ID => {
             lower_fixed_self_entry_counter(handler, ctx.schema_version)?
         }
         ENTRY_DESIGNATION_HANDLER_ID => lower_entry_designation(ctx, ability, handler)?,
@@ -1904,5 +2021,281 @@ mod tests {
                 }
             })
         ));
+    }
+
+    fn keyword_zone_ability(handler: Value, coverage: &[&str], caps: &[&str]) -> AbilityIR {
+        AbilityIR {
+            key: "kw".into(),
+            ability_id: "kw".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: coverage.iter().map(|tag| (*tag).to_string()).collect(),
+            capability_dependencies: caps.iter().map(|cap| (*cap).to_string()).collect(),
+            handlers: vec![handler],
+            ..AbilityIR::default()
+        }
+    }
+
+    #[test]
+    fn lowers_kicked_entry_without_fragment_coverage_and_rejects_invalid() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let kicked_plain = keyword_zone_ability(
+            json!({
+                "handler_id": KICKED_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "counter_amount": 4,
+                    "keyword": null
+                }
+            }),
+            KICKED_ENTRY_COVERAGE,
+            &[KICKED_ENTRY_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &kicked_plain).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::IfKickedCounters {
+                    spec: KickerEntryCounterSpec {
+                        counter_amount: 4,
+                        keyword: None,
+                    }
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &kicked_plain).unwrap(), None);
+
+        let kicked_flying = keyword_zone_ability(
+            json!({
+                "handler_id": KICKED_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "counter_amount": 2,
+                    "keyword": "flying"
+                }
+            }),
+            KICKED_ENTRY_COVERAGE,
+            &[KICKED_ENTRY_CAPABILITY_ID],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &kicked_flying).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::IfKickedCounters {
+                    spec: KickerEntryCounterSpec {
+                        counter_amount: 2,
+                        keyword: Some(KickerEntryKeyword::Flying),
+                    }
+                }
+            })
+        );
+
+        let missing_cov = keyword_zone_ability(
+            json!({
+                "handler_id": KICKED_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "counter_amount": 2,
+                    "keyword": null
+                }
+            }),
+            &["replacement_aware_entry_counters", "kicker"],
+            &[KICKED_ENTRY_CAPABILITY_ID],
+        );
+        assert_eq!(lower_entry(&ctx, &missing_cov).unwrap(), None);
+
+        let missing_cap = keyword_zone_ability(
+            json!({
+                "handler_id": KICKED_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "counter_amount": 2,
+                    "keyword": null
+                }
+            }),
+            KICKED_ENTRY_COVERAGE,
+            &[],
+        );
+        assert!(lower_entry(&ctx, &missing_cap).is_err());
+
+        let bad_keyword = keyword_zone_ability(
+            json!({
+                "handler_id": KICKED_ENTRY_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "entry": {
+                    "schema_version": 1,
+                    "counter_amount": 2,
+                    "keyword": "lifelink"
+                }
+            }),
+            KICKED_ENTRY_COVERAGE,
+            &[KICKED_ENTRY_CAPABILITY_ID],
+        );
+        assert!(lower_entry(&ctx, &bad_keyword).is_err());
+    }
+
+    #[test]
+    fn lowers_modular_vanishing_graft_and_rejects_adjacent_variants() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let modular = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.43a",
+                "counter_name": "+1/+1",
+                "amount": 2,
+                "optional": false
+            }),
+            MODULAR_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_MODULAR_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &modular).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::PlusOneCounters { amount: 2 }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &modular).unwrap(), None);
+
+        let vanishing = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.63a",
+                "counter_name": "time",
+                "amount": 3,
+                "optional": false
+            }),
+            VANISHING_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &vanishing).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Counters {
+                    counter: CounterKind::Time,
+                    amount: 3,
+                }
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &vanishing).unwrap(), None);
+
+        let graft = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.58a",
+                "counter_name": "+1/+1",
+                "amount": 2,
+                "optional": false
+            }),
+            GRAFT_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(
+            lower_entry(&ctx, &graft).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::PlusOneCounters { amount: 2 }
+            })
+        );
+
+        let unleash = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.98a",
+                "counter_name": "+1/+1",
+                "amount": 1,
+                "optional": true
+            }),
+            &["optional_entry_counter", "unleash"],
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                "counter.producer.optional_self_entry",
+            ],
+        );
+        assert_eq!(lower_entry(&ctx, &unleash).unwrap(), None);
+
+        let fading = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.32a",
+                "counter_name": "fade",
+                "amount": 5,
+                "optional": false
+            }),
+            &["fixed_keyword_self_entry_counter", "fading"],
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(lower_entry(&ctx, &fading).unwrap(), None);
+
+        let mismatched_rule = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.63a",
+                "counter_name": "+1/+1",
+                "amount": 2,
+                "optional": false
+            }),
+            VANISHING_COVERAGE,
+            &[
+                COUNTER_QUANTITY_CAPABILITY,
+                COUNTER_PRODUCER_FIXED_KEYWORD_ENTRY_CAPABILITY,
+            ],
+        );
+        assert_eq!(lower_entry(&ctx, &mismatched_rule).unwrap(), None);
+
+        let missing_cap = keyword_zone_ability(
+            json!({
+                "handler_id": SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "702.43a",
+                "counter_name": "+1/+1",
+                "amount": 2,
+                "optional": false
+            }),
+            MODULAR_COVERAGE,
+            &[COUNTER_QUANTITY_CAPABILITY],
+        );
+        assert_eq!(lower_entry(&ctx, &missing_cap).unwrap(), None);
+        let mut with_effects = modular.clone();
+        with_effects.effects.push(json!({"op": "noop"}));
+        assert_eq!(lower_entry(&ctx, &with_effects).unwrap(), None);
     }
 }

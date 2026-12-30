@@ -1234,6 +1234,62 @@ pub(super) fn lower_public_condition_ext(
         return Ok(condition);
     }
 
+    if has_exact_keys(map, SOURCE_COUNTER_KEYS)
+        && map["counter_name"].is_null()
+        && is_version_one(&map["schema_version"])
+    {
+        match map["kind"].as_str() {
+            Some("controller_hand_count_at_least") => {
+                let minimum = exact_i32(&map["amount"], "condition.amount")?;
+                if minimum < 0 {
+                    return Err(LoweringError::native(
+                        "controller hand count threshold must be non-negative",
+                    ));
+                }
+                let condition = PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::ControllerHandCount,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Hand],
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum,
+                };
+                condition
+                    .validate()
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                return Ok(condition);
+            }
+            Some("controller_spell_cast_count_at_least") if schema_version >= 6 => {
+                let minimum = exact_i32(&map["amount"], "condition.amount")?;
+                if minimum < 0 {
+                    return Err(LoweringError::native(
+                        "controller spell cast count threshold must be non-negative",
+                    ));
+                }
+                let condition = PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                            scope: ZoneScope::Controller,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum,
+                };
+                condition
+                    .validate()
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                return Ok(condition);
+            }
+            _ => {}
+        }
+    }
+
     if schema_version >= 4
         && has_exact_keys(map, COMMANDER_CONDITION_KEYS)
         && map["counter_name"].is_null()
@@ -1523,5 +1579,95 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn lowers_controller_hand_count_and_spell_cast_count_conditions() {
+        let hand = json!({
+            "schema_version": 1,
+            "kind": "controller_hand_count_at_least",
+            "amount": 4,
+            "counter_name": null
+        });
+        let lowered_hand = lower_public_condition(&hand, 1).unwrap();
+        assert_eq!(
+            lowered_hand,
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::ControllerHandCount,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 4,
+            }
+        );
+
+        let spells = json!({
+            "schema_version": 1,
+            "kind": "controller_spell_cast_count_at_least",
+            "amount": 2,
+            "counter_name": null
+        });
+        assert!(lower_public_condition(&spells, 5).is_err());
+        let lowered_spells = lower_public_condition(&spells, 6).unwrap();
+        assert_eq!(
+            lowered_spells,
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 2,
+            }
+        );
+
+        // Adjacent rejected cases
+        let neg_hand = json!({
+            "schema_version": 1,
+            "kind": "controller_hand_count_at_least",
+            "amount": -1,
+            "counter_name": null
+        });
+        assert!(lower_public_condition(&neg_hand, 6).is_err());
+
+        let hand_with_counter = json!({
+            "schema_version": 1,
+            "kind": "controller_hand_count_at_least",
+            "amount": 4,
+            "counter_name": "charge"
+        });
+        assert!(lower_public_condition(&hand_with_counter, 6).is_err());
+
+        let neg_spells = json!({
+            "schema_version": 1,
+            "kind": "controller_spell_cast_count_at_least",
+            "amount": -1,
+            "counter_name": null
+        });
+        assert!(lower_public_condition(&neg_spells, 6).is_err());
+
+        let hand_at_most = json!({
+            "schema_version": 1,
+            "kind": "controller_hand_count_at_most",
+            "amount": 1,
+            "counter_name": null
+        });
+        assert!(lower_public_condition(&hand_at_most, 6).is_err());
+
+        let controller_turn = json!({
+            "schema_version": 1,
+            "kind": "controller_turn",
+            "amount": null,
+            "counter_name": null
+        });
+        assert!(lower_public_condition(&controller_turn, 6).is_err());
     }
 }

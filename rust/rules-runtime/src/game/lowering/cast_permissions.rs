@@ -673,6 +673,31 @@ fn parse_flash_condition(raw: &str) -> Option<FlashCondition> {
     }
 }
 
+fn is_printed_flash_source_slice(slice: &str) -> bool {
+    let cleaned = without_parenthetical_reminder(slice);
+    if cleaned.eq_ignore_ascii_case("flash") {
+        return true;
+    }
+    // Accept CR 702.8 multi-keyword lines where source_span covers the whole line,
+    // e.g. "Flash; convoke (...)" or "Flash, haste", while rejecting conditional or prose lines.
+    let mut parts = cleaned.split([';', ',']).map(str::trim);
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    if !first.eq_ignore_ascii_case("flash") {
+        return false;
+    }
+    let rest: Vec<&str> = parts.collect();
+    !rest.is_empty()
+        && rest.iter().all(|part| {
+            !part.is_empty()
+                && part.split_whitespace().count() <= 3
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphabetic() || ch == ' ' || ch == '-')
+        })
+}
+
 fn lower_printed_flash(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -737,7 +762,7 @@ fn lower_printed_flash(
         return wrap_permission(CastPermission::FlashWithCondition { condition });
     }
 
-    if !without_parenthetical_reminder(slice).eq_ignore_ascii_case("flash")
+    if !is_printed_flash_source_slice(slice)
         || ability.ability_id != format!("static:front:n{line}:flash")
         || ability.template_id() != Some(FLASH_TEMPLATE_ID)
         || !has_exact_keys(perm, &["schema_version", "scope", "timing"])
@@ -2332,6 +2357,64 @@ mod tests {
                 permission: CastPermission::PrintedFlash
             })
         );
+
+        let convoke_text = "Flash; convoke (Your creatures can help cast this spell.)\nFlying";
+        let convoke_line = "Flash; convoke (Your creatures can help cast this spell.)";
+        let convoke_ab = static_ability(
+            "static:front:n1:flash",
+            "cast.permission",
+            "playable",
+            Some(FLASH_TEMPLATE_ID),
+            1,
+            0,
+            convoke_line.chars().count() as u64,
+            &[FLASH_CAPABILITY],
+            json!({
+                "event": "cast.permission",
+                "handler_id": FLASH_CAST_PERMISSION_HANDLER_ID,
+                "schema_version": 1,
+                "permission": { "schema_version": 1, "scope": "this_face", "timing": "instant" }
+            }),
+        );
+        let convoke_rec = base_record("oid", convoke_text);
+        let convoke_prog = base_program("oid", convoke_text, vec![convoke_ab.clone()]);
+        let convoke_ctx = LoweringContext::new(&convoke_rec, &convoke_prog, 5);
+        assert_eq!(
+            lower_cast_permission(&convoke_ctx, &convoke_ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PrintedFlash
+            })
+        );
+
+        for rejected in [
+            "Flash if you control a creature",
+            "Flash; only on your turn",
+            "Flash. When this enters, draw a card.",
+        ] {
+            let bad_ab = static_ability(
+                "static:front:n1:flash",
+                "cast.permission",
+                "playable",
+                Some(FLASH_TEMPLATE_ID),
+                1,
+                0,
+                rejected.chars().count() as u64,
+                &[FLASH_CAPABILITY],
+                json!({
+                    "event": "cast.permission",
+                    "handler_id": FLASH_CAST_PERMISSION_HANDLER_ID,
+                    "schema_version": 1,
+                    "permission": { "schema_version": 1, "scope": "this_face", "timing": "instant" }
+                }),
+            );
+            let bad_rec = base_record("oid", rejected);
+            let bad_prog = base_program("oid", rejected, vec![bad_ab.clone()]);
+            let bad_ctx = LoweringContext::new(&bad_rec, &bad_prog, 5);
+            assert!(
+                lower_cast_permission(&bad_ctx, &bad_ab).is_err(),
+                "must reject non-keyword Flash line: {rejected:?}"
+            );
+        }
 
         let cond_ab = static_ability(
             "static:front:n1:flash",

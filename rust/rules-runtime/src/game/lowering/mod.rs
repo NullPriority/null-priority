@@ -31,8 +31,9 @@ pub use input::{AbilityIR, CardProgram, CardRecord, FaceIR};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
     ActivationSpec, ActivationTiming, AuraEnchant, CardDefinition, CardProvenance, CardType,
-    CastPermission, CostSpec, Keyword, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
-    ModeDefinition, ModeId, Operation, TargetRequirement, TokenDefinition, TriggerEvent,
+    CastPermission, CommanderPairingKind, CommanderPermission, CostSpec, Keyword,
+    LibraryInstruction, ManaColor, ManaColorDomain, ManaCost, ManaOutput, ModeDefinition, ModeId,
+    Operation, TargetRequirement, TokenDefinition, TriggerEvent,
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -343,6 +344,29 @@ fn validate_multi_face_header<'a>(
             (record.layout == "split")
                 .then(|| program.faces.iter().find(|f| f.face_id == "left"))
                 .flatten()
+        })
+        .or_else(|| {
+            if !matches!(
+                record.layout.as_str(),
+                "transform" | "modal_dfc" | "adventure" | "flip" | "meld"
+            ) {
+                return None;
+            }
+            let first_printed = record.faces.first()?;
+            let printed_name = first_printed.name.trim();
+            let first_fid = first_printed.face_id.trim();
+            if printed_name.is_empty() || first_fid.is_empty() {
+                return None;
+            }
+            if let Some((front_name, _)) = record.name.split_once(" // ") {
+                if front_name.trim() != printed_name {
+                    return None;
+                }
+            }
+            program
+                .faces
+                .iter()
+                .find(|f| f.face_id.trim() == first_fid && f.name.trim() == printed_name)
         })
         .ok_or_else(|| {
             LoweringError::native(format!(
@@ -823,8 +847,45 @@ fn lower_single_ability<'a>(
 
     // Printed keyword declarations on `continuous`.
     if ability.event == "continuous" {
+        if v6
+            && ability.template_id() == Some("devoid-colorless-characteristic-definition-v1")
+            && ability.effects.is_empty()
+            && ability.target_schema.is_none()
+            && ability.cost_schema.is_none()
+        {
+            return Ok(AbilityOutcome::keyword_only(
+                face_id,
+                vec![Keyword::Devoid],
+                vec![],
+            ));
+        }
         if let Some(kind) = continuous::lower_continuous(&ctx, ability)? {
-            return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), kind));
+            let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), kind);
+            if let AbilityKind::QualifiedContinuous { ref modifier } = outcome.ability.as_ref().unwrap().kind
+                && modifier.condition.is_none()
+            {
+                for kw in &modifier.base.modifier.keywords {
+                    outcome.qualified_tags.push(kw.label().to_ascii_lowercase());
+                }
+                for granted in &modifier.granted_abilities {
+                    use crate::game::artifacts::GrantedAbility;
+                    let tag = match granted {
+                        GrantedAbility::Keyword(kw) => Some(kw.label().to_ascii_lowercase()),
+                        GrantedAbility::Flash => Some("flash".to_owned()),
+                        GrantedAbility::WardGeneric { .. }
+                        | GrantedAbility::WardLife { .. }
+                        | GrantedAbility::WardSacrificePermanent => Some("ward".to_owned()),
+                        GrantedAbility::Toxic { .. } => Some("toxic".to_owned()),
+                        _ => None,
+                    };
+                    if let Some(t) = tag
+                        && !outcome.qualified_tags.contains(&t)
+                    {
+                        outcome.qualified_tags.push(t);
+                    }
+                }
+            }
+            return Ok(outcome);
         }
         let (keywords, pseudo_keywords) = lower_printed_keywords(ability, v4, v6)?;
         return Ok(AbilityOutcome::keyword_only(
@@ -911,6 +972,8 @@ fn lower_single_ability<'a>(
         } else {
             "unsupported intrinsic_entry envelope"
         }));
+    } else if ability.event == "game.setup" {
+        return lower_game_setup(&ctx, ability, header, face_id);
     } else if ability.event == "cast.permission" {
         return Err(LoweringError::native(if !v5 {
             "cast.permission requires schema-v5"
@@ -1104,16 +1167,26 @@ fn lower_single_ability<'a>(
         Some(schema) => targets::lower_targets(&ctx, schema)?,
         None => Vec::new(),
     };
+    let is_synthetic_crew = matches!(
+        &kind,
+        AbilityKind::Activated { activation } if activation.cost.crew_power.is_some()
+    ) && ability.effects.len() == 1
+        && ability.effects[0].get("op").and_then(Value::as_str)
+            == Some("add_types_until_end_of_turn");
     let mut lowered_instructions: Vec<Operation> = Vec::with_capacity(ability.effects.len());
-    for (index, effect) in ability.effects.iter().enumerate() {
-        let instr_ctx = ctx.for_instruction(index);
-        let op = instructions::lower_instruction_with_derivatives(
-            &instr_ctx,
-            effect,
-            &target_requirements,
-            derivatives,
-        )?;
-        lowered_instructions.push(op);
+    if !is_synthetic_crew {
+        for (index, effect) in ability.effects.iter().enumerate() {
+            let instr_ctx = ctx.for_instruction(index);
+            let op = instructions::lower_instruction_with_derivatives(
+                &instr_ctx,
+                effect,
+                &target_requirements,
+                derivatives,
+            )?;
+            lowered_instructions.push(op);
+        }
+    } else {
+        pseudo_keywords.push("crew".to_string());
     }
 
     if v6 {
@@ -1336,6 +1409,9 @@ fn finalize_card_definition(
         .collect();
     actual_keywords.extend(pseudo_keywords.iter().cloned());
     actual_keywords.extend(qualified_keyword_tags.iter().cloned());
+    if expected_keywords.contains("scry") && has_scry_instruction(&abilities)? {
+        actual_keywords.insert("scry".to_string());
+    }
 
     if actual_keywords != expected_keywords {
         return Err(LoweringError::native(format!(
@@ -1580,6 +1656,226 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
         | CastPermission::AlternateCostWithObjectCost { .. }
         | CastPermission::PrintedPublicZones { .. }
         | CastPermission::RestrictedWindow { .. } => None,
+    }
+}
+
+fn has_scry_instruction(abilities: &[AbilityDefinition]) -> LoweringResult<bool> {
+    let mut matched = false;
+    for ability in abilities {
+        for body in ability.all_instruction_bodies() {
+            crate::game::artifacts::instruction_path::visit_instruction_paths(
+                body,
+                |_, operation| {
+                    matched |= matches!(
+                        operation,
+                        Operation::Library {
+                            instruction: LibraryInstruction::Scry { count }
+                        } if *count > 0
+                    );
+                },
+            )
+            .map_err(LoweringError::native)?;
+        }
+    }
+    Ok(matched)
+}
+
+const COMMANDER_PAIRING_SPECS: &[(&str, &str, CommanderPairingKind)] = &[
+    (
+        "partner",
+        "format.commander.pairing.partner",
+        CommanderPairingKind::Partner,
+    ),
+    (
+        "partner with",
+        "format.commander.pairing.partner_with",
+        CommanderPairingKind::PartnerWith,
+    ),
+    (
+        "choose a background",
+        "format.commander.pairing.choose_background",
+        CommanderPairingKind::ChooseABackground,
+    ),
+    (
+        "doctor's companion",
+        "format.commander.pairing.doctors_companion",
+        CommanderPairingKind::DoctorsCompanion,
+    ),
+    (
+        "partner—character select",
+        "format.commander.pairing.tagged",
+        CommanderPairingKind::CharacterSelect,
+    ),
+    (
+        "partner—father & son",
+        "format.commander.pairing.tagged",
+        CommanderPairingKind::FatherAndSon,
+    ),
+    (
+        "partner—friends forever",
+        "format.commander.pairing.tagged",
+        CommanderPairingKind::FriendsForever,
+    ),
+    (
+        "partner—survivors",
+        "format.commander.pairing.tagged",
+        CommanderPairingKind::Survivors,
+    ),
+];
+
+fn parse_partner_with_handler(
+    ability: &AbilityIR,
+    card_name: &str,
+) -> LoweringResult<String> {
+    if ability.handlers.len() != 1 {
+        return Err(LoweringError::native(
+            "partner with game.setup requires exactly one partner-with handler",
+        ));
+    }
+    let handler = ability.handlers[0].as_object().ok_or_else(|| {
+        LoweringError::native("partner with handler descriptor must be an object")
+    })?;
+    let expected_handler_keys = ["handler_id", "schema_version", "event", "fragment"];
+    if handler.len() != expected_handler_keys.len()
+        || !expected_handler_keys
+            .iter()
+            .all(|key| handler.contains_key(*key))
+        || handler.get("handler_id").and_then(Value::as_str)
+            != Some("ability.static.partner-with.v1")
+        || handler.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || handler.get("event").and_then(Value::as_str) != Some("game.setup")
+    {
+        return Err(LoweringError::native(
+            "partner with handler descriptor does not match closed v1 schema",
+        ));
+    }
+    let fragment = handler
+        .get("fragment")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("partner with fragment must be an object"))?;
+    if fragment.len() != 2
+        || fragment.get("kind").and_then(Value::as_str) != Some("partner_with")
+    {
+        return Err(LoweringError::native(
+            "partner with fragment must have kind \"partner_with\" and value",
+        ));
+    }
+    let value = fragment
+        .get("value")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("partner with fragment value must be an object"))?;
+    if value.len() != 2 || value.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err(LoweringError::native(
+            "partner with fragment value does not match closed v1 schema",
+        ));
+    }
+    let partner_name = value
+        .get("partner_name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| LoweringError::native("partner with fragment missing partner_name"))?;
+    if partner_name.is_empty()
+        || partner_name != partner_name.trim()
+        || partner_name.chars().any(|ch| ch.is_control() || ch == '"')
+        || partner_name.chars().count() > 256
+        || partner_name.eq_ignore_ascii_case(card_name)
+    {
+        return Err(LoweringError::native(format!(
+            "invalid partner with partner_name {partner_name:?}"
+        )));
+    }
+    Ok(partner_name.to_string())
+}
+
+fn lower_game_setup(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    header: &ParsedHeader,
+    face_id: Option<String>,
+) -> LoweringResult<AbilityOutcome> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native("game.setup requires schema-v6"));
+    }
+    if !header.legendary || header.is_spell_form {
+        return Err(LoweringError::native(
+            "commander permission requires a legendary non-spell source",
+        ));
+    }
+    if ability.active_zone != "all"
+        || !ability.ability_id.starts_with("static:")
+        || !ability.effects.is_empty()
+        || ability.target_schema.is_some()
+        || ability.cost_schema.is_some()
+        || ability.event_condition.is_some()
+        || ability.trigger_limit.is_some()
+        || ability.destination.is_some()
+    {
+        return Err(LoweringError::native(
+            "unsupported game.setup static shell envelope",
+        ));
+    }
+
+    match ability.template_id() {
+        Some("printed-commander-eligibility-v1") => {
+            if !ability.handlers.is_empty()
+                || !ability.has_coverage("printed_commander_eligibility")
+                || ability.capability_dependencies.as_slice()
+                    != ["format.commander.printed_eligibility"]
+            {
+                return Err(LoweringError::native(
+                    "unsupported printed-commander-eligibility-v1 envelope",
+                ));
+            }
+            Ok(AbilityOutcome::static_ability(
+                face_id,
+                ability.key.clone(),
+                AbilityKind::CommanderPermission {
+                    permission: CommanderPermission::MayBeCommander,
+                },
+            ))
+        }
+        Some("commander-pairing-eligibility-v1") => {
+            if !ability.has_coverage("commander_pairing_eligibility")
+                || ability.capability_dependencies.len() != 1
+            {
+                return Err(LoweringError::native(
+                    "unsupported commander-pairing-eligibility-v1 envelope",
+                ));
+            }
+            let cap = ability.capability_dependencies[0].as_str();
+            let matched: Vec<_> = COMMANDER_PAIRING_SPECS
+                .iter()
+                .filter(|(tag, expected_cap, _)| *expected_cap == cap && ability.has_coverage(tag))
+                .collect();
+            if matched.len() != 1 {
+                return Err(LoweringError::native(format!(
+                    "commander-pairing-eligibility-v1 lacks a unique verified pairing declaration for capability {cap:?}"
+                )));
+            }
+            let (tag, _, pairing) = *matched[0];
+            let partner_name = if pairing == CommanderPairingKind::PartnerWith {
+                Some(parse_partner_with_handler(ability, &ctx.record.name)?)
+            } else if !ability.handlers.is_empty() {
+                return Err(LoweringError::native(
+                    "non-partner-with commander pairing cannot carry handlers",
+                ));
+            } else {
+                None
+            };
+            Ok(AbilityOutcome::static_ability_with_pseudo(
+                face_id,
+                ability.key.clone(),
+                AbilityKind::CommanderPermission {
+                    permission: CommanderPermission::Pairing {
+                        pairing,
+                        partner_name,
+                    },
+                },
+                vec![tag.to_string()],
+            ))
+        }
+        _ => Err(LoweringError::native(
+            "unsupported ability envelope for event \"game.setup\"",
+        )),
     }
 }
 
@@ -1833,5 +2129,323 @@ mod tests {
         let proj = lower_card_record(&record, &program, 6);
         assert_eq!(proj.status, CardStatus::BlockedNative);
         assert!(proj.card_issue.unwrap().contains("keyword closure"));
+    }
+
+    #[test]
+    fn multi_face_transform_face_name_ids_scope_primary_and_reject_mismatches() {
+        let front = FaceIR {
+            face_id: "Day Bear".to_string(),
+            name: "Day Bear".to_string(),
+            type_line: "Creature — Bear".to_string(),
+            mana_cost: Some("{1}{G}".to_string()),
+            power: Some("2".to_string()),
+            toughness: Some("2".to_string()),
+            ..FaceIR::default()
+        };
+        let back_clean = FaceIR {
+            face_id: "Night Bear".to_string(),
+            name: "Night Bear".to_string(),
+            type_line: "Creature — Bear".to_string(),
+            ..FaceIR::default()
+        };
+        let mut record = base_record(
+            "Day Bear // Night Bear",
+            "Creature — Bear // Creature — Bear",
+            Some("{1}{G}"),
+        );
+        record.layout = "transform".to_string();
+        record.colors = vec!["G".to_string()];
+        record.color_identity = vec!["G".to_string()];
+        record.faces = vec![front.clone(), back_clean.clone()];
+
+        // program.faces order is reversed (like Ulvenwald Captive // Ulvenwald Abomination).
+        let mut program = base_program();
+        program.faces = vec![back_clean.clone(), front.clone()];
+        let ok = lower_card_record(&record, &program, 6);
+        assert_eq!(ok.status, CardStatus::Lowered);
+        assert!(ok.card.unwrap().spell_ability().unwrap().id.ends_with(":spell:Day Bear"));
+
+        // Reordered record.faces whose first name disagrees with record.name fails closed.
+        let mut swapped_record = record.clone();
+        swapped_record.faces = vec![back_clean.clone(), front.clone()];
+        let blocked_swap = lower_card_record(&swapped_record, &program, 6);
+        assert_eq!(blocked_swap.status, CardStatus::BlockedNative);
+        assert!(blocked_swap.card_issue.unwrap().contains("lacks a verified primary face"));
+
+        // Secondary-face ability with face-name face_id still fails closed as secondary-face.
+        let mut prog_sec_ab = program.clone();
+        prog_sec_ab.abilities.push(AbilityIR {
+            key: format!("{ORACLE_ID}:static:Night Bear:n1"),
+            ability_id: "static:Night Bear:n1".to_string(),
+            face_id: Some("Night Bear".to_string()),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            ..AbilityIR::default()
+        });
+        let blocked_sec = lower_card_record(&record, &prog_sec_ab, 6);
+        assert_eq!(blocked_sec.status, CardStatus::BlockedNative);
+        let sec_issue = blocked_sec.card_issue.unwrap();
+        assert!(sec_issue.contains("secondary-face"));
+        assert!(!sec_issue.contains("lacks a verified primary face"));
+
+        // Split layout with face-name face_ids (neither "front" nor "left") fails closed.
+        let mut split_record = record.clone();
+        split_record.layout = "split".to_string();
+        let blocked_split = lower_card_record(&split_record, &program, 6);
+        assert_eq!(blocked_split.status, CardStatus::BlockedNative);
+        assert!(blocked_split.card_issue.unwrap().contains("lacks a verified primary face"));
+    }
+
+    #[test]
+    fn game_setup_lowers_commander_pairing_and_eligibility_strictly() {
+        let mut record = base_record("Halsin Test", "Legendary Creature — Elf Druid", Some("{3}{G}"));
+        record.power = Some("2".to_string());
+        record.toughness = Some("2".to_string());
+        record.colors = vec!["G".to_string()];
+        record.color_identity = vec!["G".to_string()];
+        record.keywords = vec!["Choose a background".to_string()];
+
+        let bg_ability = AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n2"),
+            ability_id: "static:front:n2".to_string(),
+            face_id: Some("front".to_string()),
+            event: "game.setup".to_string(),
+            active_zone: "all".to_string(),
+            coverage: vec![
+                "generated_oracle_ir".to_string(),
+                "activated_ability".to_string(),
+                "commander_pairing_eligibility".to_string(),
+                "choose a background".to_string(),
+            ],
+            capability_dependencies: vec!["format.commander.pairing.choose_background".to_string()],
+            trust_level: "trusted".to_string(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "commander-pairing-eligibility-v1"
+            }),
+            ..AbilityIR::default()
+        };
+        let mut program = base_program();
+        program.abilities = vec![bg_ability.clone()];
+
+        // Requires schema-v6.
+        assert_eq!(
+            lower_card_record(&record, &program, 5).status,
+            CardStatus::BlockedNative
+        );
+
+        let proj = lower_card_record(&record, &program, 6);
+        assert_eq!(proj.status, CardStatus::Lowered);
+        let card = proj.card.unwrap();
+        assert!(card.abilities.iter().any(|ab| {
+            matches!(
+                &ab.kind,
+                AbilityKind::CommanderPermission {
+                    permission: CommanderPermission::Pairing {
+                        pairing: CommanderPairingKind::ChooseABackground,
+                        partner_name: None,
+                    }
+                }
+            )
+        }));
+
+        // Non-legendary fails closed.
+        let mut non_leg = record.clone();
+        non_leg.type_line = "Creature — Elf Druid".to_string();
+        assert_eq!(
+            lower_card_record(&non_leg, &program, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // Wrong active zone or unexpected effects fail closed.
+        let mut bad_zone_prog = program.clone();
+        bad_zone_prog.abilities[0].active_zone = "battlefield".to_string();
+        assert_eq!(
+            lower_card_record(&record, &bad_zone_prog, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // Unexpected handler on non-partner-with fails closed.
+        let mut bad_handler_prog = program.clone();
+        bad_handler_prog.abilities[0].handlers.push(json!({"handler_id": "extra"}));
+        assert_eq!(
+            lower_card_record(&record, &bad_handler_prog, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // Unknown template fails closed.
+        let mut unknown_tpl_prog = program.clone();
+        unknown_tpl_prog.abilities[0].provenance = json!({
+            "face_id": "front",
+            "template_id": "unknown-setup-v1"
+        });
+        assert_eq!(
+            lower_card_record(&record, &unknown_tpl_prog, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // Partner with valid closed handler lowers; bool schema_version and self-name fail closed.
+        let mut pw_record = record.clone();
+        pw_record.keywords = vec!["Partner with".to_string()];
+        let pw_ability = AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n1:pairing"),
+            ability_id: "static:front:n1:pairing".to_string(),
+            face_id: Some("front".to_string()),
+            event: "game.setup".to_string(),
+            active_zone: "all".to_string(),
+            coverage: vec![
+                "commander_pairing_eligibility".to_string(),
+                "partner with".to_string(),
+            ],
+            capability_dependencies: vec!["format.commander.pairing.partner_with".to_string()],
+            handlers: vec![json!({
+                "handler_id": "ability.static.partner-with.v1",
+                "schema_version": 1,
+                "event": "game.setup",
+                "fragment": {
+                    "kind": "partner_with",
+                    "value": {
+                        "partner_name": "Krav, the Unredeemed",
+                        "schema_version": 1
+                    }
+                }
+            })],
+            trust_level: "trusted".to_string(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "commander-pairing-eligibility-v1"
+            }),
+            ..AbilityIR::default()
+        };
+        let mut pw_prog = base_program();
+        pw_prog.abilities = vec![pw_ability];
+        let pw_ok = lower_card_record(&pw_record, &pw_prog, 6);
+        assert_eq!(pw_ok.status, CardStatus::Lowered);
+        assert!(pw_ok.card.unwrap().abilities.iter().any(|ab| {
+            matches!(
+                &ab.kind,
+                AbilityKind::CommanderPermission {
+                    permission: CommanderPermission::Pairing {
+                        pairing: CommanderPairingKind::PartnerWith,
+                        partner_name: Some(name),
+                    }
+                } if name == "Krav, the Unredeemed"
+            )
+        }));
+
+        let mut pw_bool_ver = pw_prog.clone();
+        pw_bool_ver.abilities[0].handlers[0]["fragment"]["value"]["schema_version"] = json!(true);
+        assert_eq!(
+            lower_card_record(&pw_record, &pw_bool_ver, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        let mut pw_self = pw_prog.clone();
+        pw_self.abilities[0].handlers[0]["fragment"]["value"]["partner_name"] = json!("Halsin Test");
+        assert_eq!(
+            lower_card_record(&pw_record, &pw_self, 6).status,
+            CardStatus::BlockedNative
+        );
+
+        // printed-commander-eligibility-v1 lowers to MayBeCommander.
+        let mut pw_elig_record = base_record("Nahiri Test", "Legendary Planeswalker — Nahiri", Some("{3}{W}{W}"));
+        pw_elig_record.loyalty = Some("5".to_string());
+        pw_elig_record.colors = vec!["W".to_string()];
+        pw_elig_record.color_identity = vec!["W".to_string()];
+        let mut elig_prog = base_program();
+        elig_prog.abilities = vec![AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n3"),
+            ability_id: "static:front:n3".to_string(),
+            face_id: Some("front".to_string()),
+            event: "game.setup".to_string(),
+            active_zone: "all".to_string(),
+            coverage: vec!["printed_commander_eligibility".to_string()],
+            capability_dependencies: vec!["format.commander.printed_eligibility".to_string()],
+            trust_level: "trusted".to_string(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "printed-commander-eligibility-v1"
+            }),
+            ..AbilityIR::default()
+        }];
+        let elig_ok = lower_card_record(&pw_elig_record, &elig_prog, 6);
+        assert_eq!(elig_ok.status, CardStatus::Lowered);
+        assert!(elig_ok.card.unwrap().abilities.iter().any(|ab| {
+            matches!(
+                &ab.kind,
+                AbilityKind::CommanderPermission {
+                    permission: CommanderPermission::MayBeCommander
+                }
+            )
+        }));
+    }
+
+    #[test]
+    fn scry_keyword_closure_matches_only_when_scry_instruction_is_lowered() {
+        let mut record = base_record("Opt", "Instant", Some("{U}"));
+        record.colors = vec!["U".to_string()];
+        record.color_identity = vec!["U".to_string()];
+        record.keywords = vec!["Scry".to_string()];
+
+        let opt_ability = AbilityIR {
+            key: format!("{ORACLE_ID}:spell:front"),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            coverage: vec![
+                "generated_oracle_ir".to_string(),
+                "spell_resolution".to_string(),
+                "scry".to_string(),
+                "cr-121-drawing-a-card".to_string(),
+            ],
+            capability_dependencies: vec![
+                "library.scry.fixed_controller".to_string(),
+                "zone.draw.library_to_hand".to_string(),
+            ],
+            effects: vec![
+                json!({"op": "scry", "player": "$controller", "count": 1}),
+                json!({"op": "draw", "player": "$controller", "count": 1, "private": true}),
+            ],
+            trust_level: "trusted".to_string(),
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "composed-spell-effect-sequence-v1"
+            }),
+            ..AbilityIR::default()
+        };
+        let mut program = base_program();
+        program.abilities = vec![opt_ability];
+
+        let ok = lower_card_record(&record, &program, 6);
+        assert_eq!(ok.status, CardStatus::Lowered);
+        let card = ok.card.unwrap();
+        assert!(card.keywords.is_empty());
+        assert!(card.spell_ability().unwrap().instructions.iter().any(|op| {
+            matches!(
+                op,
+                Operation::Library {
+                    instruction: LibraryInstruction::Scry { count: 1 }
+                }
+            )
+        }));
+
+        // Card claiming "Scry" without any lowered Scry instruction fails closed.
+        let mut no_scry_prog = program.clone();
+        no_scry_prog.abilities[0].effects = vec![
+            json!({"op": "draw", "player": "$controller", "count": 1, "private": true}),
+        ];
+        let blocked = lower_card_record(&record, &no_scry_prog, 6);
+        assert_eq!(blocked.status, CardStatus::BlockedNative);
+        assert!(blocked.card_issue.unwrap().contains("keyword closure"));
+
+        // Card omitting "Scry" from printed keywords still lowers when Scry op is present.
+        let mut no_kw_record = record.clone();
+        no_kw_record.keywords.clear();
+        assert_eq!(
+            lower_card_record(&no_kw_record, &program, 6).status,
+            CardStatus::Lowered
+        );
     }
 }

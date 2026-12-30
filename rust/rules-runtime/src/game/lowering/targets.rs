@@ -330,6 +330,7 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
         "source_exclusion",
         "count",
         "types_none",
+        "controller_relation",
     ];
     if !has_only_keys(map, &allowed) {
         return None;
@@ -341,13 +342,25 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
         None => return None,
     };
 
-    let predicate = if map.contains_key("types_none") {
+    let controller = match map.get("controller_relation") {
+        None => ControllerRelation::Any,
+        Some(value) => parse_controller_relation(value.as_str()?).ok()?,
+    };
+
+    let types_none = if map.contains_key("types_none") {
         if version < 5 || !exact_str_list(map, "types_none", &["creature"]) {
             return None;
         }
+        vec![CardType::Creature]
+    } else {
+        Vec::new()
+    };
+
+    let predicate = if controller != ControllerRelation::Any || !types_none.is_empty() {
         Some(ObjectPredicate {
             zones: vec![Zone::Stack],
-            types_none: vec![CardType::Creature],
+            controller,
+            types_none,
             ..ObjectPredicate::default()
         })
     } else {
@@ -2112,6 +2125,85 @@ mod tests {
             });
             let groups = lower_target_groups(ctx, &mixed_case_groups).expect("mixed-case ids");
             assert_eq!(groups[1].different_from_groups, vec![TargetGroupId(0)]);
+        });
+    }
+
+    #[test]
+    fn lowers_stack_spell_controller_relation_and_rejects_invalid_or_combat_state() {
+        with_ctx(6, |ctx| {
+            let opp_spell = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "controller_relation": "opponent",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &opp_spell).expect("opponent stack spell"),
+                vec![TargetRequirement::StackSpell {
+                    exclude_self: true,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        controller: ControllerRelation::Opponent,
+                        ..ObjectPredicate::default()
+                    }),
+                }]
+            );
+
+            let opp_noncreature_spell = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "controller_relation": "opponent",
+                "source_exclusion": true,
+                "types_none": ["creature"],
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &opp_noncreature_spell)
+                    .expect("opponent noncreature stack spell"),
+                vec![TargetRequirement::StackSpell {
+                    exclude_self: true,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        controller: ControllerRelation::Opponent,
+                        types_none: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    }),
+                }]
+            );
+
+            let any_spell = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "controller_relation": "any",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &any_spell).expect("any stack spell"),
+                vec![TargetRequirement::StackSpell {
+                    exclude_self: true,
+                    predicate: None,
+                }]
+            );
+
+            let invalid_relation = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "controller_relation": "teammate",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &invalid_relation).is_err());
+
+            let combat_state = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_any": ["creature"],
+                "combat_state": "attacking",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &combat_state).is_err());
         });
     }
 }

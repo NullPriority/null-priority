@@ -2043,35 +2043,42 @@ pub fn lower_cost_modifier(
         }
         (-adjustment) as u16
     } else {
-        let mana_adjustment = modifier_map
-            .get("mana_adjustment")
-            .and_then(Value::as_array)
-            .filter(|arr| arr.len() == 1)
-            .ok_or_else(|| {
-                LoweringError::native(
-                    "fixed spell reduction has unrepresented ordinal, origin, union or price terms",
-                )
-            })?;
-        let (symbol, adjustment) = match mana_adjustment[0].as_array() {
-            Some(pair) if pair.len() == 2 => {
-                let sym = exact_str(&pair[0], "mana adjustment symbol")?;
-                let adj = exact_i32(&pair[1], "mana adjustment amount")?;
-                (sym, adj)
-            }
-            _ => {
-                if let Some(obj) = mana_adjustment[0].as_object() {
-                    if obj.len() != 1 {
-                        return Err(LoweringError::native(
-                            "only fixed generic spell discounts are admitted",
-                        ));
-                    }
-                    let (key, val) = obj.iter().next().expect("checked len == 1");
-                    (key.as_str(), exact_i32(val, "mana adjustment amount")?)
-                } else {
+        let (symbol, adjustment) = match modifier_map.get("mana_adjustment") {
+            Some(Value::Object(obj)) => {
+                if obj.len() != 1 {
                     return Err(LoweringError::native(
                         "only fixed generic spell discounts are admitted",
                     ));
                 }
+                let (key, val) = obj.iter().next().expect("checked len == 1");
+                (key.as_str(), exact_i32(val, "mana adjustment amount")?)
+            }
+            Some(Value::Array(arr)) if arr.len() == 1 => match arr[0].as_array() {
+                Some(pair) if pair.len() == 2 => {
+                    let sym = exact_str(&pair[0], "mana adjustment symbol")?;
+                    let adj = exact_i32(&pair[1], "mana adjustment amount")?;
+                    (sym, adj)
+                }
+                _ => {
+                    if let Some(obj) = arr[0].as_object() {
+                        if obj.len() != 1 {
+                            return Err(LoweringError::native(
+                                "only fixed generic spell discounts are admitted",
+                            ));
+                        }
+                        let (key, val) = obj.iter().next().expect("checked len == 1");
+                        (key.as_str(), exact_i32(val, "mana adjustment amount")?)
+                    } else {
+                        return Err(LoweringError::native(
+                            "only fixed generic spell discounts are admitted",
+                        ));
+                    }
+                }
+            },
+            _ => {
+                return Err(LoweringError::native(
+                    "fixed spell reduction has unrepresented ordinal, origin, union or price terms",
+                ));
             }
         };
         if symbol != "GENERIC" {
@@ -2644,5 +2651,148 @@ mod tests {
                 .message
                 .contains("chosen_type")
         );
+    }
+
+    #[test]
+    fn lowers_object_mana_adjustment_with_minimum_spell_power_and_rejects_adjacent() {
+        let rec = base_record(
+            "oid",
+            "Creature spells you cast with power 4 or greater cost {2} less to cast.",
+            Some("{3}{G}"),
+        );
+        let prog = base_program(
+            "oid",
+            "Creature spells you cast with power 4 or greater cost {2} less to cast.",
+            Some("{3}{G}"),
+            vec![],
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        let base_ab = AbilityIR {
+            key: "oid:static:front:n1".to_string(),
+            ability_id: "static:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: FIXED_SPELL_COST_REDUCTION_EVENT.to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID.to_string(),
+                MINIMUM_SPELL_POWER_CAPABILITY.to_string(),
+            ],
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 4,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "minimum_mana_value": null,
+                    "maximum_mana_value": null,
+                    "minimum_spell_power": 4,
+                    "multiplier": null,
+                    "predicates_any": [{
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "zones": []
+                    }],
+                    "mana_adjustment": { "GENERIC": -2 }
+                }
+            })],
+            ..AbilityIR::default()
+        };
+
+        let Some(AbilityKind::CastCost { modifier }) =
+            lower_cost_modifier(&ctx, &base_ab).unwrap()
+        else {
+            panic!("expected CastCost modifier");
+        };
+        assert_eq!(modifier.generic_reduction, 2);
+        assert_eq!(modifier.predicate.power, Some(PowerBound::AtLeast(4)));
+        assert_eq!(modifier.predicate.types_all, vec![CardType::Creature]);
+
+        let multi_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 4,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "minimum_spell_power": 4,
+                    "predicates_any": [{ "types_all": ["creature"] }],
+                    "mana_adjustment": { "GENERIC": -2, "G": -1 }
+                }
+            })],
+            ..base_ab.clone()
+        };
+        assert!(lower_cost_modifier(&ctx, &multi_ab).is_err());
+
+        let colored_obj_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 4,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "minimum_spell_power": 4,
+                    "predicates_any": [{ "types_all": ["creature"] }],
+                    "mana_adjustment": { "G": -1 }
+                }
+            })],
+            ..base_ab.clone()
+        };
+        assert!(
+            lower_cost_modifier(&ctx, &colored_obj_ab)
+                .unwrap_err()
+                .message
+                .contains("color-specific")
+        );
+
+        let zero_obj_ab = AbilityIR {
+            handlers: vec![json!({
+                "handler_id": FIXED_SPELL_COST_REDUCTION_HANDLER_ID,
+                "schema_version": 3,
+                "event": FIXED_SPELL_COST_REDUCTION_EVENT,
+                "modifier": {
+                    "schema_version": 4,
+                    "affected_controller": "source_controller",
+                    "ordinal": "any",
+                    "turn_relation": "any",
+                    "cast_origin_zones": [],
+                    "excluded_cast_origin_zones": [],
+                    "minimum_spell_power": 4,
+                    "predicates_any": [{ "types_all": ["creature"] }],
+                    "mana_adjustment": { "GENERIC": 0 }
+                }
+            })],
+            ..base_ab
+        };
+        assert!(lower_cost_modifier(&ctx, &zero_obj_ab).is_err());
     }
 }

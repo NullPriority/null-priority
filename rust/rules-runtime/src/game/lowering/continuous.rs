@@ -71,6 +71,11 @@ const HANDLER_BOUND_DECLARATION_RULES: &str = "ability.static.bound-declaration-
 const HANDLER_DECLARATION_COMPONENT: &str = "ability.static.declaration-restriction-component.v1";
 const HANDLER_UNLIMITED_HAND_SIZE: &str = "rule.cleanup.no-maximum-hand-size.v1";
 const HANDLER_PRINTED_PROTECTION: &str = "ability.static.protection.v1";
+const HANDLER_PRINTED_WARD: &str = "ability.trigger.ward.v1";
+const HANDLER_PRINTED_WARD_NONMANA: &str = "ability.trigger.ward.fixed-nonmana.v1";
+const HANDLER_PRINTED_WARD_SACRIFICE: &str = "ability.trigger.ward.fixed-sacrifice.v1";
+const HANDLER_PRINTED_TOXIC: &str = "ability.static.toxic.v1";
+const HANDLER_PRINTED_FLANKING: &str = "ability.trigger.flanking.v1";
 const HANDLER_CHANGELING: &str = "ability.static.all-creature-types-characteristic-definition.v1";
 
 const CAP_FIXED_ANTHEM: &str = "continuous.power_toughness.fixed_anthem";
@@ -93,6 +98,11 @@ const CAP_BOUND_DECLARATION_RULES: &str = "combat.declaration.bound_static_rules
 const CAP_DECLARATION_TYPED: &str = "combat.declaration.typed_components";
 const CAP_PROTECTION_DEBT: &str = "protection.typed.debt";
 const CAP_HEXPROOF_QUALIFIED: &str = "target.protection.hexproof_qualified";
+const CAP_WARD_GENERIC: &str = "trigger.keyword.ward.fixed_generic";
+const CAP_WARD_NONMANA: &str = "trigger.keyword.ward.fixed_nonmana";
+const CAP_WARD_SACRIFICE: &str = "trigger.keyword.ward.fixed_sacrifice";
+const CAP_TOXIC: &str = "damage.result.toxic";
+const CAP_FLANKING: &str = "combat.trigger.flanking";
 const CAP_QUERY_COUNT_MODIFIER: &str = "continuous.characteristics.query_count_modifier";
 const CAP_LEVELER_BANDS: &str = "continuous.characteristics.leveler_bands";
 const CAP_CHANGELING: &str = "continuous.characteristics.changeling";
@@ -3428,6 +3438,202 @@ pub fn lower_printed_qualified_hexproof(
     .map(Some)
 }
 
+/// Lower printed `ward`, `toxic`, and `flanking` keyword handlers inside
+/// `printed-keyword-list-v1` on a V6 `continuous` battlefield ability,
+/// preserving any sibling printed keywords declared in `coverage`.
+pub fn lower_printed_keyword_handlers(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ctx.schema_version < 6 || ability.event != EVENT_CONTINUOUS || ability.handlers.is_empty() {
+        return Ok(None);
+    }
+    let has_supported_handler = ability.handlers.iter().any(|handler| {
+        matches!(
+            handler.get("handler_id").and_then(Value::as_str),
+            Some(
+                HANDLER_PRINTED_WARD
+                    | HANDLER_PRINTED_WARD_NONMANA
+                    | HANDLER_PRINTED_WARD_SACRIFICE
+                    | HANDLER_PRINTED_TOXIC
+                    | HANDLER_PRINTED_FLANKING
+            )
+        )
+    });
+    if !has_supported_handler {
+        return Ok(None);
+    }
+    require_static_shell(ability, EVENT_CONTINUOUS)?;
+    if ability.template_id() != Some(TEMPLATE_PRINTED_KEYWORDS) {
+        return Err(LoweringError::native(
+            "printed keyword handler requires printed-keyword-list-v1 template",
+        ));
+    }
+
+    let mut keywords: Vec<Keyword> = Vec::new();
+    let mut granted_abilities: Vec<GrantedAbility> = Vec::new();
+    let mut handled_markers: BTreeSet<&'static str> = BTreeSet::new();
+    let mut saw_flanking = false;
+
+    for handler in &ability.handlers {
+        let handler_id = handler
+            .get("handler_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| LoweringError::native("printed keyword handler missing handler_id"))?;
+        match handler_id {
+            HANDLER_PRINTED_WARD
+            | HANDLER_PRINTED_WARD_NONMANA
+            | HANDLER_PRINTED_WARD_SACRIFICE => {
+                let map = require_handler(
+                    handler,
+                    handler_id,
+                    1,
+                    EVENT_CONTINUOUS,
+                    &["event", "fragment", "handler_id", "schema_version"],
+                )?;
+                let granted = lower_granted_ability_fragment(&map["fragment"])?;
+                match (handler_id, &granted) {
+                    (HANDLER_PRINTED_WARD, GrantedAbility::WardGeneric { .. }) => {
+                        require_capabilities(ability, &[CAP_WARD_GENERIC])?;
+                    }
+                    (HANDLER_PRINTED_WARD_NONMANA, GrantedAbility::WardLife { .. }) => {
+                        require_capabilities(ability, &[CAP_WARD_NONMANA])?;
+                    }
+                    (HANDLER_PRINTED_WARD_SACRIFICE, GrantedAbility::WardSacrificePermanent) => {
+                        require_capabilities(ability, &[CAP_WARD_SACRIFICE])?;
+                    }
+                    _ => {
+                        return Err(LoweringError::native(format!(
+                            "ward fragment does not match declared handler {handler_id}"
+                        )));
+                    }
+                }
+                if !granted_abilities.contains(&granted) {
+                    granted_abilities.push(granted);
+                }
+                handled_markers.insert("ward");
+            }
+            HANDLER_PRINTED_TOXIC => {
+                let map = require_handler(
+                    handler,
+                    HANDLER_PRINTED_TOXIC,
+                    1,
+                    EVENT_CONTINUOUS,
+                    &["event", "fragment", "handler_id", "schema_version"],
+                )?;
+                require_capabilities(ability, &[CAP_TOXIC])?;
+                let granted = lower_granted_ability_fragment(&map["fragment"])?;
+                if !matches!(granted, GrantedAbility::Toxic { .. }) {
+                    return Err(LoweringError::native(
+                        "toxic handler requires a typed toxic fragment",
+                    ));
+                }
+                if !granted_abilities.contains(&granted) {
+                    granted_abilities.push(granted);
+                }
+                handled_markers.insert("toxic");
+            }
+            HANDLER_PRINTED_FLANKING => {
+                if saw_flanking {
+                    return Err(LoweringError::native(
+                        "multiple flanking keyword handlers await multi-instance source lowering",
+                    ));
+                }
+                saw_flanking = true;
+                let map = require_handler(
+                    handler,
+                    HANDLER_PRINTED_FLANKING,
+                    1,
+                    EVENT_CONTINUOUS,
+                    &["event", "fragment", "handler_id", "schema_version"],
+                )?;
+                require_capabilities(ability, &[CAP_FLANKING])?;
+                let (types, _subtypes) = source_face_types(ctx)?;
+                if !types.iter().any(|t| t == "creature") {
+                    return Err(LoweringError::native(
+                        "flanking keyword handler requires a creature source",
+                    ));
+                }
+                let value = parse_fragment(
+                    &map["fragment"],
+                    "combat_keyword_trigger",
+                    "unsupported flanking keyword fragment",
+                )?;
+                let obj = has_exact_keys(
+                    value,
+                    &["amount", "kind", "schema_version"],
+                    "unsupported flanking keyword fragment",
+                )?;
+                if !is_version_one(&obj["schema_version"])
+                    || exact_str(&obj["kind"], "combat_keyword_trigger.kind")? != "flanking"
+                    || exact_u32(&obj["amount"], "combat_keyword_trigger.amount")? != 1
+                {
+                    return Err(LoweringError::native(
+                        "unsupported flanking keyword trigger parameters",
+                    ));
+                }
+                granted_abilities.push(GrantedAbility::Keyword(Keyword::Flanking));
+                handled_markers.insert("flanking");
+            }
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported sibling printed keyword handler {other:?}"
+                )));
+            }
+        }
+    }
+
+    let mut seen_markers: BTreeSet<String> = BTreeSet::new();
+    for tag in &ability.coverage {
+        if tag == "generated_oracle_ir"
+            || tag == "runtime_static_handler"
+            || tag == "activated_ability"
+        {
+            continue;
+        }
+        let lower = tag.trim().to_ascii_lowercase();
+        if handled_markers.contains(lower.as_str()) {
+            seen_markers.insert(lower);
+            continue;
+        }
+        let keyword = keyword_from_name(tag).ok_or_else(|| {
+            LoweringError::native(format!(
+                "unsupported sibling printed keyword {tag:?}"
+            ))
+        })?;
+        if !keywords.contains(&keyword) {
+            keywords.push(keyword);
+        }
+    }
+    for marker in &handled_markers {
+        if !seen_markers.contains(*marker) {
+            return Err(LoweringError::native(format!(
+                "printed keyword handler lacks matching {marker:?} coverage tag"
+            )));
+        }
+    }
+    if keywords.is_empty() && granted_abilities.is_empty() {
+        return Err(LoweringError::native(
+            "printed keyword handler yielded no supported keyword or grant",
+        ));
+    }
+
+    build_envelope(
+        ctx,
+        source_object_recipient(),
+        Modifier {
+            power: 0,
+            toughness: 0,
+            keywords,
+        },
+        ContinuousQualifiers {
+            granted_abilities,
+            ..ContinuousQualifiers::default()
+        },
+    )
+    .map(Some)
+}
+
 /// Lower `ability.static.query-characteristic-modifier.v1` on a creature source.
 pub fn lower_self_query_characteristic_modifier(
     ctx: &LoweringContext<'_>,
@@ -3628,6 +3834,9 @@ pub fn lower_continuous(
             return Ok(Some(kind));
         }
         if let Some(kind) = lower_printed_qualified_hexproof(ctx, ability)? {
+            return Ok(Some(kind));
+        }
+        if let Some(kind) = lower_printed_keyword_handlers(ctx, ability)? {
             return Ok(Some(kind));
         }
         if let Some(kind) = lower_self_query_characteristic_modifier(ctx, ability)? {
@@ -4182,5 +4391,307 @@ mod tests {
             }
             other => panic!("unexpected kind: {other:?}"),
         }
+    }
+
+    #[test]
+    fn lowers_printed_ward_generic_with_sibling_keyword() {
+        let (rec, prog) = test_record_and_program("Creature — Tyranid", "Flying, ward {4}");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = base_ability(
+            EVENT_CONTINUOUS,
+            "battlefield",
+            TEMPLATE_PRINTED_KEYWORDS,
+            &["combat.block.flying", CAP_WARD_GENERIC],
+        );
+        ab.coverage = vec![
+            "generated_oracle_ir".into(),
+            "runtime_static_handler".into(),
+            "flying".into(),
+            "ward".into(),
+        ];
+        ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": { "schema_version": 1, "generic_cost": 4 }
+            }
+        })];
+        match lower_continuous(&ctx, &ab).expect("lower ok").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::SourceObject { .. }
+                ));
+                assert_eq!(modifier.base.modifier.keywords, vec![Keyword::Flying]);
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::WardGeneric { mana_cost: 4 }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Schema v5 does not admit V6 ward granted abilities.
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(lower_continuous(&ctx_v5, &ab).expect("ok").is_none());
+
+        // Zero ward cost fails closed.
+        let mut zero_ab = ab.clone();
+        zero_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": { "schema_version": 1, "generic_cost": 0 }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &zero_ab).is_err());
+
+        // Compound ward v13 (mana + discard) fails closed.
+        let mut compound_ab = ab.clone();
+        compound_ab.capability_dependencies = vec![CAP_WARD_NONMANA.into()];
+        compound_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": { "schema_version": 13, "generic_cost": 2, "discard_cards": 1 }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &compound_ab).is_err());
+
+        // Mismatched capability fails closed.
+        let mut bad_cap = ab;
+        bad_cap.capability_dependencies = vec![CAP_WARD_NONMANA.into()];
+        assert!(lower_continuous(&ctx, &bad_cap).is_err());
+    }
+
+    #[test]
+    fn lowers_printed_ward_life_and_sacrifice_and_rejects_discard() {
+        let (rec, prog) = test_record_and_program("Creature — Lizard Warlock", "Menace, ward—Pay 3 life.");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = base_ability(
+            EVENT_CONTINUOUS,
+            "battlefield",
+            TEMPLATE_PRINTED_KEYWORDS,
+            &["combat.block.menace", CAP_WARD_NONMANA],
+        );
+        ab.coverage = vec![
+            "generated_oracle_ir".into(),
+            "runtime_static_handler".into(),
+            "menace".into(),
+            "ward".into(),
+        ];
+        ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD_NONMANA,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": {
+                    "schema_version": 2,
+                    "generic_cost": null,
+                    "life_payment": 3,
+                    "discard_cards": 0
+                }
+            }
+        })];
+        match lower_continuous(&ctx, &ab).expect("lower ok").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.base.modifier.keywords, vec![Keyword::Menace]);
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::WardLife { life: 3 }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Discard-card ward v2 is not representable in GrantedAbility yet.
+        let mut discard_ab = ab.clone();
+        discard_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD_NONMANA,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": {
+                    "schema_version": 2,
+                    "generic_cost": null,
+                    "life_payment": null,
+                    "discard_cards": 1
+                }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &discard_ab).is_err());
+
+        // Sacrifice-a-permanent ward v3 lowers cleanly, while non-single scopes fail closed.
+        let mut sac_ab = base_ability(
+            EVENT_CONTINUOUS,
+            "battlefield",
+            TEMPLATE_PRINTED_KEYWORDS,
+            &[CAP_WARD_SACRIFICE],
+        );
+        sac_ab.coverage = vec!["generated_oracle_ir".into(), "ward".into()];
+        sac_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD_SACRIFICE,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": {
+                    "schema_version": 3,
+                    "sacrifice_scope": "permanent"
+                }
+            }
+        })];
+        match lower_continuous(&ctx, &sac_ab).expect("lower ok").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::WardSacrificePermanent]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        sac_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_WARD_SACRIFICE,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "ward",
+                "value": {
+                    "schema_version": 3,
+                    "sacrifice_scope": "two_permanents"
+                }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &sac_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_printed_toxic_including_vehicle_and_rejects_invalid() {
+        let (rec, prog) = test_record_and_program("Artifact — Vehicle", "Toxic 2");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = base_ability(
+            EVENT_CONTINUOUS,
+            "battlefield",
+            TEMPLATE_PRINTED_KEYWORDS,
+            &[CAP_TOXIC],
+        );
+        ab.coverage = vec![
+            "generated_oracle_ir".into(),
+            "runtime_static_handler".into(),
+            "toxic".into(),
+        ];
+        ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_TOXIC,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "toxic",
+                "value": { "schema_version": 1, "value": 2 }
+            }
+        })];
+        match lower_continuous(&ctx, &ab).expect("lower ok").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::Toxic { value: 2 }]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Zero toxic value fails closed.
+        let mut zero_ab = ab.clone();
+        zero_ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_TOXIC,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "toxic",
+                "value": { "schema_version": 1, "value": 0 }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &zero_ab).is_err());
+
+        // Missing matching coverage marker fails closed.
+        let mut missing_cov = ab;
+        missing_cov.coverage = vec!["generated_oracle_ir".into()];
+        assert!(lower_continuous(&ctx, &missing_cov).is_err());
+    }
+
+    #[test]
+    fn lowers_printed_flanking_and_rejects_invalid_shapes() {
+        let (rec, prog) = test_record_and_program("Creature — Human Knight", "Flying, flanking");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = base_ability(
+            EVENT_CONTINUOUS,
+            "battlefield",
+            TEMPLATE_PRINTED_KEYWORDS,
+            &["combat.block.flying", CAP_FLANKING],
+        );
+        ab.coverage = vec![
+            "generated_oracle_ir".into(),
+            "runtime_static_handler".into(),
+            "flying".into(),
+            "flanking".into(),
+        ];
+        ab.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_FLANKING,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "combat_keyword_trigger",
+                "value": { "schema_version": 1, "kind": "flanking", "amount": 1 }
+            }
+        })];
+        match lower_continuous(&ctx, &ab).expect("lower ok").expect("some") {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.base.modifier.keywords, vec![Keyword::Flying]);
+                assert_eq!(
+                    modifier.granted_abilities,
+                    vec![GrantedAbility::Keyword(Keyword::Flanking)]
+                );
+            }
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Non-creature source rejects flanking.
+        let (art_rec, art_prog) = test_record_and_program("Artifact", "Flanking");
+        let art_ctx = LoweringContext::new(&art_rec, &art_prog, 6);
+        assert!(lower_continuous(&art_ctx, &ab).is_err());
+
+        // Non-unit flanking amount fails closed.
+        let mut bad_amount = ab.clone();
+        bad_amount.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": HANDLER_PRINTED_FLANKING,
+            "schema_version": 1,
+            "fragment": {
+                "kind": "combat_keyword_trigger",
+                "value": { "schema_version": 1, "kind": "flanking", "amount": 2 }
+            }
+        })];
+        assert!(lower_continuous(&ctx, &bad_amount).is_err());
+
+        // Unknown sibling handler fails closed.
+        let mut mixed = ab.clone();
+        mixed.handlers.push(json!({
+            "event": EVENT_CONTINUOUS,
+            "handler_id": "ability.trigger.bushido.v1",
+            "schema_version": 1,
+            "fragment": {
+                "kind": "combat_keyword_trigger",
+                "value": { "schema_version": 1, "kind": "bushido", "amount": 2 }
+            }
+        }));
+        assert!(lower_continuous(&ctx, &mixed).is_err());
     }
 }

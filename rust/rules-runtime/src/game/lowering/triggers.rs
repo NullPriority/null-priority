@@ -374,22 +374,43 @@ fn is_atom<'a>(node: &'a Value, field: &str, operator: &str) -> Option<&'a Value
     }
 }
 
+fn flatten_conjuncts<'a>(node: &'a Value, depth: u8, out: &mut Vec<&'a Value>) -> bool {
+    let Some(map) = node.as_object() else {
+        return false;
+    };
+    if map.len() == 1
+        && let Some(all_val) = map.get("all")
+    {
+        if depth == 0 {
+            return false;
+        }
+        let Some(children) = all_val.as_array() else {
+            return false;
+        };
+        if children.is_empty() {
+            return false;
+        }
+        for child in children {
+            if !flatten_conjuncts(child, depth - 1, out) {
+                return false;
+            }
+        }
+        return true;
+    }
+    out.push(node);
+    true
+}
+
 fn conjuncts(condition: Option<&Value>) -> Vec<&Value> {
     let Some(node) = condition else {
         return Vec::new();
     };
-    let Some(map) = node.as_object() else {
-        return Vec::new();
-    };
-    if map.len() == 1
-        && let Some(Value::Array(children)) = map.get("all")
-    {
-        if !children.is_empty() && children.iter().all(Value::is_object) {
-            return children.iter().collect();
-        }
-        return Vec::new();
+    let mut out = Vec::new();
+    if flatten_conjuncts(node, 8, &mut out) {
+        out
+    } else {
+        Vec::new()
     }
-    vec![node]
 }
 
 fn controller_conjuncts(condition: Option<&Value>) -> Option<Vec<&Value>> {
@@ -608,10 +629,19 @@ fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) -> LoweringRe
         ));
     }
     let cond = condition_opt(ability);
-    let valid_cond = cond.is_none() || cond.is_some_and(|c| json_exact_eq(c, &source_object_clause()));
+    let valid_cond = match cond {
+        None => true,
+        Some(c) => {
+            json_exact_eq(c, &source_object_clause())
+                || all_exact(
+                    &conjuncts(Some(c)),
+                    &[controller_clause(), source_object_clause()],
+                )
+        }
+    };
     if !valid_cond {
         return Err(LoweringError::native(
-            "self spell.cast trigger requires no condition or exact card == $source.ref",
+            "self spell.cast trigger requires no condition or exact card == $source.ref (optionally with controller == $source.controller)",
         ));
     }
     Ok(AbilityKind::Triggered {
@@ -765,6 +795,29 @@ fn parse_single_color(node: &Value, field: &str) -> Option<ManaColor> {
         return None;
     }
     parse_color(arr[0].as_str()?).ok()
+}
+
+fn parse_colorless(node: &Value, field: &str, schema_version: u16) -> Option<bool> {
+    if schema_version < 6 {
+        return None;
+    }
+    let map = node.as_object()?;
+    if map.get("field")?.as_str()? != field || map.get("op")?.as_str()? != "falsy" {
+        return None;
+    }
+    match map.len() {
+        2 => Some(true),
+        3 => (map.get("value")?.as_bool() == Some(true)).then_some(true),
+        _ => None,
+    }
+}
+
+fn parse_min_color_count(node: &Value, field: &str, schema_version: u16) -> Option<u8> {
+    if schema_version < 6 {
+        return None;
+    }
+    let count = exact_nonneg_i32_value(is_atom(node, field, "count_gte")?)?;
+    (1..=5).contains(&count).then_some(count as u8)
 }
 
 fn parse_single_keyword(node: &Value, field: &str, schema_version: u16) -> Option<Keyword> {
@@ -1039,7 +1092,29 @@ impl PredicateAccumulator {
             return true;
         }
         if let Some(color) = parse_single_color(clause, fields.colors) {
+            if self.predicate.colorless == Some(true) {
+                return false;
+            }
             return push_unique(&mut self.predicate.colors_all, color);
+        }
+        if let Some(flag) = parse_colorless(clause, fields.colors, schema_version) {
+            if self.predicate.colorless.is_some()
+                || !self.predicate.colors_all.is_empty()
+                || self.predicate.minimum_color_count.is_some()
+            {
+                return false;
+            }
+            self.predicate.colorless = Some(flag);
+            return true;
+        }
+        if let Some(min_colors) = parse_min_color_count(clause, fields.colors, schema_version) {
+            if self.predicate.minimum_color_count.is_some()
+                || self.predicate.colorless == Some(true)
+            {
+                return false;
+            }
+            self.predicate.minimum_color_count = Some(min_colors);
+            return true;
         }
         if let Some(keyword) = parse_single_keyword(clause, fields.keywords, schema_version) {
             return push_unique(&mut self.predicate.keywords_all, keyword);
@@ -2209,25 +2284,23 @@ fn classify_self_block(ability: &AbilityIR) -> Option<Timing> {
 fn classify_damage_recipient(rest: &[&Value]) -> Option<(DamageRecipientKind, bool)> {
     let target_player = json!({"field": "target_kind", "op": "eq", "value": "player"});
     let target_opponent = json!({"field": "target", "op": "ne", "value": "$source.controller"});
-    let target_creature = json!({"all": [
-        {"field": "target_kind", "op": "eq", "value": "permanent"},
-        {"field": "target_types", "op": "contains_any", "value": ["creature"]},
-    ]});
-    let target_pw = json!({"all": [
-        {"field": "target_kind", "op": "eq", "value": "permanent"},
-        {"field": "target_types", "op": "contains_any", "value": ["planeswalker"]},
-    ]});
-    let target_battle = json!({"all": [
-        {"field": "target_kind", "op": "eq", "value": "permanent"},
-        {"field": "target_types", "op": "contains_any", "value": ["battle"]},
-    ]});
+    let target_permanent = json!({"field": "target_kind", "op": "eq", "value": "permanent"});
+    let target_types_creature =
+        json!({"field": "target_types", "op": "contains_any", "value": ["creature"]});
+    let target_types_pw =
+        json!({"field": "target_types", "op": "contains_any", "value": ["planeswalker"]});
+    let target_types_battle =
+        json!({"field": "target_types", "op": "contains_any", "value": ["battle"]});
+    let target_creature = json!({"all": [target_permanent.clone(), target_types_creature.clone()]});
+    let target_pw = json!({"all": [target_permanent.clone(), target_types_pw.clone()]});
+    let target_battle = json!({"all": [target_permanent.clone(), target_types_battle.clone()]});
     let target_player_or_pw = json!({"any": [target_player.clone(), target_pw.clone()]});
     let target_player_or_pw_or_battle_flat =
         json!({"any": [target_player.clone(), target_pw.clone(), target_battle.clone()]});
     let target_player_or_pw_or_battle_grouped = json!({"any": [
         target_player.clone(),
         {"all": [
-            {"field": "target_kind", "op": "eq", "value": "permanent"},
+            target_permanent.clone(),
             {"field": "target_types", "op": "contains_any", "value": ["planeswalker", "battle"]},
         ]},
     ]});
@@ -2262,6 +2335,15 @@ fn classify_damage_recipient(rest: &[&Value]) -> Option<(DamageRecipientKind, bo
     if all_exact(rest, &[target_player, target_opponent]) {
         return Some((DamageRecipientKind::Player, true));
     }
+    if all_exact(rest, &[target_permanent.clone(), target_types_creature]) {
+        return Some((DamageRecipientKind::Creature, false));
+    }
+    if all_exact(rest, &[target_permanent.clone(), target_types_pw]) {
+        return Some((DamageRecipientKind::Planeswalker, false));
+    }
+    if all_exact(rest, &[target_permanent, target_types_battle]) {
+        return Some((DamageRecipientKind::Battle, false));
+    }
     None
 }
 
@@ -2294,22 +2376,39 @@ fn classify_self_damage_timing(ability: &AbilityIR, has_limit: bool) -> Option<T
     let self_incarnation =
         json!({"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"});
     let self_card = source_object_clause();
-    let source_indices: Vec<usize> = terms
-        .iter()
-        .enumerate()
-        .filter_map(|(i, term)| {
-            (!combat_indices.contains(&i)
-                && (json_exact_eq(term, &self_ref)
-                    || json_exact_eq(term, &self_incarnation)
-                    || (is_self_event && json_exact_eq(term, &self_card))))
-            .then_some(i)
-        })
-        .collect();
+    let mut saw_ref = false;
+    let mut saw_incarnation = false;
+    let mut saw_card = false;
+    let mut source_indices = Vec::new();
+    for (i, term) in terms.iter().enumerate() {
+        if combat_indices.contains(&i) {
+            continue;
+        }
+        if json_exact_eq(term, &self_ref) {
+            if saw_ref {
+                return None;
+            }
+            saw_ref = true;
+            source_indices.push(i);
+        } else if json_exact_eq(term, &self_incarnation) {
+            if saw_incarnation {
+                return None;
+            }
+            saw_incarnation = true;
+            source_indices.push(i);
+        } else if json_exact_eq(term, &self_card) {
+            if saw_card {
+                return None;
+            }
+            saw_card = true;
+            source_indices.push(i);
+        }
+    }
     if is_self_event {
         if source_indices.len() > 2 {
             return None;
         }
-    } else if source_indices.len() != 1 {
+    } else if source_indices.is_empty() || (saw_card && (saw_ref || saw_incarnation)) {
         return None;
     }
 
@@ -2676,13 +2775,13 @@ fn lower_v5_multi_event(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
 }
 
 fn lower_v5_timing(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
-    if ability.active_zone != "battlefield"
-        || non_null_opt(&ability.target_schema).is_some()
-        || non_null_opt(&ability.trigger_limit).is_some()
-    {
+    if ability.active_zone != "battlefield" || non_null_opt(&ability.trigger_limit).is_some() {
         return Ok(None);
     }
-    if let Some(multi) = lower_v5_multi_event(ability)? {
+    let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if !has_targets
+        && let Some(multi) = lower_v5_multi_event(ability)?
+    {
         return Ok(Some(multi));
     }
     let Some(condition) = condition_opt(ability) else {
@@ -2690,6 +2789,20 @@ fn lower_v5_timing(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
     };
     match ability.event.as_str() {
         "permanent.enter.self" => {
+            let kicked = json!({"field": "cast_option", "op": "eq", "value": "kicked"});
+            if json_exact_eq(condition, &kicked) {
+                return build_subscription(
+                    SourceRoster::Battlefield,
+                    Timing::KickedEntry,
+                    false,
+                    None,
+                    None,
+                )
+                .map(Some);
+            }
+            if has_targets {
+                return Ok(None);
+            }
             let expected_land_fact = json!({
                 "amount": 1,
                 "counter_name": null,
@@ -2720,18 +2833,8 @@ fn lower_v5_timing(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
                 )
                 .map(Some);
             }
-            let kicked = json!({"field": "cast_option", "op": "eq", "value": "kicked"});
-            if json_exact_eq(condition, &kicked) {
-                return build_subscription(
-                    SourceRoster::Battlefield,
-                    Timing::KickedEntry,
-                    false,
-                    None,
-                    None,
-                )
-                .map(Some);
-            }
         }
+        _ if has_targets => return Ok(None),
         "creature.attacks" => {
             let equipped_attack = json!({
                 "field": "source_attachment_target_ref",
@@ -3205,7 +3308,10 @@ fn lower_legacy_trigger(
     }
 
     let condition = condition_opt(ability);
-    if ability.event == "permanent.enter.self" && condition.is_none() {
+    if ability.event == "permanent.enter.self"
+        && (condition.is_none()
+            || condition.is_some_and(|c| json_exact_eq(c, &source_object_clause())))
+    {
         return Ok(Some(AbilityKind::Triggered {
             event: TriggerEvent::SelfEnteredBattlefield,
         }));
@@ -3420,7 +3526,94 @@ mod tests {
             Some(json!({"field": "colors", "op": "falsy", "value": true})),
             &[],
         );
-        assert!(run_lower(6, &colorless).unwrap().is_none());
+        assert_eq!(
+            run_lower(6, &colorless).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCast {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        colorless: Some(true),
+                        ..ObjectPredicate::default()
+                    },
+                },
+            }
+        );
+        assert!(run_lower(5, &colorless).unwrap().is_none());
+
+        let colorless_int = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "colors", "op": "falsy", "value": 1})),
+            &[],
+        );
+        assert!(run_lower(6, &colorless_int).unwrap().is_none());
+
+        let multicolored = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "colors", "op": "count_gte", "value": 2},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &multicolored).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SpellCast {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        controller: ControllerRelation::ContextController,
+                        minimum_color_count: Some(2),
+                        ..ObjectPredicate::default()
+                    },
+                },
+            }
+        );
+        assert!(run_lower(5, &multicolored).unwrap().is_none());
+
+        let bad_min_colors = make_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "colors", "op": "count_gte", "value": 6})),
+            &[],
+        );
+        assert!(run_lower(6, &bad_min_colors).unwrap().is_none());
+
+        let self_cast_with_controller = make_ability(
+            "spell.cast",
+            "stack",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                ]
+            })),
+            &[],
+        );
+        assert_eq!(
+            run_lower(6, &self_cast_with_controller).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfSpellCast,
+            }
+        );
+        assert!(run_lower(5, &self_cast_with_controller).is_err());
+
+        let self_cast_extra_clause = make_ability(
+            "spell.cast",
+            "stack",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "kicked", "op": "truthy", "value": true},
+                ]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &self_cast_extra_clause).is_err());
 
         let self_cast = make_ability(
             "spell.cast",
@@ -4010,6 +4203,247 @@ mod tests {
                 }),
             }
         );
+
+        let mut kicked_targeted = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({"field": "cast_option", "op": "eq", "value": "kicked"})),
+            &[COVERAGE_FRAGMENT],
+        );
+        kicked_targeted.target_schema = Some(json!({"kind": "any"}));
+        assert_eq!(
+            run_lower(5, &kicked_targeted).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::KickedEntry,
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        let mut echo_targeted = make_ability(
+            "step.begin",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "step", "op": "eq", "value": "upkeep"},
+                    {"field": "source_echo_control_condition", "op": "truthy"},
+                ]
+            })),
+            &[COVERAGE_INTERVENING],
+        );
+        echo_targeted.target_schema = Some(json!({"kind": "any"}));
+        assert!(run_lower(5, &echo_targeted).unwrap().is_none());
+    }
+
+    #[test]
+    fn nested_all_flattening_and_self_damage_identity_pairs() {
+        let nested_step_counter = make_ability(
+            "step.begin",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": [
+                        {"field": "step", "op": "eq", "value": "upkeep"},
+                        {"field": "player", "op": "eq", "value": "$source.controller"},
+                    ]},
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "amount": 20,
+                            "counter_name": "growth",
+                            "kind": "source_counter_at_least",
+                            "schema_version": 1,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_PUBLIC_STATE_INTERVENING, COVERAGE_INTERVENING],
+        );
+        assert_eq!(
+            run_lower(6, &nested_step_counter).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::Upkeep,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::SourceCounterAtLeast {
+                        counter: "growth".to_string(),
+                        minimum: 20,
+                    }),
+                }),
+            }
+        );
+
+        let nested_empty_all = make_ability(
+            "step.begin",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": []},
+                    {"field": "step", "op": "eq", "value": "upkeep"},
+                ]
+            })),
+            &[],
+        );
+        assert!(run_lower(6, &nested_empty_all).unwrap().is_none());
+
+        let nested_perm_enter = make_ability(
+            "permanent.enter",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": [
+                        {"field": "subtypes", "op": "contains_any", "value": ["hero"]},
+                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                        {"field": "card", "op": "ne", "value": "$source.ref"},
+                    ]},
+                    {"field": "token", "op": "eq", "value": false},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &nested_perm_enter).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Other,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            subtypes_any: vec!["hero".to_string()],
+                            ..ObjectPredicate::default()
+                        },
+                        token: Some(false),
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        let self_enter_card_eq = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(source_object_clause()),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &self_enter_card_eq).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            }
+        );
+
+        let self_dmg_pair_creature = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": [
+                        {"field": "source", "op": "eq", "value": "$source.ref"},
+                        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+                    ]},
+                    {"field": "target_kind", "op": "eq", "value": "permanent"},
+                    {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "combat", "op": "truthy", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &self_dmg_pair_creature).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfDamageDealt {
+                        recipient: DamageRecipientKind::Creature,
+                        combat: Some(true),
+                        opponents_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        let self_dmg_card_eq = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "combat", "op": "eq", "value": true},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(
+            run_lower(6, &self_dmg_card_eq).unwrap().unwrap(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfCombatDamage {
+                        recipient: SelfCombatDamageRecipient::Player,
+                        opponents_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            }
+        );
+
+        let dup_source_dmg = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "source", "op": "eq", "value": "$source.ref"},
+                    {"field": "source", "op": "eq", "value": "$source.ref"},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &dup_source_dmg).unwrap().is_none());
+
+        let player_or_battle = make_ability(
+            "damage.dealt",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "source", "op": "eq", "value": "$source.ref"},
+                    {"field": "combat", "op": "truthy", "value": true},
+                    {"any": [
+                        {"field": "target_kind", "op": "eq", "value": "player"},
+                        {"all": [
+                            {"field": "target_kind", "op": "eq", "value": "permanent"},
+                            {"field": "target_types", "op": "contains_any", "value": ["battle"]},
+                        ]},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(run_lower(6, &player_or_battle).unwrap().is_none());
     }
 
     #[test]
