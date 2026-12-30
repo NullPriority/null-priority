@@ -344,3 +344,884 @@ fn lethal_and_deathtouch_share_the_same_regeneration_commit() {
         }
     }
 }
+
+fn v6_canonical_json(value: &serde_json::Value, out: &mut Vec<u8>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            out.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, value)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    out.push(b',');
+                }
+                serde_json::to_writer(&mut *out, key).unwrap();
+                out.push(b':');
+                v6_canonical_json(value, out);
+            }
+            out.push(b'}');
+        }
+        serde_json::Value::Array(items) => {
+            out.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    out.push(b',');
+                }
+                v6_canonical_json(item, out);
+            }
+            out.push(b']');
+        }
+        _ => serde_json::to_writer(out, value).unwrap(),
+    }
+}
+
+fn v6_sha256_hex(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn build_v6_catalog(cards: Vec<serde_json::Value>) -> Arc<Catalog> {
+    use serde_json::{Value, json};
+
+    let pin = "1".repeat(64);
+    let programs: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            json!([
+                card["id"].clone(),
+                card["source"]["card_program_fingerprint"].clone()
+            ])
+        })
+        .collect();
+    let mut program_bytes = Vec::new();
+    v6_canonical_json(
+        &json!({ "profile": "commander_review", "programs": programs }),
+        &mut program_bytes,
+    );
+    let card_programs_sha256 = v6_sha256_hex(&program_bytes);
+
+    let slot_cards: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            let id = card["id"].as_str().unwrap();
+            let mut slots = Vec::new();
+            for ability in card["abilities"].as_array().unwrap() {
+                let mut raw = Vec::new();
+                v6_canonical_json(ability, &mut raw);
+                slots.push(json!({
+                    "key": ability["id"].clone(),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": v6_sha256_hex(&raw)
+                    }
+                }));
+            }
+            if let Some(keywords) = card["keywords"].as_array()
+                && !keywords.is_empty()
+            {
+                slots.push(json!({
+                    "key": format!("{id}:keywords:front"),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": keywords,
+                        "equip": false
+                    }
+                }));
+            }
+            json!({
+                "oracle_id": id,
+                "card_program_fingerprint": card["source"]["card_program_fingerprint"].clone(),
+                "stock_preflight_program_fingerprint": pin,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            })
+        })
+        .collect();
+    let mut source_slots = json!({
+        "schema_version": 1,
+        "stock_preflight_schema_version": 3,
+        "profile": "commander_review",
+        "cards": slot_cards
+    });
+    let mut slot_bytes = Vec::new();
+    v6_canonical_json(&source_slots, &mut slot_bytes);
+    source_slots["receipt_sha256"] = json!(v6_sha256_hex(&slot_bytes));
+
+    let mut pack = json!({
+        "schema_version": 6,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v60",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": pin,
+            "oracle_source_sha256": pin,
+            "rulings_source_sha256": pin,
+            "capability_registry_fingerprint": pin,
+            "capability_evidence_fingerprint": pin,
+            "authoring_inputs_sha256": pin,
+            "producer_extension_sha256": pin,
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": card_programs_sha256
+            }
+        },
+        "cards": cards,
+        "decks": [],
+        "token_definitions": [],
+        "source_slots": source_slots
+    });
+    let mut pack_bytes = Vec::new();
+    v6_canonical_json(&pack, &mut pack_bytes);
+    pack["fingerprint"] = json!(v6_sha256_hex(&pack_bytes));
+    Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+}
+
+fn v6_creature_def(
+    id: &str,
+    name: &str,
+    power: i32,
+    toughness: i32,
+    keywords: &[&str],
+    extra_abilities: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    let pin = "1".repeat(64);
+    let mut abilities = vec![serde_json::json!({
+        "id": format!("{id}:spell:front"),
+        "kind": { "kind": "spell" },
+        "targets": [],
+        "instructions": []
+    })];
+    abilities.extend(extra_abilities);
+    serde_json::json!({
+        "id": id,
+        "name": name,
+        "card_types": ["creature"],
+        "legendary": false,
+        "basic": false,
+        "token": false,
+        "subtypes": [],
+        "power": power,
+        "toughness": toughness,
+        "keywords": keywords,
+        "colors": [],
+        "color_identity": [],
+        "mana_cost": { "generic": 2, "colored": [0, 0, 0, 0, 0, 0] },
+        "abilities": abilities,
+        "source": {
+            "oracle_source_hash": pin,
+            "rulings_source_hash": pin,
+            "card_program_fingerprint": pin,
+            "commander_legal": true
+        }
+    })
+}
+
+fn v6_forest_def(id: &str) -> serde_json::Value {
+    let pin = "1".repeat(64);
+    serde_json::json!({
+        "id": id,
+        "name": "Forest",
+        "card_types": ["land"],
+        "legendary": false,
+        "basic": true,
+        "token": false,
+        "subtypes": ["forest"],
+        "power": null,
+        "toughness": null,
+        "keywords": [],
+        "colors": [],
+        "color_identity": [],
+        "mana_cost": null,
+        "abilities": [{
+            "id": format!("{id}:mana:front:0"),
+            "kind": {
+                "kind": "activated",
+                "activation": {
+                    "timing": "priority",
+                    "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] }, "tap_source": true, "sacrifice_source": false },
+                    "result": { "kind": "mana", "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+                }
+            },
+            "targets": [],
+            "instructions": []
+        }],
+        "source": {
+            "oracle_source_hash": pin,
+            "rulings_source_hash": pin,
+            "card_program_fingerprint": pin,
+            "commander_legal": true
+        }
+    })
+}
+
+fn v6_game(catalog: Arc<Catalog>, cards: &[(&str, SeatId, Zone, bool)]) -> Game {
+    Game::from_checked_fixture(
+        catalog,
+        Fixture {
+            game_id: "v6-regeneration".into(),
+            seed: 91,
+            config: GameConfig::default(),
+            first_player: A,
+            players: vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+            ],
+            cards: cards
+                .iter()
+                .map(|&(def, owner, zone, tapped)| FixtureCard {
+                    definition: def.into(),
+                    owner,
+                    controller: owner,
+                    zone,
+                    tapped,
+                    commander: false,
+                })
+                .collect(),
+        },
+    )
+    .unwrap()
+}
+
+fn add_counters(
+    state: &mut _quorune_rules_native::game::state::State,
+    object: ObjectRef,
+    counter: _quorune_rules_native::game::artifacts::CounterKind,
+    amount: u32,
+) {
+    let prepared = events::prepare_resolved_counters(
+        state,
+        vec![events::ResolvedCounterLeg {
+            object,
+            counter,
+            direction: events::CounterDirection::Place,
+            amount,
+            cause: None,
+        }],
+    )
+    .unwrap();
+    events::commit_counters(state, prepared).unwrap();
+}
+
+fn qb_prohibit_prevention_ability(id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": format!("{id}:static:front:no-prevent"),
+        "kind": {
+            "kind": "damage_rule",
+            "rule": {
+                "kind": "prohibit_prevention",
+                "source": {
+                    "zones": ["battlefield"],
+                    "controller": "context_controller",
+                    "types_all": ["creature"],
+                    "types_any": []
+                },
+                "combat_only": true
+            }
+        },
+        "targets": [],
+        "instructions": []
+    })
+}
+
+#[test]
+fn v6_shield_counter_prevents_damage_only_when_prevented_gt_zero_and_replaces_destruction() {
+    use _quorune_rules_native::game::artifacts::CounterKind;
+    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _quorune_rules_native::game::events::{
+        DamageProgress, DamageProposal, DamageTarget, DestructionProposal,
+        commit_damage_with_catalog, commit_destructions, damage_source_for_object,
+        prepare_damage_with_catalog, prepare_destructions,
+    };
+
+    let qb_id = "70000000-0000-4000-8000-000000000001";
+    let body_id = "70000000-0000-4000-8000-000000000002";
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(
+            qb_id,
+            "Questing Beast",
+            4,
+            4,
+            &["vigilance", "deathtouch"],
+            vec![qb_prohibit_prevention_ability(qb_id)],
+        ),
+        v6_creature_def(body_id, "Shielded Bear", 2, 4, &[], vec![]),
+    ]);
+
+    let game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (qb_id, A, Zone::Battlefield, false),
+            (body_id, B, Zone::Battlefield, false),
+        ],
+    );
+    let qb = reference(&game, A, "Questing Beast");
+    let shielded = reference(&game, B, "Shielded Bear");
+
+    // Case A: preventable damage consumes the shield counter (prevented > 0).
+    let mut preventable = game.snapshot().restore(&catalog).unwrap();
+    add_counters(&mut preventable, shielded, CounterKind::Shield, 1);
+    let source = damage_source_for_object(&preventable, &catalog, qb).unwrap().unwrap();
+    let DamageProgress::Complete(draft) = prepare_damage_with_catalog(
+        &preventable,
+        &catalog,
+        vec![DamageProposal {
+            source,
+            target: DamageTarget::Object(shielded),
+            amount: 3,
+            combat: false,
+        }],
+    )
+    .unwrap() else {
+        panic!("single shield counter applies deterministically");
+    };
+    commit_damage_with_catalog(&mut preventable, &catalog, draft).unwrap();
+    assert_eq!(preventable.counter_count(shielded, "shield").unwrap(), 0);
+    assert_eq!(preventable.object(shielded).unwrap().marked_damage, 0);
+    assert!(events::journal(&preventable).iter().any(|row| matches!(
+        row.kind,
+        EventKind::DamagePrevented { target: DamageTarget::Object(obj), amount: 3, .. } if obj == shielded
+    )));
+    assert!(events::journal(&preventable).iter().any(|row| matches!(
+        &row.kind,
+        EventKind::CounterRemoved { subject, counter, amount: 1, .. }
+            if *subject == shielded && counter == "shield"
+    )));
+
+    // Case B: Questing Beast combat damage prohibits prevention -> shield counter is NOT spent (CR 122.1c).
+    let mut unpreventable = game.snapshot().restore(&catalog).unwrap();
+    add_counters(&mut unpreventable, shielded, CounterKind::Shield, 1);
+    let source = damage_source_for_object(&unpreventable, &catalog, qb).unwrap().unwrap();
+    let DamageProgress::Complete(draft) = prepare_damage_with_catalog(
+        &unpreventable,
+        &catalog,
+        vec![DamageProposal {
+            source,
+            target: DamageTarget::Object(shielded),
+            amount: 3,
+            combat: true,
+        }],
+    )
+    .unwrap() else {
+        panic!("unpreventable damage resolves deterministically");
+    };
+    commit_damage_with_catalog(&mut unpreventable, &catalog, draft).unwrap();
+    assert_eq!(unpreventable.counter_count(shielded, "shield").unwrap(), 1);
+    assert_eq!(unpreventable.object(shielded).unwrap().marked_damage, 3);
+    assert!(!events::journal(&unpreventable).iter().any(|row| matches!(
+        row.kind,
+        EventKind::DamagePrevented { .. }
+    )));
+
+    // Case C: effect destruction removes one shield counter and preserves marked damage (CR 122.1c).
+    let draft = prepare_destructions(
+        &unpreventable,
+        &catalog,
+        vec![DestructionProposal {
+            subject: shielded,
+            cause: DestructionCause::Effect { event: None },
+            regeneration: RegenerationPolicy::Allowed,
+        }],
+        vec![],
+    )
+    .unwrap();
+    let outcome = commit_destructions(&mut unpreventable, &catalog, draft).unwrap();
+    assert_eq!(outcome.shield_protected, vec![shielded]);
+    assert_eq!(unpreventable.counter_count(shielded, "shield").unwrap(), 0);
+    assert_eq!(unpreventable.object(shielded).unwrap().zone, Zone::Battlefield);
+    assert_eq!(unpreventable.object(shielded).unwrap().marked_damage, 3);
+}
+
+#[test]
+fn v6_finality_counter_exiles_destroyed_permanent_instead_of_graveyard() {
+    use _quorune_rules_native::game::artifacts::CounterKind;
+    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _quorune_rules_native::game::events::{
+        DestructionProposal, commit_destructions, prepare_destructions,
+    };
+
+    let body_id = "70000000-0000-4000-8000-000000000003";
+    let catalog = build_v6_catalog(vec![v6_creature_def(
+        body_id,
+        "Finality Creature",
+        2,
+        2,
+        &[],
+        vec![],
+    )]);
+    let game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (body_id, A, Zone::Battlefield, false),
+            (body_id, B, Zone::Battlefield, false),
+        ],
+    );
+    let with_finality = reference(&game, A, "Finality Creature");
+    let ordinary = reference(&game, B, "Finality Creature");
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    add_counters(&mut state, with_finality, CounterKind::Finality, 1);
+    assert!(state.has_finality_counter(with_finality));
+
+    let draft = prepare_destructions(
+        &state,
+        &catalog,
+        vec![
+            DestructionProposal {
+                subject: with_finality,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            DestructionProposal {
+                subject: ordinary,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+        ],
+        vec![],
+    )
+    .unwrap();
+    commit_destructions(&mut state, &catalog, draft).unwrap();
+    assert_eq!(state.card(with_finality.id).unwrap().zone, Zone::Exile);
+    assert_eq!(state.card(ordinary.id).unwrap().zone, Zone::Graveyard);
+}
+
+#[test]
+fn v6_stun_counter_replaces_untap_with_counter_removal_until_depleted() {
+    use _quorune_rules_native::game::artifacts::CounterKind;
+
+    let body_id = "70000000-0000-4000-8000-000000000004";
+    let catalog = build_v6_catalog(vec![v6_creature_def(
+        body_id,
+        "Stunned Creature",
+        2,
+        2,
+        &[],
+        vec![],
+    )]);
+    let game = v6_game(Arc::clone(&catalog), &[(body_id, A, Zone::Battlefield, true)]);
+    let creature = reference(&game, A, "Stunned Creature");
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    add_counters(&mut state, creature, CounterKind::Stun, 2);
+
+    // First untap removes 1 stun counter instead of untapping.
+    events::commit_ordinary_tap(&mut state, &catalog, creature, false, CommittedTapCause::UntapStep)
+        .unwrap();
+    assert!(state.object(creature).unwrap().tapped);
+    assert_eq!(state.counter_count(creature, "stun").unwrap(), 1);
+
+    // Second untap removes the last stun counter instead of untapping.
+    events::commit_ordinary_tap(&mut state, &catalog, creature, false, CommittedTapCause::UntapStep)
+        .unwrap();
+    assert!(state.object(creature).unwrap().tapped);
+    assert_eq!(state.counter_count(creature, "stun").unwrap(), 0);
+
+    // Third untap actually untaps the creature.
+    let untap_event = events::commit_ordinary_tap(
+        &mut state,
+        &catalog,
+        creature,
+        false,
+        CommittedTapCause::UntapStep,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!state.object(creature).unwrap().tapped);
+    assert!(matches!(
+        events::event_at(&state, untap_event).unwrap().kind,
+        EventKind::TapChanged {
+            tapped: false,
+            cause: CommittedTapCause::UntapStep,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature() {
+    use _quorune_rules_native::game::events::{
+        DamageModifierEffect, DamageProgress, DamageProposal, DamageScope, DamageTarget,
+        NewDamageModifier, PreventionAmount, commit_damage_with_catalog, damage_source_for_object,
+        prepare_damage_with_catalog, register_damage_modifier,
+    };
+
+    let qb_id = "70000000-0000-4000-8000-000000000005";
+    let opp_id = "70000000-0000-4000-8000-000000000006";
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(
+            qb_id,
+            "Questing Beast",
+            4,
+            4,
+            &["vigilance", "deathtouch"],
+            vec![qb_prohibit_prevention_ability(qb_id)],
+        ),
+        v6_creature_def(opp_id, "Opposing Creature", 4, 4, &[], vec![]),
+    ]);
+    let game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (qb_id, A, Zone::Battlefield, false),
+            (opp_id, B, Zone::Battlefield, false),
+        ],
+    );
+    let qb = reference(&game, A, "Questing Beast");
+    let opp = reference(&game, B, "Opposing Creature");
+
+    let shield = |seat| NewDamageModifier {
+        scope: DamageScope::Target(DamageTarget::Player(seat)),
+        effect: DamageModifierEffect::Prevent {
+            amount: PreventionAmount::NextInstance { limit: Some(4) },
+            aftermath: None,
+        },
+        label: "Fog shield".into(),
+        expires_after_turn: None,
+    };
+
+    // Questing Beast controller's combat damage ignores the prevention shield.
+    let mut combat_state = game.snapshot().restore(&catalog).unwrap();
+    register_damage_modifier(&mut combat_state, shield(B)).unwrap();
+    let qb_src = damage_source_for_object(&combat_state, &catalog, qb).unwrap().unwrap();
+    let DamageProgress::Complete(draft) = prepare_damage_with_catalog(
+        &combat_state,
+        &catalog,
+        vec![DamageProposal {
+            source: qb_src,
+            target: DamageTarget::Player(B),
+            amount: 4,
+            combat: true,
+        }],
+    )
+    .unwrap() else {
+        panic!("single shield applies deterministically");
+    };
+    commit_damage_with_catalog(&mut combat_state, &catalog, draft).unwrap();
+    assert_eq!(combat_state.player(B).unwrap().life, 36);
+    assert!(!events::journal(&combat_state).iter().any(|row| matches!(
+        row.kind,
+        EventKind::DamagePrevented { .. }
+    )));
+
+    // Same creature's NON-combat damage IS prevented.
+    let mut noncombat_state = game.snapshot().restore(&catalog).unwrap();
+    register_damage_modifier(&mut noncombat_state, shield(B)).unwrap();
+    let DamageProgress::Complete(draft) = prepare_damage_with_catalog(
+        &noncombat_state,
+        &catalog,
+        vec![DamageProposal {
+            source: qb_src,
+            target: DamageTarget::Player(B),
+            amount: 4,
+            combat: false,
+        }],
+    )
+    .unwrap() else {
+        panic!("single shield applies deterministically");
+    };
+    commit_damage_with_catalog(&mut noncombat_state, &catalog, draft).unwrap();
+    assert_eq!(noncombat_state.player(B).unwrap().life, 40);
+    assert!(events::journal(&noncombat_state).iter().any(|row| matches!(
+        row.kind,
+        EventKind::DamagePrevented { target: DamageTarget::Player(B), amount: 4, .. }
+    )));
+
+    // Opponent's combat damage IS prevented (rule only applies to controller's creatures).
+    let mut opp_state = game.snapshot().restore(&catalog).unwrap();
+    register_damage_modifier(&mut opp_state, shield(A)).unwrap();
+    let opp_src = damage_source_for_object(&opp_state, &catalog, opp).unwrap().unwrap();
+    let DamageProgress::Complete(draft) = prepare_damage_with_catalog(
+        &opp_state,
+        &catalog,
+        vec![DamageProposal {
+            source: opp_src,
+            target: DamageTarget::Player(A),
+            amount: 4,
+            combat: true,
+        }],
+    )
+    .unwrap() else {
+        panic!("single shield applies deterministically");
+    };
+    commit_damage_with_catalog(&mut opp_state, &catalog, draft).unwrap();
+    assert_eq!(opp_state.player(A).unwrap().life, 40);
+    assert!(events::journal(&opp_state).iter().any(|row| matches!(
+        row.kind,
+        EventKind::DamagePrevented { target: DamageTarget::Player(A), amount: 4, .. }
+    )));
+}
+
+#[test]
+fn v6_regeneration_taps_clears_damage_and_removes_attacker_from_combat() {
+    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _quorune_rules_native::game::events::{
+        DamageProgress, DamageProposal, DamageTarget, DestructionProposal,
+        commit_damage_with_catalog, commit_destructions, damage_source_for_object,
+        prepare_damage_with_catalog, prepare_destructions,
+    };
+
+    let regen_id = "70000000-0000-4000-8000-000000000007";
+    let forest_id = "70000000-0000-4000-8000-000000000008";
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(
+            regen_id,
+            "Vigilant Regenerator",
+            2,
+            2,
+            &["vigilance"],
+            vec![serde_json::json!({
+                "id": format!("{regen_id}:activated:front:regen"),
+                "kind": {
+                    "kind": "activated",
+                    "activation": {
+                        "timing": "priority",
+                        "cost": {
+                            "mana": { "generic": 1, "colored": [0, 0, 0, 0, 0, 0] },
+                            "tap_source": false,
+                            "sacrifice_source": false
+                        },
+                        "result": { "kind": "stack" }
+                    }
+                },
+                "targets": [],
+                "instructions": [{ "op": "regenerate_source" }]
+            })],
+        ),
+        v6_forest_def(forest_id),
+    ]);
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (regen_id, A, Zone::Battlefield, false),
+            (forest_id, A, Zone::Battlefield, false),
+        ],
+    );
+    let attacker = reference(&game, A, "Vigilant Regenerator");
+    let land = reference(&game, A, "Forest");
+
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+        &[],
+    );
+    issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == attacker),
+        &[],
+    );
+    pass(&mut game);
+    let shielded = pass(&mut game);
+    assert!(shielded.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::RegenerationSourceShieldCreated { subject, creator: A, .. } if subject == attacker
+    )));
+
+    advance(&mut game, Action::DeclareAttackers);
+    issue(
+        &mut game,
+        |action| *action == Action::DeclareAttackers,
+        &[ChoiceValue::Target {
+            target: Target::Player { seat: B },
+        }],
+    );
+    assert!(game.snapshot().state().combat().is_attacking(attacker));
+    assert!(!game.snapshot().state().object(attacker).unwrap().tapped);
+
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    let src = damage_source_for_object(&state, &catalog, attacker).unwrap().unwrap();
+    let DamageProgress::Complete(dmg) = prepare_damage_with_catalog(
+        &state,
+        &catalog,
+        vec![DamageProposal {
+            source: src,
+            target: DamageTarget::Object(attacker),
+            amount: 1,
+            combat: false,
+        }],
+    )
+    .unwrap() else {
+        panic!("non-lethal mark prepares cleanly");
+    };
+    commit_damage_with_catalog(&mut state, &catalog, dmg).unwrap();
+    assert_eq!(state.object(attacker).unwrap().marked_damage, 1);
+
+    let draft = prepare_destructions(
+        &state,
+        &catalog,
+        vec![DestructionProposal {
+            subject: attacker,
+            cause: DestructionCause::Effect { event: None },
+            regeneration: RegenerationPolicy::Allowed,
+        }],
+        vec![],
+    )
+    .unwrap();
+    let outcome = commit_destructions(&mut state, &catalog, draft).unwrap();
+    assert_eq!(outcome.regenerated, vec![attacker]);
+    let saved = state.object(attacker).unwrap();
+    assert_eq!(saved.zone, Zone::Battlefield);
+    assert!(saved.tapped);
+    assert_eq!(saved.marked_damage, 0);
+    assert!(!saved.deathtouch_damage);
+    assert!(!state.combat().is_attacking(attacker));
+
+    let applied = events::journal(&state)
+        .iter()
+        .find(|row| {
+            matches!(
+                row.kind,
+                EventKind::RegenerationApplied {
+                    subject,
+                    removed_from_combat: true,
+                    ..
+                } if subject == attacker
+            )
+        })
+        .expect("regeneration applied while attacking must remove from combat")
+        .id;
+    assert!(events::journal(&state).iter().any(|row| {
+        row.cause == Some(applied)
+            && matches!(
+                &row.kind,
+                EventKind::TapChanged {
+                    before,
+                    tapped: true,
+                    cause: CommittedTapCause::Regeneration { receipt },
+                    ..
+                } if before.reference == attacker && *receipt == applied
+            )
+    }));
+}
+
+#[test]
+fn v6_sweep2_prohibit_prevention_scoped_global_all_combat_self_predicate_matrix() {
+    use _quorune_rules_native::game::artifacts::damage_rules::{
+        DamageRule, DamageRuleContext, PreventionProhibitionScope,
+    };
+    use _quorune_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use _quorune_rules_native::game::state::Zone;
+
+    let ctrl_creatures = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    let combat_ctx = DamageRuleContext {
+        rule_controller: A,
+        target_controller: B,
+        target_is_player: true,
+        target_types: &[],
+        is_combat: true,
+        source_matches_predicate: true,
+        source_is_self: false,
+        source_untapped: false,
+        is_rule_controller_turn: true,
+    };
+    let noncombat_self_ctx = DamageRuleContext {
+        is_combat: false,
+        source_is_self: true,
+        source_matches_predicate: false,
+        ..combat_ctx
+    };
+
+    // Global: valid without source/combat_only, rejects source or combat_only.
+    let global = DamageRule::ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope::Global,
+        source: None,
+        combat_only: false,
+    };
+    assert!(global.validate_for_version(5).is_err());
+    assert!(global.validate_for_version(6).is_ok());
+    assert!(global.eval_prevention_prohibition(combat_ctx));
+    assert!(global.eval_prevention_prohibition(noncombat_self_ctx));
+    assert!(
+        DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::Global,
+            source: None,
+            combat_only: true,
+        }
+        .validate()
+        .is_err()
+    );
+
+    // AllCombat: requires combat_only == true and no source predicate.
+    let all_combat = DamageRule::ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope::AllCombat,
+        source: None,
+        combat_only: true,
+    };
+    assert!(all_combat.validate().is_ok());
+    assert!(all_combat.eval_prevention_prohibition(combat_ctx));
+    assert!(!all_combat.eval_prevention_prohibition(noncombat_self_ctx));
+    assert!(
+        DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::AllCombat,
+            source: None,
+            combat_only: false,
+        }
+        .validate()
+        .is_err()
+    );
+
+    // SelfSource: matches only when source_is_self.
+    let self_rule = DamageRule::ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope::SelfSource,
+        source: None,
+        combat_only: false,
+    };
+    assert!(self_rule.validate().is_ok());
+    assert!(!self_rule.eval_prevention_prohibition(combat_ctx));
+    assert!(self_rule.eval_prevention_prohibition(noncombat_self_ctx));
+
+    // ControllerCreatures: closed predicate required.
+    let cc_ok = DamageRule::ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope::ControllerCreatures,
+        source: Some(ctrl_creatures.clone()),
+        combat_only: true,
+    };
+    assert!(cc_ok.validate().is_ok());
+    assert!(cc_ok.eval_prevention_prohibition(combat_ctx));
+    assert!(!cc_ok.eval_prevention_prohibition(noncombat_self_ctx));
+    assert!(
+        DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::ControllerCreatures,
+            source: None,
+            combat_only: false,
+        }
+        .validate()
+        .is_err()
+    );
+
+    // Predicate: requires explicit source predicate.
+    let pred_ok = DamageRule::ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope::Predicate,
+        source: Some(ctrl_creatures),
+        combat_only: false,
+    };
+    assert!(pred_ok.validate().is_ok());
+    assert!(
+        DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::Predicate,
+            source: None,
+            combat_only: false,
+        }
+        .validate()
+        .is_err()
+    );
+}

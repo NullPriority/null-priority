@@ -3480,3 +3480,1434 @@ fn current_cast_places_and_announces_targets_before_actual_funding() {
         }),
     );
 }
+
+mod v6_actions_tests {
+    use super::{A, B, apply, choose, command, pass, source};
+    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+    use _quorune_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _quorune_rules_native::game::artifacts::activation_requirements::{
+        ActivationPriceOption, ActivationUseLimit, PriceOptionId, SourceCounterCost,
+    };
+    use _quorune_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _quorune_rules_native::game::artifacts::entry::IntrinsicCounterType;
+    use _quorune_rules_native::game::artifacts::quantity::AmountExpr;
+    use _quorune_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _quorune_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, CardDefinition, CardProvenance,
+        CardType, CastPermission, Catalog, ControllerRelation, CounterKind, EntryRule,
+        LibraryInstruction, ManaColor, ManaCost, ManaOutput, ModeDefinition, ModeId,
+        ObjectPredicate, Operation, TargetGroup, TargetRequirement,
+    };
+    use _quorune_rules_native::game::events::{EventKind, journal};
+    use _quorune_rules_native::game::layers::Modifier;
+    use _quorune_rules_native::game::scheduler::stack;
+    use _quorune_rules_native::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, Zone,
+    };
+    use _quorune_rules_native::game::wire::{
+        Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Viewer,
+    };
+    use _quorune_rules_native::game::Game;
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+    use std::fmt::Write as _;
+    use std::sync::Arc;
+
+    fn pin64() -> String {
+        "b".repeat(64)
+    }
+
+    fn uuid(n: u32) -> String {
+        format!("70000000-0000-4000-8000-{n:012x}")
+    }
+
+    fn write_canonical(value: &Value, out: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                out.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(l, _), (r, _)| l.cmp(r));
+                for (i, (k, v)) in fields.into_iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    serde_json::to_writer(&mut *out, k).unwrap();
+                    out.push(b':');
+                    write_canonical(v, out);
+                }
+                out.push(b'}');
+            }
+            Value::Array(items) => {
+                out.push(b'[');
+                for (i, v) in items.iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    write_canonical(v, out);
+                }
+                out.push(b']');
+            }
+            _ => serde_json::to_writer(out, value).unwrap(),
+        }
+    }
+
+    fn sha256_canonical(value: &Value, omit: Option<&str>) -> String {
+        let mut owned = value.clone();
+        if let Some(field) = omit {
+            owned.as_object_mut().unwrap().remove(field);
+        }
+        let mut bytes = Vec::new();
+        write_canonical(&owned, &mut bytes);
+        let mut hex = String::with_capacity(64);
+        for byte in digest(&SHA256, &bytes).as_ref() {
+            write!(&mut hex, "{byte:02x}").unwrap();
+        }
+        hex
+    }
+
+    fn zero_mana() -> ManaCost {
+        ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        }
+    }
+
+    fn mana(generic: u16, color: Option<(ManaColor, u16)>) -> ManaCost {
+        let mut colored = [0u16; 6];
+        if let Some((c, n)) = color {
+            colored[c.index()] = n;
+        }
+        ManaCost { generic, colored }
+    }
+
+    fn source_pin() -> CardProvenance {
+        let p = pin64();
+        CardProvenance {
+            oracle_source_hash: p.clone(),
+            rulings_source_hash: p.clone(),
+            card_program_fingerprint: p,
+            commander_legal: true,
+        }
+    }
+
+    fn op_has_scry(op: &Operation) -> bool {
+        match op {
+            Operation::Library {
+                instruction: LibraryInstruction::Scry { count },
+            } => *count > 0,
+            Operation::Sequence { body } => body.iter().any(op_has_scry),
+            Operation::Conditional {
+                then_body,
+                else_body,
+                ..
+            } => then_body.iter().any(op_has_scry) || else_body.iter().any(op_has_scry),
+            Operation::OptionalControlled { optional } => optional.body.iter().any(op_has_scry),
+            _ => false,
+        }
+    }
+
+    fn ability_has_scry(ability: &AbilityDefinition) -> bool {
+        ability.instructions.iter().any(op_has_scry)
+            || ability
+                .modes
+                .iter()
+                .any(|mode| mode.instructions.iter().any(op_has_scry))
+    }
+
+    fn build_v6_catalog(cards: &[CardDefinition]) -> Arc<Catalog> {
+        let raw_cards: Vec<Value> = cards
+            .iter()
+            .map(|c| serde_json::to_value(c).unwrap())
+            .collect();
+        let profile = "commander_review";
+        let programs: Vec<(&str, &str)> = cards
+            .iter()
+            .map(|c| (c.id.as_str(), c.source.card_program_fingerprint.as_str()))
+            .collect();
+        let card_programs_sha256 = sha256_canonical(
+            &json!({ "profile": profile, "programs": programs }),
+            None,
+        );
+        let p = pin64();
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v6-test",
+                "card_program_schema_version": 2,
+                "profile": profile,
+                "rules_source_sha256": p,
+                "oracle_source_sha256": p,
+                "rulings_source_sha256": p,
+                "capability_registry_fingerprint": p,
+                "capability_evidence_fingerprint": p,
+                "authoring_inputs_sha256": p,
+                "producer_extension_sha256": p,
+                "profile_receipt": {
+                    "profile": profile,
+                    "card_programs_sha256": card_programs_sha256,
+                },
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": [],
+        });
+        let mut card_slots = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(pack["cards"].as_array().unwrap()) {
+            let mut slots = Vec::new();
+            for (ability, raw_ability) in card
+                .abilities
+                .iter()
+                .zip(raw_card["abilities"].as_array().unwrap())
+            {
+                let cycling = matches!(
+                    &ability.kind,
+                    AbilityKind::Activated { activation }
+                        if activation.access == ActivationAccess::CyclingHand
+                );
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": ability_has_scry(ability),
+                        "cycling": cycling,
+                        "wire_sha256": sha256_canonical(raw_ability, None),
+                    },
+                }));
+            }
+            if !card.keywords.is_empty() {
+                slots.push(json!({
+                    "key": format!("{}:printed:front", card.id),
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": card.keywords,
+                        "equip": false,
+                    },
+                }));
+            }
+            card_slots.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": p,
+                "implicit_permanent_spell": false,
+                "slots": slots,
+            }));
+        }
+        let mut receipt = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": profile,
+            "cards": card_slots,
+        });
+        receipt["receipt_sha256"] = sha256_canonical(&receipt, None).into();
+        pack["source_slots"] = receipt;
+        pack["fingerprint"] = sha256_canonical(&pack, None).into();
+        Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+    }
+
+    fn base_card(id: String, name: &str, card_types: Vec<CardType>) -> CardDefinition {
+        CardDefinition {
+            id,
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(zero_mana()),
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: source_pin(),
+        }
+    }
+
+    fn spell_ab(
+        id: &str,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::Spell,
+            targets,
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn perm_ab(id: &str, permission: CastPermission) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::CastPermission { permission },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn mountain(n: u32) -> CardDefinition {
+        let mut c = base_card(uuid(n), "Mountain", vec![CardType::Land]);
+        c.basic = true;
+        c.mana_cost = None;
+        c.subtypes = vec!["mountain".into()];
+        c.color_identity = vec![ManaColor::Red];
+        c.abilities.push(AbilityDefinition {
+            id: format!("{}:mana:0", c.id),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: zero_mana(),
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        c
+    }
+
+    fn creature_def(n: u32, name: &str, power: i32, toughness: i32) -> CardDefinition {
+        let mut c = base_card(uuid(n), name, vec![CardType::Creature]);
+        c.power = Some(power);
+        c.toughness = Some(toughness);
+        c.mana_cost = Some(mana(1, None));
+        c.abilities
+            .push(spell_ab(&format!("{}:spell:front", c.id), vec![], vec![]));
+        c
+    }
+
+    fn fc(def: &CardDefinition, seat: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: def.id.clone(),
+            owner: seat,
+            controller: seat,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn start_game(catalog: Arc<Catalog>, game_id: &str, cards: Vec<FixtureCard>) -> Game {
+        Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: game_id.into(),
+                seed: 2026,
+                first_player: A,
+                config: GameConfig::default(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| FixturePlayer {
+                        label: format!("Pilot {}", seat.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap()
+    }
+
+    fn command_route(
+        game: &Game,
+        actor: SeatId,
+        route: OfferedCastRoute,
+        target_source: ObjectRef,
+        choices: Vec<ChoiceInput>,
+    ) -> Command {
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| {
+                matches!(offer.action, Action::Cast { source, .. } if source == target_source)
+                    && offered_cast_route(offer) == Some(route)
+            })
+            .unwrap_or_else(|| panic!("route {route:?} not offered in {:?}", decision.offers));
+        Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection { choices },
+        }
+    }
+
+    fn tap_all_mountains(game: &mut Game, tape: &mut Vec<Command>, mountain_id: &str, seat: SeatId) {
+        let refs: Vec<ObjectRef> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == mountain_id && c.controller == seat && !c.tapped)
+            .map(|c| c.reference())
+            .collect();
+        for land in refs {
+            let cmd = command(
+                game,
+                seat,
+                |a| matches!(a, Action::Activate { source, .. } if *source == land),
+                vec![],
+            );
+            apply(game, tape, cmd);
+        }
+    }
+
+    fn snapshot_bytes(game: &Game) -> Vec<u8> {
+        serde_json::to_vec(&game.snapshot()).unwrap()
+    }
+
+    fn restore_eq(catalog: Arc<Catalog>, game: &Game) {
+        let snap: Snapshot = serde_json::from_slice(&snapshot_bytes(game)).unwrap();
+        let restored = Game::restore(catalog, snap).unwrap();
+        assert_eq!(snapshot_bytes(&restored), snapshot_bytes(game));
+    }
+
+    #[test]
+    fn v6_flashback_casts_from_graveyard_exiles_and_replays() {
+        let mtn = mountain(1);
+        let mut bolt = base_card(uuid(2), "Flashback Bolt", vec![CardType::Instant]);
+        bolt.colors = vec![ManaColor::Red];
+        bolt.color_identity = vec![ManaColor::Red];
+        bolt.mana_cost = Some(mana(1, Some((ManaColor::Red, 1))));
+        bolt.abilities = vec![
+            spell_ab(
+                &format!("{}:spell:front", bolt.id),
+                vec![TargetRequirement::AnyTarget],
+                vec![Operation::Damage {
+                    amount: 3,
+                    target: 0,
+                }],
+            ),
+            perm_ab(
+                &format!("{}:perm:flashback", bolt.id),
+                CastPermission::Flashback {
+                    mana: mana(0, Some((ManaColor::Red, 1))),
+                },
+            ),
+        ];
+        let catalog = build_v6_catalog(&[mtn.clone(), bolt.clone()]);
+        let initial_cards = vec![fc(&bolt, A, Zone::Graveyard), fc(&mtn, A, Zone::Battlefield)];
+        let mut game = start_game(catalog.clone(), "v6-flashback", initial_cards);
+        let initial = game.snapshot();
+        let mut tape = Vec::new();
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        tap_all_mountains(&mut game, &mut tape, &mtn.id, A);
+        let spell = source(&game, &bolt.id);
+        let cast_cmd = command_route(
+            &game,
+            A,
+            OfferedCastRoute::Flashback,
+            spell,
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                },
+            )],
+        );
+        apply(&mut game, &mut tape, cast_cmd);
+        let held = game.snapshot();
+        assert_eq!(
+            stack(held.state())[0]
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .declaration
+                .cast_method,
+            CastMethod::Flashback
+        );
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 37);
+        assert_eq!(
+            game.snapshot().state().card(spell.id).unwrap().zone,
+            Zone::Exile
+        );
+        restore_eq(catalog.clone(), &game);
+        let mut replay = Game::restore(catalog, initial).unwrap();
+        for cmd in tape {
+            replay.submit(&cmd).unwrap();
+        }
+        assert_eq!(snapshot_bytes(&replay), snapshot_bytes(&game));
+    }
+
+    #[test]
+    fn v6_overload_casts_without_targets_and_rejects_target_slot() {
+        let mtn = mountain(10);
+        let bear = creature_def(11, "Bear", 2, 2);
+        let mut sweep = base_card(uuid(12), "Overload Sweep", vec![CardType::Sorcery]);
+        sweep.colors = vec![ManaColor::Red];
+        sweep.color_identity = vec![ManaColor::Red];
+        sweep.mana_cost = Some(mana(1, Some((ManaColor::Red, 1))));
+        sweep.abilities = vec![
+            spell_ab(
+                &format!("{}:spell:front", sweep.id),
+                vec![TargetRequirement::Creature],
+                vec![Operation::Damage {
+                    amount: 2,
+                    target: 0,
+                }],
+            ),
+            AbilityDefinition {
+                id: format!("{}:overload:front", sweep.id),
+                kind: AbilityKind::OverloadedSpell {
+                    mana: mana(1, Some((ManaColor::Red, 2))),
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::DamageBatch {
+                    batch: DamageBatch {
+                        amount: AmountExpr::Fixed(2),
+                        recipients: vec![RecipientRef::Battlefield {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                controller: ControllerRelation::Opponent,
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                        }],
+                    },
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        let catalog = build_v6_catalog(&[mtn.clone(), bear.clone(), sweep.clone()]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-overload",
+            vec![
+                fc(&sweep, A, Zone::Hand),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        tap_all_mountains(&mut game, &mut tape, &mtn.id, A);
+        let spell = source(&game, &sweep.id);
+        let b_bear = game
+            .snapshot()
+            .state()
+            .cards()
+            .find(|c| c.definition == bear.id && c.controller == B)
+            .unwrap()
+            .reference();
+        let bad = command_route(
+            &game,
+            A,
+            OfferedCastRoute::Overload,
+            spell,
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Object { object: b_bear },
+                },
+            )],
+        );
+        let before = snapshot_bytes(&game);
+        assert_eq!(
+            game.submit(&bad).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(snapshot_bytes(&game), before);
+
+        let legal = command_route(&game, A, OfferedCastRoute::Overload, spell, vec![]);
+        apply(&mut game, &mut tape, legal);
+        assert_eq!(
+            stack(game.snapshot().state())[0]
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .declaration
+                .cast_method,
+            CastMethod::Overload
+        );
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        let surviving_b = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == bear.id && c.controller == B && c.zone == Zone::Battlefield)
+            .count();
+        assert_eq!(surviving_b, 0);
+        let surviving_a = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == bear.id && c.controller == A && c.zone == Zone::Battlefield)
+            .count();
+        assert_eq!(surviving_a, 1);
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_spectacle_offered_only_after_opponent_lost_life() {
+        let mtn = mountain(20);
+        let mut ping = base_card(uuid(21), "Ping", vec![CardType::Instant]);
+        ping.colors = vec![ManaColor::Red];
+        ping.color_identity = vec![ManaColor::Red];
+        ping.mana_cost = Some(mana(0, Some((ManaColor::Red, 1))));
+        ping.abilities.push(spell_ab(
+            &format!("{}:spell:front", ping.id),
+            vec![TargetRequirement::AnyTarget],
+            vec![Operation::Damage {
+                amount: 1,
+                target: 0,
+            }],
+        ));
+        let mut spec = base_card(uuid(22), "Spectacle Blast", vec![CardType::Sorcery]);
+        spec.colors = vec![ManaColor::Red];
+        spec.color_identity = vec![ManaColor::Red];
+        spec.mana_cost = Some(mana(2, Some((ManaColor::Red, 1))));
+        spec.abilities = vec![
+            spell_ab(
+                &format!("{}:spell:front", spec.id),
+                vec![TargetRequirement::AnyTarget],
+                vec![Operation::Damage {
+                    amount: 3,
+                    target: 0,
+                }],
+            ),
+            perm_ab(
+                &format!("{}:perm:spectacle", spec.id),
+                CastPermission::Spectacle {
+                    mana: mana(0, Some((ManaColor::Red, 1))),
+                },
+            ),
+        ];
+        let catalog = build_v6_catalog(&[mtn.clone(), ping.clone(), spec.clone()]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-spectacle",
+            vec![
+                fc(&ping, A, Zone::Hand),
+                fc(&spec, A, Zone::Hand),
+                fc(&mtn, A, Zone::Battlefield),
+                fc(&mtn, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let spec_ref = source(&game, &spec.id);
+        let has_spectacle = |game: &Game| {
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .decision
+                .unwrap()
+                .offers
+                .iter()
+                .any(|o| {
+                    matches!(o.action, Action::Cast { source, .. } if source == spec_ref)
+                        && offered_cast_route(o) == Some(OfferedCastRoute::Spectacle)
+                })
+        };
+        assert!(!has_spectacle(&game));
+
+        let ping_ref = source(&game, &ping.id);
+        let cast_ping = command_route(
+            &game,
+            A,
+            OfferedCastRoute::Printed,
+            ping_ref,
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                },
+            )],
+        );
+        apply(&mut game, &mut tape, cast_ping);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 39);
+        assert!(has_spectacle(&game));
+
+        let cast_spec = command_route(
+            &game,
+            A,
+            OfferedCastRoute::Spectacle,
+            spec_ref,
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                },
+            )],
+        );
+        apply(&mut game, &mut tape, cast_spec);
+        assert_eq!(
+            stack(game.snapshot().state())[0]
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .declaration
+                .cast_method,
+            CastMethod::Spectacle
+        );
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 36);
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_escape_and_fail_closed_alternate_cast_permissions_do_not_bypass_gates() {
+        let mut cards = Vec::new();
+        let mtn = mountain(30);
+        cards.push(mtn.clone());
+        let perms = [
+            (
+                31,
+                "Escape Witness",
+                CastPermission::Escape {
+                    mana: mana(1, Some((ManaColor::Red, 1))),
+                    exile_other_count: 2,
+                },
+            ),
+            (
+                32,
+                "Evoke Witness",
+                CastPermission::Evoke {
+                    mana: mana(0, Some((ManaColor::Red, 1))),
+                },
+            ),
+            (
+                33,
+                "Bestow Witness",
+                CastPermission::Bestow {
+                    mana: mana(2, Some((ManaColor::Red, 1))),
+                },
+            ),
+            (
+                34,
+                "Madness Witness",
+                CastPermission::Madness {
+                    mana: mana(0, Some((ManaColor::Red, 1))),
+                },
+            ),
+            (
+                35,
+                "Foretell Witness",
+                CastPermission::Foretell {
+                    mana: mana(1, None),
+                },
+            ),
+            (
+                36,
+                "Plot Witness",
+                CastPermission::Plot {
+                    mana: mana(1, None),
+                },
+            ),
+            (
+                37,
+                "Warp Witness",
+                CastPermission::Warp {
+                    mana: mana(0, Some((ManaColor::Red, 1))),
+                },
+            ),
+            (38, "Convoke Witness", CastPermission::Convoke),
+            (39, "Delve Witness", CastPermission::Delve),
+            (40, "Improvise Witness", CastPermission::Improvise),
+        ];
+        for (n, name, perm) in perms {
+            let mut c = base_card(uuid(n), name, vec![CardType::Creature]);
+            c.colors = vec![ManaColor::Red];
+            c.color_identity = vec![ManaColor::Red];
+            c.power = Some(2);
+            c.toughness = Some(2);
+            c.mana_cost = Some(mana(3, Some((ManaColor::Red, 1))));
+            c.abilities = vec![
+                spell_ab(&format!("{}:spell:front", c.id), vec![], vec![]),
+                perm_ab(&format!("{}:perm:0", c.id), perm),
+            ];
+            cards.push(c);
+        }
+        let catalog = build_v6_catalog(&cards);
+        let mut fixture_cards = vec![fc(&mtn, A, Zone::Battlefield), fc(&mtn, A, Zone::Battlefield)];
+        fixture_cards.push(fc(&cards[1], A, Zone::Graveyard)); // Escape with 0 other GY cards
+        for c in &cards[2..=7] {
+            fixture_cards.push(fc(c, A, Zone::Hand));
+        }
+        let game = start_game(catalog, "v6-fail-closed-perms", fixture_cards);
+        let offers = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        let forbidden = [
+            OfferedCastRoute::Escape,
+            OfferedCastRoute::Evoke,
+            OfferedCastRoute::Bestow,
+            OfferedCastRoute::Madness,
+            OfferedCastRoute::Foretell,
+            OfferedCastRoute::Plot,
+            OfferedCastRoute::Warp,
+        ];
+        for offer in &offers {
+            if let Some(route) = offered_cast_route(offer) {
+                assert!(
+                    !forbidden.contains(&route),
+                    "fail-closed route {route:?} must not be offered"
+                );
+            }
+        }
+        // Escape permission with exile_other_count == 0 must fail validation.
+        let bad_escape = CastPermission::Escape {
+            mana: mana(1, None),
+            exile_other_count: 0,
+        };
+        assert!(bad_escape.validate().is_err());
+    }
+
+    #[test]
+    fn v6_loyalty_once_per_turn_and_crew_power_enforced() {
+        let bear = creature_def(50, "Bear", 2, 2);
+        let elf = creature_def(51, "Elf", 1, 1);
+        let mut pw = base_card(uuid(52), "Test Planeswalker", vec![CardType::Planeswalker]);
+        pw.legendary = true;
+        pw.mana_cost = Some(zero_mana());
+        pw.abilities = vec![
+            spell_ab(&format!("{}:spell:front", pw.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:entry:loyalty", pw.id),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Loyalty,
+                        amount: 3,
+                        required_type: Some(IntrinsicCounterType::Planeswalker),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{}:loyalty:0", pw.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            source_counter: Some(SourceCounterCost {
+                                counter: CounterKind::Loyalty,
+                                amount: 1,
+                            }),
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::GainLife { amount: 2 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        let mut vehicle = base_card(uuid(53), "Test Vehicle", vec![CardType::Artifact]);
+        vehicle.subtypes = vec!["vehicle".into()];
+        vehicle.mana_cost = Some(mana(2, None));
+        vehicle.abilities = vec![
+            spell_ab(&format!("{}:spell:front", vehicle.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:crew:0", vehicle.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: Some(3),
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::ModifySource {
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: vec![_quorune_rules_native::game::artifacts::Keyword::Haste],
+                    },
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        let catalog = build_v6_catalog(&[bear.clone(), elf.clone(), pw.clone(), vehicle.clone()]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-loyalty-crew",
+            vec![
+                fc(&pw, A, Zone::Hand),
+                fc(&vehicle, A, Zone::Battlefield),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&elf, A, Zone::Battlefield),
+            ],
+        );
+        let mut tape = Vec::new();
+        let pw_hand = source(&game, &pw.id);
+        let cast_pw = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == pw_hand),
+            vec![],
+        );
+        apply(&mut game, &mut tape, cast_pw);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        let pw_ref = source(&game, &pw.id);
+        assert_eq!(
+            game.snapshot()
+                .state()
+                .object(pw_ref)
+                .unwrap()
+                .counters
+                .get("loyalty"),
+            Some(&3)
+        );
+        let veh_ref = source(&game, &vehicle.id);
+        let bear_ref = source(&game, &bear.id);
+        let elf_ref = source(&game, &elf.id);
+
+        // Activate loyalty once: succeeds and blocks second activation same turn.
+        let loyalty_cmd = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, .. } if *source == pw_ref),
+            vec![],
+        );
+        apply(&mut game, &mut tape, loyalty_cmd);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 42);
+        let offers = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers;
+        assert!(!offers.iter().any(
+            |o| matches!(o.action, Action::Activate { source, .. } if source == pw_ref)
+        ));
+
+        // Crew rejects insufficient power (2 < 3) and accepts bear + elf (2 + 1 == 3).
+        let bad_crew = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, .. } if *source == veh_ref),
+            vec![choose(
+                "crew_tap",
+                ChoiceValue::CostObject { object: bear_ref },
+            )],
+        );
+        let before = snapshot_bytes(&game);
+        assert_eq!(
+            game.submit(&bad_crew).unwrap_err().code,
+            ErrorCode::IllegalAction
+        );
+        assert_eq!(snapshot_bytes(&game), before);
+
+        let good_crew = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, .. } if *source == veh_ref),
+            vec![ChoiceInput {
+                slot: "crew_tap".into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: bear_ref },
+                    ChoiceValue::CostObject { object: elf_ref },
+                ],
+            }],
+        );
+        apply(&mut game, &mut tape, good_crew);
+        assert!(game.snapshot().state().object(bear_ref).unwrap().tapped);
+        assert!(game.snapshot().state().object(elf_ref).unwrap().tapped);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_life_payment_and_price_options_enforce_choice_and_emit_event() {
+        let mut artifact = base_card(uuid(60), "Price Artifact", vec![CardType::Artifact]);
+        artifact.mana_cost = Some(mana(1, None));
+        artifact.abilities = vec![
+            spell_ab(&format!("{}:spell:front", artifact.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:ab:life", artifact.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 2,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::GainLife { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{}:ab:options", artifact.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            limit: Some(ActivationUseLimit::OncePerTurn),
+                            price_options: vec![
+                                ActivationPriceOption {
+                                    id: PriceOptionId(0),
+                                    mana: mana(2, None),
+                                    life: 0,
+                                    snow: 0,
+                                },
+                                ActivationPriceOption {
+                                    id: PriceOptionId(1),
+                                    mana: zero_mana(),
+                                    life: 3,
+                                    snow: 0,
+                                },
+                            ],
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::GainLife { amount: 4 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        let catalog = build_v6_catalog(&[artifact.clone()]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-life-price-options",
+            vec![fc(&artifact, A, Zone::Battlefield)],
+        );
+        let mut tape = Vec::new();
+        let src = source(&game, &artifact.id);
+        let life_cmd = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, ability } if *source == src && ability.ends_with(":ab:life")),
+            vec![],
+        );
+        let evs = apply(&mut game, &mut tape, life_cmd);
+        assert!(evs.iter().any(|e| matches!(e, EventKind::ActivationLifePaid { seat: A, amount: 2, .. })));
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 39);
+
+        // With 0 mana, selecting price_0 ({2}) fails; selecting price_1 (pay 3 life) succeeds.
+        let bad_price = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, ability } if *source == src && ability.ends_with(":ab:options")),
+            vec![choose(
+                "price_option",
+                ChoiceValue::Option {
+                    id: "price_0".into(),
+                },
+            )],
+        );
+        let before = snapshot_bytes(&game);
+        assert_eq!(
+            game.submit(&bad_price).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(snapshot_bytes(&game), before);
+
+        let good_price = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Activate { source, ability } if *source == src && ability.ends_with(":ab:options")),
+            vec![choose(
+                "price_option",
+                ChoiceValue::Option {
+                    id: "price_1".into(),
+                },
+            )],
+        );
+        let evs = apply(&mut game, &mut tape, good_price);
+        assert!(evs.iter().any(|e| matches!(e, EventKind::ActivationLifePaid { seat: A, amount: 3, .. })));
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 40);
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_mode_count_two_and_target_groups_split_distinct_controllers_up_to() {
+        let mut modal = base_card(uuid(70), "Choose Two", vec![CardType::Sorcery]);
+        modal.mana_cost = Some(zero_mana());
+        modal.abilities.push(AbilityDefinition {
+            id: format!("{}:spell:front", modal.id),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: vec![
+                ModeDefinition {
+                    id: ModeId(0),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::GainLife { amount: 2 }],
+                    target_groups: Vec::new(),
+                },
+                ModeDefinition {
+                    id: ModeId(1),
+                    targets: vec![TargetRequirement::AnyTarget],
+                    instructions: vec![Operation::Damage {
+                        amount: 3,
+                        target: 0,
+                    }],
+                    target_groups: Vec::new(),
+                },
+                ModeDefinition {
+                    id: ModeId(2),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::GainLife { amount: 5 }],
+                    target_groups: Vec::new(),
+                },
+            ],
+            mode_count: Some(2),
+            target_groups: Vec::new(),
+        });
+        let mut split = base_card(uuid(71), "Split Three", vec![CardType::Sorcery]);
+        split.mana_cost = Some(zero_mana());
+        split.abilities.push(AbilityDefinition {
+            id: format!("{}:spell:front", split.id),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![Operation::AllocatedDamage {
+                allocation: AllocatedDamage::Split {
+                    group: TargetGroupId(0),
+                    total: 3,
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: vec![TargetGroup {
+                id: TargetGroupId(0),
+                requirement: TargetRequirement::AnyTarget,
+                count: TargetCount::Range {
+                    minimum: 1,
+                    maximum: 3,
+                },
+                division: Some(3),
+                division_spec: None,
+                distinct_controllers: false,
+                globally_distinct: false,
+                different_from_groups: Vec::new(),
+            }],
+        });
+        let catalog = build_v6_catalog(&[modal.clone(), split.clone()]);
+        let mut game = start_game(
+            catalog.clone(),
+            "v6-modal-split",
+            vec![fc(&modal, A, Zone::Hand), fc(&split, A, Zone::Hand)],
+        );
+        let mut tape = Vec::new();
+        let modal_ref = source(&game, &modal.id);
+        let one_mode = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == modal_ref),
+            vec![choose(
+                "mode",
+                ChoiceValue::Option {
+                    id: "mode_0".into(),
+                },
+            )],
+        );
+        let before = snapshot_bytes(&game);
+        assert_eq!(
+            game.submit(&one_mode).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(snapshot_bytes(&game), before);
+
+        let two_modes = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == modal_ref),
+            vec![
+                ChoiceInput {
+                    slot: "mode".into(),
+                    values: vec![
+                        ChoiceValue::Option {
+                            id: "mode_0".into(),
+                        },
+                        ChoiceValue::Option {
+                            id: "mode_2".into(),
+                        },
+                    ],
+                },
+            ],
+        );
+        apply(&mut game, &mut tape, two_modes);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 47);
+
+        let split_ref = source(&game, &split.id);
+        let split_cmd = command(
+            &game,
+            A,
+            |a| matches!(a, Action::Cast { source, .. } if *source == split_ref),
+            vec![
+                ChoiceInput {
+                    slot: "target_group_0".into(),
+                    values: vec![
+                        ChoiceValue::Target {
+                            target: Target::Player { seat: A },
+                        },
+                        ChoiceValue::Target {
+                            target: Target::Player { seat: B },
+                        },
+                    ],
+                },
+                choose("share_0_0", ChoiceValue::Number { value: 1 }),
+                choose("share_0_1", ChoiceValue::Number { value: 2 }),
+            ],
+        );
+        apply(&mut game, &mut tape, split_cmd);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        assert_eq!(game.snapshot().state().player(A).unwrap().life, 46);
+        assert_eq!(game.snapshot().state().player(B).unwrap().life, 38);
+        assert!(journal(game.snapshot().state()).iter().any(|e| matches!(e.kind, EventKind::Damage { dealt: 2, .. })));
+        restore_eq(catalog, &game);
+
+        // Contract checks for distinct_controllers and up_to TargetGroup shapes.
+        let mut distinct = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Creature,
+            TargetCount::Fixed(2),
+        );
+        distinct.distinct_controllers = true;
+        assert!(distinct.validate().is_ok());
+        distinct.division = Some(2);
+        assert!(distinct.validate().is_err());
+
+        let up_to_group = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Creature,
+            TargetCount::up_to(2),
+        );
+        assert!(up_to_group.count.is_up_to());
+        assert_eq!(up_to_group.count.minimum(), 0);
+        assert_eq!(up_to_group.count.fixed_maximum(), Some(2));
+        assert!(up_to_group.validate().is_ok());
+    }
+
+    #[test]
+    fn v6_sweep2_target_group_division_spec_globally_distinct_and_different_from_groups() {
+        use _quorune_rules_native::game::artifacts::action_targets::{
+            TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
+            TargetGroupId, TargetRequirement,
+        };
+
+        let mut divided = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::AnyTarget,
+            TargetCount::Range {
+                minimum: 1,
+                maximum: 3,
+            },
+        );
+        divided.division_spec = Some(TargetDivision::fixed_damage(3));
+        divided.globally_distinct = true;
+        assert!(divided.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<TargetGroup>(serde_json::to_value(&divided).unwrap()).unwrap(),
+            divided
+        );
+
+        let mut second = TargetGroup::new(
+            TargetGroupId(1),
+            TargetRequirement::Creature,
+            TargetCount::Fixed(1),
+        );
+        second.different_from_groups = vec![TargetGroupId(0)];
+        assert!(second.validate().is_ok());
+
+        // AnnouncedX division_spec with threshold doubling and counter kind.
+        let mut x_div = TargetGroup::new(
+            TargetGroupId(2),
+            TargetRequirement::Creature,
+            TargetCount::up_to(2),
+        );
+        let div = TargetDivision {
+            kind: TargetDivisionKind::Counters,
+            total: TargetDivisionTotal::AnnouncedX {
+                increment: 0,
+                double_from: Some(3),
+            },
+            min_per_target: 1,
+        };
+        assert_eq!(div.eval_total(Some(2)).unwrap(), 2);
+        assert_eq!(div.eval_total(Some(3)).unwrap(), 6);
+        x_div.division_spec = Some(div);
+        assert!(x_div.validate().is_ok());
+
+        // Adjacent rejections: legacy division + division_spec, distinct_controllers + division_spec,
+        // self-exclusion in different_from_groups, duplicate group ids, and increment+double_from.
+        let mut both_div = divided.clone();
+        both_div.division = Some(3);
+        assert!(both_div.validate().is_err());
+
+        let mut div_distinct_ctrl = divided.clone();
+        div_distinct_ctrl.requirement = TargetRequirement::Creature;
+        div_distinct_ctrl.distinct_controllers = true;
+        assert!(div_distinct_ctrl.validate().is_err());
+
+        let mut self_diff = second.clone();
+        self_diff.different_from_groups = vec![TargetGroupId(1)];
+        assert!(self_diff.validate().is_err());
+
+        let mut dup_diff = second;
+        dup_diff.different_from_groups = vec![TargetGroupId(0), TargetGroupId(0)];
+        assert!(dup_diff.validate().is_err());
+
+        let bad_x = TargetDivision {
+            kind: TargetDivisionKind::Damage,
+            total: TargetDivisionTotal::AnnouncedX {
+                increment: 1,
+                double_from: Some(3),
+            },
+            min_per_target: 1,
+        };
+        assert!(bad_x.validate(TargetCount::Fixed(1)).is_err());
+    }
+
+    #[test]
+    fn v6_sweep2_alternate_cast_permissions_evoke_bestow_warp_madness_foretell_plot() {
+        use _quorune_rules_native::game::artifacts::CastPermission;
+
+        let one_u = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let one_r = ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 1, 0, 0],
+        };
+        let hand_routes = [
+            CastPermission::Evoke { mana: one_u },
+            CastPermission::Bestow { mana: one_u },
+            CastPermission::Warp { mana: one_r },
+        ];
+        for perm in &hand_routes {
+            assert!(perm.requires_v6());
+            assert!(perm.is_hand_alternate_route());
+            assert!(perm.can_cast_from_zone(Zone::Hand));
+            assert!(!perm.can_cast_from_zone(Zone::Exile));
+            assert!(perm.validate().is_ok());
+            assert_eq!(
+                serde_json::from_value::<CastPermission>(serde_json::to_value(perm).unwrap())
+                    .unwrap(),
+                *perm
+            );
+        }
+        assert!(CastPermission::Warp { mana: one_r }.is_exile_on_resolution_or_leave());
+        assert!(!CastPermission::Evoke { mana: one_u }.is_exile_on_resolution_or_leave());
+
+        let exile_routes = [
+            CastPermission::Madness { mana: one_r },
+            CastPermission::Foretell { mana: one_u },
+            CastPermission::Plot { mana: one_u },
+        ];
+        for perm in &exile_routes {
+            assert!(perm.requires_v6());
+            assert!(!perm.is_hand_alternate_route());
+            assert!(perm.can_cast_from_zone(Zone::Exile));
+            assert!(!perm.can_cast_from_zone(Zone::Hand));
+            assert!(perm.validate().is_ok());
+            assert_eq!(
+                serde_json::from_value::<CastPermission>(serde_json::to_value(perm).unwrap())
+                    .unwrap(),
+                *perm
+            );
+        }
+    }
+}

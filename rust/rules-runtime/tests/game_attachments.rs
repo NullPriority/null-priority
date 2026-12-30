@@ -1453,3 +1453,1234 @@ fn lion_sash_reconfigure_preserves_the_same_card_and_its_counters_through_type_l
         Some(2)
     );
 }
+
+mod v6_attachments_tests {
+    use super::{
+        A, B, assert_browser_attachment, bytes, cast, command, current, fixture, pass,
+        resolve_top, select_target, tap_mana,
+    };
+    use _quorune_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
+    use _quorune_rules_native::game::artifacts::attachment::PlayerEnchant;
+    use _quorune_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _quorune_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, AuraEnchant, CardDefinition,
+        CardProvenance, CardType, Catalog, ContinuousModifier, ControllerRelation, Keyword,
+        LibraryInstruction, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation,
+        RecipientBinding, TargetRequirement, TokenDefinition, TriggerEvent,
+    };
+    use _quorune_rules_native::game::attachments::{
+        AttachmentPurpose, AuraEntry, AuraEntryProgress, current_object_attachment,
+        prepare_aura_entry, prepare_equipment_attachment, prepare_reconfigure_detach,
+    };
+    use _quorune_rules_native::game::events::{
+        Cardinality, EventKind, SourceRoster, StepPlayer, Subscription, Timing, ZoneProposal,
+        change_permanent_control, journal, move_zone_attached,
+    };
+    use _quorune_rules_native::game::layers::{Modifier, current_characteristics};
+    use _quorune_rules_native::game::sba::{self, SbaProgress};
+    use _quorune_rules_native::game::scheduler::{self, Step};
+    use _quorune_rules_native::game::state::{
+        AttachmentEffect, AttachmentTarget, FixtureCard, ObjectKind, ObjectRef, SeatId, Snapshot,
+        State, Zone,
+    };
+    use _quorune_rules_native::game::wire::{
+        Action, ChoiceInput, ChoiceValue, ErrorCode, Target,
+    };
+    use _quorune_rules_native::game::Game;
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+    use std::fmt::Write as _;
+    use std::sync::Arc;
+
+    fn pin64() -> String {
+        "c".repeat(64)
+    }
+
+    fn uuid(n: u32) -> String {
+        format!("80000000-0000-4000-8000-{n:012x}")
+    }
+
+    fn write_canonical(value: &Value, out: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                out.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(l, _), (r, _)| l.cmp(r));
+                for (i, (k, v)) in fields.into_iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    serde_json::to_writer(&mut *out, k).unwrap();
+                    out.push(b':');
+                    write_canonical(v, out);
+                }
+                out.push(b'}');
+            }
+            Value::Array(items) => {
+                out.push(b'[');
+                for (i, v) in items.iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    write_canonical(v, out);
+                }
+                out.push(b']');
+            }
+            _ => serde_json::to_writer(out, value).unwrap(),
+        }
+    }
+
+    fn sha256_canonical(value: &Value, omit: Option<&str>) -> String {
+        let mut owned = value.clone();
+        if let Some(field) = omit {
+            owned.as_object_mut().unwrap().remove(field);
+        }
+        let mut bytes = Vec::new();
+        write_canonical(&owned, &mut bytes);
+        let mut hex = String::with_capacity(64);
+        for byte in digest(&SHA256, &bytes).as_ref() {
+            write!(&mut hex, "{byte:02x}").unwrap();
+        }
+        hex
+    }
+
+    fn zero_mana() -> ManaCost {
+        ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        }
+    }
+
+    fn generic_mana(generic: u16) -> ManaCost {
+        ManaCost {
+            generic,
+            colored: [0; 6],
+        }
+    }
+
+    fn source_pin() -> CardProvenance {
+        let p = pin64();
+        CardProvenance {
+            oracle_source_hash: p.clone(),
+            rulings_source_hash: p.clone(),
+            card_program_fingerprint: p,
+            commander_legal: true,
+        }
+    }
+
+    fn equip_target_predicate() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        }
+    }
+
+    fn is_ordinary_equip(ability: &AbilityDefinition) -> bool {
+        matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.timing == ActivationTiming::Sorcery
+                && activation.access == ActivationAccess::BattlefieldController
+                && activation.result == ActivationResult::Stack
+                && !activation.cost.tap_source
+                && !activation.cost.sacrifice_source
+                && activation.requirements.is_empty()
+                && activation.spend_restriction.is_none())
+            && ability.targets
+                == [TargetRequirement::Object {
+                    predicate: equip_target_predicate(),
+                }]
+            && matches!(
+                ability.instructions.as_slice(),
+                [Operation::AttachSource { target: 0 }]
+            )
+    }
+
+    fn op_has_scry(op: &Operation) -> bool {
+        match op {
+            Operation::Library {
+                instruction: LibraryInstruction::Scry { count },
+            } => *count > 0,
+            Operation::Sequence { body } => body.iter().any(op_has_scry),
+            Operation::Conditional {
+                then_body,
+                else_body,
+                ..
+            } => then_body.iter().any(op_has_scry) || else_body.iter().any(op_has_scry),
+            Operation::OptionalControlled { optional } => optional.body.iter().any(op_has_scry),
+            _ => false,
+        }
+    }
+
+    fn build_v6_catalog(cards: &[CardDefinition], tokens: &[TokenDefinition]) -> Arc<Catalog> {
+        let mut signed_tokens = Vec::with_capacity(tokens.len());
+        for token in tokens {
+            let mut val = serde_json::to_value(token).unwrap();
+            if token.definition_sha256.is_empty() {
+                val["definition_sha256"] = sha256_canonical(&val, Some("definition_sha256")).into();
+            }
+            signed_tokens.push(val);
+        }
+        let raw_cards: Vec<Value> = cards
+            .iter()
+            .map(|c| serde_json::to_value(c).unwrap())
+            .collect();
+        let profile = "commander_review";
+        let programs: Vec<(&str, &str)> = cards
+            .iter()
+            .map(|c| (c.id.as_str(), c.source.card_program_fingerprint.as_str()))
+            .collect();
+        let card_programs_sha256 = sha256_canonical(
+            &json!({ "profile": profile, "programs": programs }),
+            None,
+        );
+        let p = pin64();
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v6-test",
+                "card_program_schema_version": 2,
+                "profile": profile,
+                "rules_source_sha256": p,
+                "oracle_source_sha256": p,
+                "rulings_source_sha256": p,
+                "capability_registry_fingerprint": p,
+                "capability_evidence_fingerprint": p,
+                "authoring_inputs_sha256": p,
+                "producer_extension_sha256": p,
+                "profile_receipt": {
+                    "profile": profile,
+                    "card_programs_sha256": card_programs_sha256,
+                },
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": signed_tokens,
+        });
+        let mut card_slots = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(pack["cards"].as_array().unwrap()) {
+            let mut slots = Vec::new();
+            for (ability, raw_ability) in card
+                .abilities
+                .iter()
+                .zip(raw_card["abilities"].as_array().unwrap())
+            {
+                let scry = ability.instructions.iter().any(op_has_scry)
+                    || ability
+                        .modes
+                        .iter()
+                        .any(|m| m.instructions.iter().any(op_has_scry));
+                let cycling = matches!(
+                    &ability.kind,
+                    AbilityKind::Activated { activation }
+                        if activation.access == ActivationAccess::CyclingHand
+                );
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": scry,
+                        "cycling": cycling,
+                        "wire_sha256": sha256_canonical(raw_ability, None),
+                    },
+                }));
+            }
+            let has_equip = card.abilities.iter().any(is_ordinary_equip);
+            if !card.keywords.is_empty() || has_equip {
+                slots.push(json!({
+                    "key": format!("{}:printed:front", card.id),
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": card.keywords,
+                        "equip": has_equip,
+                    },
+                }));
+            }
+            if let Some(enchant) = &card.aura_enchant {
+                slots.push(json!({
+                    "key": enchant.ability,
+                    "face_id": "front",
+                    "source_line": 1,
+                    "representation": { "kind": "aura_enchant" },
+                }));
+            }
+            card_slots.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": p,
+                "implicit_permanent_spell": false,
+                "slots": slots,
+            }));
+        }
+        let mut receipt = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": profile,
+            "cards": card_slots,
+        });
+        receipt["receipt_sha256"] = sha256_canonical(&receipt, None).into();
+        pack["source_slots"] = receipt;
+        pack["fingerprint"] = sha256_canonical(&pack, None).into();
+        Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+    }
+
+    fn base_card(id: String, name: &str, card_types: Vec<CardType>) -> CardDefinition {
+        CardDefinition {
+            id,
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(generic_mana(1)),
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: source_pin(),
+        }
+    }
+
+    fn spell_ab(
+        id: &str,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::Spell,
+            targets,
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn land_def(n: u32, name: &str, subtype: &str, color: ManaColor) -> CardDefinition {
+        let mut c = base_card(uuid(n), name, vec![CardType::Land]);
+        c.basic = true;
+        c.mana_cost = None;
+        c.subtypes = vec![subtype.into()];
+        c.color_identity = vec![color];
+        let mut bundle = [0u32; 6];
+        bundle[color.index()] = 1;
+        c.abilities.push(AbilityDefinition {
+            id: format!("{}:mana:0", c.id),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: zero_mana(),
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        c
+    }
+
+    fn creature_def(n: u32, name: &str, power: i32, toughness: i32) -> CardDefinition {
+        let mut c = base_card(uuid(n), name, vec![CardType::Creature]);
+        c.power = Some(power);
+        c.toughness = Some(toughness);
+        c.abilities
+            .push(spell_ab(&format!("{}:spell:front", c.id), vec![], vec![]));
+        c
+    }
+
+    fn fc(def: &CardDefinition, seat: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: def.id.clone(),
+            owner: seat,
+            controller: seat,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn obj(game: &Game, def: &CardDefinition, seat: SeatId) -> ObjectRef {
+        game.snapshot()
+            .state()
+            .cards()
+            .find(|c| c.definition == def.id && c.controller == seat)
+            .unwrap()
+            .reference()
+    }
+
+    fn restore_eq(catalog: Arc<Catalog>, game: &Game) {
+        let snap: Snapshot = serde_json::from_slice(&bytes(game)).unwrap();
+        let restored = Game::restore(catalog, snap).unwrap();
+        assert_eq!(bytes(&restored), bytes(game));
+    }
+
+    fn equip_ab(id: &str, generic: u16) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: generic_mana(generic),
+                        tap_source: false,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: vec![TargetRequirement::Object {
+                predicate: equip_target_predicate(),
+            }],
+            instructions: vec![Operation::AttachSource { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn attached_boost(id: &str, power: i32, toughness: i32) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::Continuous {
+                modifier: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier {
+                        power,
+                        toughness,
+                        keywords: Vec::new(),
+                    },
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn aura_card(
+        n: u32,
+        name: &str,
+        predicate: Option<ObjectPredicate>,
+        player: Option<PlayerEnchant>,
+        extra: Vec<AbilityDefinition>,
+    ) -> CardDefinition {
+        let mut aura = base_card(uuid(n), name, vec![CardType::Enchantment]);
+        aura.subtypes = vec!["aura".into()];
+        let enchant = AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id),
+            predicate,
+            player,
+        };
+        let target = enchant.target_requirement();
+        aura.aura_enchant = Some(enchant);
+        aura.abilities
+            .push(spell_ab(&format!("{}:spell:front", aura.id), vec![target], vec![]));
+        aura.abilities.extend(extra);
+        aura
+    }
+
+    #[test]
+    fn v6_enchant_forest_targets_only_forest_and_replays() {
+        let forest = land_def(1, "Forest", "forest", ManaColor::Green);
+        let island = land_def(2, "Island", "island", ManaColor::Blue);
+        let bear = creature_def(3, "Bear", 2, 2);
+        let aura = aura_card(
+            4,
+            "Forest Aura",
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                subtypes_any: vec!["forest".into()],
+                controller: ControllerRelation::Any,
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            None,
+            vec![],
+        );
+        let catalog = build_v6_catalog(&[forest.clone(), island.clone(), bear.clone(), aura.clone()], &[]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&aura, A, Zone::Hand),
+                fc(&forest, A, Zone::Battlefield),
+                fc(&island, B, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let aura_ref = obj(&game, &aura, A);
+        let forest_ref = obj(&game, &forest, A);
+        let island_ref = obj(&game, &island, B);
+        let bear_ref = obj(&game, &bear, B);
+        tap_mana(&mut game, forest_ref);
+
+        for invalid in [island_ref, bear_ref] {
+            let bad = command(
+                &game,
+                |a| matches!(a, Action::Cast { source, .. } if *source == aura_ref),
+                select_target(invalid),
+            );
+            let before = bytes(&game);
+            assert_eq!(
+                game.submit(&bad).unwrap_err().code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(bytes(&game), before);
+        }
+        cast(&mut game, aura_ref, Some(forest_ref));
+        resolve_top(&mut game);
+        let attached = obj(&game, &aura, A);
+        assert_eq!(
+            game.snapshot().state().object(attached).unwrap().attached_to,
+            Some(AttachmentTarget::Object(forest_ref))
+        );
+        assert_browser_attachment(&game, attached, "bf", Some(forest_ref));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_enchant_player_attaches_emits_event_and_replays() {
+        let plains = land_def(10, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(11, "Bear", 2, 2);
+        let curse = aura_card(12, "Player Curse", None, Some(PlayerEnchant::Any), vec![]);
+        let catalog = build_v6_catalog(&[plains.clone(), bear.clone(), curse.clone()], &[]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&curse, A, Zone::Hand),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let curse_ref = obj(&game, &curse, A);
+        let plains_ref = obj(&game, &plains, A);
+        let bear_ref = obj(&game, &bear, B);
+        tap_mana(&mut game, plains_ref);
+
+        let bad = command(
+            &game,
+            |a| matches!(a, Action::Cast { source, .. } if *source == curse_ref),
+            select_target(bear_ref),
+        );
+        let before = bytes(&game);
+        assert_eq!(
+            game.submit(&bad).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(bytes(&game), before);
+
+        let legal = command(
+            &game,
+            |a| matches!(a, Action::Cast { source, .. } if *source == curse_ref),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        game.submit(&legal).unwrap();
+        resolve_top(&mut game);
+        let attached = obj(&game, &curse, A);
+        let snap = game.snapshot();
+        assert_eq!(
+            snap.state().object(attached).unwrap().attached_to,
+            Some(AttachmentTarget::Player(B))
+        );
+        assert!(
+            snap.state()
+                .player(B)
+                .unwrap()
+                .attachments()
+                .contains(&attached)
+        );
+        assert!(journal(snap.state()).iter().any(|e| matches!(
+            e.kind,
+            EventKind::PlayerAttachmentChanged { source, target: B, previous: None }
+                if source == attached
+        )));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_equipment_attach_reattach_and_control_change_rules() {
+        let plains = land_def(20, "Plains", "plains", ManaColor::White);
+        let bear_a = creature_def(21, "Bear A", 2, 2);
+        let bear_a2 = creature_def(22, "Bear A2", 2, 2);
+        let bear_b = creature_def(23, "Bear B", 2, 2);
+        let mut sword = base_card(uuid(24), "Test Sword", vec![CardType::Artifact]);
+        sword.subtypes = vec!["equipment".into()];
+        sword.abilities = vec![
+            spell_ab(&format!("{}:spell:front", sword.id), vec![], vec![]),
+            equip_ab(&format!("{}:equip:0", sword.id), 1),
+            attached_boost(&format!("{}:static:boost", sword.id), 2, 0),
+        ];
+        let own_aura = aura_card(
+            25,
+            "Own Creature Aura",
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController,
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            None,
+            vec![],
+        );
+        let catalog = build_v6_catalog(
+            &[
+                plains.clone(),
+                bear_a.clone(),
+                bear_a2.clone(),
+                bear_b.clone(),
+                sword.clone(),
+                own_aura.clone(),
+            ],
+            &[],
+        );
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&sword, A, Zone::Battlefield),
+                fc(&bear_a, A, Zone::Battlefield),
+                fc(&bear_a2, A, Zone::Battlefield),
+                fc(&bear_b, B, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let sword_ref = obj(&game, &sword, A);
+        let a1 = obj(&game, &bear_a, A);
+        let a2 = obj(&game, &bear_a2, A);
+        let b1 = obj(&game, &bear_b, B);
+        let lands: Vec<ObjectRef> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == plains.id && c.controller == A)
+            .map(|c| c.reference())
+            .collect();
+
+        tap_mana(&mut game, lands[0]);
+        let bad = command(
+            &game,
+            |a| matches!(a, Action::Activate { source, .. } if *source == sword_ref),
+            select_target(b1),
+        );
+        let before = bytes(&game);
+        assert_eq!(
+            game.submit(&bad).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(bytes(&game), before);
+
+        let eq1 = command(
+            &game,
+            |a| matches!(a, Action::Activate { source, .. } if *source == sword_ref),
+            select_target(a1),
+        );
+        game.submit(&eq1).unwrap();
+        resolve_top(&mut game);
+        let stamp1 = current_object_attachment(game.snapshot().state(), sword_ref)
+            .unwrap()
+            .unwrap()
+            .timestamp
+            .unwrap();
+        assert_eq!(
+            current_characteristics(game.snapshot().state(), &catalog, a1)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(4)
+        );
+
+        tap_mana(&mut game, lands[1]);
+        let eq2 = command(
+            &game,
+            |a| matches!(a, Action::Activate { source, .. } if *source == sword_ref),
+            select_target(a2),
+        );
+        game.submit(&eq2).unwrap();
+        resolve_top(&mut game);
+        let stamp2 = current_object_attachment(game.snapshot().state(), sword_ref)
+            .unwrap()
+            .unwrap()
+            .timestamp
+            .unwrap();
+        assert!(stamp2 > stamp1);
+        assert_eq!(
+            current_characteristics(game.snapshot().state(), &catalog, a1)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(2)
+        );
+        assert_eq!(
+            current_characteristics(game.snapshot().state(), &catalog, a2)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(4)
+        );
+
+        // CR 301.5d: changing control of Equipment keeps it attached to A's creature.
+        let mut state: State = game.snapshot().restore(&catalog).unwrap();
+        change_permanent_control(&mut state, sword_ref, B).unwrap();
+        assert_eq!(
+            sba::prepare(&catalog, &state, &[A, B]).unwrap(),
+            SbaProgress::Stable
+        );
+        assert_eq!(
+            state.object(sword_ref).unwrap().attached_to,
+            Some(AttachmentTarget::Object(a2))
+        );
+
+        // Contrast: Aura with controller: ContextController drops on control change via SBA.
+        let mut aura_state = State::from_fixture(
+            &catalog,
+            fixture(vec![
+                fc(&own_aura, A, Zone::Graveyard),
+                fc(&bear_a, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let aura_ref = aura_state
+            .cards()
+            .find(|c| c.definition == own_aura.id)
+            .unwrap()
+            .reference();
+        let host_ref = aura_state
+            .cards()
+            .find(|c| c.definition == bear_a.id)
+            .unwrap()
+            .reference();
+        let enchant = catalog.card(&own_aura.id).unwrap().aura_enchant.as_ref().unwrap();
+        let AuraEntryProgress::Attach(prepared) =
+            prepare_aura_entry(&aura_state, &catalog, enchant, aura_ref, A, AuraEntry::EffectRecipient(host_ref)).unwrap()
+        else {
+            panic!("expected immediate attach");
+        };
+        let proposal =
+            ZoneProposal::for_object(&aura_state, aura_ref, Zone::Battlefield, Some(A)).unwrap();
+        let arrival = move_zone_attached(
+            &mut aura_state,
+            &catalog,
+            proposal,
+            enchant,
+            prepared,
+        )
+        .unwrap();
+        change_permanent_control(&mut aura_state, arrival.object, B).unwrap();
+        let SbaProgress::Ready(plan) = sba::prepare(&catalog, &aura_state, &[A, B]).unwrap() else {
+            panic!("expected SBA to remove illegal aura after control change");
+        };
+        sba::commit(&catalog, &mut aura_state, plan).unwrap();
+        assert_eq!(
+            aura_state.card(aura_ref.id).unwrap().zone,
+            Zone::Graveyard
+        );
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_reconfigure_attach_and_detach_via_shared_apis() {
+        let plains = land_def(30, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(31, "Bear", 2, 2);
+        let mut reconf = base_card(
+            uuid(32),
+            "Reconfigure Witness",
+            vec![CardType::Artifact, CardType::Creature],
+        );
+        reconf.subtypes = vec!["equipment".into()];
+        reconf.power = Some(1);
+        reconf.toughness = Some(1);
+        let attach_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            },
+        };
+        reconf.abilities = vec![
+            spell_ab(&format!("{}:spell:front", reconf.id), vec![], vec![]),
+            AbilityDefinition {
+                id: format!("{}:reconfigure-attach", reconf.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            attachment: Some(AttachmentActivation::ReconfigureAttach),
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: vec![attach_target.clone()],
+                instructions: vec![Operation::AttachSource { target: 0 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{}:reconfigure-unattach", reconf.id),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: generic_mana(1),
+                            tap_source: false,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements {
+                            attachment: Some(AttachmentActivation::ReconfigureUnattach),
+                            ..ActivationRequirements::default()
+                        },
+                    },
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::ModifySource {
+                    modifier: Modifier {
+                        power: 0,
+                        toughness: 0,
+                        keywords: vec![Keyword::Haste],
+                    },
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            attached_boost(&format!("{}:static:boost", reconf.id), 1, 1),
+        ];
+        let catalog = build_v6_catalog(&[plains.clone(), bear.clone(), reconf.clone()], &[]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&reconf, A, Zone::Battlefield),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let src = obj(&game, &reconf, A);
+        let a_bear = obj(&game, &bear, A);
+        let b_bear = obj(&game, &bear, B);
+        let land = obj(&game, &plains, A);
+
+        // Pre-attach checks: self and opponent rejected; controlled creature returns RemoveCreatureType.
+        let purpose = AttachmentPurpose::ReconfigureAttach {
+            activator: A,
+            requirement: &attach_target,
+        };
+        let state = game.snapshot().restore(&catalog).unwrap();
+        assert!(prepare_equipment_attachment(&state, &catalog, src, src, purpose).unwrap().is_none());
+        assert!(prepare_equipment_attachment(&state, &catalog, src, b_bear, purpose).unwrap().is_none());
+        assert!(prepare_reconfigure_detach(&state, src).unwrap().is_none());
+        let prepared = prepare_equipment_attachment(&state, &catalog, src, a_bear, purpose)
+            .unwrap()
+            .expect("reconfigure attach legal");
+        assert_eq!(prepared.effect, Some(AttachmentEffect::RemoveCreatureType));
+
+        tap_mana(&mut game, land);
+        let attach = command(
+            &game,
+            |a| matches!(a, Action::Activate { source, ability } if *source == src && ability.ends_with("reconfigure-attach")),
+            select_target(a_bear),
+        );
+        game.submit(&attach).unwrap();
+        resolve_top(&mut game);
+        let snap = game.snapshot();
+        let facts = current_characteristics(snap.state(), &catalog, src)
+            .unwrap()
+            .unwrap();
+        assert!(facts.has_type(CardType::Artifact) && !facts.has_type(CardType::Creature));
+        assert!(facts.power.is_none());
+        assert_eq!(
+            current_characteristics(snap.state(), &catalog, a_bear)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(3)
+        );
+        assert!(prepare_reconfigure_detach(snap.state(), src).unwrap().is_some());
+        assert_browser_attachment(&game, src, "bf", Some(a_bear));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_living_weapon_creates_germ_and_attaches_source() {
+        let plains = land_def(40, "Plains", "plains", ManaColor::White);
+        let mut lw = base_card(uuid(41), "Living Weapon Witness", vec![CardType::Artifact]);
+        lw.subtypes = vec!["equipment".into()];
+        let etb_id = format!("{}:etb:front", lw.id);
+        let germ_id = format!("token:{etb_id}:0");
+        lw.abilities = vec![
+            spell_ab(&format!("{}:spell:front", lw.id), vec![], vec![]),
+            AbilityDefinition {
+                id: etb_id.clone(),
+                kind: AbilityKind::Triggered {
+                    event: TriggerEvent::SelfEnteredBattlefield,
+                },
+                targets: Vec::new(),
+                instructions: vec![Operation::CreateTokenThenAttachSource {
+                    token: germ_id.clone(),
+                }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            equip_ab(&format!("{}:equip:0", lw.id), 2),
+            attached_boost(&format!("{}:static:boost", lw.id), 1, 1),
+        ];
+        let germ = TokenDefinition {
+            id: germ_id.clone(),
+            parent_card: lw.id.clone(),
+            parent_ability: etb_id,
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Germ Token".into(),
+            card_types: vec![CardType::Artifact, CardType::Creature],
+            subtypes: vec!["germ".into()],
+            colors: vec![ManaColor::Black],
+            power: Some(0),
+            toughness: Some(0),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+        let catalog = build_v6_catalog(&[plains.clone(), lw.clone()], &[germ]);
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&lw, A, Zone::Hand),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let land = obj(&game, &plains, A);
+        let lw_ref = obj(&game, &lw, A);
+        tap_mana(&mut game, land);
+        cast(&mut game, lw_ref, None);
+        resolve_top(&mut game); // Equipment enters; ETB goes on stack.
+        resolve_top(&mut game); // Living Weapon creates Germ and attaches.
+        let snap = game.snapshot();
+        let eq = obj(&game, &lw, A);
+        let germ_obj = snap
+            .state()
+            .cards()
+            .find(|c| c.kind == ObjectKind::Token && c.zone == Zone::Battlefield && c.owner == A)
+            .expect("living weapon created a Germ token")
+            .reference();
+        assert_browser_attachment(&game, eq, "bf", Some(germ_obj));
+        assert_eq!(
+            current_characteristics(snap.state(), &catalog, germ_obj)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(1)
+        );
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_umbra_armor_saves_host_and_destroys_only_aura() {
+        let plains = land_def(50, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(51, "Bear", 2, 2);
+        let umbra = aura_card(
+            52,
+            "Umbra Witness",
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::Any,
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            None,
+            vec![
+                AbilityDefinition {
+                    id: format!("{}:static:front:umbra", uuid(52)),
+                    kind: AbilityKind::UmbraArmor,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                attached_boost(&format!("{}:static:boost", uuid(52)), 1, 1),
+            ],
+        );
+        let mut destroy = base_card(uuid(53), "Destroy Witness", vec![CardType::Sorcery]);
+        destroy.abilities.push(spell_ab(
+            &format!("{}:spell:front", destroy.id),
+            vec![TargetRequirement::Creature],
+            vec![Operation::Destroy { target: 0 }],
+        ));
+        let catalog = build_v6_catalog(
+            &[plains.clone(), bear.clone(), umbra.clone(), destroy.clone()],
+            &[],
+        );
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&umbra, A, Zone::Hand),
+                fc(&destroy, A, Zone::Hand),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+                fc(&plains, A, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let lands: Vec<ObjectRef> = game
+            .snapshot()
+            .state()
+            .cards()
+            .filter(|c| c.definition == plains.id && c.controller == A)
+            .map(|c| c.reference())
+            .collect();
+        let aura_ref = obj(&game, &umbra, A);
+        let bear_ref = obj(&game, &bear, A);
+        let destroy_ref = obj(&game, &destroy, A);
+
+        tap_mana(&mut game, lands[0]);
+        cast(&mut game, aura_ref, Some(bear_ref));
+        resolve_top(&mut game);
+        let attached = obj(&game, &umbra, A);
+        assert_eq!(
+            current_characteristics(game.snapshot().state(), &catalog, bear_ref)
+                .unwrap()
+                .unwrap()
+                .power,
+            Some(3)
+        );
+
+        tap_mana(&mut game, lands[1]);
+        cast(&mut game, destroy_ref, Some(bear_ref));
+        resolve_top(&mut game);
+        let snap = game.snapshot();
+        assert_eq!(snap.state().card(bear_ref.id).unwrap().zone, Zone::Battlefield);
+        assert_eq!(snap.state().card(attached.id).unwrap().zone, Zone::Graveyard);
+        assert!(snap.state().card(attached.id).unwrap().attached_to.is_none());
+        assert!(journal(snap.state()).iter().any(|e| matches!(
+            e.kind,
+            EventKind::UmbraArmorApplied { subject, aura, .. }
+                if subject == bear_ref && aura == attached
+        )));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_ardenn_controlled_attachment_set_moves_subset_and_replays() {
+        let plains = land_def(59, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(60, "Bear", 2, 2);
+        let mut sword = base_card(uuid(61), "Sword", vec![CardType::Artifact]);
+        sword.subtypes = vec!["equipment".into()];
+        sword.abilities = vec![
+            spell_ab(&format!("{}:spell:front", sword.id), vec![], vec![]),
+            equip_ab(&format!("{}:equip:0", sword.id), 1),
+            attached_boost(&format!("{}:static:boost", sword.id), 2, 0),
+        ];
+        let aura = aura_card(
+            62,
+            "Aura",
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller: ControllerRelation::Any,
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            None,
+            vec![attached_boost(&format!("{}:static:boost", uuid(62)), 0, 1)],
+        );
+        let mut ardenn = creature_def(63, "Ardenn Witness", 2, 2);
+        ardenn.abilities.push(AbilityDefinition {
+            id: format!("{}:trig:combat", ardenn.id),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::BeginningCombat,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            },
+            targets: vec![TargetRequirement::PermanentOrPlayer],
+            instructions: vec![Operation::ControlledAttachmentSet { target: 0 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        let catalog = build_v6_catalog(
+            &[
+                plains.clone(),
+                bear.clone(),
+                sword.clone(),
+                aura.clone(),
+                ardenn.clone(),
+            ],
+            &[],
+        );
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fc(&plains, A, Zone::Battlefield),
+                fc(&ardenn, A, Zone::Battlefield),
+                fc(&sword, A, Zone::Battlefield),
+                fc(&aura, A, Zone::Hand),
+                fc(&bear, A, Zone::Battlefield),
+                fc(&bear, B, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let land = obj(&game, &plains, A);
+        let sword_ref = obj(&game, &sword, A);
+        let aura_hand = obj(&game, &aura, A);
+        let a_bear = obj(&game, &bear, A);
+        let b_bear = obj(&game, &bear, B);
+
+        // Cast and resolve the Aura onto A's Bear so it survives SBA into BeginningCombat.
+        tap_mana(&mut game, land);
+        cast(&mut game, aura_hand, Some(a_bear));
+        resolve_top(&mut game);
+        let aura_ref = obj(&game, &aura, A);
+
+        for _ in 0..8 {
+            if scheduler::turn(game.snapshot().state()).step == Step::BeginningCombat {
+                break;
+            }
+            pass(&mut game);
+        }
+        assert_eq!(
+            scheduler::turn(game.snapshot().state()).step,
+            Step::BeginningCombat
+        );
+        let target_cmd = command(
+            &game,
+            |a| matches!(a, Action::ChooseTriggerTargets { .. }),
+            select_target(b_bear),
+        );
+        game.submit(&target_cmd).unwrap();
+        // Resolve trigger until selection_cards prompt opens.
+        for _ in 0..4 {
+            if current(&game)
+                .offers
+                .iter()
+                .any(|o| o.choices.iter().any(|s| s.id == "selection_cards"))
+            {
+                break;
+            }
+            pass(&mut game);
+        }
+        let choose_both = command(
+            &game,
+            |a| *a == Action::Choose,
+            vec![ChoiceInput {
+                slot: "selection_cards".into(),
+                values: vec![
+                    ChoiceValue::Target {
+                        target: Target::Object { object: sword_ref },
+                    },
+                    ChoiceValue::Target {
+                        target: Target::Object { object: aura_ref },
+                    },
+                ],
+            }],
+        );
+        game.submit(&choose_both).unwrap();
+        assert_browser_attachment(&game, sword_ref, "bf", Some(b_bear));
+        assert_browser_attachment(&game, aura_ref, "bf", Some(b_bear));
+        let facts = current_characteristics(game.snapshot().state(), &catalog, b_bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(4), Some(3)));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn v6_sweep2_unattach_source_operation_validation_and_serde() {
+        let op = Operation::UnattachSource;
+        assert!(op.is_attachment_op());
+        assert_eq!(op.target_slot(), None);
+        assert!(op.target_slots().is_empty());
+        assert!(op.token_creation_options().is_none());
+        let wire = serde_json::to_value(&op).unwrap();
+        assert_eq!(wire, serde_json::json!({ "op": "unattach_source" }));
+        assert_eq!(serde_json::from_value::<Operation>(wire).unwrap(), op);
+    }
+}

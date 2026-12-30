@@ -146,6 +146,7 @@ fn check_pack_accepts_only_explicit_artifact_and_profile() {
 }
 
 #[test]
+#[ignore = "requires the reviewed V1 artifact in NP_NATIVE_GAME_PACK"]
 fn check_pack_admits_a_real_catalog_and_reports_wrong_profile_as_envelope_failure() {
     let path = std::env::var_os("NP_NATIVE_GAME_PACK").expect("set the reviewed V1 artifact");
     let invoke = |profile| {
@@ -1886,5 +1887,664 @@ fn registered_commander_cli_retains_actual_stock_role_order_and_opening_seats() 
             }
             assert_eq!(copies.len(), 100);
         }
+    }
+}
+
+mod autonomous_commander_smoke {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fmt::Write as _;
+    use std::sync::Arc;
+
+    use _quorune_rules_native::game::{
+        Catalog, Game,
+        artifacts::{
+            AbilityDefinition, AbilityKind, ActivationCost, ActivationRequirements, ActivationResult,
+            ActivationSpec, ActivationTiming, CapabilityProfile, CardDefinition, CardProvenance,
+            CardType, ManaColor, ManaCost, ManaOutput,
+        },
+        policy::{ExpectedPolicy, Policy, PolicyVersion},
+        state::{DeckSetup, GameConfig, PlayerSetup, SeatId, Snapshot},
+        view::Observation,
+        wire::{Command as GameCommand, Viewer},
+    };
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+
+    const PLAINS_ID: &str = "10000000-0000-4000-8000-000000000001";
+    const ISLAND_ID: &str = "10000000-0000-4000-8000-000000000002";
+    const MOUNTAIN_ID: &str = "10000000-0000-4000-8000-000000000003";
+    const FOREST_ID: &str = "10000000-0000-4000-8000-000000000004";
+
+    const CREATURES_PER_DECK: usize = 39;
+    const LANDS_PER_DECK: usize = 60;
+
+    fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                bytes.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+                for (index, (key, value)) in fields.into_iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    serde_json::to_writer(&mut *bytes, key).expect("encode key");
+                    bytes.push(b':');
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b'}');
+            }
+            Value::Array(values) => {
+                bytes.push(b'[');
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b']');
+            }
+            _ => serde_json::to_writer(bytes, value).expect("encode scalar"),
+        }
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let mut hex = String::with_capacity(64);
+        for byte in digest(&SHA256, bytes).as_ref() {
+            write!(hex, "{byte:02x}").expect("format digest");
+        }
+        hex
+    }
+
+    fn canonical_sha256(value: &Value) -> String {
+        let mut bytes = Vec::new();
+        write_canonical(value, &mut bytes);
+        sha256_hex(&bytes)
+    }
+
+    fn canonical_snapshot_hash(game: &Game) -> String {
+        let value = serde_json::to_value(game.snapshot()).expect("serialize snapshot");
+        canonical_sha256(&value)
+    }
+
+    fn card_id(group: u8, index: usize) -> String {
+        format!("20000000-0000-4000-80{group:02x}-{index:012x}")
+    }
+
+    fn provenance() -> CardProvenance {
+        CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        }
+    }
+
+    fn basic_land(id: &str, name: &str, subtype: &str, color: ManaColor) -> CardDefinition {
+        let mut bundle = [0u32; 6];
+        bundle[color.index()] = 1;
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![subtype.into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: vec![color],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: _quorune_rules_native::game::artifacts::ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        }
+    }
+
+    fn creature_card(
+        id: String,
+        name: String,
+        color: ManaColor,
+        legendary: bool,
+        generic: u16,
+        power: i32,
+        toughness: i32,
+    ) -> CardDefinition {
+        let mut colored = [0u16; 6];
+        colored[color.index()] = 1;
+        CardDefinition {
+            id: id.clone(),
+            name,
+            card_types: vec![CardType::Creature],
+            legendary,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["soldier".into()],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords: Vec::new(),
+            colors: vec![color],
+            color_identity: vec![color],
+            mana_cost: Some(ManaCost { generic, colored }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        }
+    }
+
+    struct SmokeFixture {
+        catalog: Arc<Catalog>,
+        players: Vec<PlayerSetup>,
+    }
+
+    fn build_commander_fixture(seats: usize) -> SmokeFixture {
+        assert!((2..=4).contains(&seats));
+        let specs = [
+            ("A", PLAINS_ID, "Plains", "plains", ManaColor::White, 1u8),
+            ("B", ISLAND_ID, "Island", "island", ManaColor::Blue, 2u8),
+            ("C", MOUNTAIN_ID, "Mountain", "mountain", ManaColor::Red, 3u8),
+            ("D", FOREST_ID, "Forest", "forest", ManaColor::Green, 4u8),
+        ];
+        let mut cards = Vec::new();
+        let mut players = Vec::new();
+        for &(label, land_id, land_name, subtype, color, group) in &specs[..seats] {
+            cards.push(basic_land(land_id, land_name, subtype, color));
+            let commander_id = card_id(group, 0);
+            cards.push(creature_card(
+                commander_id.clone(),
+                format!("Commander {label}"),
+                color,
+                true,
+                1,
+                2,
+                2,
+            ));
+            let mut library = Vec::with_capacity(CREATURES_PER_DECK + LANDS_PER_DECK);
+            for index in 1..=CREATURES_PER_DECK {
+                let id = card_id(group, index);
+                let generic = (index % 4) as u16;
+                let power = 1 + (index % 4) as i32;
+                let toughness = 1 + ((index + 1) % 4) as i32;
+                cards.push(creature_card(
+                    id.clone(),
+                    format!("Troop {label}-{index}"),
+                    color,
+                    false,
+                    generic,
+                    power,
+                    toughness,
+                ));
+                library.push(id);
+            }
+            for _ in 0..LANDS_PER_DECK {
+                library.push(land_id.to_owned());
+            }
+            assert_eq!(library.len(), 99);
+            players.push(PlayerSetup {
+                label: label.into(),
+                library,
+                commanders: vec![commander_id],
+            });
+        }
+        let programs: Vec<(&str, &str)> = cards
+            .iter()
+            .map(|card| (card.id.as_str(), card.source.card_program_fingerprint.as_str()))
+            .collect();
+        let profile_sha = canonical_sha256(&json!({
+            "profile": CapabilityProfile::CommanderReview,
+            "programs": programs,
+        }));
+        let mut pack = json!({
+            "schema_version": 3,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v0-test-fixture",
+                "card_program_schema_version": 2,
+                "profile": "commander_review",
+                "rules_source_sha256": "0".repeat(64),
+                "oracle_source_sha256": "0".repeat(64),
+                "rulings_source_sha256": "0".repeat(64),
+                "capability_registry_fingerprint": "0".repeat(64),
+                "capability_evidence_fingerprint": "0".repeat(64),
+                "authoring_inputs_sha256": "0".repeat(64),
+                "producer_extension_sha256": "0".repeat(64),
+                "profile_receipt": {
+                    "profile": "commander_review",
+                    "card_programs_sha256": profile_sha,
+                },
+            },
+            "cards": cards,
+            "decks": [],
+            "token_definitions": [],
+        });
+        let fp = canonical_sha256(&pack);
+        pack["fingerprint"] = json!(fp);
+        let bytes = serde_json::to_vec(&pack).expect("serialize synthetic pack");
+        let catalog = Arc::new(Catalog::from_json(&bytes).expect("admit synthetic v3 catalog"));
+        SmokeFixture { catalog, players }
+    }
+
+    fn collect_json_strings(value: &Value, out: &mut BTreeSet<String>) {
+        match value {
+            Value::String(text) => {
+                out.insert(text.clone());
+            }
+            Value::Array(items) => {
+                for item in items {
+                    collect_json_strings(item, out);
+                }
+            }
+            Value::Object(map) => {
+                for item in map.values() {
+                    collect_json_strings(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn all_visible_public_refs(view: &Observation) -> BTreeSet<String> {
+        let mut refs = BTreeSet::new();
+        for player in &view.players {
+            for card in player
+                .hand
+                .iter()
+                .chain(&player.known_library_top)
+                .chain(&player.battlefield)
+                .chain(&player.graveyard)
+                .chain(&player.exile)
+                .chain(&player.command)
+            {
+                refs.insert(card.public_ref.clone());
+            }
+        }
+        refs
+    }
+
+    fn assert_no_hidden_info_leakage(game: &Game, seats: u16) {
+        let owner_views: Vec<Observation> = (0..seats)
+            .map(|seat| game.observe(Viewer::Seat(SeatId(seat))).expect("seat view"))
+            .collect();
+        let spectator = game
+            .observe(Viewer::Spectator)
+            .expect("spectator view");
+        assert!(spectator.decision.is_none(), "spectator received decision");
+        assert!(
+            spectator.library_advice().is_none(),
+            "spectator received library advice"
+        );
+        let decision_owner = game.decision_owner();
+        let state = game.trusted_state();
+
+        for (seat_idx, other_view) in owner_views.iter().enumerate() {
+            let other = SeatId(seat_idx as u16);
+            if decision_owner != Some(other) {
+                assert!(
+                    other_view.decision.is_none(),
+                    "non-actor seat {other:?} received decision"
+                );
+                assert!(
+                    other_view.library_advice().is_none(),
+                    "non-actor seat {other:?} received library advice"
+                );
+            }
+        }
+
+        let mut spectator_event_strings = BTreeSet::new();
+        collect_json_strings(
+            &serde_json::to_value(
+                game.event_page(Viewer::Spectator, 0, 200, false, None)
+                    .expect("spectator event page"),
+            )
+            .expect("serialize spectator events"),
+            &mut spectator_event_strings,
+        );
+        collect_json_strings(
+            &serde_json::to_value(
+                game.trace_page(Viewer::Spectator, 0, 200, false, None)
+                    .expect("spectator trace page"),
+            )
+            .expect("serialize spectator traces"),
+            &mut spectator_event_strings,
+        );
+        let spectator_refs = all_visible_public_refs(&spectator);
+
+        for owner_idx in 0..usize::from(seats) {
+            let owner = SeatId(owner_idx as u16);
+            let owner_player = owner_views[owner_idx].player(owner).expect("owner player");
+            assert_eq!(
+                spectator.player(owner).expect("spectator owner").hand_count,
+                owner_player.hand.len()
+            );
+
+            let private_cards: Vec<_> = owner_player
+                .hand
+                .iter()
+                .chain(&owner_player.known_library_top)
+                .collect();
+
+            for viewer_idx in 0..usize::from(seats) {
+                if viewer_idx == owner_idx {
+                    continue;
+                }
+                let viewer = SeatId(viewer_idx as u16);
+                let viewer_view = &owner_views[viewer_idx];
+                assert_eq!(
+                    viewer_view.player(owner).expect("viewer owner").hand_count,
+                    owner_player.hand.len()
+                );
+                let viewer_refs = all_visible_public_refs(viewer_view);
+                let mut viewer_event_strings = BTreeSet::new();
+                collect_json_strings(
+                    &serde_json::to_value(
+                        game.event_page(Viewer::Seat(viewer), 0, 200, false, None)
+                            .expect("viewer event page"),
+                    )
+                    .expect("serialize viewer events"),
+                    &mut viewer_event_strings,
+                );
+                collect_json_strings(
+                    &serde_json::to_value(
+                        game.trace_page(Viewer::Seat(viewer), 0, 200, false, None)
+                            .expect("viewer trace page"),
+                    )
+                    .expect("serialize viewer traces"),
+                    &mut viewer_event_strings,
+                );
+                let mut viewer_decision_strings = BTreeSet::new();
+                if let Some(dec) = &viewer_view.decision {
+                    collect_json_strings(
+                        &serde_json::to_value(dec).expect("serialize decision"),
+                        &mut viewer_decision_strings,
+                    );
+                }
+
+                for card in &private_cards {
+                    let stored = state.card(card.reference.id).expect("stored card");
+                    if stored.known_to.contains(&viewer) || stored.revealed_to.contains(&viewer) {
+                        continue;
+                    }
+                    assert!(
+                        viewer_view.visible_card(card.reference).is_none(),
+                        "seat {viewer:?} saw private card {:?} owned by {owner:?}",
+                        card.reference
+                    );
+                    assert!(
+                        !viewer_refs.contains(&card.public_ref),
+                        "seat {viewer:?} saw private public_ref {} owned by {owner:?}",
+                        card.public_ref
+                    );
+                    assert!(
+                        !viewer_event_strings.contains(&card.public_ref),
+                        "seat {viewer:?} event/trace page leaked {} owned by {owner:?}",
+                        card.public_ref
+                    );
+                    assert!(
+                        !viewer_decision_strings.contains(&card.public_ref),
+                        "seat {viewer:?} decision leaked {} owned by {owner:?}",
+                        card.public_ref
+                    );
+                }
+            }
+
+            for card in &private_cards {
+                let stored = state.card(card.reference.id).expect("stored card");
+                if !stored.revealed_to.is_empty() {
+                    continue;
+                }
+                assert!(
+                    spectator.visible_card(card.reference).is_none(),
+                    "spectator saw private card {:?} owned by {owner:?}",
+                    card.reference
+                );
+                assert!(
+                    !spectator_refs.contains(&card.public_ref),
+                    "spectator saw private public_ref {} owned by {owner:?}",
+                    card.public_ref
+                );
+                assert!(
+                    !spectator_event_strings.contains(&card.public_ref),
+                    "spectator event/trace page leaked {} owned by {owner:?}",
+                    card.public_ref
+                );
+            }
+        }
+    }
+
+    fn run_autonomous_commander_game(seats: u16, seed: u64, max_steps: usize) {
+        let fixture = build_commander_fixture(usize::from(seats));
+        let catalog = fixture.catalog;
+        let setup = DeckSetup {
+            game_id: format!("autonomous-smoke-{seats}p-{seed}"),
+            players: fixture.players,
+            seed,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+        };
+        let mut live = Game::create(Arc::clone(&catalog), setup).expect("create commander game");
+        let start_snapshot = serde_json::to_vec(&live.snapshot()).expect("encode start snapshot");
+        let version = PolicyVersion::V1_1;
+        let config_epoch = 41u64;
+        let mut policies: Vec<Policy> = (0..seats)
+            .map(|seat| Policy::with_version(SeatId(seat), seed, version))
+            .collect();
+
+        let midpoint = max_steps / 2;
+        let mut accepted_commands: Vec<GameCommand> = Vec::new();
+        let mut expected_revisions: Vec<u64> = Vec::new();
+        let mut event_counts_by_step: Vec<usize> = Vec::new();
+        let mut mid_snapshot: Option<Vec<u8>> = None;
+        let mut mid_policy_bytes: Option<Vec<Vec<u8>>> = None;
+        let mut mid_command_index: usize = 0;
+        let mut mid_turn: u64 = 0;
+        let mut saw_land_or_cast_or_combat = BTreeMap::<&'static str, usize>::new();
+
+        assert_no_hidden_info_leakage(&live, seats);
+
+        for step in 0..max_steps {
+            if live.is_over() {
+                break;
+            }
+            if step == midpoint {
+                let saved = serde_json::to_vec(&live.snapshot()).expect("save mid-game snapshot");
+                let saved_policies: Vec<Vec<u8>> = policies
+                    .iter()
+                    .map(|policy| {
+                        serde_json::to_vec(&policy.checkpoint(config_epoch))
+                            .expect("encode policy checkpoint")
+                    })
+                    .collect();
+                mid_turn = live.trusted_state().turn_sequence();
+                mid_command_index = accepted_commands.len();
+                mid_snapshot = Some(saved);
+                mid_policy_bytes = Some(saved_policies);
+            }
+            let owner = live.decision_owner().expect("pending decision owner");
+            let (cmd, transition) = live
+                .submit_pilot_with_command(owner, &mut policies[usize::from(owner.0)])
+                .expect("pilot submit succeeds")
+                .expect("pilot produces command for owner");
+            for event in &transition.events {
+                let tag = match &event.kind {
+                    _quorune_rules_native::game::events::EventKind::LandPlayed { .. } => Some("land"),
+                    _quorune_rules_native::game::events::EventKind::SpellCast { .. } => Some("cast"),
+                    _quorune_rules_native::game::events::EventKind::Combat(_) => Some("combat"),
+                    _ => None,
+                };
+                if let Some(tag) = tag {
+                    *saw_land_or_cast_or_combat.entry(tag).or_default() += 1;
+                }
+            }
+            accepted_commands.push(cmd);
+            expected_revisions.push(transition.revision);
+            event_counts_by_step.push(transition.events.len());
+            assert_no_hidden_info_leakage(&live, seats);
+        }
+
+        let live_hash = canonical_snapshot_hash(&live);
+        assert!(
+            !accepted_commands.is_empty(),
+            "autonomous game produced no commands"
+        );
+        assert!(
+            live.trusted_state().turn_sequence() >= 2,
+            "expected autonomous game to advance past turn 1 (reached turn {})",
+            live.trusted_state().turn_sequence()
+        );
+        assert!(
+            saw_land_or_cast_or_combat.get("land").copied().unwrap_or(0) > 0,
+            "expected autonomous game to play at least one land"
+        );
+        assert!(
+            saw_land_or_cast_or_combat.get("cast").copied().unwrap_or(0) > 0,
+            "expected autonomous game to cast at least one spell"
+        );
+
+        // 1. Full replay from start matches live snapshot hash and revisions.
+        let mut full_replay = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<Snapshot>(&start_snapshot).expect("decode start snapshot"),
+        )
+        .expect("restore start snapshot");
+        for (idx, cmd) in accepted_commands.iter().enumerate() {
+            let transition = full_replay.submit(cmd).expect("replay command from start");
+            assert_eq!(transition.revision, expected_revisions[idx]);
+            assert_eq!(transition.events.len(), event_counts_by_step[idx]);
+        }
+        assert_eq!(
+            canonical_snapshot_hash(&full_replay),
+            live_hash,
+            "full replay hash diverged from live game ({seats}p)"
+        );
+
+        // 2. Mid-game save/reopen replay matches live snapshot hash.
+        let mid_bytes = mid_snapshot.expect("mid-game checkpoint captured");
+        let mut mid_replay = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<Snapshot>(&mid_bytes).expect("decode mid snapshot"),
+        )
+        .expect("restore mid snapshot");
+        assert_no_hidden_info_leakage(&mid_replay, seats);
+        for (offset, cmd) in accepted_commands[mid_command_index..].iter().enumerate() {
+            let idx = mid_command_index + offset;
+            let transition = mid_replay.submit(cmd).expect("replay command from mid-game");
+            assert_eq!(transition.revision, expected_revisions[idx]);
+            assert_eq!(transition.events.len(), event_counts_by_step[idx]);
+        }
+        assert_eq!(
+            canonical_snapshot_hash(&mid_replay),
+            live_hash,
+            "mid-game save/reopen replay hash diverged from live game ({seats}p)"
+        );
+
+        // 3. Autonomous policy resume from mid-game checkpoints matches live game identically.
+        let saved_policy_bytes = mid_policy_bytes.expect("mid-game policy checkpoints captured");
+        let mut reopened_game = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<Snapshot>(&mid_bytes).expect("decode mid snapshot again"),
+        )
+        .expect("reopen mid snapshot for autonomous resume");
+        let mut reopened_policies: Vec<Policy> = saved_policy_bytes
+            .iter()
+            .enumerate()
+            .map(|(seat, bytes)| {
+                Policy::restore(
+                    serde_json::from_slice(bytes).expect("decode policy checkpoint"),
+                    ExpectedPolicy {
+                        seat: SeatId(seat as u16),
+                        preset: version,
+                        config_epoch,
+                    },
+                    mid_turn,
+                )
+                .expect("restore policy checkpoint")
+            })
+            .collect();
+        let remaining_steps = accepted_commands.len() - mid_command_index;
+        for step_offset in 0..remaining_steps {
+            let owner = reopened_game.decision_owner().expect("reopened owner");
+            let (cmd, transition) = reopened_game
+                .submit_pilot_with_command(owner, &mut reopened_policies[usize::from(owner.0)])
+                .expect("reopened pilot submit")
+                .expect("reopened pilot command");
+            let idx = mid_command_index + step_offset;
+            assert_eq!(cmd, accepted_commands[idx]);
+            assert_eq!(transition.revision, expected_revisions[idx]);
+        }
+        assert_eq!(
+            canonical_snapshot_hash(&reopened_game),
+            live_hash,
+            "autonomous policy resume hash diverged from live game ({seats}p)"
+        );
+    }
+
+    #[test]
+    fn autonomous_duel_commander_smoke_save_reopen_replay_and_privacy() {
+        run_autonomous_commander_game(2, 20261230, 120);
+    }
+
+    #[test]
+    fn autonomous_four_player_commander_smoke_save_reopen_replay_and_privacy() {
+        run_autonomous_commander_game(4, 20261231, 200);
+    }
+
+    #[test]
+    fn v6_sweep2_attack_tax_default_empty_and_serde_roundtrip() {
+        use _quorune_rules_native::game::combat::restrictions::{
+            AttackTaxQuote, AttackTaxScope, AttackTaxSource, calculate_attack_tax,
+            can_afford_attack_tax, ghostly_prison_tax,
+        };
+
+        assert_eq!(calculate_attack_tax(&[], &[]), AttackTaxQuote::default());
+        assert!(can_afford_attack_tax(&[], &[], 0));
+
+        let prison = ghostly_prison_tax(SeatId(1));
+        assert_eq!(prison.scope, AttackTaxScope::PlayerOnly);
+        let decoded: AttackTaxSource =
+            serde_json::from_value(serde_json::to_value(prison).unwrap()).unwrap();
+        assert_eq!(decoded, prison);
     }
 }

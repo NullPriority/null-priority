@@ -2898,3 +2898,1037 @@ fn rhonas_reads_another_controlled_creatures_completed_power_for_attack_and_bloc
         }
     }
 }
+
+fn v6_canonical_json(value: &Value, out: &mut Vec<u8>) {
+    match value {
+        Value::Object(map) => {
+            out.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, value)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    out.push(b',');
+                }
+                serde_json::to_writer(&mut *out, key).unwrap();
+                out.push(b':');
+                v6_canonical_json(value, out);
+            }
+            out.push(b'}');
+        }
+        Value::Array(items) => {
+            out.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    out.push(b',');
+                }
+                v6_canonical_json(item, out);
+            }
+            out.push(b']');
+        }
+        _ => serde_json::to_writer(out, value).unwrap(),
+    }
+}
+
+fn v6_sha256_hex(bytes: &[u8]) -> String {
+    digest(&SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn build_v6_catalog(cards: Vec<Value>) -> Arc<Catalog> {
+    let pin = "1".repeat(64);
+    let programs: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            json!([
+                card["id"].clone(),
+                card["source"]["card_program_fingerprint"].clone()
+            ])
+        })
+        .collect();
+    let mut program_bytes = Vec::new();
+    v6_canonical_json(
+        &json!({ "profile": "commander_review", "programs": programs }),
+        &mut program_bytes,
+    );
+    let card_programs_sha256 = v6_sha256_hex(&program_bytes);
+
+    let slot_cards: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            let id = card["id"].as_str().unwrap();
+            let mut slots = Vec::new();
+            for ability in card["abilities"].as_array().unwrap() {
+                let mut raw = Vec::new();
+                v6_canonical_json(ability, &mut raw);
+                slots.push(json!({
+                    "key": ability["id"].clone(),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": v6_sha256_hex(&raw)
+                    }
+                }));
+            }
+            if let Some(keywords) = card["keywords"].as_array()
+                && !keywords.is_empty()
+            {
+                slots.push(json!({
+                    "key": format!("{id}:keywords:front"),
+                    "face_id": "front",
+                    "source_line": Value::Null,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": keywords,
+                        "equip": false
+                    }
+                }));
+            }
+            json!({
+                "oracle_id": id,
+                "card_program_fingerprint": card["source"]["card_program_fingerprint"].clone(),
+                "stock_preflight_program_fingerprint": pin,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            })
+        })
+        .collect();
+    let mut source_slots = json!({
+        "schema_version": 1,
+        "stock_preflight_schema_version": 3,
+        "profile": "commander_review",
+        "cards": slot_cards
+    });
+    let mut slot_bytes = Vec::new();
+    v6_canonical_json(&source_slots, &mut slot_bytes);
+    source_slots["receipt_sha256"] = json!(v6_sha256_hex(&slot_bytes));
+
+    let mut pack = json!({
+        "schema_version": 6,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v60",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": pin,
+            "oracle_source_sha256": pin,
+            "rulings_source_sha256": pin,
+            "capability_registry_fingerprint": pin,
+            "capability_evidence_fingerprint": pin,
+            "authoring_inputs_sha256": pin,
+            "producer_extension_sha256": pin,
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": card_programs_sha256
+            }
+        },
+        "cards": cards,
+        "decks": [],
+        "token_definitions": [],
+        "source_slots": source_slots
+    });
+    let mut pack_bytes = Vec::new();
+    v6_canonical_json(&pack, &mut pack_bytes);
+    pack["fingerprint"] = json!(v6_sha256_hex(&pack_bytes));
+    Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+}
+
+fn v6_color_index(color: &str) -> usize {
+    match color {
+        "white" => 0,
+        "blue" => 1,
+        "black" => 2,
+        "red" => 3,
+        "green" => 4,
+        _ => panic!("unexpected color {color}"),
+    }
+}
+
+fn v6_creature(
+    id: &str,
+    name: &str,
+    card_types: &[&str],
+    power: i32,
+    toughness: i32,
+    legendary: bool,
+    colors: &[&str],
+    keywords: &[&str],
+    extra_abilities: Vec<Value>,
+) -> Value {
+    let pin = "1".repeat(64);
+    let mut colored = [0u16; 6];
+    for color in colors {
+        colored[v6_color_index(color)] = 1;
+    }
+    let mut abilities = vec![json!({
+        "id": format!("{id}:spell:front"),
+        "kind": { "kind": "spell" },
+        "targets": [],
+        "instructions": []
+    })];
+    abilities.extend(extra_abilities);
+    json!({
+        "id": id,
+        "name": name,
+        "card_types": card_types,
+        "legendary": legendary,
+        "basic": false,
+        "token": false,
+        "subtypes": [],
+        "power": power,
+        "toughness": toughness,
+        "keywords": keywords,
+        "colors": colors,
+        "color_identity": colors,
+        "mana_cost": { "generic": 1, "colored": colored },
+        "abilities": abilities,
+        "source": {
+            "oracle_source_hash": pin,
+            "rulings_source_hash": pin,
+            "card_program_fingerprint": pin,
+            "commander_legal": true
+        }
+    })
+}
+
+#[test]
+fn v6_evasion_matrix_covers_flying_reach_menace_shadow_horsemanship_fear_intimidate_skulk_and_landwalk() {
+    use _quorune_rules_native::game::artifacts::protection::ProtectionQuality;
+    use _quorune_rules_native::game::artifacts::{CardType, Keyword, ManaColor, ObjectPredicate};
+    use _quorune_rules_native::game::combat::declaration_rules::{
+        BlockPairInput, BlockRejection, DeclarationRestriction, block_evasion_rejection,
+        evaluate_block_pair, has_flying, has_horsemanship, has_shadow, menace_satisfied,
+    };
+    use _quorune_rules_native::game::layers::CharacteristicFacts;
+    use _quorune_rules_native::game::state::ObjectId;
+
+    let make = |id: u64,
+                controller: u16,
+                power: i32,
+                colors: Vec<ManaColor>,
+                types: Vec<CardType>,
+                keywords: Vec<Keyword>,
+                protection: Vec<ProtectionQuality>,
+                declaration_rules: Vec<DeclarationRestriction>| CharacteristicFacts {
+        reference: ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        },
+        zone: Zone::Battlefield,
+        controller: SeatId(controller),
+        name: format!("Test {id}"),
+        types,
+        subtypes: Vec::new(),
+        legendary: false,
+        snow: false,
+        world: false,
+        colors,
+        mana_value: Some(2),
+        power: Some(power),
+        toughness: Some(2),
+        keywords,
+        protection,
+        hexproof_from: Vec::new(),
+        hexproof_from_qualities: Vec::new(),
+        toxic_value: 0,
+        declaration_rules,
+        band_qualities: Vec::new(),
+    };
+    let no_lands = BTreeSet::new();
+    let ground = make(1, 1, 2, vec![ManaColor::Green], vec![CardType::Creature], vec![], vec![], vec![]);
+    let reach = make(2, 1, 2, vec![ManaColor::Green], vec![CardType::Creature], vec![Keyword::Reach], vec![], vec![]);
+    let flier = make(3, 0, 2, vec![ManaColor::White], vec![CardType::Creature], vec![Keyword::Flying], vec![], vec![]);
+    assert!(has_flying(&flier) && !has_flying(&ground));
+    assert_eq!(block_evasion_rejection(&flier, &ground, &no_lands), Some(BlockRejection::Flying));
+    assert_eq!(block_evasion_rejection(&flier, &reach, &no_lands), None);
+    assert_eq!(block_evasion_rejection(&flier, &flier, &no_lands), None);
+
+    let menace = make(4, 0, 2, vec![], vec![CardType::Creature], vec![Keyword::Menace], vec![], vec![]);
+    assert!(menace_satisfied(&menace, 0));
+    assert!(!menace_satisfied(&menace, 1));
+    assert!(menace_satisfied(&menace, 2));
+
+    let shadow_a = make(5, 0, 2, vec![], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Shadow]);
+    let shadow_b = make(6, 1, 2, vec![], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Shadow]);
+    assert!(has_shadow(&shadow_a) && !has_shadow(&ground));
+    assert_eq!(block_evasion_rejection(&shadow_a, &ground, &no_lands), Some(BlockRejection::Shadow));
+    assert_eq!(block_evasion_rejection(&ground, &shadow_b, &no_lands), Some(BlockRejection::Shadow));
+    assert_eq!(block_evasion_rejection(&shadow_a, &shadow_b, &no_lands), None);
+
+    let horse_a = make(7, 0, 2, vec![], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Horsemanship]);
+    let horse_b = make(8, 1, 2, vec![], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Horsemanship]);
+    assert!(has_horsemanship(&horse_a) && !has_horsemanship(&ground));
+    assert_eq!(block_evasion_rejection(&horse_a, &ground, &no_lands), Some(BlockRejection::Horsemanship));
+    assert_eq!(block_evasion_rejection(&horse_a, &horse_b, &no_lands), None);
+    assert_eq!(block_evasion_rejection(&ground, &horse_b, &no_lands), None);
+
+    let fear = make(9, 0, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Fear]);
+    let black = make(10, 1, 2, vec![ManaColor::Black], vec![CardType::Creature], vec![], vec![], vec![]);
+    let artifact = make(11, 1, 2, vec![], vec![CardType::Artifact, CardType::Creature], vec![], vec![], vec![]);
+    assert_eq!(block_evasion_rejection(&fear, &ground, &no_lands), Some(BlockRejection::Fear));
+    assert_eq!(block_evasion_rejection(&fear, &black, &no_lands), None);
+    assert_eq!(block_evasion_rejection(&fear, &artifact, &no_lands), None);
+
+    let intimidate = make(12, 0, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Intimidate]);
+    let red = make(13, 1, 2, vec![ManaColor::Red], vec![CardType::Creature], vec![], vec![], vec![]);
+    assert_eq!(block_evasion_rejection(&intimidate, &black, &no_lands), Some(BlockRejection::Intimidate));
+    assert_eq!(block_evasion_rejection(&intimidate, &red, &no_lands), None);
+    assert_eq!(block_evasion_rejection(&intimidate, &artifact, &no_lands), None);
+
+    let skulk = make(14, 0, 2, vec![], vec![CardType::Creature], vec![], vec![], vec![DeclarationRestriction::Skulk]);
+    let big = make(15, 1, 3, vec![], vec![CardType::Creature], vec![], vec![], vec![]);
+    assert_eq!(block_evasion_rejection(&skulk, &big, &no_lands), Some(BlockRejection::Skulk));
+    assert_eq!(block_evasion_rejection(&skulk, &ground, &no_lands), None);
+
+    let swampwalk = make(
+        16,
+        0,
+        2,
+        vec![],
+        vec![CardType::Creature],
+        vec![],
+        vec![],
+        vec![DeclarationRestriction::Landwalk {
+            land_type: "Swamp".into(),
+        }],
+    );
+    let swamps = BTreeSet::from(["swamp".to_owned()]);
+    assert_eq!(
+        block_evasion_rejection(&swampwalk, &ground, &swamps),
+        Some(BlockRejection::Landwalk("Swamp".into()))
+    );
+    assert_eq!(block_evasion_rejection(&swampwalk, &ground, &no_lands), None);
+
+    let protected = make(17, 0, 2, vec![], vec![CardType::Creature], vec![], vec![ProtectionQuality::Color(ManaColor::Green)], vec![]);
+    assert_eq!(
+        evaluate_block_pair(&BlockPairInput {
+            attacker: &protected,
+            blocker: &ground,
+            attacker_abilities: &[],
+            defender_land_subtypes: &no_lands,
+        })
+        .unwrap(),
+        Some(BlockRejection::Protection)
+    );
+    let qb_predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        power: Some(_quorune_rules_native::game::artifacts::PowerBound::AtMost(2)),
+        ..ObjectPredicate::default()
+    };
+    let qb_attacker = make(
+        18,
+        0,
+        4,
+        vec![ManaColor::Green],
+        vec![CardType::Creature],
+        vec![],
+        vec![],
+        vec![DeclarationRestriction::CantBeBlockedByPowerAtMost { maximum: 2 }],
+    );
+    assert_eq!(
+        block_evasion_rejection(&qb_attacker, &ground, &no_lands),
+        Some(BlockRejection::CantBeBlockedByPowerAtMost(2))
+    );
+    assert_eq!(block_evasion_rejection(&qb_attacker, &big, &no_lands), None);
+    let ginger = make(
+        19,
+        0,
+        1,
+        vec![],
+        vec![CardType::Artifact, CardType::Creature],
+        vec![Keyword::Haste],
+        vec![],
+        vec![DeclarationRestriction::CantBeBlockedExcept {
+            allow: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Haste],
+                ..ObjectPredicate::default()
+            },
+        }],
+    );
+    let hasty = make(20, 1, 1, vec![], vec![CardType::Creature], vec![Keyword::Haste], vec![], vec![]);
+    assert_eq!(block_evasion_rejection(&ginger, &ground, &no_lands), Some(BlockRejection::CantBeBlockedExcept));
+    assert_eq!(block_evasion_rejection(&ginger, &hasty, &no_lands), None);
+    assert!(qb_predicate.validate().is_ok());
+}
+
+#[test]
+fn v6_questing_beast_blocker_restriction_and_gingerbrute_haste_exception_gate_live_blocks() {
+    use _quorune_rules_native::game::artifacts::{CardType, Keyword, ObjectPredicate};
+    use _quorune_rules_native::game::combat::{blocker_offers, declare_blockers, BlockAssignment};
+    use _quorune_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use _quorune_rules_native::game::layers::add_declaration_restriction_until_end_of_turn;
+
+    let qb_id = "40000000-0000-4000-8000-000000000101";
+    let ginger_id = "40000000-0000-4000-8000-000000000102";
+    let small_id = "40000000-0000-4000-8000-000000000103";
+    let big_id = "40000000-0000-4000-8000-000000000104";
+    let hasty_id = "40000000-0000-4000-8000-000000000105";
+    let catalog = build_v6_catalog(vec![
+        v6_creature(
+            qb_id,
+            "Questing Beast Proxy",
+            &["creature"],
+            4,
+            4,
+            true,
+            &["green"],
+            &["vigilance", "deathtouch"],
+            vec![json!({
+                "id": format!("{qb_id}:static:front:restrict"),
+                "kind": {
+                    "kind": "blocker_restriction",
+                    "restriction": {
+                        "predicate": {
+                            "zones": ["battlefield"],
+                            "controller": "any",
+                            "types_all": ["creature"],
+                            "types_any": [],
+                            "power": { "at_most": 2 }
+                        }
+                    }
+                },
+                "targets": [],
+                "instructions": []
+            })],
+        ),
+        v6_creature(ginger_id, "Gingerbrute Proxy", &["artifact", "creature"], 1, 1, false, &[], &["haste"], vec![]),
+        v6_creature(small_id, "Small Blocker", &["creature"], 2, 2, false, &[], &[], vec![]),
+        v6_creature(big_id, "Big Blocker", &["creature"], 3, 3, false, &[], &[], vec![]),
+        v6_creature(hasty_id, "Hasty Blocker", &["creature"], 2, 2, false, &["red"], &["haste"], vec![]),
+    ]);
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(qb_id, A, A, false),
+            battlefield(ginger_id, A, A, false),
+            battlefield(small_id, B, B, false),
+            battlefield(big_id, B, B, false),
+            battlefield(hasty_id, B, B, false),
+        ],
+    );
+    let qb = object(&game, A, qb_id);
+    let ginger = object(&game, A, ginger_id);
+    let small = object(&game, B, small_id);
+    let big = object(&game, B, big_id);
+    let hasty = object(&game, B, hasty_id);
+    attack(&mut game, &[(qb, B), (ginger, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+
+    let offers = blocker_offers(&catalog, game.snapshot().state(), B).unwrap();
+    let can_block = |blocker, attacker| {
+        offers
+            .iter()
+            .any(|row| row.blocker == blocker && row.attackers.contains(&attacker))
+    };
+    assert!(!can_block(small, qb));
+    assert!(!can_block(hasty, qb));
+    assert!(can_block(big, qb));
+
+    let before = snapshot_bytes(&game);
+    let mut illegal = command(&game, &Action::DeclareBlockers);
+    select_target(&mut illegal, small, Target::Object { object: qb });
+    assert!(game.submit(&illegal).is_err());
+    assert_eq!(snapshot_bytes(&game), before);
+
+    // Gingerbrute: only creatures with haste can block.
+    let mut ginger_state = game.snapshot().restore(&catalog).unwrap();
+    add_declaration_restriction_until_end_of_turn(
+        &mut ginger_state,
+        &catalog,
+        ginger,
+        DeclarationRestriction::CantBeBlockedExcept {
+            allow: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Haste],
+                ..ObjectPredicate::default()
+            },
+        },
+    )
+    .unwrap();
+    let ginger_offers = blocker_offers(&catalog, &ginger_state, B).unwrap();
+    let ginger_can = |blocker| {
+        ginger_offers
+            .iter()
+            .any(|row| row.blocker == blocker && row.attackers.contains(&ginger))
+    };
+    assert!(!ginger_can(small));
+    assert!(!ginger_can(big));
+    assert!(ginger_can(hasty));
+    assert!(
+        declare_blockers(
+            &catalog,
+            &mut ginger_state,
+            B,
+            &[BlockAssignment {
+                blocker: big,
+                attacker: ginger,
+            }],
+        )
+        .is_err()
+    );
+
+    // Questing Beast declaration rule: can't be blocked by creatures with power <= 2.
+    let mut power_state = game.snapshot().restore(&catalog).unwrap();
+    add_declaration_restriction_until_end_of_turn(
+        &mut power_state,
+        &catalog,
+        ginger,
+        DeclarationRestriction::CantBeBlockedByPowerAtMost { maximum: 2 },
+    )
+    .unwrap();
+    let power_offers = blocker_offers(&catalog, &power_state, B).unwrap();
+    let power_can = |blocker| {
+        power_offers
+            .iter()
+            .any(|row| row.blocker == blocker && row.attackers.contains(&ginger))
+    };
+    assert!(!power_can(small));
+    assert!(!power_can(hasty));
+    assert!(power_can(big));
+}
+
+#[test]
+fn v6_dual_role_planeswalker_battle_aims_and_combat_damage_routing() {
+    use _quorune_rules_native::game::combat::{
+        AttackedPermanentKind, CombatDamageTraits, DamageRecipientKind, attack_aim_option_id,
+        compute_damage_outcome_for_recipient, parse_attack_aim_option_id,
+    };
+    use _quorune_rules_native::game::state::ObjectId;
+
+    let hybrid_id = "40000000-0000-4000-8000-000000000201";
+    let mut hybrid_card = v6_creature(
+        hybrid_id,
+        "Dual Role Permanent",
+        &["planeswalker", "battle"],
+        0,
+        0,
+        true,
+        &["blue"],
+        &[],
+        vec![json!({
+            "id": format!("{hybrid_id}:entry:front:loyalty"),
+            "kind": {
+                "kind": "entry",
+                "rule": {
+                    "kind": "intrinsic_counter",
+                    "counter": "loyalty",
+                    "amount": 4,
+                    "required_type": "planeswalker"
+                }
+            },
+            "targets": [],
+            "instructions": []
+        })],
+    );
+    hybrid_card["power"] = Value::Null;
+    hybrid_card["toughness"] = Value::Null;
+    let catalog = build_v6_catalog(vec![hybrid_card]);
+    assert!(catalog.card(hybrid_id).is_some());
+
+    let hybrid = ObjectRef {
+        id: ObjectId(42),
+        incarnation: 3,
+    };
+    let pw_id = attack_aim_option_id(hybrid, AttackedPermanentKind::Planeswalker);
+    let battle_id = attack_aim_option_id(hybrid, AttackedPermanentKind::Battle);
+    assert_ne!(pw_id, battle_id);
+    assert_eq!(
+        parse_attack_aim_option_id(&pw_id),
+        Some((hybrid, AttackedPermanentKind::Planeswalker))
+    );
+    assert_eq!(
+        parse_attack_aim_option_id(&battle_id),
+        Some((hybrid, AttackedPermanentKind::Battle))
+    );
+    assert_eq!(parse_attack_aim_option_id("aim:42:3:player"), None);
+    assert_eq!(parse_attack_aim_option_id("aim:42:3:battle:extra"), None);
+
+    let traits = CombatDamageTraits {
+        deathtouch: true,
+        lifelink: true,
+        ..CombatDamageTraits::default()
+    };
+    let pw_hit = compute_damage_outcome_for_recipient(
+        traits,
+        DamageTarget::Object(hybrid),
+        DamageRecipientKind::PLANESWALKER,
+        3,
+        true,
+    );
+    assert_eq!(pw_hit.loyalty_counters_removed, 3);
+    assert_eq!(pw_hit.defense_counters_removed, 0);
+    assert_eq!(pw_hit.lifelink_gain, 3);
+
+    let battle_hit = compute_damage_outcome_for_recipient(
+        traits,
+        DamageTarget::Object(hybrid),
+        DamageRecipientKind::BATTLE,
+        4,
+        true,
+    );
+    assert_eq!(battle_hit.defense_counters_removed, 4);
+    assert_eq!(battle_hit.loyalty_counters_removed, 0);
+
+    let triple_hit = compute_damage_outcome_for_recipient(
+        traits,
+        DamageTarget::Object(hybrid),
+        DamageRecipientKind {
+            creature: true,
+            planeswalker: true,
+            battle: true,
+        },
+        2,
+        true,
+    );
+    assert_eq!(triple_hit.marked_damage, 2);
+    assert!(triple_hit.deathtouch_mark);
+    assert_eq!(triple_hit.loyalty_counters_removed, 2);
+    assert_eq!(triple_hit.defense_counters_removed, 2);
+}
+
+#[test]
+fn v6_goad_expiry_serde_and_live_game_default_state() {
+    use _quorune_rules_native::game::state::GoadExpiry;
+
+    for expiry in [
+        GoadExpiry::NextTurn { turns_begun: 2 },
+        GoadExpiry::RestOfGame,
+    ] {
+        let encoded = serde_json::to_value(expiry).unwrap();
+        assert_eq!(serde_json::from_value::<GoadExpiry>(encoded).unwrap(), expiry);
+    }
+
+    let body_id = "40000000-0000-4000-8000-000000000301";
+    let catalog = build_v6_catalog(vec![v6_creature(
+        body_id,
+        "Ordinary Body",
+        &["creature"],
+        2,
+        2,
+        false,
+        &[],
+        &[],
+        vec![],
+    )]);
+    let game = fixture(catalog, &[40, 40], vec![battlefield(body_id, A, A, false)]);
+    let body = object(&game, A, body_id);
+    let snapshot = game.snapshot();
+    assert!(!snapshot.state().is_goaded(body));
+    assert!(!snapshot.state().is_goaded_by(body, B));
+    assert!(snapshot.state().object(body).unwrap().goad_designations().is_empty());
+}
+
+#[test]
+fn v6_first_strike_and_double_strike_execute_two_damage_steps() {
+    let first_id = "40000000-0000-4000-8000-000000000401";
+    let double_id = "40000000-0000-4000-8000-000000000402";
+    let body_id = "40000000-0000-4000-8000-000000000403";
+    let catalog = build_v6_catalog(vec![
+        v6_creature(first_id, "First Striker", &["creature"], 2, 1, false, &["white"], &["first_strike"], vec![]),
+        v6_creature(double_id, "Double Striker", &["creature"], 1, 1, false, &["red"], &["double_strike"], vec![]),
+        v6_creature(body_id, "Ordinary Blocker", &["creature"], 2, 2, false, &[], &[], vec![]),
+    ]);
+    let mut game = fixture(
+        catalog,
+        &[40, 40],
+        vec![
+            battlefield(first_id, A, A, false),
+            battlefield(double_id, A, A, false),
+            battlefield(body_id, B, B, false),
+        ],
+    );
+    let first = object(&game, A, first_id);
+    let double = object(&game, A, double_id);
+    let blocker = object(&game, B, body_id);
+    attack(&mut game, &[(first, B), (double, B)]);
+    block(&mut game, &[(blocker, first)]);
+
+    advance_to_damage(&mut game);
+    assert_eq!(public_damage_step(game.snapshot().state()), (1, true));
+    assert_eq!(game.snapshot().state().player(B).unwrap().life, 39);
+    assert_eq!(
+        game.snapshot().state().card(blocker.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    assert_eq!(game.snapshot().state().object(first).unwrap().marked_damage, 0);
+
+    advance_next_damage(&mut game);
+    assert_eq!(public_damage_step(game.snapshot().state()), (2, false));
+    assert_eq!(game.snapshot().state().player(B).unwrap().life, 38);
+    assert_eq!(game.snapshot().state().object(first).unwrap().zone, Zone::Battlefield);
+}
+
+#[test]
+fn v6_trample_deathtouch_against_indestructible_needs_only_one_lethal_damage() {
+    let attacker_id = "40000000-0000-4000-8000-000000000501";
+    let blocker_id = "40000000-0000-4000-8000-000000000502";
+    let catalog = build_v6_catalog(vec![
+        v6_creature(
+            attacker_id,
+            "Trample Deathtouch",
+            &["creature"],
+            4,
+            2,
+            false,
+            &["green"],
+            &["trample", "deathtouch"],
+            vec![],
+        ),
+        v6_creature(
+            blocker_id,
+            "Indestructible Wall",
+            &["creature"],
+            1,
+            4,
+            false,
+            &["white"],
+            &["indestructible"],
+            vec![],
+        ),
+    ]);
+    let mut game = fixture(
+        catalog,
+        &[40, 40],
+        vec![
+            battlefield(attacker_id, A, A, false),
+            battlefield(blocker_id, B, B, false),
+        ],
+    );
+    let attacker = object(&game, A, attacker_id);
+    let blocker = object(&game, B, blocker_id);
+    attack(&mut game, &[(attacker, B)]);
+    block(&mut game, &[(blocker, attacker)]);
+    advance_to_offer(&mut game, &Action::AssignCombatDamage);
+
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let slots = &decision.offers[0].choices;
+    let player_slot = slots
+        .iter()
+        .find(|slot| slot.id.contains(":player:"))
+        .unwrap();
+    let blocker_slot = slots
+        .iter()
+        .find(|slot| slot.id.contains(":object:"))
+        .unwrap();
+
+    // Assigning 0 to the blocker and 4 to the defending player violates trample+deathtouch.
+    let mut illegal = command(&game, &Action::AssignCombatDamage);
+    illegal.selection.choices = vec![
+        ChoiceInput {
+            slot: blocker_slot.id.clone(),
+            values: vec![ChoiceValue::Number { value: 0 }],
+        },
+        ChoiceInput {
+            slot: player_slot.id.clone(),
+            values: vec![ChoiceValue::Number { value: 4 }],
+        },
+    ];
+    let before = snapshot_bytes(&game);
+    assert!(game.submit(&illegal).is_err());
+    assert_eq!(snapshot_bytes(&game), before);
+
+    // Deathtouch makes 1 damage lethal even against indestructible toughness 4 (CR 702.2c / 702.19b).
+    let mut legal = command(&game, &Action::AssignCombatDamage);
+    legal.selection.choices = vec![
+        ChoiceInput {
+            slot: blocker_slot.id.clone(),
+            values: vec![ChoiceValue::Number { value: 1 }],
+        },
+        ChoiceInput {
+            slot: player_slot.id.clone(),
+            values: vec![ChoiceValue::Number { value: 3 }],
+        },
+    ];
+    game.submit(&legal).unwrap();
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert_eq!(state.player(B).unwrap().life, 37);
+    let saved_blocker = state.object(blocker).unwrap();
+    assert_eq!(saved_blocker.zone, Zone::Battlefield);
+    assert_eq!(saved_blocker.marked_damage, 1);
+    assert!(!saved_blocker.deathtouch_damage);
+}
+
+#[test]
+fn v6_lifelink_infect_wither_toxic_and_commander_combat_damage() {
+    use _quorune_rules_native::game::combat::{
+        CombatDamageTraits, DamageOutcomeBreakdown, compute_damage_outcome_breakdown,
+    };
+    use _quorune_rules_native::game::state::{CommanderDesignationId, ObjectId, PhysicalCardId};
+
+    let designation = CommanderDesignationId(PhysicalCardId(9));
+    let traits = CombatDamageTraits {
+        lifelink: true,
+        infect: true,
+        toxic: 2,
+        commander: Some(designation),
+        ..CombatDamageTraits::default()
+    };
+    let player_hit = compute_damage_outcome_breakdown(traits, DamageTarget::Player(B), 3, true);
+    assert_eq!(player_hit.life_loss, 0);
+    assert_eq!(player_hit.poison_counters, 5);
+    assert_eq!(player_hit.lifelink_gain, 3);
+    assert_eq!(player_hit.commander_damage, Some((designation, 3)));
+
+    let noncombat = compute_damage_outcome_breakdown(traits, DamageTarget::Player(B), 3, false);
+    assert_eq!(noncombat.poison_counters, 3);
+    assert_eq!(noncombat.commander_damage, None);
+
+    let wither_hit = compute_damage_outcome_breakdown(
+        CombatDamageTraits {
+            wither: true,
+            deathtouch: true,
+            ..CombatDamageTraits::default()
+        },
+        DamageTarget::Object(ObjectRef {
+            id: ObjectId(7),
+            incarnation: 1,
+        }),
+        2,
+        true,
+    );
+    assert_eq!(wither_hit.marked_damage, 0);
+    assert_eq!(wither_hit.minus_one_counters, 2);
+    assert!(!wither_hit.deathtouch_mark);
+    assert_eq!(
+        compute_damage_outcome_breakdown(traits, DamageTarget::Player(B), 0, true),
+        DamageOutcomeBreakdown::default()
+    );
+
+    let cmd_id = "40000000-0000-4000-8000-000000000601";
+    let catalog = build_v6_catalog(vec![v6_creature(
+        cmd_id,
+        "Lifelink Commander",
+        &["creature"],
+        3,
+        3,
+        true,
+        &["white"],
+        &["lifelink"],
+        vec![],
+    )]);
+    let mut game = fixture(catalog, &[40, 40], vec![battlefield(cmd_id, A, A, true)]);
+    let commander = object(&game, A, cmd_id);
+    let physical = game
+        .snapshot()
+        .state()
+        .object(commander)
+        .unwrap()
+        .commander
+        .unwrap();
+    attack(&mut game, &[(commander, B)]);
+    advance_to_damage(&mut game);
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert_eq!(state.player(A).unwrap().life, 43);
+    assert_eq!(state.player(B).unwrap().life, 37);
+    assert_eq!(state.player(B).unwrap().commander_damage.get(&physical), Some(&3));
+}
+
+#[test]
+fn v6_sweep2_attack_tax_scopes_quotes_and_affordability() {
+    use _quorune_rules_native::game::combat::restrictions::{
+        AttackTaxQuote, AttackTaxScope, AttackTaxSource, attack_tax_per_attacker,
+        calculate_attack_tax, can_afford_attack_tax, ghostly_prison_tax, propaganda_tax,
+        sphere_of_safety_tax,
+    };
+    use _quorune_rules_native::game::combat::{
+        AttackAssignment, AttackedObject, AttackedPermanent, AttackedPermanentKind,
+    };
+    use _quorune_rules_native::game::state::ObjectId;
+
+    let prison = ghostly_prison_tax(B);
+    let prop = propaganda_tax(B);
+    let sphere = sphere_of_safety_tax(B, 3);
+    let battle_tax = AttackTaxSource {
+        defender: B,
+        scope: AttackTaxScope::PlayerOrPlaneswalkerOrBattle,
+        generic_mana_per_attacker: 1,
+    };
+    let taxes = [prison, prop, sphere, battle_tax];
+
+    let player_b = AttackRecipient::Player(B);
+    let pw_b = AttackRecipient::Object(AttackedObject {
+        permanent: AttackedPermanent {
+            object: ObjectRef {
+                id: ObjectId(10),
+                incarnation: 1,
+            },
+            kind: AttackedPermanentKind::Planeswalker,
+        },
+        defending_player: B,
+    });
+    let battle_b = AttackRecipient::Object(AttackedObject {
+        permanent: AttackedPermanent {
+            object: ObjectRef {
+                id: ObjectId(11),
+                incarnation: 1,
+            },
+            kind: AttackedPermanentKind::Battle,
+        },
+        defending_player: B,
+    });
+    let player_c = AttackRecipient::Player(C);
+
+    // Ghostly Prison + Propaganda tax only Player(B); Sphere adds 3 on Player/PW; battle_tax adds 1 on all 3.
+    assert_eq!(attack_tax_per_attacker(&taxes, player_b), 2 + 2 + 3 + 1);
+    assert_eq!(attack_tax_per_attacker(&taxes, pw_b), 3 + 1);
+    assert_eq!(attack_tax_per_attacker(&taxes, battle_b), 1);
+    // Defender isolation: Seat C is untaxed.
+    assert_eq!(attack_tax_per_attacker(&taxes, player_c), 0);
+
+    let assignments = [
+        AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            defender: B,
+            permanent: None,
+        },
+        AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+            defender: B,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(10),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Planeswalker,
+            }),
+        },
+        AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+            defender: B,
+            permanent: Some(AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(11),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Battle,
+            }),
+        },
+        AttackAssignment {
+            attacker: ObjectRef {
+                id: ObjectId(4),
+                incarnation: 1,
+            },
+            defender: C,
+            permanent: None,
+        },
+    ];
+
+    let quote = calculate_attack_tax(&taxes, &assignments);
+    assert_eq!(
+        quote,
+        AttackTaxQuote {
+            generic_mana: 13,
+            taxed_attackers: 3,
+        }
+    );
+    assert!(can_afford_attack_tax(&taxes, &assignments, 13));
+    assert!(!can_afford_attack_tax(&taxes, &assignments, 12));
+
+    let rt: AttackTaxSource =
+        serde_json::from_value(serde_json::to_value(battle_tax).unwrap()).unwrap();
+    assert_eq!(rt, battle_tax);
+}
+
+#[test]
+fn v6_sweep2_combat_damage_breakdown_infect_wither_toxic_and_lifelink() {
+    use _quorune_rules_native::game::combat::{
+        CombatDamageTraits, DamageRecipientKind, compute_damage_outcome_for_recipient,
+    };
+    use _quorune_rules_native::game::state::ObjectId;
+
+    let player = DamageTarget::Player(B);
+    let obj = DamageTarget::Object(ObjectRef {
+        id: ObjectId(42),
+        incarnation: 1,
+    });
+
+    let infect_toxic = CombatDamageTraits {
+        deathtouch: true,
+        lifelink: true,
+        infect: true,
+        toxic: 2,
+        ..CombatDamageTraits::default()
+    };
+    // Combat hit on player: infect replaces life loss with poison, plus toxic 2, plus lifelink gain.
+    let combat_player = compute_damage_outcome_for_recipient(
+        infect_toxic,
+        player,
+        DamageRecipientKind::default(),
+        3,
+        true,
+    );
+    assert_eq!(combat_player.life_loss, 0);
+    assert_eq!(combat_player.poison_counters, 5);
+    assert_eq!(combat_player.lifelink_gain, 3);
+
+    // Noncombat hit on player: toxic does NOT trigger outside combat; infect still deals poison.
+    let noncombat_player = compute_damage_outcome_for_recipient(
+        infect_toxic,
+        player,
+        DamageRecipientKind::default(),
+        3,
+        false,
+    );
+    assert_eq!(noncombat_player.poison_counters, 3);
+    assert_eq!(noncombat_player.life_loss, 0);
+
+    // Zero damage produces zero outcome.
+    assert_eq!(
+        compute_damage_outcome_for_recipient(
+            infect_toxic,
+            player,
+            DamageRecipientKind::default(),
+            0,
+            true
+        ),
+        Default::default()
+    );
+
+    // Wither vs creature places -1/-1 counters instead of marked damage or deathtouch mark.
+    let wither = CombatDamageTraits {
+        deathtouch: true,
+        wither: true,
+        ..CombatDamageTraits::default()
+    };
+    let creature_hit =
+        compute_damage_outcome_for_recipient(wither, obj, DamageRecipientKind::CREATURE, 2, true);
+    assert_eq!(creature_hit.minus_one_counters, 2);
+    assert_eq!(creature_hit.marked_damage, 0);
+    assert!(!creature_hit.deathtouch_mark);
+
+    // Planeswalker and Battle counter removal.
+    let pw_hit = compute_damage_outcome_for_recipient(
+        wither,
+        obj,
+        DamageRecipientKind::PLANESWALKER,
+        4,
+        true,
+    );
+    assert_eq!(pw_hit.loyalty_counters_removed, 4);
+    let battle_hit =
+        compute_damage_outcome_for_recipient(wither, obj, DamageRecipientKind::BATTLE, 3, true);
+    assert_eq!(battle_hit.defense_counters_removed, 3);
+}

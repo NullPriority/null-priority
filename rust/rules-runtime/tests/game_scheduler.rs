@@ -3136,3 +3136,987 @@ fn native_wide_priority_values_round_trip_without_json_number_coercion() {
     assert!(!slot.accepts(&range));
     assert!(!slot.accepts(&ChoiceValue::WideNumber { value: 1 }));
 }
+
+mod v6_scheduler_witnesses {
+    use _quorune_rules_native::game::artifacts::instruction_path::InstructionPath;
+    use _quorune_rules_native::game::artifacts::recipient::RecipientRef;
+    use _quorune_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
+        ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
+        ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement,
+    };
+    use _quorune_rules_native::game::events::{self, EventId, EventKind};
+    use _quorune_rules_native::game::layers::{self, Modifier};
+    use _quorune_rules_native::game::scheduler::{
+        self, Direction, MulliganStatus, PhaseBoundary, SchedulerEvent, Step, TurnGrantSource,
+    };
+    use _quorune_rules_native::game::state::{
+        DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef,
+        PlayPermissionDuration, PlayerSetup, SeatId, Snapshot, StackId, Zone,
+    };
+    use _quorune_rules_native::game::wire::{
+        Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
+    };
+    use _quorune_rules_native::game::Game;
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+    const C: SeatId = SeatId(2);
+    const D: SeatId = SeatId(3);
+
+    const EXTRA_TURN: &str = "64000000-0000-0000-0000-000000000001";
+    const SKIP_TURN: &str = "64000000-0000-0000-0000-000000000002";
+    const MOUNTAIN: &str = "64000000-0000-0000-0000-000000000003";
+    const BEAR: &str = "64000000-0000-0000-0000-000000000004";
+    const SPARK: &str = "64000000-0000-0000-0000-000000000005";
+
+    fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                bytes.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+                for (index, (key, value)) in fields.into_iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    serde_json::to_writer(&mut *bytes, key).unwrap();
+                    bytes.push(b':');
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b'}');
+            }
+            Value::Array(values) => {
+                bytes.push(b'[');
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b']');
+            }
+            _ => serde_json::to_writer(bytes, value).unwrap(),
+        }
+    }
+
+    fn canonical_sha256(value: &Value, omitted_field: &str) -> String {
+        let mut payload = value.clone();
+        if !omitted_field.is_empty() {
+            payload.as_object_mut().unwrap().remove(omitted_field);
+        }
+        let mut bytes = Vec::new();
+        write_canonical(&payload, &mut bytes);
+        digest(&SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn pin() -> String {
+        "4".repeat(64)
+    }
+
+    fn provenance() -> CardProvenance {
+        let hash = pin();
+        CardProvenance {
+            oracle_source_hash: hash.clone(),
+            rulings_source_hash: hash.clone(),
+            card_program_fingerprint: hash,
+            commander_legal: true,
+        }
+    }
+
+    fn spell_ability(
+        id: &str,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> AbilityDefinition {
+        AbilityDefinition {
+            id: format!("{id}:spell"),
+            kind: AbilityKind::Spell,
+            targets,
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn fixture_catalog_v6(cards: Vec<CardDefinition>) -> Arc<Catalog> {
+        let hash = pin();
+        let raw_cards = serde_json::to_value(&cards).unwrap();
+        let raw_card_rows = raw_cards.as_array().unwrap();
+        let mut slot_cards = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(raw_card_rows) {
+            let raw_abilities = raw_card["abilities"].as_array().unwrap();
+            let mut slots = Vec::new();
+            for (ability, raw_ability) in card.abilities.iter().zip(raw_abilities) {
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": false,
+                        "wire_sha256": canonical_sha256(raw_ability, "")
+                    }
+                }));
+            }
+            slot_cards.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": hash,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            }));
+        }
+        let mut source_slots = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": "commander_review",
+            "cards": slot_cards
+        });
+        source_slots["receipt_sha256"] = canonical_sha256(&source_slots, "receipt_sha256").into();
+        let programs: Vec<_> = cards
+            .iter()
+            .map(|card| json!([card.id, card.source.card_program_fingerprint]))
+            .collect();
+        let card_programs_sha256 = canonical_sha256(
+            &json!({ "profile": "commander_review", "programs": programs }),
+            "",
+        );
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v54",
+                "card_program_schema_version": 2,
+                "profile": "commander_review",
+                "rules_source_sha256": hash,
+                "oracle_source_sha256": hash,
+                "rulings_source_sha256": hash,
+                "capability_registry_fingerprint": hash,
+                "capability_evidence_fingerprint": hash,
+                "authoring_inputs_sha256": hash,
+                "producer_extension_sha256": hash,
+                "profile_receipt": {
+                    "profile": "commander_review",
+                    "card_programs_sha256": card_programs_sha256
+                }
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": [],
+            "source_slots": source_slots,
+            "registered_decks": []
+        });
+        pack["fingerprint"] = canonical_sha256(&pack, "fingerprint").into();
+        Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+    }
+
+    fn mountain_def() -> CardDefinition {
+        let mut bundle = [0u32; 6];
+        bundle[ManaColor::Red.index()] = 1;
+        CardDefinition {
+            id: MOUNTAIN.into(),
+            name: "Mountain".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["Mountain".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: vec![ManaColor::Red],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{MOUNTAIN}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: provenance(),
+        }
+    }
+
+    fn bear_def() -> CardDefinition {
+        CardDefinition {
+            id: BEAR.into(),
+            name: "Scheduler Bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(BEAR, Vec::new(), Vec::new())],
+            source: provenance(),
+        }
+    }
+
+    fn sorcery_def(id: &str, name: &str, op: Operation) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(id, vec![TargetRequirement::Player], vec![op])],
+            source: provenance(),
+        }
+    }
+
+    fn spark_def() -> CardDefinition {
+        CardDefinition {
+            id: SPARK.into(),
+            name: "Scheduler Spark".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(
+                SPARK,
+                vec![TargetRequirement::AnyTarget],
+                vec![Operation::Damage {
+                    amount: 2,
+                    target: 0,
+                }],
+            )],
+            source: provenance(),
+        }
+    }
+
+    fn card(definition: &str, owner: SeatId, zone: Zone, tapped: bool) -> FixtureCard {
+        FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped,
+            commander: false,
+        }
+    }
+
+    fn game_with(catalog: Arc<Catalog>, seats: usize, cards: Vec<FixtureCard>) -> Game {
+        let labels = ["A", "B", "C", "D"];
+        Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: "v6-scheduler-witness".into(),
+                seed: 404,
+                first_player: A,
+                config: GameConfig::default(),
+                players: (0..seats)
+                    .map(|i| FixturePlayer {
+                        label: labels[i].into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap()
+    }
+
+    fn submit_matching(
+        game: &mut Game,
+        predicate: impl Fn(&Action) -> bool,
+        choices: Vec<ChoiceInput>,
+    ) -> Transition {
+        let actor = game.decision_owner().expect("live pilot");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| predicate(&offer.action))
+            .unwrap_or_else(|| panic!("missing offer in {:?}", decision.offers));
+        game.submit(&Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection { choices },
+        })
+        .unwrap()
+    }
+
+    fn pass(game: &mut Game) -> Transition {
+        submit_matching(game, |action| *action == Action::Pass, Vec::new())
+    }
+
+    fn pass_round(game: &mut Game, seats: &[SeatId]) -> Transition {
+        let mut last = None;
+        for &seat in seats {
+            assert_eq!(game.decision_owner(), Some(seat));
+            last = Some(pass(game));
+        }
+        last.unwrap()
+    }
+
+    fn find_ref(game: &Game, owner: SeatId, zone: Zone, definition: &str) -> ObjectRef {
+        game.trusted_state()
+            .cards()
+            .find(|c| c.owner == owner && c.zone == zone && c.definition == definition)
+            .unwrap()
+            .reference()
+    }
+
+    #[test]
+    fn extra_turns_run_newest_first_before_resuming_normal_rotation() {
+        let catalog = fixture_catalog_v6(vec![
+            sorcery_def(
+                EXTRA_TURN,
+                "Grant Extra Turn",
+                Operation::ExtraTurn {
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                },
+            ),
+            mountain_def(),
+        ]);
+        let mut cards = vec![
+            card(EXTRA_TURN, A, Zone::Hand, false),
+            card(EXTRA_TURN, A, Zone::Hand, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+            card(MOUNTAIN, A, Zone::Battlefield, false),
+        ];
+        for seat in [A, B, C] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                6,
+            ));
+        }
+        let mut game = game_with(catalog, 3, cards);
+        for target in [B, C] {
+            let land = game
+                .trusted_state()
+                .cards()
+                .find(|c| c.owner == A && c.zone == Zone::Battlefield && !c.tapped)
+                .unwrap()
+                .reference();
+            submit_matching(
+                &mut game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                Vec::new(),
+            );
+            let spell = find_ref(&game, A, Zone::Hand, EXTRA_TURN);
+            submit_matching(
+                &mut game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+                vec![ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Player { seat: target },
+                    }],
+                }],
+            );
+            pass_round(&mut game, &[A, B, C]);
+        }
+        let queued: Vec<_> = scheduler::extra_turns(game.trusted_state())
+            .map(|entry| entry.player)
+            .collect();
+        assert_eq!(queued, vec![C, B]);
+        assert_eq!(scheduler::last_normal_turn_player(game.trusted_state()), Some(A));
+
+        let mut begun = Vec::new();
+        for _ in 0..150 {
+            let tr = pass(&mut game);
+            for event in tr.events {
+                if let EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) =
+                    event.kind
+                {
+                    begun.push((active, number));
+                }
+            }
+            if begun.len() == 4 {
+                break;
+            }
+        }
+        assert_eq!(begun, vec![(C, 2), (B, 3), (B, 4), (C, 5)]);
+    }
+
+    #[test]
+    fn phase_boundary_round_trips_with_exact_step_event_anchor() {
+        let boundary = PhaseBoundary {
+            actor: A,
+            turn: 2,
+            occurrence: 9,
+            step_event: EventId(14),
+        };
+        let wire = serde_json::to_value(boundary).unwrap();
+        assert_eq!(serde_json::from_value::<PhaseBoundary>(wire.clone()).unwrap(), boundary);
+        let mut extra = wire;
+        extra["unexpected"] = json!(true);
+        assert!(serde_json::from_value::<PhaseBoundary>(extra).is_err());
+    }
+
+    #[test]
+    fn skip_next_turn_skips_targeted_seat_and_advances_normal_anchor() {
+        let mut skip_turn = sorcery_def(
+            SKIP_TURN,
+            "Skip Turn",
+            Operation::Draw { amount: 4 },
+        );
+        skip_turn.card_types = vec![CardType::Instant];
+        skip_turn.abilities = vec![spell_ability(
+            SKIP_TURN,
+            Vec::new(),
+            vec![
+                Operation::Draw { amount: 4 },
+                Operation::SkipNextTurn {
+                    recipient: RecipientRef::Controller,
+                },
+            ],
+        )];
+        let catalog = fixture_catalog_v6(vec![skip_turn, mountain_def()]);
+        let mut cards = vec![
+            card(SKIP_TURN, B, Zone::Hand, false),
+            card(MOUNTAIN, B, Zone::Battlefield, false),
+        ];
+        for seat in [A, B, C] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                6,
+            ));
+        }
+        let mut game = game_with(catalog, 3, cards);
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(B));
+        let land = find_ref(&game, B, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            Vec::new(),
+        );
+        let spell = find_ref(&game, B, Zone::Hand, SKIP_TURN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            Vec::new(),
+        );
+        pass_round(&mut game, &[B, C, A]);
+        let skips: Vec<_> = scheduler::scheduled_turn_skips(game.trusted_state()).collect();
+        assert_eq!(skips, vec![(B, 1)]);
+
+        let mut next_turn = None;
+        for _ in 0..40 {
+            let tr = pass(&mut game);
+            if let Some((active, number)) = tr.events.iter().find_map(|e| match e.kind {
+                EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) => {
+                    Some((active, number))
+                }
+                _ => None,
+            }) {
+                next_turn = Some((active, number));
+                break;
+            }
+        }
+        assert_eq!(next_turn, Some((C, 2)));
+        assert!(scheduler::scheduled_turn_skips(game.trusted_state()).next().is_none());
+    }
+
+    #[test]
+    fn turn_order_reversal_rotates_correctly_in_two_and_four_player_pods() {
+        let catalog = fixture_catalog_v6(vec![mountain_def()]);
+        for (seats, expected) in [
+            (2_usize, vec![(B, 2), (A, 3)]),
+            (4_usize, vec![(D, 2), (C, 3), (B, 4)]),
+        ] {
+            let mut cards = Vec::new();
+            for i in 0..seats {
+                cards.extend(std::iter::repeat_n(
+                    card(MOUNTAIN, SeatId(i as u16), Zone::Library, false),
+                    6,
+                ));
+            }
+            let game = game_with(catalog.clone(), seats, cards);
+            let mut state = game.snapshot().restore(&catalog).unwrap();
+            let instruction: InstructionPath =
+                serde_json::from_value(json!({ "root": 0, "children": [] })).unwrap();
+            events::emit(
+                &mut state,
+                EventKind::Scheduler(SchedulerEvent::TurnOrderReversed {
+                    count: 1,
+                    source: TurnGrantSource {
+                        stack: StackId(1),
+                        object: None,
+                        instruction,
+                    },
+                }),
+            )
+            .unwrap();
+            let mut raw = serde_json::to_value(state.snapshot(catalog.fingerprint())).unwrap();
+            raw["state"]["scheduler"]["turn"]["direction"] =
+                serde_json::to_value(Direction::Reverse).unwrap();
+            raw["state"]["scheduler"]["turn_agenda"]["reversals"] = json!(1);
+            let mut reversed =
+                Game::restore(catalog.clone(), serde_json::from_value::<Snapshot>(raw).unwrap())
+                    .unwrap();
+            assert_eq!(scheduler::turn_reversal_count(reversed.trusted_state()), 1);
+            assert_eq!(scheduler::turn(reversed.trusted_state()).direction, Direction::Reverse);
+
+            let mut begun = Vec::new();
+            for _ in 0..160 {
+                let tr = pass(&mut reversed);
+                for event in tr.events {
+                    if let EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) =
+                        event.kind
+                    {
+                        begun.push((active, number));
+                    }
+                }
+                if begun.len() == expected.len() {
+                    break;
+                }
+            }
+            assert_eq!(begun, expected);
+        }
+    }
+
+    #[test]
+    fn expire_on_turn_advance_drops_until_next_turn_and_retains_until_end_of_next_turn() {
+        let catalog = fixture_catalog_v6(vec![bear_def(), mountain_def()]);
+        let mut cards = vec![card(BEAR, A, Zone::Battlefield, false)];
+        for seat in [A, B] {
+            cards.extend(std::iter::repeat_n(
+                card(MOUNTAIN, seat, Zone::Library, false),
+                4,
+            ));
+        }
+        let game = game_with(catalog.clone(), 2, cards);
+        let bear = find_ref(&game, A, Zone::Battlefield, BEAR);
+        let mut state = game.snapshot().restore(&catalog).unwrap();
+        layers::add_until_end_of_turn(
+            &mut state,
+            &catalog,
+            bear,
+            Modifier {
+                power: 2,
+                toughness: 2,
+                keywords: Vec::new(),
+            },
+        )
+        .unwrap();
+        layers::add_until_end_of_turn(
+            &mut state,
+            &catalog,
+            bear,
+            Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        )
+        .unwrap();
+        let mut raw = serde_json::to_value(state.snapshot(catalog.fingerprint())).unwrap();
+        raw["state"]["continuous_effects"][0]["duration"] = json!("until_next_turn");
+        raw["state"]["continuous_effects"][1]["duration"] = json!("until_end_of_next_turn");
+        let mut restored =
+            Game::restore(catalog, serde_json::from_value::<Snapshot>(raw).unwrap()).unwrap();
+
+        while scheduler::turn(restored.trusted_state()).number < 2 {
+            submit_matching(
+                &mut restored,
+                |action| {
+                    matches!(
+                        action,
+                        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers
+                    )
+                },
+                Vec::new(),
+            );
+        }
+        let after_second = serde_json::to_value(restored.snapshot()).unwrap();
+        let remaining = after_second["state"]["continuous_effects"].as_array().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0]["duration"], json!("until_end_of_next_turn"));
+
+        while scheduler::turn(restored.trusted_state()).number < 3 {
+            submit_matching(
+                &mut restored,
+                |action| {
+                    matches!(
+                        action,
+                        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers
+                    )
+                },
+                Vec::new(),
+            );
+        }
+        let after_third = serde_json::to_value(restored.snapshot()).unwrap();
+        assert!(after_third["state"]["continuous_effects"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn play_permission_upkeep_durations_expire_at_and_after_upkeep() {
+        let until_upkeep = PlayPermissionDuration::UntilNextUpkeep;
+        assert!(until_upkeep.is_retained_at(1, Some(1), 1, 1, true, Step::PrecombatMain));
+        assert!(until_upkeep.is_retained_at(1, Some(1), 2, 1, false, Step::PrecombatMain));
+        assert!(!until_upkeep.is_retained_at(1, Some(1), 3, 2, true, Step::Upkeep));
+
+        let rebound = PlayPermissionDuration::ReboundNextUpkeep;
+        assert!(rebound.is_retained_at(1, Some(1), 1, 1, true, Step::PrecombatMain));
+        assert!(!rebound.is_active_at(1, Some(1), 1, 1, true, Step::PrecombatMain));
+        assert!(rebound.is_active_at(1, Some(1), 3, 2, true, Step::Upkeep));
+        assert!(!rebound.is_retained_at(1, Some(1), 3, 2, true, Step::Draw));
+        assert!(!rebound.is_active_at(1, Some(1), 3, 2, true, Step::Draw));
+    }
+
+    #[test]
+    fn untap_step_partitions_stun_counter_permanents_from_ordinary_untaps() {
+        let catalog = fixture_catalog_v6(vec![mountain_def()]);
+        let game = game_with(
+            catalog.clone(),
+            2,
+            vec![
+                card(MOUNTAIN, A, Zone::Battlefield, true),
+                card(MOUNTAIN, A, Zone::Battlefield, true),
+                card(MOUNTAIN, A, Zone::Library, false),
+                card(MOUNTAIN, B, Zone::Library, false),
+            ],
+        );
+        let ids: Vec<_> = game.trusted_state().objects_in(A, Zone::Battlefield).to_vec();
+        let (stunned, ordinary) = (ids[0], ids[1]);
+        let mut raw = serde_json::to_value(game.snapshot()).unwrap();
+        let ts = raw["state"]["timestamp"].as_u64().unwrap().max(1);
+        raw["state"]["timestamp"] = json!(ts);
+        let stunned_key = stunned.0.to_string();
+        raw["state"]["cards"][&stunned_key]["counters"] = json!({ "stun": 2 });
+        raw["state"]["cards"][&stunned_key]["counter_timestamps"] = json!({ "stun": ts });
+        let mut restored =
+            Game::restore(catalog, serde_json::from_value::<Snapshot>(raw).unwrap()).unwrap();
+
+        while scheduler::turn(restored.trusted_state()).number < 3 {
+            pass(&mut restored);
+        }
+        assert_eq!(scheduler::turn(restored.trusted_state()).step, Step::Upkeep);
+        let stunned_card = restored.trusted_state().card(stunned).unwrap();
+        let ordinary_card = restored.trusted_state().card(ordinary).unwrap();
+        assert!(stunned_card.tapped);
+        assert_eq!(stunned_card.counters.get("stun"), Some(&1));
+        assert!(!ordinary_card.tapped);
+    }
+
+    #[test]
+    fn london_mulligan_bottom_on_keep_moves_selected_card_to_library_bottom() {
+        let mut commander = bear_def();
+        commander.color_identity = vec![ManaColor::Red];
+        let catalog = fixture_catalog_v6(vec![mountain_def(), commander]);
+        let mut game = Game::create(
+            catalog,
+            DeckSetup {
+                game_id: "v6-london-bottom".into(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| PlayerSetup {
+                        label: format!("Seat {}", seat.0),
+                        library: vec![MOUNTAIN.into(); 99],
+                        commanders: vec![BEAR.into()],
+                    })
+                    .collect(),
+                seed: 505,
+                first_player: A,
+                config: GameConfig {
+                    opening_hand_size: 4,
+                    free_mulligans: Some(0),
+                    realistic_mulligan_guard: false,
+                    ..GameConfig::default()
+                },
+            },
+        )
+        .unwrap();
+        submit_matching(&mut game, |action| *action == Action::Mulligan, Vec::new());
+        submit_matching(&mut game, |action| *action == Action::Keep, Vec::new());
+        assert_eq!(scheduler::mulligan_penalty(game.trusted_state(), A).unwrap(), 1);
+        submit_matching(&mut game, |action| *action == Action::Keep, Vec::new());
+        assert_eq!(
+            scheduler::mulligan_status(game.trusted_state(), A).unwrap(),
+            MulliganStatus::Bottoming
+        );
+        let offered = game
+            .observe(Viewer::Seat(A))
+            .unwrap()
+            .decision
+            .unwrap()
+            .offers[0]
+            .choices[0]
+            .options[0]
+            .clone();
+        let lib_before = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().library_count;
+        submit_matching(
+            &mut game,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "bottom".into(),
+                values: vec![offered],
+            }],
+        );
+        assert_eq!(
+            scheduler::mulligan_status(game.trusted_state(), A).unwrap(),
+            MulliganStatus::Kept
+        );
+        let view = game.observe(Viewer::Seat(A)).unwrap();
+        assert_eq!(view.player(A).unwrap().hand_count, 3);
+        assert_eq!(view.player(A).unwrap().library_count, lib_before + 1);
+        assert_eq!(view.turn.step, Step::Upkeep);
+    }
+
+    #[test]
+    fn concession_mid_stack_keeps_spell_in_three_player_and_ends_two_player_game() {
+        let catalog = fixture_catalog_v6(vec![spark_def(), mountain_def()]);
+
+        // 3-player pod: B conceding mid-stack keeps A's spell on the stack and passes priority to C.
+        let mut pod = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: "v6-concede-3p".into(),
+                seed: 606,
+                first_player: A,
+                config: GameConfig::default(),
+                players: ["A", "B", "C"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    card(SPARK, A, Zone::Hand, false),
+                    card(MOUNTAIN, A, Zone::Battlefield, false),
+                ],
+            },
+        )
+        .unwrap();
+        let land = find_ref(&pod, A, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut pod,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            Vec::new(),
+        );
+        let spark = find_ref(&pod, A, Zone::Hand, SPARK);
+        submit_matching(
+            &mut pod,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spark),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: C },
+                }],
+            }],
+        );
+        pass(&mut pod);
+        assert_eq!(pod.decision_owner(), Some(B));
+        submit_matching(
+            &mut pod,
+            |action| *action == Action::Concede,
+            vec![ChoiceInput {
+                slot: "concede".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "confirm".into(),
+                }],
+            }],
+        );
+        assert!(!pod.trusted_state().player(B).unwrap().in_game);
+        assert_eq!(scheduler::stack(pod.trusted_state()).len(), 1);
+        assert_eq!(pod.decision_owner(), Some(C));
+        pass_round(&mut pod, &[C, A]);
+        assert!(scheduler::stack(pod.trusted_state()).is_empty());
+        assert_eq!(pod.trusted_state().player(C).unwrap().life, 38);
+
+        // 2-player duel: B conceding mid-stack immediately ends the game with A winning.
+        let mut duel = game_with(
+            catalog,
+            2,
+            vec![
+                card(SPARK, A, Zone::Hand, false),
+                card(MOUNTAIN, A, Zone::Battlefield, false),
+            ],
+        );
+        let land = find_ref(&duel, A, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut duel,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            Vec::new(),
+        );
+        let spark = find_ref(&duel, A, Zone::Hand, SPARK);
+        submit_matching(
+            &mut duel,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spark),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass(&mut duel);
+        assert_eq!(duel.decision_owner(), Some(B));
+        submit_matching(
+            &mut duel,
+            |action| *action == Action::Concede,
+            vec![ChoiceInput {
+                slot: "concede".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "confirm".into(),
+                }],
+            }],
+        );
+        assert_eq!(duel.observe(Viewer::Spectator).unwrap().result, Some(GameResult::Winner(A)));
+    }
+
+    #[test]
+    fn v6_sweep2_apnap_selection_zones_actions_and_hidden_hand_rules() {
+        let valid_discard: Operation = serde_json::from_value(serde_json::json!({
+            "op": "choose_cards_apnap",
+            "selection": {
+                "players": "all_players",
+                "zone": "hand",
+                "predicate": { "zones": ["hand"] },
+                "count": 2,
+                "hidden": true,
+                "action": "discard"
+            }
+        }))
+        .unwrap();
+        assert!(valid_discard.validate().is_ok());
+
+        let valid_sac: Operation = serde_json::from_value(serde_json::json!({
+            "op": "choose_cards_apnap",
+            "selection": {
+                "players": "opponents",
+                "zone": "battlefield",
+                "predicate": { "zones": ["battlefield"], "types_all": ["creature"] },
+                "count": 1,
+                "hidden": false,
+                "action": "sacrifice"
+            }
+        }))
+        .unwrap();
+        assert!(valid_sac.validate().is_ok());
+
+        // Reject hidden battlefield, discard from battlefield, sacrifice from hand, and zero count.
+        for bad_json in [
+            serde_json::json!({
+                "op": "choose_cards_apnap",
+                "selection": {
+                    "players": "all_players",
+                    "zone": "battlefield",
+                    "predicate": { "zones": ["battlefield"] },
+                    "count": 1,
+                    "hidden": true,
+                    "action": "sacrifice"
+                }
+            }),
+            serde_json::json!({
+                "op": "choose_cards_apnap",
+                "selection": {
+                    "players": "all_players",
+                    "zone": "battlefield",
+                    "predicate": { "zones": ["battlefield"] },
+                    "count": 1,
+                    "hidden": false,
+                    "action": "discard"
+                }
+            }),
+            serde_json::json!({
+                "op": "choose_cards_apnap",
+                "selection": {
+                    "players": "all_players",
+                    "zone": "hand",
+                    "predicate": { "zones": ["hand"] },
+                    "count": 1,
+                    "hidden": false,
+                    "action": "sacrifice"
+                }
+            }),
+            serde_json::json!({
+                "op": "choose_cards_apnap",
+                "selection": {
+                    "players": "all_players",
+                    "zone": "hand",
+                    "predicate": { "zones": ["hand"] },
+                    "count": 0,
+                    "hidden": true,
+                    "action": "discard"
+                }
+            }),
+        ] {
+            let bad: Operation = serde_json::from_value(bad_json).unwrap();
+            assert!(bad.validate().is_err());
+        }
+    }
+}

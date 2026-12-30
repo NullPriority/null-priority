@@ -10,7 +10,9 @@ use _quorune_rules_native::game::wire::{
     Viewer,
 };
 use _quorune_rules_native::game::{Catalog, Game, Observation};
+use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -284,6 +286,383 @@ fn save_new(path: &Path, value: &impl serde::Serialize) {
     file.write_all(b"\n").expect("complete evidence");
 }
 
+fn write_canonical_json(value: &Value, bytes: &mut Vec<u8>) {
+    match value {
+        Value::Object(map) => {
+            bytes.push(b'{');
+            let mut fields: Vec<_> = map.iter().collect();
+            fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+            for (index, (key, value)) in fields.into_iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                serde_json::to_writer(&mut *bytes, key).expect("encode key");
+                bytes.push(b':');
+                write_canonical_json(value, bytes);
+            }
+            bytes.push(b'}');
+        }
+        Value::Array(values) => {
+            bytes.push(b'[');
+            for (index, value) in values.iter().enumerate() {
+                if index != 0 {
+                    bytes.push(b',');
+                }
+                write_canonical_json(value, bytes);
+            }
+            bytes.push(b']');
+        }
+        _ => serde_json::to_writer(bytes, value).expect("encode scalar"),
+    }
+}
+
+fn canonical_sha256_hex(value: &Value) -> String {
+    use std::fmt::Write as _;
+    let mut bytes = Vec::new();
+    write_canonical_json(value, &mut bytes);
+    let mut hex = String::with_capacity(64);
+    for byte in digest(&SHA256, &bytes).as_ref() {
+        write!(hex, "{byte:02x}").expect("format digest");
+    }
+    hex
+}
+
+fn state_hash(game: &Game) -> String {
+    canonical_sha256_hex(&serde_json::to_value(game.snapshot()).expect("serialize snapshot"))
+}
+
+fn legal_choice_set(decision: &Decision) -> BTreeSet<String> {
+    let mut offers = BTreeSet::new();
+    for offer in &decision.offers {
+        let mut slots: Vec<Value> = offer
+            .choices
+            .iter()
+            .map(|slot| {
+                let mut options: Vec<String> = slot
+                    .options
+                    .iter()
+                    .map(|value| {
+                        let mut bytes = Vec::new();
+                        write_canonical_json(
+                            &serde_json::to_value(value).expect("encode option"),
+                            &mut bytes,
+                        );
+                        String::from_utf8(bytes).expect("utf8 option")
+                    })
+                    .collect();
+                options.sort();
+                json!({
+                    "id": slot.id,
+                    "min": slot.min,
+                    "max": slot.max,
+                    "options": options,
+                })
+            })
+            .collect();
+        slots.sort_by(|left, right| left["id"].as_str().cmp(&right["id"].as_str()));
+        let mut bytes = Vec::new();
+        write_canonical_json(
+            &json!({
+                "action": offer.action,
+                "choices": slots,
+            }),
+            &mut bytes,
+        );
+        offers.insert(String::from_utf8(bytes).expect("utf8 offer"));
+    }
+    offers
+}
+
+fn event_sequence_signature(events: &[Event]) -> Vec<Value> {
+    events
+        .iter()
+        .map(|event| {
+            json!({
+                "id": event.id,
+                "cause": event.cause,
+                "kind": event.kind,
+            })
+        })
+        .collect()
+}
+
+fn card_view_digest(card: &_quorune_rules_native::game::view::CardView) -> Value {
+    let mut protection: Vec<String> = card.protection.iter().map(|p| format!("{p:?}")).collect();
+    protection.sort();
+    json!({
+        "reference": card.reference,
+        "public_ref": card.public_ref,
+        "definition": card.definition,
+        "name": card.name,
+        "owner": card.owner,
+        "controller": card.controller,
+        "tapped": card.tapped,
+        "face_down": card.face_down,
+        "card_types": card.card_types,
+        "power": card.power,
+        "toughness": card.toughness,
+        "keywords": card.keywords,
+        "colors": card.colors,
+        "protection": protection,
+    })
+}
+
+fn player_view_digest(view: &Observation) -> Value {
+    let map_cards = |cards: &[_quorune_rules_native::game::view::CardView]| {
+        cards.iter().map(card_view_digest).collect::<Vec<_>>()
+    };
+    json!({
+        "viewer": view.viewer,
+        "revision": view.revision,
+        "event": view.event,
+        "passes": view.passes,
+        "turn": view.turn,
+        "attacks": view.attacks,
+        "blocks": view.blocks,
+        "result": view.result,
+        "decision_actor": view.decision.as_ref().map(|decision| decision.actor),
+        "decision": view.decision,
+        "stack": view.stack.iter().map(|item| json!({
+            "id": item.id,
+            "kind": format!("{:?}", item.kind),
+            "controller": item.controller,
+            "definition": item.definition,
+            "name": item.name,
+            "source": item.source,
+            "targets": item.targets,
+        })).collect::<Vec<_>>(),
+        "players": view.players.iter().map(|player| json!({
+            "seat": player.seat,
+            "label": player.label,
+            "life": player.life,
+            "poison": player.poison,
+            "energy": player.energy,
+            "turns_begun": player.turns_begun,
+            "land_plays_remaining": player.land_plays_remaining,
+            "eliminated": player.eliminated,
+            "mana": player.mana,
+            "hand_count": player.hand_count,
+            "library_count": player.library_count,
+            "hand": map_cards(&player.hand),
+            "known_library_top": map_cards(&player.known_library_top),
+            "battlefield": map_cards(&player.battlefield),
+            "graveyard": map_cards(&player.graveyard),
+            "exile": map_cards(&player.exile),
+            "command": map_cards(&player.command),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn assert_differential_step(
+    left: &Game,
+    right: &Game,
+    left_events: &[Event],
+    right_events: &[Event],
+    seats: u16,
+    label: &str,
+) {
+    assert_eq!(
+        state_hash(left),
+        state_hash(right),
+        "{label}: state hash diverged"
+    );
+    assert_eq!(
+        left.decision_owner(),
+        right.decision_owner(),
+        "{label}: decision owner diverged"
+    );
+    assert_eq!(
+        event_sequence_signature(left_events),
+        event_sequence_signature(right_events),
+        "{label}: event sequence diverged"
+    );
+    for seat_idx in 0..seats {
+        let seat = SeatId(seat_idx);
+        let left_view = observe(left, seat);
+        let right_view = observe(right, seat);
+        assert_eq!(
+            player_view_digest(&left_view),
+            player_view_digest(&right_view),
+            "{label}: player view diverged for seat {seat:?}"
+        );
+        if let (Some(ld), Some(rd)) = (&left_view.decision, &right_view.decision) {
+            assert_eq!(
+                legal_choice_set(ld),
+                legal_choice_set(rd),
+                "{label}: legal choice set diverged for seat {seat:?}"
+            );
+        }
+    }
+    assert_eq!(
+        player_view_digest(&public(left)),
+        player_view_digest(&public(right)),
+        "{label}: spectator view diverged"
+    );
+}
+
+fn collect_json_strings(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::String(text) => {
+            out.insert(text.clone());
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_json_strings(item, out);
+            }
+        }
+        Value::Object(map) => {
+            for item in map.values() {
+                collect_json_strings(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn visible_public_refs(view: &Observation) -> BTreeSet<String> {
+    let mut refs = BTreeSet::new();
+    for player in &view.players {
+        for card in player
+            .hand
+            .iter()
+            .chain(&player.known_library_top)
+            .chain(&player.battlefield)
+            .chain(&player.graveyard)
+            .chain(&player.exile)
+            .chain(&player.command)
+        {
+            refs.insert(card.public_ref.clone());
+        }
+    }
+    refs
+}
+
+fn assert_hidden_info_privacy_sentinels(game: &Game, seats: u16) {
+    let seat_views: Vec<Observation> = (0..seats)
+        .map(|seat| observe(game, SeatId(seat)))
+        .collect();
+    let spectator = public(game);
+    assert!(spectator.library_advice().is_none());
+    let decision_owner = game.decision_owner();
+    let state = game.trusted_state();
+
+    for (idx, view) in seat_views.iter().enumerate() {
+        let seat = SeatId(idx as u16);
+        if decision_owner != Some(seat) {
+            assert!(
+                view.decision.is_none(),
+                "non-actor seat {seat:?} received a decision"
+            );
+            assert!(
+                view.library_advice().is_none(),
+                "non-actor seat {seat:?} received library advice"
+            );
+        }
+    }
+
+    let spectator_refs = visible_public_refs(&spectator);
+    let mut spectator_event_strings = BTreeSet::new();
+    collect_json_strings(
+        &serde_json::to_value(
+            game.event_page(Viewer::Spectator, 0, 200, false, None)
+                .expect("spectator event page"),
+        )
+        .expect("serialize spectator events"),
+        &mut spectator_event_strings,
+    );
+
+    for owner_idx in 0..usize::from(seats) {
+        let owner = SeatId(owner_idx as u16);
+        let owner_player = seat_views[owner_idx].player(owner).expect("owner seat");
+        assert_eq!(
+            spectator.player(owner).expect("spectator owner").hand_count,
+            owner_player.hand.len()
+        );
+        let sentinels: Vec<_> = owner_player
+            .hand
+            .iter()
+            .chain(&owner_player.known_library_top)
+            .collect();
+
+        for viewer_idx in 0..usize::from(seats) {
+            if viewer_idx == owner_idx {
+                continue;
+            }
+            let viewer = SeatId(viewer_idx as u16);
+            let viewer_view = &seat_views[viewer_idx];
+            assert_eq!(
+                viewer_view.player(owner).expect("viewer owner").hand_count,
+                owner_player.hand.len()
+            );
+            let viewer_refs = visible_public_refs(viewer_view);
+            let mut viewer_event_strings = BTreeSet::new();
+            collect_json_strings(
+                &serde_json::to_value(
+                    game.event_page(Viewer::Seat(viewer), 0, 200, false, None)
+                        .expect("viewer event page"),
+                )
+                .expect("serialize viewer events"),
+                &mut viewer_event_strings,
+            );
+            let mut viewer_decision_strings = BTreeSet::new();
+            if let Some(decision) = &viewer_view.decision {
+                collect_json_strings(
+                    &serde_json::to_value(decision).expect("serialize decision"),
+                    &mut viewer_decision_strings,
+                );
+            }
+            for sentinel in &sentinels {
+                let stored = state.card(sentinel.reference.id).expect("stored sentinel");
+                if stored.known_to.contains(&viewer) || stored.revealed_to.contains(&viewer) {
+                    continue;
+                }
+                assert!(
+                    viewer_view.visible_card(sentinel.reference).is_none(),
+                    "seat {viewer:?} leaked sentinel ref {:?} from {owner:?}",
+                    sentinel.reference
+                );
+                assert!(
+                    !viewer_refs.contains(&sentinel.public_ref),
+                    "seat {viewer:?} leaked sentinel public_ref {} from {owner:?}",
+                    sentinel.public_ref
+                );
+                assert!(
+                    !viewer_event_strings.contains(&sentinel.public_ref),
+                    "seat {viewer:?} event page leaked sentinel {} from {owner:?}",
+                    sentinel.public_ref
+                );
+                assert!(
+                    !viewer_decision_strings.contains(&sentinel.public_ref),
+                    "seat {viewer:?} decision leaked sentinel {} from {owner:?}",
+                    sentinel.public_ref
+                );
+            }
+        }
+
+        for sentinel in &sentinels {
+            let stored = state.card(sentinel.reference.id).expect("stored sentinel");
+            if !stored.revealed_to.is_empty() {
+                continue;
+            }
+            assert!(
+                spectator.visible_card(sentinel.reference).is_none(),
+                "spectator leaked sentinel ref {:?} from {owner:?}",
+                sentinel.reference
+            );
+            assert!(
+                !spectator_refs.contains(&sentinel.public_ref),
+                "spectator leaked sentinel public_ref {} from {owner:?}",
+                sentinel.public_ref
+            );
+            assert!(
+                !spectator_event_strings.contains(&sentinel.public_ref),
+                "spectator event page leaked sentinel {} from {owner:?}",
+                sentinel.public_ref
+            );
+        }
+    }
+}
+
 fn play_bolt_exchange(
     catalog: Arc<Catalog>,
     seats: u16,
@@ -299,6 +678,7 @@ fn play_bolt_exchange(
     assert!(observe(&game, B).decision.is_none());
     assert!(observe(&game, A).visible_card(private).is_none());
     assert!(public(&game).visible_card(private).is_none());
+    assert_hidden_info_privacy_sentinels(&game, seats);
 
     let mut commands = Vec::new();
     let mut rows = vec![public_row(&game, "start")];
@@ -337,6 +717,7 @@ fn play_bolt_exchange(
     rows.push(public_row(&game, "b_cast"));
     let replay_from = commands.len();
     let mid_stack = snapshot_bytes(&game);
+    assert_hidden_info_privacy_sentinels(&game, seats);
 
     let response_result = round(&mut game, &mut commands, B, seats);
     assert_damage_before_resolution(&response_result.events, DamageTarget::Player(A));
@@ -360,6 +741,7 @@ fn play_bolt_exchange(
             .all(|row| row.life == 40)
     );
     rows.push(public_row(&game, "original_resolved"));
+    assert_hidden_info_privacy_sentinels(&game, seats);
 
     round(&mut game, &mut commands, A, seats);
     assert_eq!(public(&game).turn.step, Step::BeginningCombat);
@@ -381,6 +763,8 @@ fn play_bolt_exchange(
         snapshot_bytes(&game),
         "snapshot, RNG, and event order"
     );
+    assert_differential_step(&game, &replay, &[], &[], seats, "mid_stack_replay");
+    assert_hidden_info_privacy_sentinels(&replay, seats);
     let mut corrupted: Value = serde_json::from_slice(&mid_stack).expect("decode checkpoint JSON");
     corrupted["state"]["scheduler"]["stack"][0]["object"]["source"]["incarnation"] = json!(4711);
     let corrupted: Snapshot =
@@ -443,6 +827,10 @@ fn registered_semantics_toggle_retains_configuration_without_changing_the_bolt_e
             current(&enabled, command.pilot),
             current(&disabled, command.pilot)
         );
+        assert_eq!(
+            legal_choice_set(&current(&enabled, command.pilot)),
+            legal_choice_set(&current(&disabled, command.pilot))
+        );
         let on = enabled
             .submit(command)
             .expect("default authoritative Bolt command");
@@ -451,6 +839,10 @@ fn registered_semantics_toggle_retains_configuration_without_changing_the_bolt_e
             .expect("explicit false authoritative Bolt command");
         assert_eq!(on.revision, off.revision);
         assert_eq!(on.events, off.events);
+        assert_eq!(
+            event_sequence_signature(&on.events),
+            event_sequence_signature(&off.events)
+        );
         compared_events += off.events.len();
         assert_eq!(
             public_row(&enabled, "accepted"),
@@ -541,4 +933,291 @@ fn native_lethal_damage_choice_resumes_once_after_restore() {
     assert_ne!(zone_object(&game, B, Zone::Command, ISAMARU), grave);
     assert_eq!(game.decision_owner(), Some(A));
     reject_unchanged(&mut restored, &choose, ErrorCode::StaleRevision);
+}
+
+#[test]
+fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
+    use _quorune_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
+        ActivationResult, ActivationSpec, ActivationTiming, CapabilityProfile, CardDefinition,
+        CardProvenance, CardType, ManaColor, ManaCost, ManaOutput,
+    };
+
+    let prov = CardProvenance {
+        oracle_source_hash: "a".repeat(64),
+        rulings_source_hash: "b".repeat(64),
+        card_program_fingerprint: "c".repeat(64),
+        commander_legal: true,
+    };
+    let mut red_bundle = [0u32; 6];
+    red_bundle[ManaColor::Red.index()] = 1;
+    let mountain_def = CardDefinition {
+        id: MOUNTAIN.into(),
+        name: "Mountain".into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        basic: true,
+        snow: false,
+        world: false,
+        token: false,
+        subtypes: vec!["mountain".into()],
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        colors: Vec::new(),
+        color_identity: vec![ManaColor::Red],
+        mana_cost: None,
+        aura_enchant: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{MOUNTAIN}:mana"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle(red_bundle)),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+        source: prov.clone(),
+    };
+    let mut green_colored = [0u16; 6];
+    green_colored[ManaColor::Green.index()] = 1;
+    let bear_def = CardDefinition {
+        id: GRIZZLY_BEARS.into(),
+        name: "Grizzly Bears".into(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        basic: false,
+        snow: false,
+        world: false,
+        token: false,
+        subtypes: vec!["bear".into()],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: Vec::new(),
+        colors: vec![ManaColor::Green],
+        color_identity: vec![ManaColor::Green],
+        mana_cost: Some(ManaCost {
+            generic: 1,
+            colored: green_colored,
+        }),
+        aura_enchant: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{GRIZZLY_BEARS}:spell"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+        source: prov,
+    };
+    let cards = vec![mountain_def, bear_def];
+    let programs: Vec<(&str, &str)> = cards
+        .iter()
+        .map(|card| (card.id.as_str(), card.source.card_program_fingerprint.as_str()))
+        .collect();
+    let profile_sha = canonical_sha256_hex(&json!({
+        "profile": CapabilityProfile::CommanderReview,
+        "programs": programs,
+    }));
+    let mut pack = json!({
+        "schema_version": 3,
+        "provenance": {
+            "source_revision": "0".repeat(40),
+            "compiler_version": "oracle-ir-v0-test-fixture",
+            "card_program_schema_version": 2,
+            "profile": "commander_review",
+            "rules_source_sha256": "0".repeat(64),
+            "oracle_source_sha256": "0".repeat(64),
+            "rulings_source_sha256": "0".repeat(64),
+            "capability_registry_fingerprint": "0".repeat(64),
+            "capability_evidence_fingerprint": "0".repeat(64),
+            "authoring_inputs_sha256": "0".repeat(64),
+            "producer_extension_sha256": "0".repeat(64),
+            "profile_receipt": {
+                "profile": "commander_review",
+                "card_programs_sha256": profile_sha,
+            },
+        },
+        "cards": cards,
+        "decks": [],
+        "token_definitions": [],
+    });
+    let fp = canonical_sha256_hex(&pack);
+    pack["fingerprint"] = json!(fp);
+    let catalog = Arc::new(
+        Catalog::from_json(&serde_json::to_vec(&pack).expect("encode synthetic catalog"))
+            .expect("validate synthetic catalog"),
+    );
+
+    let make_game = |catalog: Arc<Catalog>| {
+        let fixture = Fixture {
+            game_id: "differential-4p-sentinel".into(),
+            seed: 4242,
+            first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B", "C", "D"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![
+                fixture_card(MOUNTAIN, A, Zone::Hand, false),
+                fixture_card(GRIZZLY_BEARS, A, Zone::Hand, false),
+                fixture_card(GRIZZLY_BEARS, B, Zone::Hand, false),
+                fixture_card(GRIZZLY_BEARS, SeatId(2), Zone::Hand, false),
+                fixture_card(GRIZZLY_BEARS, SeatId(3), Zone::Hand, false),
+            ],
+        };
+        Game::from_checked_fixture(catalog, fixture).expect("create 4p sentinel fixture")
+    };
+
+    let mut left = make_game(Arc::clone(&catalog));
+    let mut right = make_game(Arc::clone(&catalog));
+    assert_differential_step(&left, &right, &[], &[], 4, "initial");
+    assert_hidden_info_privacy_sentinels(&left, 4);
+
+    let start_hash = state_hash(&left);
+    let mut commands = Vec::new();
+    let source = zone_object(&left, A, Zone::Hand, MOUNTAIN);
+    let play = command(
+        &left,
+        A,
+        |action| matches!(action, Action::PlayLand { source: card } if *card == source),
+    );
+    let lt = submit(&mut left, &mut commands, play.clone());
+    let rt = right.submit(&play).expect("mirror land play");
+    assert_ne!(state_hash(&left), start_hash, "state hash must reflect mutation");
+    assert_differential_step(&left, &right, &lt.events, &rt.events, 4, "after_play_land");
+    assert_hidden_info_privacy_sentinels(&left, 4);
+
+    let mut saved = snapshot_bytes(&left);
+    let mut restored = Game::restore(
+        Arc::clone(&catalog),
+        serde_json::from_slice::<Snapshot>(&saved).expect("decode mid-game snapshot"),
+    )
+    .expect("restore mid-game snapshot");
+    assert_differential_step(&left, &restored, &[], &[], 4, "after_restore");
+    assert_hidden_info_privacy_sentinels(&restored, 4);
+
+    let mut dummy = Vec::new();
+    let pass_l = round(&mut left, &mut commands, A, 4);
+    let pass_r = round(&mut right, &mut dummy, A, 4);
+    let mut dummy_restored = Vec::new();
+    let pass_s = round(&mut restored, &mut dummy_restored, A, 4);
+    assert_differential_step(
+        &left,
+        &right,
+        &pass_l.events,
+        &pass_r.events,
+        4,
+        "after_round_twin",
+    );
+    assert_differential_step(
+        &left,
+        &restored,
+        &pass_l.events,
+        &pass_s.events,
+        4,
+        "after_round_restored",
+    );
+    assert_hidden_info_privacy_sentinels(&left, 4);
+
+    // Ensure raw snapshot hash sensitivity via mutation of a cloned JSON field.
+    let mut modified: Value = serde_json::from_slice(&saved).expect("decode saved JSON");
+    modified["state"]["players"][0]["life"] = json!(39);
+    assert_ne!(
+        canonical_sha256_hex(&modified),
+        canonical_sha256_hex(&serde_json::from_slice::<Value>(&saved).expect("orig JSON"))
+    );
+    saved.clear();
+}
+
+#[test]
+fn v6_sweep2_mana_output_and_damage_rule_serde_hash_determinism() {
+    use _quorune_rules_native::game::artifacts::damage_rules::{
+        DamageRecipientPredicate, DamageRule,
+    };
+    use _quorune_rules_native::game::artifacts::quantity::{
+        QueryDomain, QueryQuantity, QueryReduction,
+    };
+    use _quorune_rules_native::game::artifacts::{CardType, ManaColor, ManaOutput, ObjectPredicate};
+
+    let outputs = vec![
+        ManaOutput::ControlledLandSubtypePair {
+            subtypes: ["island".into(), "swamp".into()],
+            output: [0, 1, 1, 0, 0, 0],
+        },
+        ManaOutput::ControlledCreatureThreshold {
+            minimum_count: 2,
+            output: [0, 0, 0, 0, 2, 0],
+            predicate: None,
+        },
+        ManaOutput::PublicBoard {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            color: ManaColor::Green,
+            per_unit: 1,
+        },
+        ManaOutput::OpponentsAttackedThisTurn {
+            color: ManaColor::Red,
+            per_opponent: 1,
+        },
+    ];
+    for output in outputs {
+        assert!(output.validate().is_ok());
+        let wire1 = serde_json::to_value(&output).unwrap();
+        let decoded: ManaOutput = serde_json::from_value(wire1.clone()).unwrap();
+        assert_eq!(decoded, output);
+        let wire2 = serde_json::to_value(&decoded).unwrap();
+        assert_eq!(canonical_sha256_hex(&wire1), canonical_sha256_hex(&wire2));
+    }
+
+    let double = DamageRule::Multiply {
+        factor: 2,
+        source: ObjectPredicate::default(),
+        recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+        combat: Some(true),
+    };
+    let triple = DamageRule::Multiply {
+        factor: 3,
+        source: ObjectPredicate::default(),
+        recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+        combat: Some(true),
+    };
+    assert_ne!(
+        canonical_sha256_hex(&serde_json::to_value(&double).unwrap()),
+        canonical_sha256_hex(&serde_json::to_value(&triple).unwrap())
+    );
 }

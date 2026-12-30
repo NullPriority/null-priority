@@ -1633,3 +1633,1366 @@ fn registered_opening_and_draw_seal_the_actual_event_clock_and_private_owner() {
             .unwrap();
     }
 }
+
+mod v6_event_witnesses {
+    use _quorune_rules_native::game::Game;
+    use _quorune_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _quorune_rules_native::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
+        ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
+        ControllerRelation, Keyword, ManaColor, ManaCost, ObjectPredicate, Operation,
+        TargetRequirement, TriggerEvent,
+    };
+    use _quorune_rules_native::game::combat::declaration_slot_id;
+    use _quorune_rules_native::game::events::{
+        self, Cardinality, DamageModifierEffect, DamageProgress, DamageProposal, DamageScope,
+        DamageSource, DamageTarget, EventKind, InterveningCondition, NewDamageModifier,
+        PreventionAmount, SelfCombatDamageRecipient, SourceColors, SourceRoster, StepPlayer,
+        SubjectRelation, Subscription, Timing, TriggerContext, UsageLimit, ZoneProposal,
+        ZoneTiming,
+    };
+    use _quorune_rules_native::game::scheduler::{self, SchedulerEvent, Step};
+    use _quorune_rules_native::game::state::{
+        AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId,
+        Snapshot, State, Zone,
+    };
+    use _quorune_rules_native::game::wire::{
+        Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
+    };
+    use ring::digest::{SHA256, digest};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    const WATCHER: &str = "61000000-0000-0000-0000-000000000001";
+    const INSTANT_SPELL: &str = "61000000-0000-0000-0000-000000000002";
+    const CREATURE_A: &str = "61000000-0000-0000-0000-000000000003";
+    const CREATURE_B: &str = "61000000-0000-0000-0000-000000000004";
+    const EQUIPMENT: &str = "61000000-0000-0000-0000-000000000005";
+    const MOUNTAIN: &str = "61000000-0000-0000-0000-000000000006";
+    const FOREST: &str = "61000000-0000-0000-0000-000000000007";
+    const GOBLIN: &str = "61000000-0000-0000-0000-000000000008";
+    const ELF: &str = "61000000-0000-0000-0000-000000000009";
+    const BLINK_WATCHER: &str = "61000000-0000-0000-0000-00000000000a";
+    const BLOCKER: &str = "61000000-0000-0000-0000-00000000000b";
+
+    fn write_canonical(value: &Value, bytes: &mut Vec<u8>) {
+        match value {
+            Value::Object(map) => {
+                bytes.push(b'{');
+                let mut fields: Vec<_> = map.iter().collect();
+                fields.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+                for (index, (key, value)) in fields.into_iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    serde_json::to_writer(&mut *bytes, key).unwrap();
+                    bytes.push(b':');
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b'}');
+            }
+            Value::Array(values) => {
+                bytes.push(b'[');
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        bytes.push(b',');
+                    }
+                    write_canonical(value, bytes);
+                }
+                bytes.push(b']');
+            }
+            _ => serde_json::to_writer(bytes, value).unwrap(),
+        }
+    }
+
+    fn canonical_sha256(value: &Value, omitted_field: &str) -> String {
+        let mut payload = value.clone();
+        if !omitted_field.is_empty() {
+            payload.as_object_mut().unwrap().remove(omitted_field);
+        }
+        let mut bytes = Vec::new();
+        write_canonical(&payload, &mut bytes);
+        digest(&SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn pin() -> String {
+        "1".repeat(64)
+    }
+
+    fn card_provenance() -> CardProvenance {
+        let hash = pin();
+        CardProvenance {
+            oracle_source_hash: hash.clone(),
+            rulings_source_hash: hash.clone(),
+            card_program_fingerprint: hash,
+            commander_legal: true,
+        }
+    }
+
+    fn spell_ability(id: &str, targets: Vec<TargetRequirement>, instructions: Vec<Operation>) -> AbilityDefinition {
+        AbilityDefinition {
+            id: format!("{id}:spell"),
+            kind: AbilityKind::Spell,
+            targets,
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn triggered_ability(id: &str, suffix: &str, subscription: Subscription, instructions: Vec<Operation>) -> AbilityDefinition {
+        AbilityDefinition {
+            id: format!("{id}:{suffix}"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(subscription),
+            },
+            targets: Vec::new(),
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn is_ordinary_equip(ability: &AbilityDefinition) -> bool {
+        let expected_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+        matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.timing == ActivationTiming::Sorcery
+                && activation.access == ActivationAccess::BattlefieldController
+                && activation.result == ActivationResult::Stack
+                && !activation.cost.tap_source
+                && !activation.cost.sacrifice_source
+                && activation.requirements.is_empty()
+                && activation.spend_restriction.is_none())
+            && ability.targets.as_slice() == [expected_target]
+            && matches!(ability.instructions.as_slice(), [Operation::AttachSource { target: 0 }])
+    }
+
+    fn fixture_catalog_v6(cards: Vec<CardDefinition>) -> Arc<Catalog> {
+        let hash = pin();
+        let raw_cards = serde_json::to_value(&cards).unwrap();
+        let raw_card_rows = raw_cards.as_array().unwrap();
+        let mut slot_cards = Vec::with_capacity(cards.len());
+        for (card, raw_card) in cards.iter().zip(raw_card_rows) {
+            let raw_abilities = raw_card["abilities"].as_array().unwrap();
+            let mut slots = Vec::new();
+            for (ability, raw_ability) in card.abilities.iter().zip(raw_abilities) {
+                let cycling = matches!(
+                    &ability.kind,
+                    AbilityKind::Activated { activation }
+                        if activation.access == ActivationAccess::CyclingHand
+                );
+                slots.push(json!({
+                    "key": ability.id,
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "ability",
+                        "keywords": [],
+                        "equip": false,
+                        "scry": false,
+                        "cycling": cycling,
+                        "wire_sha256": canonical_sha256(raw_ability, "")
+                    }
+                }));
+            }
+            let has_equip = card.abilities.iter().any(is_ordinary_equip);
+            if !card.keywords.is_empty() || has_equip {
+                slots.push(json!({
+                    "key": format!("{}:keywords", card.id),
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "printed_keywords",
+                        "keywords": card.keywords,
+                        "equip": has_equip
+                    }
+                }));
+            }
+            if let Some(aura) = &card.aura_enchant {
+                slots.push(json!({
+                    "key": aura.ability,
+                    "face_id": "front",
+                    "source_line": null,
+                    "representation": {
+                        "kind": "aura_enchant"
+                    }
+                }));
+            }
+            slot_cards.push(json!({
+                "oracle_id": card.id,
+                "card_program_fingerprint": card.source.card_program_fingerprint,
+                "stock_preflight_program_fingerprint": hash,
+                "implicit_permanent_spell": false,
+                "slots": slots
+            }));
+        }
+        let mut source_slots = json!({
+            "schema_version": 1,
+            "stock_preflight_schema_version": 3,
+            "profile": "commander_review",
+            "cards": slot_cards
+        });
+        source_slots["receipt_sha256"] = canonical_sha256(&source_slots, "receipt_sha256").into();
+        let programs: Vec<_> = cards
+            .iter()
+            .map(|card| json!([card.id, card.source.card_program_fingerprint]))
+            .collect();
+        let card_programs_sha256 = canonical_sha256(
+            &json!({ "profile": "commander_review", "programs": programs }),
+            "",
+        );
+        let mut pack = json!({
+            "schema_version": 6,
+            "provenance": {
+                "source_revision": "0".repeat(40),
+                "compiler_version": "oracle-ir-v54",
+                "card_program_schema_version": 2,
+                "profile": "commander_review",
+                "rules_source_sha256": hash,
+                "oracle_source_sha256": hash,
+                "rulings_source_sha256": hash,
+                "capability_registry_fingerprint": hash,
+                "capability_evidence_fingerprint": hash,
+                "authoring_inputs_sha256": hash,
+                "producer_extension_sha256": hash,
+                "profile_receipt": {
+                    "profile": "commander_review",
+                    "card_programs_sha256": card_programs_sha256
+                }
+            },
+            "cards": raw_cards,
+            "decks": [],
+            "token_definitions": [],
+            "source_slots": source_slots,
+            "registered_decks": []
+        });
+        pack["fingerprint"] = canonical_sha256(&pack, "fingerprint").into();
+        Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+    }
+
+    fn creature_def(
+        id: &str,
+        name: &str,
+        subtypes: &[&str],
+        power: i32,
+        toughness: i32,
+        color: ManaColor,
+        keywords: Vec<Keyword>,
+        extra_abilities: Vec<AbilityDefinition>,
+    ) -> CardDefinition {
+        let mut colored = [0u16; 6];
+        colored[color.index()] = 1;
+        let mut abilities = vec![spell_ability(id, Vec::new(), Vec::new())];
+        abilities.extend(extra_abilities);
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: subtypes.iter().map(|s| (*s).into()).collect(),
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords,
+            colors: vec![color],
+            color_identity: vec![color],
+            mana_cost: Some(ManaCost { generic: 0, colored }),
+            aura_enchant: None,
+            abilities,
+            source: card_provenance(),
+        }
+    }
+
+    fn basic_land_def(id: &str, name: &str, color: ManaColor) -> CardDefinition {
+        let mut bundle = [0u32; 6];
+        bundle[color.index()] = 1;
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![name.into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: vec![color],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(
+                            _quorune_rules_native::game::artifacts::ManaOutput::FixedBundle(bundle),
+                        ),
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: card_provenance(),
+        }
+    }
+
+    fn equipment_def(id: &str, name: &str) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["equipment".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ability(id, Vec::new(), Vec::new()),
+                AbilityDefinition {
+                    id: format!("{id}:equip"),
+                    kind: AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Sorcery,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 1,
+                                    colored: [0; 6],
+                                },
+                                tap_source: false,
+                                sacrifice_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: ActivationResult::Stack,
+                            spend_restriction: None,
+                            requirements: Default::default(),
+                        },
+                    },
+                    targets: vec![TargetRequirement::Object {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    }],
+                    instructions: vec![Operation::AttachSource { target: 0 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: card_provenance(),
+        }
+    }
+
+    fn fixture_card(definition: &str, owner: SeatId, zone: Zone) -> FixtureCard {
+        FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        }
+    }
+
+    fn game_with(catalog: Arc<Catalog>, cards: Vec<FixtureCard>) -> Game {
+        Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: "v6-event-witness".into(),
+                seed: 101,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap()
+    }
+
+    fn submit_matching(
+        game: &mut Game,
+        predicate: impl Fn(&Action) -> bool,
+        choices: Vec<ChoiceInput>,
+    ) -> Transition {
+        let actor = game.decision_owner().expect("current pilot");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| predicate(&offer.action))
+            .unwrap_or_else(|| panic!("missing offer in {:?}", decision.offers));
+        game.submit(&Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection { choices },
+        })
+        .unwrap()
+    }
+
+    fn pass(game: &mut Game) -> Transition {
+        submit_matching(game, |action| *action == Action::Pass, Vec::new())
+    }
+
+    fn pass_round(game: &mut Game, order: [SeatId; 2]) -> Transition {
+        assert_eq!(game.decision_owner(), Some(order[0]));
+        pass(game);
+        assert_eq!(game.decision_owner(), Some(order[1]));
+        pass(game)
+    }
+
+    fn find_ref(game: &Game, seat: SeatId, zone: Zone, definition: &str) -> ObjectRef {
+        game.trusted_state()
+            .cards()
+            .find(|card| card.owner == seat && card.zone == zone && card.definition == definition)
+            .unwrap()
+            .reference()
+    }
+
+    fn resolve_stack(game: &mut Game) {
+        for _ in 0..16 {
+            if scheduler::stack(game.trusted_state()).is_empty() {
+                return;
+            }
+            pass(game);
+        }
+        panic!("stack did not settle");
+    }
+
+    #[test]
+    fn spell_cast_subscription_triggers_only_for_matching_stack_predicate() {
+        let watcher = creature_def(
+            WATCHER,
+            "Instant Watcher",
+            &[],
+            1,
+            2,
+            ManaColor::Blue,
+            Vec::new(),
+            vec![triggered_ability(
+                WATCHER,
+                "cast_instant",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SpellCast {
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Stack],
+                            types_all: vec![CardType::Instant],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let instant = CardDefinition {
+            id: INSTANT_SPELL.into(),
+            name: "Red Spark".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![spell_ability(
+                INSTANT_SPELL,
+                vec![TargetRequirement::AnyTarget],
+                vec![Operation::Damage {
+                    amount: 1,
+                    target: 0,
+                }],
+            )],
+            source: card_provenance(),
+        };
+        let creature = creature_def(
+            CREATURE_A,
+            "Green Bear",
+            &["bear"],
+            2,
+            2,
+            ManaColor::Green,
+            Vec::new(),
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher,
+            instant,
+            creature,
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+            basic_land_def(FOREST, "Forest", ManaColor::Green),
+        ]);
+        let mut game = game_with(
+            catalog,
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Hand),
+                fixture_card(INSTANT_SPELL, A, Zone::Hand),
+                fixture_card(FOREST, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        );
+
+        let forest = find_ref(&game, A, Zone::Battlefield, FOREST);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == forest),
+            Vec::new(),
+        );
+        let bear = find_ref(&game, A, Zone::Hand, CREATURE_A);
+        let non_matching = submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == bear),
+            Vec::new(),
+        );
+        assert!(
+            !non_matching
+                .events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. }))
+        );
+        resolve_stack(&mut game);
+
+        let mountain = find_ref(&game, A, Zone::Battlefield, MOUNTAIN);
+        submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == mountain),
+            Vec::new(),
+        );
+        let spark = find_ref(&game, A, Zone::Hand, INSTANT_SPELL);
+        let matching = submit_matching(
+            &mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spark),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        let cast_event = matching
+            .events
+            .iter()
+            .find(|event| matches!(event.kind, EventKind::SpellCast { seat: A, .. }))
+            .expect("instant cast event")
+            .id;
+        let discovered = matching
+            .events
+            .iter()
+            .find_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence } => Some((event.cause, occurrence)),
+                _ => None,
+            })
+            .expect("matching spell.cast trigger");
+        assert_eq!(discovered.0, Some(cast_event));
+        assert!(matches!(
+            discovered.1.context,
+            TriggerContext::Cast { caster: A, .. }
+        ));
+        assert_eq!(scheduler::stack(game.trusted_state()).len(), 2);
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 39);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 1);
+    }
+
+    #[test]
+    fn step_begin_intervening_if_checks_at_trigger_and_rechecks_on_resolution() {
+        let watcher = creature_def(
+            WATCHER,
+            "Charge Upkeep Watcher",
+            &[],
+            1,
+            3,
+            ManaColor::White,
+            Vec::new(),
+            vec![triggered_ability(
+                WATCHER,
+                "upkeep_charge",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::Upkeep,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::SourceCounterAtLeast {
+                        counter: "charge".into(),
+                        minimum: 1,
+                    }),
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher,
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut game = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, B, Zone::Library),
+                fixture_card(MOUNTAIN, B, Zone::Library),
+            ],
+        );
+        let start_snapshot = serde_json::to_value(game.snapshot()).unwrap();
+
+        fn advance_without_attacking(game: &mut Game) -> Transition {
+            submit_matching(
+                game,
+                |action| {
+                    matches!(
+                        action,
+                        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers
+                    )
+                },
+                Vec::new(),
+            )
+        }
+
+        // Without a charge counter, A's next upkeep does not trigger.
+        let mut seen_trigger = false;
+        while scheduler::turn(game.trusted_state()).number < 3 {
+            let actor = game.decision_owner().unwrap();
+            let tr = advance_without_attacking(&mut game);
+            if tr.events.iter().any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. })) {
+                seen_trigger = true;
+            }
+            let _ = actor;
+        }
+        assert_eq!(scheduler::turn(game.trusted_state()).step, Step::Upkeep);
+        assert!(!seen_trigger);
+
+        // With a charge counter present at upkeep, the trigger fires.
+        let mut charged_json = start_snapshot;
+        let ts = charged_json["state"]["timestamp"].as_u64().unwrap().max(1);
+        charged_json["state"]["timestamp"] = json!(ts);
+        let watcher_id = game.trusted_state().objects_in(A, Zone::Battlefield)[0];
+        let watcher_key = watcher_id.0.to_string();
+        let watcher_card = &mut charged_json["state"]["cards"][&watcher_key];
+        watcher_card["counters"] = json!({ "charge": 1 });
+        watcher_card["counter_timestamps"] = json!({ "charge": ts });
+        let mut charged =
+            Game::restore(catalog.clone(), serde_json::from_value(charged_json).unwrap()).unwrap();
+        let mut triggered = false;
+        while scheduler::stack(charged.trusted_state()).is_empty() {
+            let tr = advance_without_attacking(&mut charged);
+            if tr.events.iter().any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. })) {
+                triggered = true;
+            }
+            if scheduler::turn(charged.trusted_state()).number > 4 {
+                break;
+            }
+        }
+        assert!(triggered);
+        let entry = &scheduler::stack(charged.trusted_state())[0];
+        assert!(events::intervening_condition_holds(charged.trusted_state(), &catalog, entry).unwrap());
+
+        // Removing the charge counter before resolution causes the intervening-if recheck to fail.
+        let mut drained_json = serde_json::to_value(charged.snapshot()).unwrap();
+        let drained_card = &mut drained_json["state"]["cards"][&watcher_key];
+        drained_card["counters"] = json!({});
+        drained_card["counter_timestamps"] = json!({});
+        let mut drained =
+            Game::restore(catalog.clone(), serde_json::from_value(drained_json).unwrap()).unwrap();
+        let drained_entry = &scheduler::stack(drained.trusted_state())[0];
+        assert!(!events::intervening_condition_holds(drained.trusted_state(), &catalog, drained_entry).unwrap());
+        let hand_before = drained.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
+        resolve_stack(&mut drained);
+        assert_eq!(
+            drained.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count,
+            hand_before
+        );
+    }
+
+    #[test]
+    fn creature_dies_equipped_filter_matches_only_when_equipment_was_attached() {
+        let watcher = creature_def(
+            WATCHER,
+            "Equip Death Watcher",
+            &[],
+            1,
+            3,
+            ManaColor::White,
+            Vec::new(),
+            vec![triggered_ability(
+                WATCHER,
+                "equipped_dies",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Dies,
+                        subject: SubjectRelation::Other,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: Some(true),
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher,
+            creature_def(CREATURE_A, "Equipped Victim", &[], 2, 2, ManaColor::Green, Vec::new(), Vec::new()),
+            creature_def(CREATURE_B, "Bare Victim", &[], 2, 2, ManaColor::Green, Vec::new(), Vec::new()),
+            equipment_def(EQUIPMENT, "Test Blade"),
+        ]);
+        let game = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_B, A, Zone::Battlefield),
+                fixture_card(EQUIPMENT, A, Zone::Battlefield),
+            ],
+        );
+        let eq = find_ref(&game, A, Zone::Battlefield, EQUIPMENT);
+        let equipped_victim = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+        let bare_victim = find_ref(&game, A, Zone::Battlefield, CREATURE_B);
+
+        let mut attached_json = serde_json::to_value(game.snapshot()).unwrap();
+        let ts = attached_json["state"]["timestamp"].as_u64().unwrap().max(1);
+        attached_json["state"]["timestamp"] = json!(ts);
+        let eq_key = eq.id.0.to_string();
+        let victim_key = equipped_victim.id.0.to_string();
+        attached_json["state"]["cards"][&eq_key]["attached_to"] =
+            serde_json::to_value(AttachmentTarget::Object(equipped_victim)).unwrap();
+        attached_json["state"]["cards"][&eq_key]["attachment_timestamp"] = json!(ts);
+        attached_json["state"]["cards"][&victim_key]["attachments"] = json!([eq]);
+        let mut state: State = serde_json::from_value::<Snapshot>(attached_json)
+            .unwrap()
+            .restore(&catalog)
+            .unwrap();
+
+        let bare_move = ZoneProposal::for_object(&state, bare_victim, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, bare_move).unwrap();
+        assert!(!events::journal(&state).iter().any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. })));
+
+        let eq_move = ZoneProposal::for_object(&state, equipped_victim, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, eq_move).unwrap();
+        let triggers: Vec<_> = events::journal(&state)
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. }))
+            .collect();
+        assert_eq!(triggers.len(), 1);
+    }
+
+    #[test]
+    fn self_combat_damage_triggers_only_on_opponent_hit_not_on_blocker() {
+        let saboteur = creature_def(
+            WATCHER,
+            "Combat Saboteur",
+            &["rogue"],
+            2,
+            2,
+            ManaColor::Blue,
+            Vec::new(),
+            vec![triggered_ability(
+                WATCHER,
+                "hit_player",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfCombatDamage {
+                        recipient: SelfCombatDamageRecipient::Player,
+                        opponents_only: true,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            saboteur,
+            creature_def(BLOCKER, "Chump Blocker", &[], 1, 3, ManaColor::Green, Vec::new(), Vec::new()),
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+
+        // Unblocked hit on opponent B fires SelfCombatDamage.
+        let mut unblocked = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        );
+        let attacker = find_ref(&unblocked, A, Zone::Battlefield, WATCHER);
+        while scheduler::turn(unblocked.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut unblocked, [A, B]);
+        }
+        submit_matching(
+            &mut unblocked,
+            |action| *action == Action::DeclareAttackers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(attacker),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut unblocked, [A, B]);
+        let damage_tr = pass_round(&mut unblocked, [A, B]);
+        assert!(
+            damage_tr
+                .events
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. }))
+        );
+        assert_eq!(unblocked.trusted_state().player(B).unwrap().life, 38);
+
+        // Blocked attack dealing damage only to a creature does NOT fire SelfCombatDamage.
+        let mut blocked = game_with(
+            catalog,
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(BLOCKER, B, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        );
+        let attacker = find_ref(&blocked, A, Zone::Battlefield, WATCHER);
+        let blocker = find_ref(&blocked, B, Zone::Battlefield, BLOCKER);
+        while scheduler::turn(blocked.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut blocked, [A, B]);
+        }
+        submit_matching(
+            &mut blocked,
+            |action| *action == Action::DeclareAttackers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(attacker),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut blocked, [A, B]);
+        submit_matching(
+            &mut blocked,
+            |action| *action == Action::DeclareBlockers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(blocker),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: attacker },
+                }],
+            }],
+        );
+        let blocked_tr = pass_round(&mut blocked, [A, B]);
+        assert!(
+            !blocked_tr
+                .events
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. }))
+        );
+        assert_eq!(blocked.trusted_state().player(B).unwrap().life, 40);
+    }
+
+    #[test]
+    fn controlled_combat_damage_to_player_excludes_matching_subtype() {
+        let watcher = creature_def(
+            WATCHER,
+            "Non-Goblin Raid Watcher",
+            &[],
+            1,
+            3,
+            ManaColor::Green,
+            Vec::new(),
+            vec![triggered_ability(
+                WATCHER,
+                "nongoblin_hit",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::ControlledCombatDamageToPlayer {
+                        excluded_subtype: Some("goblin".into()),
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher,
+            creature_def(GOBLIN, "Goblin Raider", &["goblin"], 2, 1, ManaColor::Red, Vec::new(), Vec::new()),
+            creature_def(ELF, "Elf Scout", &["elf"], 2, 2, ManaColor::Green, Vec::new(), Vec::new()),
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+
+        // Goblin-only combat damage must NOT trigger.
+        let mut goblin_only = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(GOBLIN, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        );
+        let goblin = find_ref(&goblin_only, A, Zone::Battlefield, GOBLIN);
+        while scheduler::turn(goblin_only.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut goblin_only, [A, B]);
+        }
+        submit_matching(
+            &mut goblin_only,
+            |action| *action == Action::DeclareAttackers,
+            vec![ChoiceInput {
+                slot: declaration_slot_id(goblin),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                }],
+            }],
+        );
+        pass_round(&mut goblin_only, [A, B]);
+        let gob_tr = pass_round(&mut goblin_only, [A, B]);
+        assert!(
+            !gob_tr
+                .events
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::TriggerDiscovered { .. }))
+        );
+
+        // Goblin + Elf hitting B produces exactly ONE grouped trigger for recipient B.
+        let mut mixed = game_with(
+            catalog,
+            vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(GOBLIN, A, Zone::Battlefield),
+                fixture_card(ELF, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        );
+        let goblin = find_ref(&mixed, A, Zone::Battlefield, GOBLIN);
+        let elf = find_ref(&mixed, A, Zone::Battlefield, ELF);
+        while scheduler::turn(mixed.trusted_state()).step != Step::DeclareAttackers {
+            pass_round(&mut mixed, [A, B]);
+        }
+        submit_matching(
+            &mut mixed,
+            |action| *action == Action::DeclareAttackers,
+            vec![
+                ChoiceInput {
+                    slot: declaration_slot_id(goblin),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Player { seat: B },
+                    }],
+                },
+                ChoiceInput {
+                    slot: declaration_slot_id(elf),
+                    values: vec![ChoiceValue::Target {
+                        target: Target::Player { seat: B },
+                    }],
+                },
+            ],
+        );
+        pass_round(&mut mixed, [A, B]);
+        let mixed_tr = pass_round(&mut mixed, [A, B]);
+        let hits: Vec<_> = mixed_tr
+            .events
+            .iter()
+            .filter_map(|e| match &e.kind {
+                EventKind::TriggerDiscovered { occurrence } => Some(occurrence),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert!(matches!(
+            hits[0].context,
+            TriggerContext::CombatHits { recipient: B, .. }
+        ));
+    }
+
+    #[test]
+    fn trigger_limit_separates_live_incarnation_and_event_incarnation() {
+        let watcher = creature_def(
+            BLINK_WATCHER,
+            "Limited Watcher",
+            &[],
+            2,
+            2,
+            ManaColor::Black,
+            Vec::new(),
+            vec![
+                triggered_ability(
+                    BLINK_WATCHER,
+                    "once_enter",
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::Enter,
+                            subject: SubjectRelation::Any,
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
+                        intervening: None,
+                    },
+                    vec![Operation::Draw { amount: 1 }],
+                ),
+                triggered_ability(
+                    BLINK_WATCHER,
+                    "once_dies",
+                    Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::Dies,
+                            subject: SubjectRelation::Any,
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                ..ObjectPredicate::default()
+                            },
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+                        intervening: None,
+                    },
+                    vec![Operation::Draw { amount: 1 }],
+                ),
+            ],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher,
+            creature_def(CREATURE_A, "First Body", &[], 1, 1, ManaColor::Green, Vec::new(), Vec::new()),
+            creature_def(CREATURE_B, "Second Body", &[], 1, 1, ManaColor::Green, Vec::new(), Vec::new()),
+        ]);
+        let game = game_with(
+            catalog.clone(),
+            vec![
+                fixture_card(BLINK_WATCHER, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Hand),
+                fixture_card(CREATURE_B, A, Zone::Hand),
+            ],
+        );
+        let mut state = game.snapshot().restore(&catalog).unwrap();
+        let watcher_ref = find_ref(&game, A, Zone::Battlefield, BLINK_WATCHER);
+        let body_a = find_ref(&game, A, Zone::Hand, CREATURE_A);
+        let body_b = find_ref(&game, A, Zone::Hand, CREATURE_B);
+
+        // Two creatures enter while watcher stays on the same incarnation: once_enter fires once.
+        let prop_a = ZoneProposal::for_object(&state, body_a, Zone::Battlefield, Some(A)).unwrap();
+        let entered_a = events::move_zone(&mut state, &catalog, prop_a)
+            .unwrap()
+            .object;
+        let prop_b = ZoneProposal::for_object(&state, body_b, Zone::Battlefield, Some(A)).unwrap();
+        let entered_b = events::move_zone(&mut state, &catalog, prop_b)
+            .unwrap()
+            .object;
+        let enter_triggers = events::journal(&state)
+            .iter()
+            .filter(|e| matches!(&e.kind, EventKind::TriggerDiscovered { occurrence } if occurrence.ability.ends_with(":once_enter")))
+            .count();
+        assert_eq!(enter_triggers, 1);
+
+        // Simultaneous death of body_a and watcher_ref: once_dies uses event incarnation (fires once),
+        // even though watcher itself leaves the battlefield.
+        let dying = vec![
+            ZoneProposal::for_object(&state, entered_a, Zone::Graveyard, None).unwrap(),
+            ZoneProposal::for_object(&state, watcher_ref, Zone::Graveyard, None).unwrap(),
+        ];
+        events::move_zones(&mut state, &catalog, dying).unwrap();
+        let dies_triggers = events::journal(&state)
+            .iter()
+            .filter(|e| matches!(&e.kind, EventKind::TriggerDiscovered { occurrence } if occurrence.ability.ends_with(":once_dies")))
+            .count();
+        assert_eq!(dies_triggers, 1);
+        let _ = entered_b;
+    }
+
+    #[test]
+    fn cr616_affected_controller_orders_add_multiply_and_shield_prevention() {
+        let catalog = fixture_catalog_v6(vec![creature_def(
+            CREATURE_A,
+            "Recipient",
+            &[],
+            2,
+            2,
+            ManaColor::Green,
+            Vec::new(),
+            Vec::new(),
+        )]);
+        let game = game_with(catalog.clone(), Vec::new());
+        let base_state = game.snapshot().restore(&catalog).unwrap();
+        let target = DamageTarget::Player(B);
+        let proposal = DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: A,
+                keywords: Default::default(),
+                colors: SourceColors::default(),
+                protection_creature: None,
+            },
+            target,
+            amount: 4,
+            combat: false,
+        };
+
+        let mut setup = base_state;
+        let add = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(target),
+                effect: DamageModifierEffect::Add { amount: 2 },
+                label: "Add 2".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let mul = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(target),
+                effect: DamageModifierEffect::Multiply { factor: 2 },
+                label: "Double".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+        let shield = events::register_damage_modifier(
+            &mut setup,
+            NewDamageModifier {
+                scope: DamageScope::Target(target),
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::Shield { remaining: 3 },
+                    aftermath: None,
+                },
+                label: "Prevent 3".into(),
+                expires_after_turn: None,
+            },
+        )
+        .unwrap();
+
+        let cases = [
+            ([add, mul, shield], 9_i32),    // (4 + 2) * 2 - 3 = 9
+            ([shield, mul, add], 4_i32),    // (4 - 3) * 2 + 2 = 4
+            ([mul, shield, add], 7_i32),    // (4 * 2) - 3 + 2 = 7
+        ];
+        for (order, expected_dealt) in cases {
+            let mut state = setup.clone();
+            let mut progress =
+                events::prepare_damage_with_catalog(&state, &catalog, vec![proposal]).unwrap();
+            for &chosen_id in &order[..order.len() - 1] {
+                let DamageProgress::Awaiting(continuation) = progress else {
+                    panic!("expected CR 616 choice for {chosen_id:?}");
+                };
+                assert_eq!(continuation.choice().actor, B);
+                let selection = continuation
+                    .choice()
+                    .alternatives
+                    .iter()
+                    .find(|alt| alt.selection.modifier == chosen_id)
+                    .expect("modifier option must be offered")
+                    .selection;
+                progress = events::resume_damage_with_catalog(
+                    &state,
+                    &catalog,
+                    continuation,
+                    selection,
+                )
+                .unwrap();
+            }
+            let DamageProgress::Complete(draft) = progress else {
+                panic!("all three replacements applied (final modifier auto-applied)");
+            };
+            events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+            assert_eq!(state.player(B).unwrap().life, 40 - expected_dealt);
+        }
+    }
+
+    #[test]
+    fn v6_sweep2_damage_rule_multiply_prevent_amount_and_prevent_all_evaluation() {
+        use _quorune_rules_native::game::artifacts::damage_rules::{
+            DamageRecipientPredicate, DamageRule, DamageRuleContext,
+        };
+
+        let ctx_opp_player = DamageRuleContext {
+            rule_controller: A,
+            target_controller: B,
+            target_is_player: true,
+            target_types: &[],
+            is_combat: true,
+            source_matches_predicate: true,
+            source_is_self: false,
+            source_untapped: true,
+            is_rule_controller_turn: true,
+        };
+        let ctx_self_creature = DamageRuleContext {
+            rule_controller: A,
+            target_controller: A,
+            target_is_player: false,
+            target_types: &[CardType::Creature],
+            is_combat: false,
+            source_matches_predicate: true,
+            source_is_self: false,
+            source_untapped: false,
+            is_rule_controller_turn: false,
+        };
+
+        let double = DamageRule::Multiply {
+            factor: 2,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+            combat: Some(true),
+        };
+        assert!(double.validate_for_version(5).is_err());
+        assert!(double.validate_for_version(6).is_ok());
+        assert_eq!(double.eval_amount(3, ctx_opp_player), 6);
+        assert_eq!(double.eval_amount(3, ctx_self_creature), 3);
+
+        let bad_factor = DamageRule::Multiply {
+            factor: 1,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        };
+        assert!(bad_factor.validate().is_err());
+
+        let prevent_two = DamageRule::PreventAmount {
+            amount: 2,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+            source_untapped: true,
+        };
+        assert!(prevent_two.validate_for_version(6).is_ok());
+        assert_eq!(prevent_two.eval_amount(5, ctx_opp_player), 3);
+        assert_eq!(prevent_two.eval_amount(5, ctx_self_creature), 5);
+        assert!(
+            DamageRule::PreventAmount {
+                amount: 0,
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::Any,
+                combat: None,
+                source_untapped: false,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let prevent_all = DamageRule::PreventAll {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Opponent,
+            combat: Some(true),
+            source_controller_turn_only: true,
+            application_group: Some("fog".into()),
+        };
+        assert!(prevent_all.validate_for_version(6).is_ok());
+        assert_eq!(prevent_all.eval_amount(7, ctx_opp_player), 0);
+        assert_eq!(prevent_all.eval_amount(7, ctx_self_creature), 7);
+        assert!(
+            DamageRule::PreventAll {
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::Any,
+                combat: None,
+                source_controller_turn_only: false,
+                application_group: Some("   ".into()),
+            }
+            .validate()
+            .is_err()
+        );
+    }
+}
