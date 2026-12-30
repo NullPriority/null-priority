@@ -246,6 +246,15 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         DEPENDENCIES as CFHAR_DEPS,
         MECHANIC as CFHAR_MECH,
     )
+    from .mutate_exile_until_permanent import (
+        MECHANIC as MEUP_MECH,
+        NONLAND_PUT_OR_HAND_DEPS as MEUP_NONLAND_DEPS,
+        X_PERMANENTS_BATTLEFIELD_DEPS as MEUP_X_DEPS,
+    )
+    from .dynamic_scavenge import (
+        DEPENDENCIES as DYN_SCAV_DEPS,
+        MECHANIC as DYN_SCAV_MECH,
+    )
     from .commander_return_choice import (
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
@@ -301,6 +310,9 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (WOTC_GY_DEPS, WOTC_ETB_MECH),
         (CCBC_DEPS, CCBC_MECH),
         (CFHAR_DEPS, CFHAR_MECH),
+        (MEUP_NONLAND_DEPS, MEUP_MECH),
+        (MEUP_X_DEPS, MEUP_MECH),
+        (DYN_SCAV_DEPS, DYN_SCAV_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
         (CPPDR_DEPS, CPPDR_MECH),
         (REPDZ_DEPS, REPDZ_MECH),

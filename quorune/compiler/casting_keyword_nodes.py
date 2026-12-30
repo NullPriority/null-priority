@@ -65,4 +65,9 @@ def casting_keyword_node(*, record, face_id, printed_power, **values):
         node = lower(**values)
         if node is not None:
             return node
+    if values['mechanics'] == ('scavenge',):
+        from .dynamic_scavenge_templates import dynamic_scavenge_keyword_node
+        node = dynamic_scavenge_keyword_node(record=record, **values, printed_power=printed_power)
+        if node is not None:
+            return node
     return fixed_counter_keyword_activation_node(**values, printed_power=printed_power)

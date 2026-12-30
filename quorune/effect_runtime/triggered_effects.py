@@ -1091,6 +1091,7 @@ RESOLUTION_HANDLERS = {
     'reanimate_each_player_decayed_zombie': lambda host, effect, *, actor, operation, reason: None,
     'will_of_the_council_reanimate_or_destroy': lambda host, effect, *, actor, operation, reason: None,
     'will_of_the_council_graveyard_vote_return': lambda host, effect, *, actor, operation, reason: None,
+    'dynamic_scavenge_place_counters': lambda host, effect, *, actor, operation, reason: None,
     'cast_coin_bounce_or_copy': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.cast_coin_bounce_or_copy',
         fromlist=('execute_cast_coin_bounce_or_copy_effect',),

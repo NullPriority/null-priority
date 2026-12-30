@@ -536,6 +536,12 @@ RESULT_REQUIREMENTS = MappingProxyType({
             "zone.change.destination_replacement",
             "card.return.own_graveyard_to_owner_hand",
         ),
+    'dynamic_scavenge_place_counters': (
+            "activation.source_zone_change.fixed",
+            "continuous.characteristics.query_power_toughness_definition",
+            "counter.producer.fixed_effect",
+            "target.revalidate_resolution",
+        ),
     "return_nonland_or_suspended": (
         "permanent.return.owner_hand",
         "target.revalidate_resolution",

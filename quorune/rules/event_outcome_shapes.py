@@ -1177,6 +1177,8 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
     from .will_of_the_council_etb import will_of_the_council_etb_node_capabilities
     from .cast_coin_bounce_or_copy import MECHANIC as CCBC_MECH, cast_coin_bounce_or_copy_node_capabilities
     from .cast_from_hand_attacked_rebound import MECHANIC as CFHAR_MECH, grant_spell_rebound_node_capabilities
+    from .mutate_exile_until_permanent import MECHANIC as MEUP_MECH, mutate_exile_until_permanent_node_capabilities
+    from .dynamic_scavenge import MECHANIC as DYN_SCAV_MECH, dynamic_scavenge_node_capabilities
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1222,6 +1224,10 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
         return cast_coin_bounce_or_copy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema)
     if CFHAR_MECH in mechanics:
         return grant_spell_rebound_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema)
+    if MEUP_MECH in mechanics:
+        return mutate_exile_until_permanent_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema)
+    if DYN_SCAV_MECH in mechanics:
+        return dynamic_scavenge_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema)
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,

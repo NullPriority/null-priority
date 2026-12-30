@@ -50,6 +50,9 @@ def extension_choice_handlers():
     from ..rules.cast_from_hand_attacked_rebound import (
         CHOICE_HANDLERS as CFHAR_CHOICE_HANDLERS,
     )
+    from ..rules.mutate_exile_until_permanent import (
+        CHOICE_HANDLERS as MEUP_CHOICE_HANDLERS,
+    )
     from .extended_resolution_choices import EXTENDED_RESOLUTION_CHOICE_HANDLERS
     from ..semantic_runtime.goldwardens_gambit_runtime import DistinctEquipmentChoiceHandler
 
@@ -84,5 +87,6 @@ def extension_choice_handlers():
         *WOTC_ETB_CHOICE_HANDLERS,
         *CCBC_CHOICE_HANDLERS,
         *CFHAR_CHOICE_HANDLERS,
+        *MEUP_CHOICE_HANDLERS,
         *EXTENDED_RESOLUTION_CHOICE_HANDLERS,
     )

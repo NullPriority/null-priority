@@ -178,6 +178,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "will_of_the_council_graveyard_vote_return",
                 "cast_coin_bounce_or_copy",
                 "grant_spell_rebound",
+                "dynamic_scavenge_place_counters",
                 "equipped_combat_damage_connive_x",
                 "grant_damaged_player_graveyard_creature_cast",
                 "etb_sacrifice_unless_random_discard",

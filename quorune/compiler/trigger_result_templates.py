@@ -108,6 +108,9 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from .cast_from_hand_attacked_rebound_templates import cast_from_hand_attacked_rebound_trigger_template
     if cfhar := cast_from_hand_attacked_rebound_trigger_template(binding, body):
         return cfhar
+    from .mutate_exile_until_permanent_templates import mutate_exile_until_permanent_trigger_template
+    if meup := mutate_exile_until_permanent_trigger_template(binding, body):
+        return meup
     if (
         binding.event.value == "spell.cast"
         and binding.active_zone == "battlefield"

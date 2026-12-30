@@ -253,6 +253,9 @@ class ZoneTransitionOwner:
             from .counter_keyword_abilities import pin_scavenge_departures
 
             pin_scavenge_departures(self.host, cards, error_type=StateInvariantError)
+            from .rules.dynamic_scavenge import pin_dynamic_scavenge_departures
+
+            pin_dynamic_scavenge_departures(self.host, cards, error_type=StateInvariantError)
             pin_zone_departure_trigger_facts(self.host, cards, error_type=StateInvariantError)
             from .rules.source_charge_life_totals import pin_source_charge_life_departures
             pin_source_charge_life_departures(self.host, cards, error_type=StateInvariantError)
@@ -908,6 +911,9 @@ class ZoneTransitionOwner:
             from .counter_keyword_abilities import record_scavenge_payment
 
             record_scavenge_payment(self.host, card, error_type=StateInvariantError)
+            from .rules.dynamic_scavenge import record_dynamic_scavenge_payment
+
+            record_dynamic_scavenge_payment(self.host, card, error_type=StateInvariantError)
         from .semantic_runtime.graveyard_exile import commit_direct_token_results
 
         token_records = commit_direct_token_results(self.host, life_plans)

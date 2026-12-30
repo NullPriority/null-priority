@@ -597,6 +597,12 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.cast_from_hand_attacked_rebound import (
         grant_spell_rebound_program_dependencies,
     )
+    from ..rules.mutate_exile_until_permanent import (
+        mutate_exile_until_permanent_runtime_dependencies,
+    )
+    from ..rules.dynamic_scavenge import (
+        dynamic_scavenge_runtime_dependencies,
+    )
     for resolver, label in (
         (upkeep_counter_toggle_program_dependencies, 'scheduled_upkeep_counter_toggle'),
         (end_step_life_loss_draw_program_dependencies, 'scheduled_end_step_life_loss_draw'),
@@ -606,6 +612,8 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (will_of_the_council_etb_runtime_dependencies, 'will_of_the_council_etb'),
         (cast_coin_bounce_or_copy_program_dependencies, 'cast_coin_bounce_or_copy'),
         (grant_spell_rebound_program_dependencies, 'grant_spell_rebound'),
+        (mutate_exile_until_permanent_runtime_dependencies, 'mutate_exile_until_permanent'),
+        (dynamic_scavenge_runtime_dependencies, 'dynamic_scavenge'),
     ):
         try:
             required.update(resolver(program))

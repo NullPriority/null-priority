@@ -1022,6 +1022,23 @@ def _counter_and_permanent_result_closure(program):
                 return bool(grant_spell_rebound_runtime_dependencies(program))
             except (TypeError, ValueError, KeyError):
                 return False
+        if op_name in {
+            "mutate_exile_nonland_permanent_put_or_hand",
+            "mutate_exile_x_permanents_battlefield",
+        }:
+            from ..rules.mutate_exile_until_permanent import mutate_exile_until_permanent_runtime_dependencies
+
+            try:
+                return bool(mutate_exile_until_permanent_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
+        if op_name == "dynamic_scavenge_place_counters":
+            from ..rules.dynamic_scavenge import dynamic_scavenge_runtime_dependencies
+
+            try:
+                return bool(dynamic_scavenge_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     if (
         len(program.effects) == 1
         and program.target_schema is None

@@ -159,6 +159,16 @@ from ..rules.cast_from_hand_attacked_rebound import (
     OPS as CFHAR_OPS,
     bind_grant_spell_rebound_effect,
 )
+from ..rules.mutate_exile_until_permanent import (
+    INTENT_TYPES as MEUP_INTENT_TYPES,
+    OPS as MEUP_OPS,
+    bind_mutate_exile_until_permanent_effect,
+    execute_mutate_exile_until_permanent_intent,
+)
+from ..rules.dynamic_scavenge import (
+    OPS as DYN_SCAV_OPS,
+    bind_dynamic_scavenge_effect,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -184,6 +194,7 @@ EXTENSION_INTENT_TYPES = (
     *REPDZ_INTENT_TYPES,
     *SCHC_INTENT_TYPES,
     *WOTC_ETB_INTENT_TYPES,
+    *MEUP_INTENT_TYPES,
 )
 
 _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = (
@@ -213,6 +224,8 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (WOTC_ETB_OPS, bind_will_of_the_council_etb_effect),
     (CCBC_OPS, bind_cast_coin_bounce_or_copy_effect),
     (CFHAR_OPS, bind_grant_spell_rebound_effect),
+    (MEUP_OPS, bind_mutate_exile_until_permanent_effect),
+    (DYN_SCAV_OPS, bind_dynamic_scavenge_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
@@ -237,6 +250,7 @@ _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
     (REPDZ_INTENT_TYPES, execute_reanimate_each_player_decayed_zombie_intent),
     (SCHC_INTENT_TYPES, execute_suspend_cost_hand_cast_intent),
     (WOTC_ETB_INTENT_TYPES, execute_will_of_the_council_etb_intent),
+    (MEUP_INTENT_TYPES, execute_mutate_exile_until_permanent_intent),
 )
 
 
