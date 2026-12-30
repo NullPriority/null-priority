@@ -1424,17 +1424,9 @@ class TargetSelectionOwnerMixin:
         if schema is None:return None
         from ..rules.modal_selection import bind_distinct_turn_trigger_modes
         from ..target_cardinality import bind_any_number_target_schema
-        from ..announced_counter_allocation import bind_life_gained_counter_schema
+        from .target_validation import bind_announcement_counter_targets
 
-        try:
-            schema = bind_life_gained_counter_schema(self, item, program, schema)
-        except (TypeError, KeyError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        from ..rules.etb_divided_damage_per_controller_power import bind_etb_divided_damage_target_schema
-        try:
-            schema = bind_etb_divided_damage_target_schema(self, item, program, schema)
-        except (TypeError, KeyError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
+        schema = bind_announcement_counter_targets(self, item, program, schema)
         schema = bind_distinct_turn_trigger_modes(self.state, item, schema)
         return bind_any_number_target_schema(schema,
             len(self.state.cards)+len(self.state.players)+len(self.state.stack))

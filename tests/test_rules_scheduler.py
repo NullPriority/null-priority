@@ -1009,6 +1009,72 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
 
 
 class DurableReportReceiptTests(unittest.TestCase):
+    def test_recorded_measurement_recovers_only_its_exact_artifact_only_frontier(self):
+        import hashlib
+        from scripts import harvest_outcome_history as history
+        from scripts import update_work_selection_cohort_measurements as owner
+
+        base, oid, fingerprint = "b" * 40, "a" * 40, "d" * 64
+        raw = gzip.compress(json.dumps({"fingerprint": fingerprint}).encode(), mtime=0)
+        path = "coverage/card-unlock-frontier.json.gz"
+        blob = {"git_blob_oid": oid, "raw_sha256": hashlib.sha256(raw).hexdigest()}
+        entry = {"transition_id": "measured", "measurement_frontier_fingerprint": fingerprint,
+                 "base_receipt": {"blobs": {path: blob}}}
+        absent = SimpleNamespace(returncode=1, stdout=b"")
+        present = SimpleNamespace(returncode=0, stdout=b"")
+        archive = Path("verified.zip")
+
+        def recover(row, source, bundle=archive):
+            with (
+                _cohort_environment(HARVEST_HISTORY_BASE_SHA=base, GITHUB_REPOSITORY="org/repo"),
+                mock.patch.object(owner, "read_json", return_value={"entries": [row]}),
+                mock.patch.object(owner, "run_git", side_effect=[absent, present]),
+                mock.patch.object(owner, "_remote_git_blob", return_value=None),
+                mock.patch.object(history, "durable_report_blobs", return_value={path: source}) as read,
+            ):
+                result = owner._source_checkpoint_frontier("measured", base_bundle=bundle)
+                read.assert_called_once_with(owner.ROOT, base, base_bundle=bundle)
+                return result
+
+        for bundle in (archive, None):
+            self.assertEqual({"fingerprint": fingerprint}, recover(entry, (oid, raw), bundle))
+        for different in (("c" * 40, raw), (oid, raw + b"changed")):
+            with self.assertRaisesRegex(ValueError, "recorded base blob"):
+                recover(entry, different)
+        changed = {**entry, "measurement_frontier_fingerprint": "e" * 64}
+        with self.assertRaisesRegex(ValueError, "base-frontier identity"):
+            recover(changed, (oid, raw))
+
+    def test_local_finalizer_archive_is_scoped_and_checked_by_the_standard_reader(self):
+        from scripts import harvest_outcome_history as history
+        from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
+
+        base = "d" * 40
+        blobs = {p: {"raw_sha256": "f" * 64} for p, _ in history._report_specs()}
+        entry = {"head_receipt": {"blobs": blobs}}
+        ledger = dict(schema_version=history.HARVEST_HISTORY_SCHEMA_VERSION,
+                      algorithm_version=history.HARVEST_HISTORY_ALGORITHM_VERSION,
+                      semantic_outcome_status="current", pending_transition=None,
+                      entries=[entry], non_harvest_transitions=[])
+        raw = stable_json({**ledger, "fingerprint": history._hash(ledger)}).encode()
+        env = {"HARVEST_HISTORY_BASE_SHA": base, "HARVEST_HISTORY_BASE_BUNDLE": "local.zip"}
+        with (
+            mock.patch.object(history, "os", SimpleNamespace(environ=env)),
+            mock.patch.object(history, "_git", side_effect=[b"", b"", raw, b"", raw]),
+            mock.patch.object(history, "_validate_content_entry", return_value=entry),
+            mock.patch("scripts.cloud_generated_artifacts.read_bundle_reports",
+                       side_effect=CloudGeneratedArtifactError("invalid archive")) as read,
+        ):
+            with self.assertRaisesRegex(HarvestOutcomeHistoryError, "exact generated bundle"):
+                history.durable_report_blobs(ROOT, "c" * 40, base_bundle=None)
+            read.assert_not_called()
+            for explicit in (None, Path("explicit.zip")):
+                with self.assertRaisesRegex(HarvestOutcomeHistoryError, "invalid archive"):
+                    history.durable_report_blobs(ROOT, base, base_bundle=explicit)
+                self.assertEqual(read.call_args.kwargs["archive"], explicit or Path("local.zip"))
+                self.assertEqual(read.call_args.kwargs["expected_commit"], base)
+                self.assertIsNone(read.call_args.kwargs["repository"])
+
     def test_artifact_base_rejects_pending_or_unsupported_committed_history(self):
         from scripts import harvest_outcome_history as owner
 

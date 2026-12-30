@@ -29,6 +29,7 @@ HEADER_RE = re.compile(r"^(FAIL|ERROR):\s+(.+)$", re.M)
 
 def find_compact_db(repo: Path) -> Path | None:
     for cand in [
+        repo / "local/test-data/ci.sqlite3",
         repo / "tests/fixtures/compact-ci.sqlite",
         repo / "tests/fixtures/compact_ci.sqlite",
         repo / "data/compact-ci.sqlite",
@@ -36,6 +37,54 @@ def find_compact_db(repo: Path) -> Path | None:
         if cand.is_file():
             return cand
     return None
+
+
+def catalog_paths(repo, args, env):
+    """Select distinct real catalogs before launching either test process."""
+    pin = env.get("QUORUNE_PINNED_CARD_DB")
+    digest = env.get("QUORUNE_PINNED_ORACLE_SHA256")
+    if pin is not None or digest is not None:
+        if not pin or not Path(pin).is_absolute() or not digest:
+            raise ValueError("A configured pinned catalog requires its absolute path and Oracle SHA-256")
+    pinned = Path(args.pinned_db or pin or env.get("MTG_CARD_DB") or repo / "data/scryfall-current.sqlite3").resolve()
+    if not pinned.is_file():
+        raise ValueError("Supply --pinned-db or set MTG_CARD_DB to the pinned database")
+    if pin and not pinned.samefile(pin):
+        raise ValueError("The requested database differs from the configured Oracle pin")
+    if args.pinned_only:
+        return None, pinned
+
+    compact = args.compact_db or env.get("NP_TEST_DATABASE") or env.get("QUORUNE_TEST_DB") or find_compact_db(repo)
+    if not compact or not Path(compact).is_file():
+        raise ValueError("Supply --compact-db or build local/test-data/ci.sqlite3 with build_test_database.py build-ci")
+    compact = Path(compact).resolve()
+    if compact.samefile(pinned):
+        raise ValueError("The compact and pinned databases must be distinct files")
+    return compact, pinned
+
+
+def lane_environment(repo, env, profile, database):
+    values = dict(env)
+    if profile == "compact":
+        # tests.common resolves this pair ahead of MTG_CARD_DB. Keep it only
+        # in the pinned process, where its original digest must be checked.
+        values.pop("QUORUNE_PINNED_CARD_DB", None)
+        values.pop("QUORUNE_PINNED_ORACLE_SHA256", None)
+    paths = [str(repo), str(repo / "tests")]
+    if env.get("PYTHONPATH"):
+        paths.append(env["PYTHONPATH"])
+    values.update(
+        MTG_CARD_DB=str(database), QUORUNE_TEST_DB=str(database), NP_TEST_DATABASE=str(database),
+        QUORUNE_TEST_PROFILE=profile, NP_TEST_PROFILE=profile, PYTHONPATH=os.pathsep.join(paths),
+    )
+    return values
+
+
+def lane_passed(result):
+    return bool(
+        result and result["returncode"] == 0 and result["status"] == "OK"
+        and result["ran"] > result["skipped"] and not result["failures"] and not result["errors"]
+    )
 
 
 def parse_unittest_output(text: str) -> dict:
@@ -62,7 +111,7 @@ def parse_unittest_output(text: str) -> dict:
 
 def run_lane(python_exe: str, repo: Path, modules: list[str], env: dict[str, str], log_path: Path, timeout: int) -> dict:
     t0 = time.monotonic()
-    cmd = [python_exe, "-m", "unittest", *modules]
+    cmd = [python_exe, "-m", "unittest", "-v", *modules]
     log_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         r = subprocess.run(
@@ -85,6 +134,7 @@ def run_lane(python_exe: str, repo: Path, modules: list[str], env: dict[str, str
     parsed["returncode"] = rc
     parsed["wall_s"] = round(time.monotonic() - t0, 2)
     parsed["log"] = str(log_path)
+    parsed["database"] = env["MTG_CARD_DB"]
     return parsed
 
 
@@ -95,6 +145,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--label", default="batch")
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--compact-db", type=Path, default=None, help="Override compact DB env NP_TEST_DATABASE/QUORUNE_TEST_DB")
+    ap.add_argument("--pinned-db", type=Path, help="Pinned catalog, defaulting to the configured database")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--always-pinned", action="store_true", help="Run pinned even if compact fails")
     ap.add_argument("--pinned-only", action="store_true")
@@ -104,7 +155,10 @@ def main(argv: list[str]) -> int:
 
     repo = args.repo.resolve()
     log_dir = args.log_dir.resolve()
-    compact_db = args.compact_db or find_compact_db(repo)
+    try:
+        compact_db, pinned_db = catalog_paths(repo, args, os.environ)
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
 
     base_env = os.environ.copy()
     base_env["PYTHONUTF8"] = "1"
@@ -112,29 +166,16 @@ def main(argv: list[str]) -> int:
 
     result: dict = {"label": args.label, "modules": args.modules, "compact": None, "pinned": None}
     if not args.pinned_only:
-        c_env = base_env.copy()
-        c_env["QUORUNE_TEST_PROFILE"] = "compact"
-        c_env["NP_TEST_PROFILE"] = "compact"
-        if compact_db:
-            c_env["QUORUNE_TEST_DB"] = str(compact_db)
+        c_env = lane_environment(repo, base_env, "compact", compact_db)
         c_log = log_dir / f"compact-{args.label}.log"
         result["compact"] = run_lane(args.python, repo, args.modules, c_env, c_log, args.timeout)
 
-    should_pin = args.pinned_only or args.always_pinned or (result["compact"] and result["compact"]["returncode"] == 0)
-    if should_pin:
-        p_env = base_env.copy()
-        p_env["QUORUNE_TEST_PROFILE"] = "pinned"
-        p_env["NP_TEST_PROFILE"] = "pinned"
+    if args.pinned_only or args.always_pinned or lane_passed(result["compact"]):
+        p_env = lane_environment(repo, base_env, "pinned", pinned_db)
         p_log = log_dir / f"pinned-{args.label}.log"
         result["pinned"] = run_lane(args.python, repo, args.modules, p_env, p_log, args.timeout)
 
-    ok = True
-    if result["compact"] and result["compact"]["returncode"] != 0:
-        ok = False
-    if result["pinned"] is None and not args.pinned_only:
-        ok = False
-    if result["pinned"] and result["pinned"]["returncode"] != 0:
-        ok = False
+    ok = (args.pinned_only or lane_passed(result["compact"])) and lane_passed(result["pinned"])
     result["ok"] = ok
 
     if args.json:

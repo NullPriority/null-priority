@@ -33,6 +33,7 @@ ROT_HULK_NAME = 'Rot Hulk'
 WIRED_CAPABILITIES = ('p2.sa_53.pia_nalaar_energy_combat_vehicle', 'p2.sa_53.prophet_of_the_scarab_etb_zombie_draw', 'p2.sa_53.rampaging_aetherhood_upkeep_energy_counters', 'p2.sa_53.rhet_tomb_mystic_hand_creature_cycling', 'p2.sa_53.rot_hulk_etb_reanimate_zombies')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules import hand_zone_cycling_grant as cycling_grant
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_53 import (
     NALAAR_AETHERJET_NAME,
@@ -187,15 +188,22 @@ class P2WireSa53CatalogTests(unittest.TestCase):
                 self.assertTrue(kw_node.lowerable)
                 self.assertEqual(kw_node.template_id, "printed-keyword-list-v1")
                 self.assertEqual(kw_node.text, expected_kw)
-                self.assertFalse(wired_node.lowerable)
                 self.assertTrue(wired_node.exact)
+                if name == RHET_TOMB_NAME:
+                    self.assertTrue(wired_node.lowerable)
+                    self.assertEqual(cycling_grant.TEMPLATE_ID, wired_node.template_id)
+                    self.assertCountEqual(cycling_grant.FULL_DEPENDENCIES, wired_node.capability_dependencies)
+                    # A legacy face must never recover an omitted grant dependency.
+                    self.assertLessEqual(set(cycling_grant.FULL_DEPENDENCIES), set(RHET_TOMB_DEPENDENCIES))
+                else:
+                    self.assertFalse(wired_node.lowerable)
 
     def test_p2_wire_sa_53_fail_closed_missing_cap_and_none(self) -> None:
         cases = (
             (PIA_NAALAR_NAME, PIA_NAALAR_CAPABILITY),
             (PROPHET_NAME, PROPHET_CAPABILITY),
             (RAMPAGING_NAME, RAMPAGING_CAPABILITY),
-            (RHET_TOMB_NAME, RHET_TOMB_CAPABILITY),
+            (RHET_TOMB_NAME, cycling_grant.CAPABILITY_ID),
             (ROT_HULK_NAME, ROT_HULK_CAPABILITY),
         )
         for name, cap_id in cases:
@@ -234,6 +242,12 @@ class P2WireSa53CatalogTests(unittest.TestCase):
                 self.assertIsInstance(programs, list)
                 if name == "Priest of the Crossing":
                     self.assertEqual(len(programs), 2)
+                elif name == RHET_TOMB_NAME:
+                    self.assertCountEqual(["continuous", cycling_grant.EVENT], [p.event for p in programs])
+                    grant, = (p for p in programs if p.event == cycling_grant.EVENT)
+                    self.assertEqual(card.oracle_id, grant.oracle_id)
+                    self.assertEqual("battlefield", grant.active_zone)
+                    self.assertEqual([cycling_grant.HANDLER_ID], [h["handler_id"] for h in grant.handlers])
                 elif name == PIA_NAALAR_NAME:
                     self.assertEqual(len(programs), 0)
                 else:

@@ -363,6 +363,19 @@ timer for an already open lobby starts at installation. Restarts preserve
 that timestamp and the existing attendance lease still applies. Editing
 the settings does not require a restart.
 
+For **Administration → Animations**, include `admin_animation_notes` in
+the backed-up schema upgrade. Start with no notes. Verify that existing
+records are unchanged and a second startup preserves saved notes and
+revision numbers. The scenes and notes endpoints require both global
+`account.read` and `admin.manage_roles`. A missing table returns HTTP 409
+for notes. Restrict exported review files to the same audience.
+
+An ordinary compatible restart drains writes and recovers active games
+from their durable decisions. A paused game stays paused. A release that
+changes the schema needs a separately reviewed backup and migration.
+Check the actual game status before maintenance and preserve player
+pauses when the service comes back.
+
 For optional Codex features, run the server under an operator account with
 access to the signed-in local Codex executable. Configure the pilot file
 settings for seats, deck reviews, or primers. Configure the artwork file

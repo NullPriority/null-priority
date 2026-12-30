@@ -485,7 +485,9 @@ def register_user_admin_routes(app: FastAPI) -> None:
     router.put("/match-limit", dependencies=[Depends(_csrf)])(set_match_limit)
 
     router.get("")(_admin_overview)
+    from .admin_animations import register_animation_routes
     register_admin_match_routes(router)
+    register_animation_routes(router)
     router.put("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_edit_role)
     router.delete("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_remove_role)
     router.get("/accounts/{account_id}/grants")(_admin_read_grants)

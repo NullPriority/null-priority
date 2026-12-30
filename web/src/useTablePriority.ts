@@ -247,9 +247,15 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ?? protectionHold?.reason
     ?? (passingTurn && !stopsOnly ? stackInterruption || priorityPause || undefined : undefined);
   const autoMana = meridian && preferences.autoMana;
+  const window = {
+    autoMana,
+    ignoredActivations: ignoredOffers,
+    passWithOptionalActivations: preferences.passWithOptionalActivations,
+  };
+  const responsesToCheck = offers.filter(offer => !skipsOptionalActivation(offer, window));
   // A reserved main phase is offered to the client even after the last play.
   // Only yield it with auto-pass enabled and no remaining response or manual payment.
-  const emptyMain = preferences.autoPass && findSafeAutoPass(offers, { autoMana })
+  const emptyMain = preferences.autoPass && findSafeAutoPass(offers, window)
     && (autoMana || !offers.some(action => action.mana_ability));
   const manualMainHold = meridian && decision?.ctx.manual_main_priority === true && !emptyMain
     ? "Manual main priority" : undefined;
@@ -261,7 +267,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     && offers.every(action => ["pass", "activate", "concede"].includes(action.action)));
   const ordinaryHold = (returnedToPriority && !resolvingStack ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
-      || (!resolvingStack && !yieldOwnSpell && ownSpellResponseHold(stack[0], ownSeat, offers, autoMana) ? "Response to your spell" : undefined))
+      || (!resolvingStack && !yieldOwnSpell && ownSpellResponseHold(stack[0], ownSeat, responsesToCheck, autoMana) ? "Response to your spell" : undefined))
     ?? manualMainHold;
   const held = priority ? priorityHoldForScope(passingTurn || advancingPhase || Boolean(seeking), externalHold, ordinaryHold, configuredHold)
     ?? (reachedAdvance ? "Requested phase reached" : undefined) : undefined;
@@ -270,11 +276,6 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ? { label: stopLabel, seat: activeSeat, turn: number,
         released: visit.released || releasedPhase || visit.firstDecision !== decision.id }
     : undefined;
-  const window = {
-    autoMana,
-    ignoredActivations: ignoredOffers,
-    passWithOptionalActivations: preferences.passWithOptionalActivations,
-  };
   // Yield the controller's ordinary priority over their own ability. Other
   // seats still respond through their own priority windows.
   const top = stack[0];
@@ -502,7 +503,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     setPriorityPause(null);
     acknowledgeActivity();
     setHoldAfterCancel(false);
-    if (!preferences.autoPass || held) return;
+    // A main phase reserved by the server is not a player-configured stop.
+    // Remember a declined, otherwise optional activation in that window too.
+    if (!preferences.autoPass || held && held !== manualMainHold) return;
     const passive = findSafeAutoPass(offers, { ...window, passWithOptionalActivations: true });
     if (!passive) return;
     setIgnored((before) => {

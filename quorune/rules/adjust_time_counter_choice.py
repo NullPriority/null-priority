@@ -684,131 +684,12 @@ def resolve_adjust_time_counter_choice(
             "skipped_prohibited": False,
         }
 
-    if not kinds:
-        raise GameRuleError(
-            f"Target {card.ref!r} has no eligible counters for {counter_action!r}"
-        )
-    if normalized_choice is None:
-        if len(kinds) != 1:
-            raise GameRuleError(
-                "A counter kind must be chosen when target has multiple eligible counter kinds"
-            )
-        chosen_kind = kinds[0]
-    else:
-        if normalized_choice not in kinds:
-            raise GameRuleError(
-                f"Chosen counter kind {normalized_choice!r} is not eligible on {card.ref!r}"
-            )
-        chosen_kind = normalized_choice
+    chosen_kind = _chosen_adjustment_kind(card, counter_action, kinds, normalized_choice)
 
     if counter_action == ACTION_ADD:
-        try:
-            prepared = prepare_counter_placements(
-                host,
-                (
-                    CounterPlacementRequest(
-                        subject_kind="permanent",
-                        subject_id=card.object_id,
-                        counter_name=chosen_kind,
-                        amount=1,
-                        placing_player=actor,
-                        source_ref=source_ref,
-                        effect_generated=True,
-                    ),
-                ),
-                selections=tuple(thaw_value(v) for v in replacement_selections),
-            )
-            results = commit_prepared_counter_placements(
-                host,
-                prepared,
-                reason=reason,
-            )
-        except CounterPlacementError as exc:
-            raise GameRuleError(str(exc)) from exc
-        delta = sum(result.placed for result in results)
-        changed = (card.object_id,) if delta != 0 else ()
-        _log_outcome(
-            host,
-            actor,
-            f"{actor} put a {chosen_kind} counter on {card.ref}.",
-            target=card.ref,
-            source_ref=source_ref,
-            counter_kind=chosen_kind,
-            action=ACTION_ADD,
-            delta=delta,
-            fizzled=False,
-            changed_objects=changed,
-        )
-        return {
-            "fizzled": False,
-            "target": card.ref,
-            "counter_kind": chosen_kind,
-            "action": ACTION_ADD,
-            "delta": delta,
-            "skipped_prohibited": False,
-        }
+        return _add_selected_counter(host, actor, card, chosen_kind, source_ref, reason, replacement_selections)
 
-    if replacement_selections:
-        raise GameRuleError(
-            "Cannot supply placement replacement selections when removing a counter"
-        )
-    if removal_prohibited(host, card, chosen_kind):
-        _log_outcome(
-            host,
-            actor,
-            f"{actor} could not remove a {chosen_kind} counter from {card.ref} (prohibited).",
-            target=card.ref,
-            source_ref=source_ref,
-            counter_kind=chosen_kind,
-            action=ACTION_REMOVE,
-            delta=0,
-            fizzled=False,
-            skipped_prohibited=True,
-        )
-        return {
-            "fizzled": False,
-            "target": card.ref,
-            "counter_kind": chosen_kind,
-            "action": ACTION_REMOVE,
-            "delta": 0,
-            "skipped_prohibited": True,
-        }
-    try:
-        removal_plan = plan_counter_removal_effect(
-            host,
-            CounterRemoval(
-                object_id=card.object_id,
-                counter_name=chosen_kind,
-                amount=1,
-                expected_zone=card.zone,
-                expected_logical_object_id=card.logical_object_id,
-            ),
-        )
-        removal_result = commit_counter_removal_effect(host, removal_plan, actor=actor)
-    except CounterRemovalError as exc:
-        raise GameRuleError(str(exc)) from exc
-    delta = -int(removal_result.removed)
-    changed = (card.object_id,) if delta != 0 else ()
-    _log_outcome(
-        host,
-        actor,
-        f"{actor} removed a {chosen_kind} counter from {card.ref}.",
-        target=card.ref,
-        source_ref=source_ref,
-        counter_kind=chosen_kind,
-        action=ACTION_REMOVE,
-        delta=delta,
-        fizzled=False,
-        changed_objects=changed,
-    )
-    return {
-        "fizzled": False,
-        "target": card.ref,
-        "counter_kind": chosen_kind,
-        "action": ACTION_REMOVE,
-        "delta": delta,
-        "skipped_prohibited": False,
-    }
+    return _remove_selected_counter(host, actor, card, chosen_kind, source_ref, replacement_selections)
 
 
 def _auto_noop_intent(
@@ -858,19 +739,7 @@ def prepare_adjust_time_counter_choice(
         requested_preparation,
     )
 
-    try:
-        decoded = decode_adjust_time_counter_choice(effect, bound=True)
-    except (TypeError, ValueError) as exc:
-        raise SemanticChoiceError(str(exc)) from exc
-    reason = effect.get(REASON_FIELD) or getattr(context, "stack_label", None) or OPERATION
-    if type(reason) is not str or not reason:
-        raise SemanticChoiceError("Adjust time counter choice reason must be nonempty")
-    raw_selections = effect.get(REPLACEMENT_SELECTIONS_FIELD, ())
-    if raw_selections is None:
-        raw_selections = ()
-    if not isinstance(raw_selections, (list, tuple)):
-        raise SemanticChoiceError("Replacement selections must be an array")
-    frozen_selections = tuple(thaw_value(v) for v in raw_selections)
+    decoded, reason, frozen_selections = _decode_adjustment_request(effect, context)
 
     target = decoded["target"]
     source_ref = decoded["source"]
@@ -1247,3 +1116,153 @@ __all__ = [
     "prepare_adjust_time_counter_choice",
     "resolve_adjust_time_counter_choice",
 ]
+
+
+def _chosen_adjustment_kind(card, counter_action, kinds, normalized_choice):
+    if not kinds:
+        raise GameRuleError(
+            f"Target {card.ref!r} has no eligible counters for {counter_action!r}"
+        )
+    if normalized_choice is None:
+        if len(kinds) != 1:
+            raise GameRuleError(
+                "A counter kind must be chosen when target has multiple eligible counter kinds"
+            )
+        chosen_kind = kinds[0]
+    else:
+        if normalized_choice not in kinds:
+            raise GameRuleError(
+                f"Chosen counter kind {normalized_choice!r} is not eligible on {card.ref!r}"
+            )
+        chosen_kind = normalized_choice
+    return chosen_kind
+
+
+def _add_selected_counter(host, actor, card, chosen_kind, source_ref, reason, replacement_selections):
+    try:
+        prepared = prepare_counter_placements(
+            host,
+            (
+                CounterPlacementRequest(
+                    subject_kind="permanent",
+                    subject_id=card.object_id,
+                    counter_name=chosen_kind,
+                    amount=1,
+                    placing_player=actor,
+                    source_ref=source_ref,
+                    effect_generated=True,
+                ),
+            ),
+            selections=tuple(thaw_value(v) for v in replacement_selections),
+        )
+        results = commit_prepared_counter_placements(
+            host,
+            prepared,
+            reason=reason,
+        )
+    except CounterPlacementError as exc:
+        raise GameRuleError(str(exc)) from exc
+    delta = sum(result.placed for result in results)
+    changed = (card.object_id,) if delta != 0 else ()
+    _log_outcome(
+        host,
+        actor,
+        f"{actor} put a {chosen_kind} counter on {card.ref}.",
+        target=card.ref,
+        source_ref=source_ref,
+        counter_kind=chosen_kind,
+        action=ACTION_ADD,
+        delta=delta,
+        fizzled=False,
+        changed_objects=changed,
+    )
+    return {
+        "fizzled": False,
+        "target": card.ref,
+        "counter_kind": chosen_kind,
+        "action": ACTION_ADD,
+        "delta": delta,
+        "skipped_prohibited": False,
+    }
+
+
+def _remove_selected_counter(host, actor, card, chosen_kind, source_ref, replacement_selections):
+    if replacement_selections:
+        raise GameRuleError(
+            "Cannot supply placement replacement selections when removing a counter"
+        )
+    if removal_prohibited(host, card, chosen_kind):
+        _log_outcome(
+            host,
+            actor,
+            f"{actor} could not remove a {chosen_kind} counter from {card.ref} (prohibited).",
+            target=card.ref,
+            source_ref=source_ref,
+            counter_kind=chosen_kind,
+            action=ACTION_REMOVE,
+            delta=0,
+            fizzled=False,
+            skipped_prohibited=True,
+        )
+        return {
+            "fizzled": False,
+            "target": card.ref,
+            "counter_kind": chosen_kind,
+            "action": ACTION_REMOVE,
+            "delta": 0,
+            "skipped_prohibited": True,
+        }
+    try:
+        removal_plan = plan_counter_removal_effect(
+            host,
+            CounterRemoval(
+                object_id=card.object_id,
+                counter_name=chosen_kind,
+                amount=1,
+                expected_zone=card.zone,
+                expected_logical_object_id=card.logical_object_id,
+            ),
+        )
+        removal_result = commit_counter_removal_effect(host, removal_plan, actor=actor)
+    except CounterRemovalError as exc:
+        raise GameRuleError(str(exc)) from exc
+    delta = -int(removal_result.removed)
+    changed = (card.object_id,) if delta != 0 else ()
+    _log_outcome(
+        host,
+        actor,
+        f"{actor} removed a {chosen_kind} counter from {card.ref}.",
+        target=card.ref,
+        source_ref=source_ref,
+        counter_kind=chosen_kind,
+        action=ACTION_REMOVE,
+        delta=delta,
+        fizzled=False,
+        changed_objects=changed,
+    )
+    return {
+        "fizzled": False,
+        "target": card.ref,
+        "counter_kind": chosen_kind,
+        "action": ACTION_REMOVE,
+        "delta": delta,
+        "skipped_prohibited": False,
+    }
+
+
+def _decode_adjustment_request(effect, context):
+    from ..semantic_choices.model import SemanticChoiceError
+    try:
+        decoded = decode_adjust_time_counter_choice(effect, bound=True)
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    reason = effect.get(REASON_FIELD) or getattr(context, "stack_label", None) or OPERATION
+    if type(reason) is not str or not reason:
+        raise SemanticChoiceError("Adjust time counter choice reason must be nonempty")
+    raw_selections = effect.get(REPLACEMENT_SELECTIONS_FIELD, ())
+    if raw_selections is None:
+        raw_selections = ()
+    if not isinstance(raw_selections, (list, tuple)):
+        raise SemanticChoiceError("Replacement selections must be an array")
+    frozen_selections = tuple(thaw_value(v) for v in raw_selections)
+    return decoded, reason, frozen_selections

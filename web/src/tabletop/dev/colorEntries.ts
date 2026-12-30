@@ -33,11 +33,11 @@ export const colorEntries = [
   ["WUBRG", "Confluence", "Jodah, the Unifier"],
 ] as const;
 
-export function returnToTheRanks(base: ProjectedView): [ProjectedView, ProjectedView] {
-  const { before, after, add, event, motion, spell } = scenario(base, "multiple");
-  const ranks = reviewFace("Return to the Ranks", "A980");
+export function returnToTheRanks(base: ProjectedView, lookup = reviewFace): [ProjectedView, ProjectedView] {
+  const { before, after, add, event, motion, spell } = scenario(base, "multiple", undefined, lookup);
+  const ranks = lookup("Return to the Ranks", "A980");
   const targets = ["Grizzly Bears", "Zulaport Cutthroat", "Emmara, Soul of the Accord", "Azorius Guildmage"]
-    .map((name, index) => reviewFace(name, "A98" + (index + 1)));
+    .map((name, index) => lookup(name, "A98" + (index + 1)));
   before.state.stack = [{ ...spell(ranks, targets.map(card => card.id)), x: targets.length, graveyard_interaction: true }];
   for (const card of targets) {
     add(before, "gy", card);

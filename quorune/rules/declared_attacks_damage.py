@@ -74,6 +74,47 @@ def _original_attacker(context):
     return transition, participant
 
 
+def interchangeable_attack_triggers(items, program):
+    """Offer a presentation shortcut only for closed, same-recipient attacks.
+
+    The resolver still has an individual sealed attacker per trigger. Keep all
+    objects, priority windows and any later recipient changes in the game.
+    """
+    if (len(items) < 2 or not program or program.trust_level != "trusted" or program.requires_arbiter
+            or program.event != "creature.attacks" or not program.effects or FIELD not in program.effects[0]):
+        return False
+    try:
+        if not program_dependencies(program):
+            return False
+        expected_condition = FrozenMap(program.event_condition)
+        first = items[0]
+        facts = first.event_facts
+        if not first.source_object_id or not first.source_logical_object_id or not facts.get("defender"):
+            return False
+        transition, _ = _original_attacker(facts)
+        recipients = {row.attacker_object_id: row.recipient for row in transition.assignments}
+        by_ref = {row.reference: row for row in transition.participants}
+        for item in items:
+            context = item.event_facts
+            participant = by_ref.get(context.get("card"))
+            if (item.source_ability_id != program.key or item.controller != first.controller
+                    or item.source_object_id != first.source_object_id
+                    or item.source_logical_object_id != first.source_logical_object_id
+                    or item.payload["kind"] != "triggered_ability" or item.target_selection_required
+                    or item.payload.get("modes") or item.payload.get("targets")
+                    or item.intervening_condition != expected_condition
+                    or "target_schema_override" in context or context.get("event") != "creature.attacks"
+                    or context.get("attack_transition") != facts.get("attack_transition")
+                    or context.get("event_id") != transition.transition_id or participant is None
+                    or participant.controller != context.get("controller")
+                    or context.get("defender") != facts["defender"]
+                    or recipients[participant.object_id].reference != facts["defender"]):
+                return False
+        return True
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _current_attack_recipient(host, transition, attacker):
     from ..native_rules import native
     native_live_equipped_attack_scope = native.native_live_equipped_attack_scope

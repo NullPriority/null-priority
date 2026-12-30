@@ -184,7 +184,7 @@ class Evaluation:
     def __init__(self, use_model=True, width=12):
         self.width = width
         self.enable_model = use_model
-        self.standard = UtilityScorer()
+        self.standard = UtilityScorer(assess_responses=False)
         self.reset()
 
     def reset(self):

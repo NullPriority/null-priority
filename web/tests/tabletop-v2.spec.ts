@@ -1,7 +1,7 @@
 import { serveOfflinePrints } from "./support/offlinePrints.ts";
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod, useQuietTable } from "./support/playtest.ts";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest.ts";
 import { viewRevision } from "./support/progress.ts";
 
 const showcase = "/tabletop-showcase?showcase=1";
@@ -554,7 +554,6 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), async host => {
-    await useQuietTable(host);
     // The peer verifies public state only. Keep the caster on the live renderer.
     const peer = [...counts.keys()].find(page => page !== host)!;
     await peer.evaluate(async () => {
@@ -562,7 +561,7 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
       localStorage.setItem("np:tabletop:v1:" + guest.guest_id, JSON.stringify({ scene: false }));
     });
   },
-  ["/tabletop", "/tabletop"]);
+  ["/tabletop", "/tabletop"], undefined, clickMove, "quiet");
   const [caster, peer] = pages;
   const field = caster.getByTestId("own-battlefield");
   // Keep the interactive fan animated. The other seat verifies public state,
@@ -1885,7 +1884,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 test("@browser-rules @T13 @T19 retries an accepted command once after context loss during an uncertain response", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
-    undefined, undefined, useQuietTable, ["/tabletop", "/"]);
+    undefined, undefined, undefined, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);
@@ -1999,7 +1998,6 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
     { commander: rograkh, cards: "98 Plains" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 6710, { width: 1366, height: 768 }, undefined, undefined, async page => {
-    await useQuietTable(page);
     await page.route(/\/api\/v1\/rooms\/[a-f0-9]+\/deck$/, async route => {
       const request = route.request();
       if (request.method() !== "PUT") return route.continue();
@@ -2015,7 +2013,7 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
         }),
       });
     });
-  }, ["/tabletop", "/"]);
+  }, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host] = pages;
   try {
     await requireManualPriority(pages);
@@ -2140,9 +2138,8 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
         if (/BoardCanvas|react-three_fiber/.test(new URL(request.url()).pathname)) engine.get(page)?.push(request.url());
       });
     }, async host => {
-      await useQuietTable(host);
       await serveOfflinePrints(host, "Mountain");
-    }, ["/tabletop", "/"]);
+    }, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, classic] = pages;
   try {
     await requireManualPriority(pages);

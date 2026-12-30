@@ -108,7 +108,9 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
       const expire = () => remove(item);
       item.timer = key.startsWith("effect:") ? setTimeout(() => {
         if (!active.has(key)) release(key);
-        else item.timer = setTimeout(expire, 1800);
+        // The scene owns the clock after pickup, including cold frames.
+        // Its cancel marker clears stale audio before this fallback.
+        else item.timer = setTimeout(expire, 6500);
       }, cue.delay) : setTimeout(expire, 2200);
     },
     dispose() {

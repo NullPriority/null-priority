@@ -649,3 +649,43 @@ def begin_pending_trigger_target_selection(
 
 
 __all__ = ["begin_pending_trigger_target_selection"]
+
+
+def random_trigger_targets(host, item):
+    """Return selected refs, an empty list for no legal target, or None for ordinary targeting."""
+    semantics = getattr(host, "semantics", None)
+    program = semantics.get(item.semantic_key) if semantics is not None and item.semantic_key else None
+    schema = item.context.get("target_schema_override") or (
+        program.target_schema if program is not None else None
+    )
+    if isinstance(schema, Mapping) and schema.get("random_target") is True:
+        from .rules.random_selection import sample_identity_rows
+        from .target_source import stack_targeting_source
+
+        public_schema = host._public_target_schema(
+            item.controller,
+            schema,
+            acting_source=stack_targeting_source(host, item),
+            source_ref=host._stack_source_ref(item),
+        )
+        legal_refs = list(public_schema.get("legal_refs") or ()) if public_schema else []
+        if not legal_refs:
+            # Ruling 73500: with no legal opponents, remove the trigger.
+            host._log(
+                item.controller,
+                "stack.trigger.removed",
+                f"Removed {item.ref}: {item.label}; no legal targets.",
+                {"stack": item.ref, "reason": "no_legal_targets"},
+                importance=2,
+            )
+            return []
+        chosen = sample_identity_rows(
+            [{"object_id": f"player:{seat}", "ref": seat} for seat in legal_refs],
+            1,
+            seed=host.state.config.seed,
+            instruction_key=f"{host.state.revision}|{item.ref}|random_target",
+            namespace="random-trigger-target",
+            seat=item.controller,
+        )
+        return [chosen[0]["ref"]]
+    return None

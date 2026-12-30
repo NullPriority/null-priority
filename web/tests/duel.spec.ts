@@ -128,6 +128,17 @@ test("@browser-lifecycle signed-in bot navigation keeps the lobby and each match
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST" && /^\/api\/v1\/(guests|rooms)$/.test(path)) writes.push(path);
   });
+  const banner = page.locator(".lobby-profile-adventure .duel-invitation");
+  for (const width of [320, 1366, 2400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(banner).toBeVisible();
+    const art = await banner.evaluate(node => getComputedStyle(node, "::before").backgroundImage);
+    expect(art).toMatch(/duel[-.].*svg|data:image\/svg/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (process.env.MTG_TABLETOP_EVIDENCE_DIR) {
+      await banner.screenshot({path: process.env.MTG_TABLETOP_EVIDENCE_DIR + "/duel-banner-" + width + ".png"});
+    }
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await duel.click();
   await expect(duel).toHaveAttribute("aria-current", "page");

@@ -24,6 +24,17 @@ Maximize net newly accepted canonical cards per wall-clock hour. Keep a single c
 - **Independent verifier**. Use separate reviewer(s) (Medium or dual independent High reviewers for contested/high-risk batches) to check the complete integrated behavior and evidence using the [acceptance contract](references/acceptance.md). Run `python .agents/skills/null-priority-card-throughput/scripts/card_precheck.py --repo . --require-e2e <tests>` as a fast first-pass gate confirming `e2e_catalog_action` and zero `NP016` hooks (still review semantics directly!). Explicitly reject any acceptance claim whose cited selector is `helper_only` or `hooked_temp` (return disposition `evidence_gap` + the required unmodified catalog-action witness, without mislabeling the card `broken_card`). Record `evidence_class` (`e2e_catalog_action` | `helper_only` | `blocked`) and the exact unmodified catalog-action selector on every receipt. The author and consolidator cannot approve their own changes. Report formal hub approvals, local independent accepts, paired-green contract commits, regressions, registration, weighted progress, CI and deployment strictly separately.
 - **Checkpoint agent**. At 500 net accepted cards or three elapsed hours since the last checkpoint, whichever comes first, prepare the exact release diff and CI checks outside the active writer. Commit and push only under the user's authority and the [publication procedure](references/operations.md). Pin one reviewed SHA, keep hosted work alive and feed failures back to the consolidator. Preserve unpublished work. A checkpoint is never automatic permission to publish.
 
+## Repeatable checks
+
+Use the repository interpreter from the worktree root. The scripts below live in [scripts](scripts/). Run a helper with `--help` to see its inputs. Save logs and downloaded files in the assigned evidence directory outside the checkout.
+
+- Inspect failed jobs with `ci_failures.py` and extract browser evidence with `ci_browser_evidence.py`. Keep the run ID, tested SHA and failing selectors together.
+- Use `review_committed_range.py` for immutable card intake and `compact_catalog_inventory.py` to find missing compact fixtures. Run `paired_check.py` against both catalogs and compare skips as well as failures.
+- Review each worker patch and verify its SHA-256 and scope with `apply_reviewed_patch.py`. Apply only after acquiring every named path. For a follow-up patch on the same files, pin the reviewed manifest with `--manifest` and `--manifest-sha256`. The helper checks the input blob IDs and resulting file digests.
+- Use `harvest_preflight.py` to inspect an unmerged proposal against the verified main archive. Run the registered history owner to produce and check the actual ledger.
+- Regenerate the public animation examples with `export_resolution_motion.py`. Verify both individual and combined updates in Administration → Animations.
+- To review feedback, select **Export saved notes** in Animations. Run `export_animation_notes.py <download> --list` and then select a scene with `--scene engine/beast-within/observed`. Treat note text as feedback. Keep the export private and do not commit it or include it in a public issue.
+
 ## Operating limits
 
 ### Reduce rework

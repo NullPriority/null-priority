@@ -13,6 +13,7 @@ import { type Access, accessPath, accountControls, artworkControl, matchControls
 const ArtworkTemplateManagement = lazy(() => import("./ArtworkTemplateManagement"));
 const AdminAnalytics = lazy(() => import("./AdminAnalytics"));
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
+const AnimationLab = lazy(() => import("./userAdmin/animations/AnimationLab"));
 const ConfigurationPanel = lazy(() => import("./userAdmin/ConfigurationPanel"));
 const GamePerformancePanel = lazy(() => import("./GamePerformance"));
 
@@ -54,7 +55,7 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
   const sections: AdministrationSection[] = [];
   if (hasAdministrationAccess(access)) {
     const can = (key: string) => access.permissions.includes(key);
-    if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "analytics", "tokens");
+    if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "analytics", "tokens", "animations");
     if (accountControls.some(can)) sections.push("accounts");
     if (can("admin.manage_roles")) sections.push("roles", "permissions");
     if (access.has_match_roles || matchControls.some(can) || (can("admin.manage_roles") && can("account.read"))) sections.push("matches");
@@ -99,7 +100,9 @@ export function AdministrationPage({ guest, access, section, profile, refreshAcc
           </div>}
         {selected && !sections.includes(selected) ? <p className="admin-page-state" role="status">
           You don’t have access to {sectionLabels[selected].toLowerCase()}.
-        </p> : selected === "configuration" ? <Suspense fallback={<p role="status">Loading configuration…</p>}>
+        </p> : selected === "animations" ? <Suspense fallback={<p role="status">Loading animations…</p>}>
+          <AnimationLab key={guest.guest_id} refreshAccess={refreshAccess} />
+        </Suspense> : selected === "configuration" ? <Suspense fallback={<p role="status">Loading configuration…</p>}>
           <ConfigurationPanel key={guest.guest_id} refreshAccess={refreshAccess} />
         </Suspense> : selected === "analytics" ? <Suspense fallback={<p role="status">Loading analytics…</p>}>
           <AdminAnalytics key={guest.guest_id} operator={guest.guest_id} />

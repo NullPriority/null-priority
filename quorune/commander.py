@@ -719,7 +719,7 @@ def _assemble_start(card_db, decks, first_player, player_names, config, semantic
                     operations=(), limited_sheets=None, *, brawl=None, conspiracy_draft=None,
                     represented=None, events=None, draft_reviews=()):
     from .rules.activated_companion import register_companion
-    from .rules.name_stickers import ACCESS, registration
+    from .rules.name_stickers import ACCESS
 
     # Capture all mutable submissions before catalog and predicate callbacks.
     # Qualification and physical installation must consume the same entries.
@@ -853,14 +853,7 @@ def _assemble_start(card_db, decks, first_player, player_names, config, semantic
     if limited_sheets is not None and set(limited_sheets) != set(decks):
         raise ValueError("Incomplete Limited registration")
     for seat in turn_order:
-        if limited_sheets is None:
-            sheets = registration(card_db, decks[seat], seed=config.seed, seat=seat)
-        else:
-            from .rules.name_stickers import limited_registration
-            inserts = limited_sheets[seat]
-            if type(inserts) is not LimitedSheets or any(e.board == "stickers" for e in decks[seat].entries):
-                raise ValueError("Do not combine Limited and Constructed registrations")
-            sheets = limited_registration(opened=inserts.opened, chosen=inserts.chosen)
+        sheets = _registered_sticker_sheets(card_db, decks[seat], config.seed, seat, limited_sheets)
         if sheets is not None:
             players[seat].stats[ACCESS] = sheets
             if events is not None:
@@ -932,3 +925,14 @@ def _assemble_start(card_db, decks, first_player, player_names, config, semantic
     )
     _install_draft_colors(state, colors)
     return state
+
+
+def _registered_sticker_sheets(card_db, deck, seed, seat, limited_sheets):
+    from .rules.name_stickers import limited_registration, registration
+
+    if limited_sheets is None:
+        return registration(card_db, deck, seed=seed, seat=seat)
+    inserts = limited_sheets[seat]
+    if type(inserts) is not LimitedSheets or any(e.board == "stickers" for e in deck.entries):
+        raise ValueError("Do not combine Limited and Constructed registrations")
+    return limited_registration(opened=inserts.opened, chosen=inserts.chosen)

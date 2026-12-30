@@ -8,6 +8,7 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from .model import CardInstance, Event, GameState, StackItem
 from .permissions import is_public_visibility
+from .stack_resolution_authority_model import permanent_entry_counter
 from .turn_history_model import TurnHistoryEvent
 
 
@@ -215,13 +216,19 @@ class StackArrival(TypedDict):
     zone: Literal["bf", "gy", "ex", "cmd"]
 
 
+class StackMotionSource(StackArrival):
+    kind: Literal["spell", "ability"]
+
+
 class StackMotion(TypedDict):
     v: Literal[1]
     kind: Literal["stack"]
     ref: str
     did_not_resolve: NotRequired[Literal[True]]
     arrival: NotRequired[StackArrival]
+    source: NotRequired[StackMotionSource]
     damage_events: NotRequired[list[int]]
+    departure_events: NotRequired[list[int]]
 
 
 _STACK_MOTION_ADDITIONS = {
@@ -365,6 +372,14 @@ class PublicSpellPosition(NamedTuple):
     copied: bool = False
 
 
+class ResolutionCredit(NamedTuple):
+    """Cursor-local proof. Only the public event numbers cross the wire."""
+    source: PublicSpellPosition
+    zone: Literal["stack", "battlefield"]
+    revision: int
+    motion: StackMotion
+
+
 def public_spell_positions(
     state: GameState, public_card: Callable[[CardInstance], bool],
 ) -> dict[str, PublicSpellPosition]:
@@ -395,14 +410,23 @@ def public_zone_positions(
     }
 
 
-def _committed_motion_event(state: GameState, row: dict[str, Any]) -> Event | None:
+def _committed_motion_event(
+    state: GameState, row: dict[str, Any], *, revision: int | None = None, since: int | None = None,
+) -> Event | None:
     index = bisect_left(state.events, row["id"], key=lambda event: event.event_id)
     if index == len(state.events):
         return None
     event = state.events[index]
-    if event.event_id == row["id"] and event.code == row["c"] and event.revision == state.revision:
-        return event
-    return None
+    if event.event_id != row["id"] or event.code != row["c"]:
+        return None
+    if since is not None:
+        # A live cursor can aggregate priority passes or multiple resolutions.
+        if (since < event.revision <= state.revision and event.turn_sequence == state.turn_sequence
+                and is_public_visibility(event.visibility, state.players)):
+            return event
+        return None
+    expected = state.revision if revision is None else revision
+    return event if event.revision == expected else None
 
 
 class EntryHistoryBoundary(NamedTuple):
@@ -498,6 +522,7 @@ def attach_permanent_entries(
 def attach_stack_arrivals(
     state: GameState, rows: list[dict[str, Any]], previous: Mapping[str, PublicSpellPosition],
     current: Mapping[str, PublicZonePosition],
+    *, since: int | None = None,
 ) -> None:
     for row in rows:
         code = row["c"]
@@ -507,7 +532,7 @@ def attach_stack_arrivals(
         if motion is None or motion["kind"] != "stack":
             continue
         spell = previous.get(motion["ref"])
-        event = _committed_motion_event(state, row)
+        event = _committed_motion_event(state, row, since=since)
         if (spell is None or spell.copied or event is None or event.details.get("stack") != motion["ref"]
                 or (code == "stack.resolve" and event.actor != spell.controller)):
             continue
@@ -516,7 +541,6 @@ def attach_stack_arrivals(
             continue
         expected_counter = spell.counter + 1
         if destination.zone == "battlefield":
-            from .stack_resolution_authority_model import permanent_entry_counter
             expected_counter = permanent_entry_counter(spell.counter, state.permanent_entry_identity_version)
         if destination.counter != expected_counter:
             continue
@@ -528,6 +552,7 @@ def attach_stack_arrivals(
 def attach_resolved_damage(
     state: GameState, rows: list[dict[str, Any]], before: Mapping[str, PublicZonePosition],
     current: Mapping[str, PublicZonePosition], spells: Mapping[str, PublicSpellPosition],
+    *, credits: Mapping[int, ResolutionCredit] | None = None,
 ) -> None:
     """Join a public damage batch to observed card incarnations on this delta.
 
@@ -565,13 +590,15 @@ def attach_resolved_damage(
     for row in rows:
         if row["c"] not in {"effect.damage.fixed_set", "effect.damage"} or row.get("pub") is not True:
             continue
-        event = _committed_motion_event(state, row)
+        credit = credits.get(row["id"]) if credits else None
+        event = _committed_motion_event(state, row, revision=credit.revision if credit else None)
         if event is None or not is_public_visibility(event.visibility, state.players):
             continue
         batch = event.details.get("damage_events", (event.details.get("damage_event"),))
         if not isinstance(batch, (tuple, list)) or not 0 < len(batch) <= 32:
             continue
         hits: list[DamageMotionHit] = []
+        positive = 0
         sources: set[str] = set()
         for hit in batch:
             if (not isinstance(hit, Mapping) or hit.get("combat") is not False
@@ -582,10 +609,13 @@ def attach_resolved_damage(
                 break
             if not amount:
                 continue
+            positive += 1
             dealer = hit.get("source_object_id")
-            source = resolutions.get(dealer) if isinstance(dealer, str) else None
-            if (source is None or source.ref != hit.get("source") or source.controller != event.actor
-                    or hit.get("source_zone") != "stack"
+            if not isinstance(dealer, str):
+                break
+            source = credit.source if credit else resolutions.get(dealer)
+            if (source is None or source.object_id != dealer or source.ref != hit.get("source")
+                    or source.controller != event.actor or hit.get("source_zone") != (credit.zone if credit else "stack")
                     or hit.get("source_logical_object_id") != f"{source.object_id}@{source.counter}"):
                 break
             sources.add(source.object_id)
@@ -614,10 +644,10 @@ def attach_resolved_damage(
             if hits:
                 if not row.get("motion", {}).get("each_opponent"):
                     row["motion"] = {"v": 1, "kind": "effect_damage", "hits": hits}
-                if len(sources) == 1 and len(hits) == len(batch):
-                    copy = copy_resolutions.get(next(iter(sources)))
-                    if copy is not None and type(row.get("id")) is int:
-                        copy.setdefault("damage_events", []).append(row["id"])
+                if len(sources) == 1 and len(hits) == (positive if credit else len(batch)):
+                    resolution = credit.motion if credit else copy_resolutions.get(next(iter(sources)))
+                    if resolution is not None and type(row.get("id")) is int:
+                        resolution.setdefault("damage_events", []).append(row["id"])
 
 
 def _attach_departure_set(
@@ -849,3 +879,134 @@ def project_departure_motion(
         motion["to"], motion["seat"] = pile, card.owner
         return motion
     return motion if destroying else None
+
+
+_DAMAGE = {"effect.damage", "effect.damage.fixed_set"}
+_REMOVAL = {"permanent.destroyed", "permanent.exile"}
+_BATCH = {"effect.permanent.destroy_set", "effect.public_zone_move_set"}
+_EFFECTS = _DAMAGE | _REMOVAL | _BATCH
+_Rows = dict[int, dict[str, Any]]
+_Positions = Mapping[str, PublicZonePosition]
+
+
+def _confirmed_resolution_source(
+    state: GameState, resolved: Event, row: dict[str, Any], commit: Event | None, public: _Rows,
+    old_stack: Mapping[str, dict[str, Any]], before: _Positions, current: _Positions,
+    spells: Mapping[str, PublicSpellPosition],
+) -> ResolutionCredit | None:
+    motion = row["motion"]
+    ref = motion["ref"]
+    if (commit is None or commit.code not in {"stack.cast", "stack.activate", "stack.trigger"}
+            or commit.actor != resolved.actor or commit.actor not in state.players
+            or commit.event_id >= resolved.event_id or commit.details.get("stack") != ref
+            or resolved.details.get("stack") != ref or not is_public_visibility(commit.visibility, state.players)):
+        return None
+    spell = commit.code == "stack.cast"
+    kind = "spell" if spell else "ability"
+    face = commit.details.get("object" if spell else "source")
+    if not isinstance(face, str) or not face:
+        return None
+    # Start from the public zone index. An absent or concealed source must
+    # never be recovered from a private object, a reason or an activity name.
+    matches = [(key, current[key]) for key in commit.changed_objects if key in current and current[key].ref == face]
+    if len(matches) != 1:
+        return None
+    key, visible = matches[0]
+    old = old_stack.get(ref)
+    if old is None:
+        # The entire visit happened between two deliveries. Require both
+        # public receipts in this very packet and a matching visible face.
+        entered = public.get(commit.event_id)
+        if (not entered or entered["c"] != commit.code or entered.get("source", {}).get("kind") != kind
+                or entered["source"].get("label") != state.cards[key].printed_name):
+            return None
+    elif old.get("fd") or old.get("phased_out") or old.get("n") in (None, "?") or old.get("ctl") != commit.actor:
+        return None
+    if spell:
+        if resolved.details.get("destination") != visible.zone:
+            return None
+        if old is not None:
+            prior = spells.get(ref)
+            if (old.get("kind") != "spell" or prior is None or prior.copied or prior.object_id != key
+                    or not motion.get("arrival")):
+                return None
+            source = prior
+        else:
+            # Only expose the card where it actually is. A coalesced visit
+            # never creates an arrival from a stack slot the viewer didn't see.
+            if resolved.revision != state.revision or not state.cards[key].is_card_object:
+                return None
+            step = permanent_entry_counter(0, state.permanent_entry_identity_version) if visible.zone == "battlefield" else 1
+            if visible.counter < step:
+                return None
+            source = PublicSpellPosition(key, face, commit.actor, visible.counter - step)
+    else:
+        if visible.zone != "battlefield" or before.get(key) != visible:
+            return None
+        if old is not None and (old.get("kind") not in {"activated_ability", "triggered_ability"}
+                                or old.get("trace", {}).get("source", {}).get("ref") != face):
+            return None
+        source = PublicSpellPosition(key, face, commit.actor, visible.counter)
+    motion["source"] = {"kind": kind, "seat": visible.seat, "zone": _MOTION_TRANSFER_ZONES[visible.zone], "ref": face}
+    return ResolutionCredit(source, "stack" if spell else "battlefield", resolved.revision, motion)
+
+
+def _confirmed_departure(state: GameState, event: Event, row: dict[str, Any], before: _Positions, current: _Positions) -> bool:
+    if event.code in _BATCH:
+        if not row.get("departure_cues"):
+            _attach_departure_set(state, row, before, current)
+        return bool(row.get("departure_cues"))
+    if len(event.changed_objects) != 1:
+        return False
+    key, = event.changed_objects
+    old, new = before.get(key), current.get(key)
+    move = row.get("motion", {})
+    return bool(old and new and old.zone == "battlefield" and old.ref == new.ref
+                and old.counter + 1 == new.counter and move.get("kind") == "depart"
+                and move.get("ref") == new.ref and move.get("seat") == new.seat
+                and move.get("to") == _MOTION_TRANSFER_ZONES[new.zone])
+
+
+def attach_resolution_motion(
+    state: GameState, rows: list[dict[str, Any]], before: _Positions, current: _Positions,
+    spells: Mapping[str, PublicSpellPosition], snapshot: Mapping[str, Any],
+    stack_commit: Callable[[Event, object], Event | None],
+) -> None:
+    """Preserve exact links when several public stack rows share a delivery."""
+    if not any(row["c"] in {"stack.resolve", "stack.counter"} for row in rows):
+        return
+    attach_stack_arrivals(state, rows, spells, current, since=snapshot["rev"])
+    if not any(row["c"] in _EFFECTS for row in rows):
+        return
+    old_stack = {item["id"]: item for item in snapshot.get("stack", ())}
+    public = {row["id"]: row for row in rows if row.get("pub") is True}
+    credits: dict[int, ResolutionCredit] = {}
+    credit = None
+    # The outcome precedes its stack.resolve receipt. Clear the current
+    # owner at every resolution boundary, including an unverified one.
+    for row in reversed(rows):
+        code = row["c"]
+        if code == "stack.resolve":
+            credit = None
+            motion = row.get("motion", {})
+            if row.get("pub") is not True or motion.get("kind") != "stack" or motion.get("did_not_resolve"):
+                continue
+            resolved = _committed_motion_event(state, row, since=snapshot["rev"])
+            if resolved:
+                credit = _confirmed_resolution_source(state, resolved, row, stack_commit(resolved, motion["ref"]),
+                                 public, old_stack, before, current, spells)
+            continue
+        if not credit or code not in _EFFECTS or row.get("pub") is not True:
+            continue
+        event = _committed_motion_event(state, row, since=snapshot["rev"])
+        if event is None or event.revision != credit.revision or event.actor != credit.source.controller:
+            continue
+        if code in _DAMAGE:
+            # The damage projection also checks each dealer and recipient
+            # incarnation before attaching either endpoints or an event ID.
+            credits[event.event_id] = credit
+        elif (row.get("source", {}).get("kind") == credit.motion["source"]["kind"]
+              and row["source"].get("label") == event.details.get("reason")
+              and _confirmed_departure(state, event, row, before, current)):
+            credit.motion.setdefault("departure_events", []).insert(0, event.event_id)
+    attach_resolved_damage(state, rows, before, current, spells, credits=credits)

@@ -1021,12 +1021,13 @@ endpoint, recorded event and state hashes keep their existing contracts.
 Clients ignore unknown motion versions and treat a full projection as a new
 presentation baseline.
 
-A public live `effect.damage` row may carry `v: 1`, `kind: "effect_damage"`
-and a bounded `hits` array with the same recipient and amount shape.
-The projection accepts only committed noncombat damage, omits zero amounts
-and includes no effect source. Meridian can show the dealt amount even when
-other changes cancel the final life difference. The label stays at the authorized
-recipient without travel or contact.
+A public live `effect.damage` or `effect.damage.fixed_set` row can carry
+`v: 1`, `kind: "effect_damage"` and up to 32 `hits` in the same recipient
+and amount format. These amounts are actual noncombat damage after prevention.
+A creature that died can still receive a hit if the same public object moved
+directly to a verified public destination. The hit omits source information.
+Depending on the available evidence, a client can show the amount alone or
+follow the public resolution link below.
 
 ### Public zone transfers
 
@@ -1043,21 +1044,37 @@ moves leave the card in its final position.
 ### Stack arrivals
 
 A live `stack.resolve` or `stack.counter` row with `motion.kind: "stack"`
-may include `arrival` with the physical card`s public `ref`, destination
-`seat` and public `zone`. This requires the same delivered face-up physical
-spell and its confirmed move into the observed destination. The engine
-preserves the spell's incarnation on battlefield entry and increments it
-once for a pile. Coalesced visits, copies and concealed cards settle
-without a transfer. The field remains absent from history and full views.
-If all targets became illegal, the terminal stack row sets
-`did_not_resolve: true`, including when the arrival itself is unavailable.
+can include `arrival` with the physical card’s public `ref`, destination `seat`
+and public `zone`. It requires a previously delivered face-up physical spell
+and a verified direct move. Extra priority passes can share that delivery.
+A copy, concealed card or entire stack visit between deliveries has no
+arrival. A failed resolution due to illegal targets sets
+`did_not_resolve: true` even if no arrival is visible.
+
+A `stack.resolve` row can also link effects to a visible source. Its optional
+`motion.source` has `kind` (`spell` or `ability`), `ref`, `seat` and `zone`
+(`bf`, `gy`, `ex` or `cmd`) for the currently public face. Even if an entire
+stack visit fits in one delta, the client can show that face when both public
+receipts and the current object establish its identity. An ability requires
+the same face-up battlefield incarnation across both views.
+
+`motion.damage_events` and `motion.departure_events` are optional lists of
+public event IDs in that packet. Match each list to its own resolution before
+summing hits or grouping removals. Two triggers from one permanent can hit
+the same player. A damage death alone supplies no destruction credit. A copy
+can link confirmed damage without supplying a visible source card.
+
+These cues are presentation metadata. Full views and public event history
+omit resolution links. Internal object IDs and incarnation counters stay on
+the server. The cues do not change the projected-state hash, authoritative
+state hash, permissions, or Game Record v3 journals.
 
 ### Permanent entry cues
 
-A consecutive live delta may include `entry_cues` on an existing public
+A live delta may include `entry_cues` on an existing public
 move, token, land or resolution row. Version 1 carries `cards`, a list of
 at most 64 currently visible face-up battlefield entries with a public
-`ref` and `seat`. The projector compares the current turn`s committed
+`ref` and `seat`. The projector compares the current turn’s committed
 entry history to the earlier delivery boundary. The row hosts presentation
 evidence for the update. Its activity source keeps its original meaning.
 Hidden cards, already observed entries and full snapshots omit the cue.

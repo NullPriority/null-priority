@@ -7,11 +7,11 @@ type Row = Record<string, JsonValue>;
 
 // The offline gallery has the complete local printing roster. Planner tests
 // run without any local exports, so they only need the public face fields.
-function printed(name: string, cid: string, ref: string, seat = "A"): Row {
-  return reviewCardsReady ? reviewFace(name, ref, seat) : { id: ref, cid, n: name, owner: seat, ctl: seat };
-}
-
-export function scenario(base: ProjectedView, id: string, title?: string) {
+export function scenario(base: ProjectedView, id: string, title?: string,
+    lookup: typeof reviewFace | undefined = reviewCardsReady ? reviewFace : undefined) {
+  function printed(name: string, cid: string, ref: string, seat = "A"): Row {
+    return lookup ? lookup(name, ref, seat) : { id: ref, cid, n: name, owner: seat, ctl: seat };
+  }
   const before = structuredClone(base);
   before.events = [];
   before.state.stack = [];
@@ -96,7 +96,7 @@ export function scenario(base: ProjectedView, id: string, title?: string) {
     const basics = ["Plains", "Island", "Swamp"];
     const pile = Array.from({ length: 85 }, (_, i) => {
       const name = i % 3 === 0 && singles.length ? singles.pop()! : basics[(i + Math.floor(i / 3)) % 3];
-      return reviewCardsReady ? reviewFace(name, "A" + (700 + i)) : { ...plains, id: "A" + (700 + i) };
+      return lookup ? lookup(name, "A" + (700 + i)) : { ...plains, id: "A" + (700 + i) };
     });
     for (const frame of [before, after]) {
       const other = rows(frame, "bf").length + rows(frame, "cmd").length + Number(player(frame).hand_n);

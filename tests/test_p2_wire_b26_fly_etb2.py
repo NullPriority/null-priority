@@ -492,9 +492,40 @@ class P2WireB26FlyEtb2Tests(unittest.TestCase):
         self.assertTrue(death["tapped"])
 
     def test_p2_wire_b26_fly_etb2_guardian_scalelord_exact_and_fail_closed(self) -> None:
-        self._assert_wired_exact_and_fail_closed(
-            GUARDIAN_SCALELORD_NAME, GUARDIAN_SCALELORD_CAPABILITY, 3, (1,), (0, 2)
-        )
+        from capability_registry_support import registry_without_cap_transitive
+
+        record = self.db.lookup(GUARDIAN_SCALELORD_NAME)
+        ir = compile_oracle_card(record, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
+        self.assertEqual(ir.status, "exact", ir.material_residuals)
+        backup, flying, attack, granted = ir.faces[0].nodes
+        self.assertEqual(backup.template_id, "printed-backup-ability-bundle-v1")
+        self.assertIn("trigger.keyword.backup", backup.capability_dependencies)
+        counters, grant = backup.effects
+        self.assertEqual(("+1/+1", 1), (counters["counter"], counters["amount"]))
+        self.assertTrue(grant["exclude_source"])
+        self.assertEqual(["Flying"], list(grant["keywords"]))
+        self.assertIn("combat.block.flying", flying.capability_dependencies)
+        self.assertEqual(attack.kind, "triggered_ability")
+        self.assertEqual(granted.kind, "granted_triggered_ability")
+        for node in (attack, granted):
+            self.assertTrue(node.lowerable)
+            self.assertEqual("creature.attacks", node.event)
+            self.assertEqual("reanimate", node.effects[0]["op"])
+            self.assertIn("target.card.mana_value_source_power", node.capability_dependencies)
+        programs = generated_programs(self.db, record, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
+        self.assertCountEqual(["permanent.enter", "continuous", "creature.attacks", "creature.attacks"],
+                              [program.event for program in programs])
+        for program in programs:
+            self.assertTrue(program.key)
+            self.assertEqual(record.oracle_id, program.oracle_id)
+            self.assertEqual("battlefield", program.active_zone)
+
+        missing = registry_without_cap_transitive(DEFAULT_CAPABILITY_REGISTRY, "trigger.keyword.backup")
+        for registry, blocker in ((missing, "capability:missing:trigger.keyword.backup"),
+                                  (None, "capability:trigger.keyword.backup")):
+            denied = compile_oracle_card(record, capability_registry=registry, capability_profile=PROFILE)
+            self.assertNotEqual("exact", denied.status)
+            self.assertIn(blocker, {b for r in denied.material_residuals for b in r.blockers})
 
     def test_p2_wire_b26_fly_etb2_guardian_scalelord_rulings(self) -> None:
         snap = snapshot_guardian_scalelord_backup("gs", gained_abilities_ignored=("Haste",))

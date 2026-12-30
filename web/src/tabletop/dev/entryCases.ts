@@ -62,13 +62,13 @@ function entryByKey(key: string) {
   return entryCases.find(c => c.id === id);
 }
 
-export function entryFrames(key: string, base: ProjectedView): [ProjectedView, ProjectedView] {
+export function entryFrames(key: string, base: ProjectedView, lookup?: typeof reviewFace): [ProjectedView, ProjectedView] {
   const item = entryByKey(key);
   if (!item) throw Error("Unknown entry " + key);
-  if (key === "multiple") return returnToTheRanks(base);
-  if (!item.card) return cardMotionFrames(key, base);
-  const { before, after, set, rows, resolve, spell } = scenario(base, key, item.title);
-  const face = reviewFace(item.card, "A980");
+  if (key === "multiple") return returnToTheRanks(base, lookup);
+  if (!item.card) return cardMotionFrames(key, base, lookup);
+  const { before, after, set, rows, resolve, spell } = scenario(base, key, item.title, lookup);
+  const face = (lookup ?? reviewFace)(item.card, "A980");
   const card = item.commander ? { ...face, cmd: 1 } : face;
   // Keep exactly one copy of the chosen print. The commander has already
   // left the command zone when its spell is waiting on the stack.

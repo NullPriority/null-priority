@@ -388,36 +388,7 @@ def resolve_etb_opponent_sacrifice_unless_pay(
     requirements = host._mana_vector({"GENERIC": spec.generic_mana_cost})
 
     # Pre-validate every opponent decision before ANY state mutation.
-    planned: list[tuple[str, dict[str, Any], bool, dict[str, Any]]] = []
-    for opponent in opponents:
-        entry = _validate_decision_entry(opponent, raw_decisions.get(opponent, {}))
-        payable = bool(host._cost_is_affordable(opponent, requirements))
-        eligible = eligible_sacrifice_candidates(
-            host,
-            player=opponent,
-            permanent_type=spec.permanent_type,
-        )
-        by_ref = {card.ref: card for card in eligible}
-        if entry["pay"]:
-            if not payable:
-                raise GameRuleError(
-                    f"Opponent {opponent} cannot pay {{{spec.generic_mana_cost}}}"
-                )
-            if entry["selected_ref"] is not None:
-                raise GameRuleError(
-                    f"Opponent {opponent} cannot both pay and select a permanent to sacrifice"
-                )
-        elif eligible:
-            selected_ref = entry["selected_ref"]
-            if selected_ref is None or selected_ref not in by_ref:
-                raise GameRuleError(
-                    f"Opponent {opponent} must select an eligible {spec.permanent_type} to sacrifice"
-                )
-        elif entry["selected_ref"] is not None:
-            raise GameRuleError(
-                f"Opponent {opponent} controls no eligible {spec.permanent_type} to sacrifice"
-            )
-        planned.append((opponent, entry, payable, by_ref))
+    planned = _plan_opponent_payments(host, opponents, raw_decisions, requirements, spec)
 
     outcomes: list[OpponentSacrificeUnlessPayOutcome] = []
     for opponent, entry, payable, by_ref in planned:
@@ -983,3 +954,38 @@ __all__ = [
     "prepare_etb_opponent_sacrifice_unless_pay",
     "resolve_etb_opponent_sacrifice_unless_pay",
 ]
+
+
+def _plan_opponent_payments(host, opponents, raw_decisions, requirements, spec):
+    from ..errors import GameRuleError
+    planned: list[tuple[str, dict[str, Any], bool, dict[str, Any]]] = []
+    for opponent in opponents:
+        entry = _validate_decision_entry(opponent, raw_decisions.get(opponent, {}))
+        payable = bool(host._cost_is_affordable(opponent, requirements))
+        eligible = eligible_sacrifice_candidates(
+            host,
+            player=opponent,
+            permanent_type=spec.permanent_type,
+        )
+        by_ref = {card.ref: card for card in eligible}
+        if entry["pay"]:
+            if not payable:
+                raise GameRuleError(
+                    f"Opponent {opponent} cannot pay {{{spec.generic_mana_cost}}}"
+                )
+            if entry["selected_ref"] is not None:
+                raise GameRuleError(
+                    f"Opponent {opponent} cannot both pay and select a permanent to sacrifice"
+                )
+        elif eligible:
+            selected_ref = entry["selected_ref"]
+            if selected_ref is None or selected_ref not in by_ref:
+                raise GameRuleError(
+                    f"Opponent {opponent} must select an eligible {spec.permanent_type} to sacrifice"
+                )
+        elif entry["selected_ref"] is not None:
+            raise GameRuleError(
+                f"Opponent {opponent} controls no eligible {spec.permanent_type} to sacrifice"
+            )
+        planned.append((opponent, entry, payable, by_ref))
+    return planned

@@ -1,7 +1,7 @@
-import { figures, gestures, presets, roster, type Figure } from "../motion/figureCatalog";
-import { glintLength, nodLength } from "../motion/seatAvatarMotion";
-import { cameoLength } from "../scene/characters/cameoClock";
-import { figureDurations } from "../scene/characters/motion";
+import { figures, gestures, presets, roster, type Figure } from "../motion/figureCatalog.ts";
+import { glintLength, nodLength } from "../motion/seatAvatarMotion.ts";
+import { cameoLength } from "../scene/characters/cameoClock.ts";
+import { figureDurations } from "../scene/characters/motion.ts";
 
 const signature: Record<Figure, string> = {
   keeper: "Turning mark", rook: "Nodding off", golem: "Vault orbit", goblin: "Sneeze",

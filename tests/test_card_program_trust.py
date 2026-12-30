@@ -1209,6 +1209,36 @@ class CardProgramTrustTests(unittest.TestCase):
             },
         )
         reviewed_components = {
+            "ability.static.first-face-down-cast-discount.v1": (
+                "ability.static.first_face_down_cast_discount",
+                ("casting.cost.static_face_down_creature_reduction", "casting.cost.modifier.fixed_query"),
+            ),
+            "activation.price.zero-cycling-alt-cost.v1": (
+                "activation.cycling.hand",
+                ("activation.cycling.hand", "continuous.characteristics.fixed_public_state"),
+            ),
+            "casting.kicker.variable-mana.v1": (
+                "casting.kicker.variable_mana",
+                ("casting.kicker.fixed_mana", "casting.kicker.positive_generic_x"),
+            ),
+            "modification.cast-cost.self-creature-type-count.v1": (
+                "casting.cost.modifier.self_creature_type_count",
+                ("casting.cost.self_public_reduction",),
+            ),
+            "permission.cast.tap-permanents-flash.v1": (
+                "permission.cast.tap_permanents_flash",
+                ("timing.cast.tap_permanents_flash", "timing.cast.printed_flash", "casting.additional_cost.fixed_tap"),
+            ),
+            "continuous.ability.hand-zone-cycling-grant.v1": (
+                "continuous.ability.hand_zone_cycling_grant",
+                ("continuous.ability.hand_zone_cycling_grant", "activation.cycling.hand",
+                 "zone.draw.library_to_hand", "continuous.characteristics.fixed_public_state"),
+            ),
+            "replacement.zone.static-source-damage-death-exile.v1": (
+                "replacement.zone.static_source_damage_death_exile",
+                ("zone.change.static_source_damage_death_exile", "zone.change.destination_replacement",
+                 "trigger.event.source_damage_death_history"),
+            ),
             "replacement.zone.entry-linked-life.v1": (
                 "replacement.zone.entry_linked_life",
                 ("artifact.etb_pay_any_life_linked_token_factory", "life.change.effect",

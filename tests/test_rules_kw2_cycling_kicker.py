@@ -210,29 +210,41 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
         self.assertTrue(np_face.nodes[0].exact)
         self.assertEqual("draw-controller-v1", np_face.nodes[0].template_id)
         self.assertTrue(np_face.nodes[1].exact)
-        self.assertEqual("kw2-new-perspectives-zero-cycling-v1", np_face.nodes[1].template_id)
+        self.assertEqual("zero-cycling-hand-threshold-v1", np_face.nodes[1].template_id)
+        threshold, = np_face.nodes[1].handlers
+        self.assertEqual("hand_size_at_least", threshold["condition"])
+        self.assertEqual(7, threshold["threshold"])
         self.assertEqual((), np_face.residuals)
 
         # Gavi: node 0 exact (first-cycle {0}), node 1 exact (2nd-draw token trigger)
         gavi_face = self._compile(GAVI_NAME).faces[0]
         self.assertTrue(gavi_face.nodes[0].exact)
-        self.assertEqual("kw2-gavi-first-zero-cycling-v1", gavi_face.nodes[0].template_id)
+        self.assertEqual("zero-cycling-first-per-turn-v1", gavi_face.nodes[0].template_id)
+        first, = gavi_face.nodes[0].handlers
+        self.assertEqual("first_cycle_each_turn", first["condition"])
         self.assertTrue(gavi_face.nodes[1].exact)
         self.assertEqual((), gavi_face.residuals)
 
         # Jo Grant: node 0 exact (historic cycling {2}{W}), nodes 1 & 2 untouched exact
         jo_face = self._compile(JO_GRANT_NAME).faces[0]
         self.assertTrue(jo_face.nodes[0].exact)
-        self.assertEqual("kw2-jo-grant-hand-historic-cycling-v1", jo_face.nodes[0].template_id)
+        self.assertEqual("fixed-hand-historic-cycling-grant-v1", jo_face.nodes[0].template_id)
+        historic, = jo_face.nodes[0].handlers
+        self.assertEqual("{2}{W}", historic["cost_text"])
         self.assertTrue(jo_face.nodes[1].exact)
         self.assertTrue(jo_face.nodes[2].exact)
         self.assertEqual((), jo_face.residuals)
 
-        # Rhet-Tomb Mystic: still exact via p2_wire_sa_53 (no duplicate collision)
+        # Rhet-Tomb Mystic uses the shared grant once, alongside flying.
         rt_face = self._compile(RHET_TOMB_NAME).faces[0]
         self.assertTrue(rt_face.nodes[0].exact)
         self.assertTrue(rt_face.nodes[1].exact)
-        self.assertEqual("p2-rhet-tomb-mystic-hand-cycling-v1", rt_face.nodes[1].template_id)
+        self.assertEqual(2, len(rt_face.nodes))
+        self.assertEqual("fixed-hand-zone-cycling-grant-v1", rt_face.nodes[1].template_id)
+        grant, = rt_face.nodes[1].handlers
+        self.assertEqual("{1}{U}", grant["cost_text"])
+        self.assertEqual(["creature"], list(grant["predicate"]["types_all"]))
+        self.assertEqual(["hand"], list(grant["predicate"]["zones"]))
         self.assertEqual((), rt_face.residuals)
 
     def test_kw2_ck_cycling_grants_and_zero_alt_cost_runtime_semantics(self) -> None:
@@ -319,7 +331,8 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
         self.assertTrue(kangee.nodes[0].exact)
         self.assertEqual(VARIABLE_KICKER_TEMPLATE_ID, kangee.nodes[0].template_id)
         self.assertTrue(kangee.nodes[1].exact)  # Flying
-        self.assertFalse(kangee.nodes[2].exact)  # ETB feather counters residual
+        self.assertEqual("variable-kicker-etb-counters-v1", kangee.nodes[2].template_id)
+        self.assertTrue(kangee.exact, kangee.residuals)
         self.assertTrue(kangee.nodes[3].exact)  # Bird anthem
 
         # Verdeloth the Ancient
@@ -327,7 +340,8 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
         self.assertTrue(verdeloth.nodes[0].exact)
         self.assertEqual(VARIABLE_KICKER_TEMPLATE_ID, verdeloth.nodes[0].template_id)
         self.assertTrue(verdeloth.nodes[1].exact)  # Saproling/Treefolk anthem
-        self.assertFalse(verdeloth.nodes[2].exact)  # ETB Saproling tokens residual
+        self.assertEqual("variable-kicker-etb-tokens-v1", verdeloth.nodes[2].template_id)
+        self.assertTrue(verdeloth.exact, verdeloth.residuals)
 
         # Emblazoned Golem
         golem = self._compile("Emblazoned Golem").faces[0]
@@ -335,7 +349,8 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
         self.assertEqual(VARIABLE_KICKER_TEMPLATE_ID, golem.nodes[0].template_id)
         self.assertTrue(golem.nodes[1].exact)
         self.assertEqual(COLORED_UNIQUE_X_TEMPLATE_ID, golem.nodes[1].template_id)
-        self.assertFalse(golem.nodes[2].exact)  # ETB +1/+1 counters residual
+        self.assertEqual("variable-kicker-entry-counters-v1", golem.nodes[2].template_id)
+        self.assertTrue(golem.exact, golem.residuals)
 
         # Zethi, Arcane Blademaster
         zethi = self._compile("Zethi, Arcane Blademaster").faces[0]

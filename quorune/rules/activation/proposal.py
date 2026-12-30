@@ -739,19 +739,7 @@ def build_activation_proposal(
     advertised = _validate_submitted_activation_offer(
         host, request, source, ability, response, random_target=random_target,
     )
-    equip_payment = response.get(EQUIP_PAYMENT_FIELD)
-    priced_ability = selected_equip_price(host, request.actor, source, ability, equip_payment)
-    from ..cycling_alt_cost import (
-        CYCLING_PAYMENT_FIELD,
-        ZERO_CYCLING_PAYMENT,
-        selected_cycling_price,
-    )
-
-    cycling_payment = response.get(CYCLING_PAYMENT_FIELD)
-    if priced_ability is ability:
-        priced_ability = selected_cycling_price(host, request.actor, source, ability, cycling_payment)
-    if priced_ability is not ability and any(field in response for field in ("cost_cards", "cost_option")):
-        raise ActivationProposalError("This Equip alternative does not pay the printed Equip cost", reason="equip_payment_fields")
+    priced_ability, alternative_price = _activation_alternative_price(host, request, source, ability, response)
     _validate_activation_cost_contract(host, request, source, ability, priced_ability=priced_ability)
     validate_source_symbols(host, request.actor, source, priced_ability)
     target_schema, selected_modes, target_submission = _activation_target_submission(
@@ -830,8 +818,7 @@ def build_activation_proposal(
                 **({'announced_x':announced_x} if announced_x is not None else {}),
                 **price_details,
                 **({"matching_discard_price": matching_price} if matching_price is not None else {}),
-                **({EQUIP_PAYMENT_FIELD: equip_payment} if equip_payment == ZERO_EQUIP_PAYMENT else {}),
-                **({CYCLING_PAYMENT_FIELD: cycling_payment} if cycling_payment == ZERO_CYCLING_PAYMENT else {}),
+                **alternative_price,
                 **artifact_hand_details,
                 **(
                     {
@@ -1353,3 +1340,25 @@ __all__ = [
     "build_activation_offer",
     "build_activation_proposal",
 ]
+
+
+def _activation_alternative_price(host, request, source, ability, response):
+    equip_payment = response.get(EQUIP_PAYMENT_FIELD)
+    priced_ability = selected_equip_price(host, request.actor, source, ability, equip_payment)
+    from ..cycling_alt_cost import (
+        CYCLING_PAYMENT_FIELD,
+        ZERO_CYCLING_PAYMENT,
+        selected_cycling_price,
+    )
+
+    cycling_payment = response.get(CYCLING_PAYMENT_FIELD)
+    if priced_ability is ability:
+        priced_ability = selected_cycling_price(host, request.actor, source, ability, cycling_payment)
+    if priced_ability is not ability and any(field in response for field in ("cost_cards", "cost_option")):
+        raise ActivationProposalError("This Equip alternative does not pay the printed Equip cost", reason="equip_payment_fields")
+    details = {}
+    if equip_payment == ZERO_EQUIP_PAYMENT:
+        details[EQUIP_PAYMENT_FIELD] = equip_payment
+    if cycling_payment == ZERO_CYCLING_PAYMENT:
+        details[CYCLING_PAYMENT_FIELD] = cycling_payment
+    return priced_ability, details

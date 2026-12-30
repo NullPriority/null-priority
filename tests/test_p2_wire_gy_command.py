@@ -43,10 +43,11 @@ from common import resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
+MODAL_CAPABILITY = "choice.modal.fixed_nonrepeating"
 
 TARGET_SPECS: tuple[tuple[str, str, str, int], ...] = (
     # (lookup_name, wired_face_name, capability_id, expected_generated_program_count)
-    ("Profane Command", FACE_PROFANE_COMMAND, CAP_SHARED_X_MODAL, 0),
+    ("Profane Command", FACE_PROFANE_COMMAND, MODAL_CAPABILITY, 1),
     ("Champion of Stray Souls", FACE_CHAMPION_OF_STRAY_SOULS, CAP_SACRIFICE_X_AND_SELF_TOP, 2),
     ("Nezumi Graverobber // Nighteyes the Desecrator", FACE_NEZUMI_GRAVEROBBER, CAP_GY_EXILE_CONDITIONAL_FLIP, 2),
     ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 1),
@@ -89,7 +90,7 @@ class P2WireGyCommandTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
 
         cls.reg_with_caps = load_default_capability_registry()
-        cls.reg_without_cap = {cap_id: _registry_without(cap_id) for cap_id in _CAP_DEPS}
+        cls.reg_without_cap = {cap_id: _registry_without(cap_id) for _, _, cap_id, _ in TARGET_SPECS}
         reset_p2_face_registry_cache()
 
     @classmethod
@@ -130,9 +131,16 @@ class P2WireGyCommandTests(unittest.TestCase):
                 wired = next(f for f in ir.faces if f.face_name == wired_face)
                 self.assertTrue(wired.exact)
                 self.assertEqual((), wired.residuals)
+                if lookup_name == FACE_PROFANE_COMMAND:
+                    node, = wired.nodes
+                    program, = programs
+                    self.assertIn(MODAL_CAPABILITY, node.capability_dependencies)
+                    self.assertIn("target.cardinality.mana_announced_x", program.capability_dependencies)
+                    self.assertEqual(2, program.target_schema["mode_count"])
+                    self.assertEqual(4, len(program.target_schema["modes"]))
                 for node in wired.nodes:
                     if cap_id in node.capability_dependencies:
-                        self.assertEqual(lookup_name in {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM}, node.lowerable)
+                        self.assertEqual(lookup_name in {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM, FACE_PROFANE_COMMAND}, node.lowerable)
                         self.assertEqual(
                             tuple(sorted(node.capability_dependencies)),
                             node.capability_dependencies,
@@ -195,7 +203,9 @@ class P2WireGyCommandTests(unittest.TestCase):
                         for r in wired.residuals
                         for b in r.blockers
                     }
-                    expected = f"capability:missing:{cap_id}" if label == "missing_cap" else f"capability:{cap_id}"
+                    # Without a registry the legacy face still reports its own blocker.
+                    face_cap = CAP_SHARED_X_MODAL if lookup_name == FACE_PROFANE_COMMAND else cap_id
+                    expected = f"capability:missing:{cap_id}" if label == "missing_cap" else f"capability:{face_cap}"
                     self.assertIn(expected, blockers)
 
     def test_p2_wire_gy_command_profane_command_ruling_single_x(self) -> None:

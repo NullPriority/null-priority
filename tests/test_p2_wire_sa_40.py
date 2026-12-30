@@ -38,6 +38,7 @@ SHREDDER_ATTACK_COPY_CAPS: tuple[str, ...] = (
     'trigger.event.normalized_self_attack',
     'trigger.placement.apnap',
 )
+MODAL_CAPABILITY = "choice.modal.fixed_nonrepeating"
 SPECIAL_MOVE_CAPABILITY = 'spell.modal_two_jump_kick_dash_attack_foot_toss'
 SPECIAL_MOVE_CAPS: tuple[str, ...] = (
     'choice.modal.fixed_nonrepeating',
@@ -162,7 +163,8 @@ class P2WireSA40CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
         cls.reg_without_caps = _registry_without_caps(
-            tuple(cap_id for _card, cap_id, _deps in _WIRED_CAP_SPECS)
+            tuple(MODAL_CAPABILITY if cap_id == SPECIAL_MOVE_CAPABILITY else cap_id
+                  for _card, cap_id, _deps in _WIRED_CAP_SPECS)
         )
 
     def test_p2_wire_sa_40_handlers_discovered(self) -> None:
@@ -184,7 +186,8 @@ class P2WireSA40CompilerTests(unittest.TestCase):
                 self.assertTrue(all(not face.residuals for face in ir.faces))
 
     def test_p2_wire_sa_40_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        for card_name, wired_cap, _deps in _WIRED_CAP_SPECS:
+            cap_id = MODAL_CAPABILITY if wired_cap == SPECIAL_MOVE_CAPABILITY else wired_cap
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
                 ir_missing = compile_oracle_card(
@@ -246,7 +249,15 @@ class P2WireSA40CompilerTests(unittest.TestCase):
                     capability_registry=self.reg_with_caps,
                     capability_profile="commander_duel",
                 )
-                if name in ALREADY_EXACT_NODES:
+                if name == "Special Move":
+                    node, = ir.faces[0].nodes
+                    self.assertTrue(node.lowerable)
+                    program, = programs
+                    self.assertEqual(record.oracle_id, program.oracle_id)
+                    self.assertIn(MODAL_CAPABILITY, program.capability_dependencies)
+                    self.assertEqual(2, program.target_schema["mode_count"])
+                    self.assertEqual(3, len(program.target_schema["modes"]))
+                elif name in ALREADY_EXACT_NODES:
                     self.assertEqual(len(programs), 1)
                     self.assertEqual(programs[0].oracle_id, record.oracle_id)
                     self.assertTrue(programs[0].key)

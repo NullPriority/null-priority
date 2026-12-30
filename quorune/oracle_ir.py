@@ -221,16 +221,9 @@ def _effect_template(
     from .compiler.adjust_time_counter_choice_templates import adjust_time_counter_choice_spell_template
     if adjust_time := adjust_time_counter_choice_spell_template(normalized, source_is_permanent=source_is_permanent):
         return adjust_time
-    variant = (fixed_monarch_effect_template(normalized) or fixed_venture_effect_template(normalized)
-               or fixed_initiative_effect_template(normalized))
+    variant = _designation_and_upkeep_draw_template(normalized)
     if variant is not None:
         return variant.compiled()
-    ring = fixed_ring_temptation_template(normalized)
-    if ring is not None:
-        return ring.compiled()
-    delayed_draw = fixed_next_turn_upkeep_draw_effect_template(normalized)
-    if delayed_draw is not None:
-        return delayed_draw.compiled()
     draw_template = fixed_captured_draw_cast_effect_template(normalized) or fixed_draw_effect_template(normalized)
     if draw_template is not None:
         return draw_template
@@ -2001,3 +1994,14 @@ def register_generated_programs(
         for program in updated.values():
             registry.put(program)
     return result
+
+
+def _designation_and_upkeep_draw_template(normalized):
+    variant = (fixed_monarch_effect_template(normalized) or fixed_venture_effect_template(normalized)
+               or fixed_initiative_effect_template(normalized))
+    if variant is not None:
+        return variant
+    ring = fixed_ring_temptation_template(normalized)
+    if ring is not None:
+        return ring
+    return fixed_next_turn_upkeep_draw_effect_template(normalized)

@@ -711,13 +711,7 @@ class EtbEachMayDiscardSearchBasicChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_etb_each_may_discard_search_basic_e2e",)
 
     def prepare_with_host(self, host: Any, effect: Mapping[str, Any], context: Any) -> Any:
-        from ..semantic_choices.model import (
-            ObjectChoice,
-            SemanticChoiceError,
-            automatic_preparation,
-            requested_preparation,
-        )
-        from ..semantic_runtime.domain_intent import DomainEffectIntent
+        from ..semantic_choices.model import SemanticChoiceError
 
         if not isinstance(effect, Mapping):
             raise SemanticChoiceError(f"{OPERATION} effect must be a mapping")
@@ -737,338 +731,17 @@ class EtbEachMayDiscardSearchBasicChoiceHandler:
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
 
-        source_ref, source_oid, source_lid = _extract_source_identity(effect, context)
+        source_identity = _extract_source_identity(effect, context)
         stack_label = str(effect.get("_stack_label") or getattr(context, "stack_label", OPERATION))
         active_seats = tuple(context.query.active_seats)
-
         if stage == "discard_choose":
-            if "_player_queue" not in effect:
-                controller = str(getattr(context, "stack_controller", None) or getattr(context, "actor", "") or "")
-                if not controller:
-                    raise SemanticChoiceError(f"{OPERATION} requires a valid controller")
-                apnap_order = _apnap_players(host)
-                queue = apnap_order
-                discard_choices_acc: dict[str, str | None] = {}
-                discard_identities_acc: dict[str, tuple[str, str] | None] = {}
-                discard_flags_acc: dict[str, bool] = {}
-            else:
-                controller = str(effect.get("_controller") or "")
-                if not controller:
-                    raise SemanticChoiceError(f"{OPERATION} continuation missing controller")
-                apnap_order = tuple(effect.get("_apnap_order") or ())
-                queue = tuple(effect.get("_player_queue") or ())
-                discard_choices_acc = dict(thaw_value(effect.get("_discard_choices_acc") or {}))
-                discard_identities_acc = dict(thaw_value(effect.get("_discard_identities_acc") or {}))
-                discard_flags_acc = {
-                    str(k): bool(v)
-                    for k, v in (thaw_value(effect.get("_discard_flags_acc") or {})).items()
-                }
-
-            while queue:
-                current = queue[0]
-                remaining = queue[1:]
-                if current not in active_seats:
-                    queue = remaining
-                    continue
-                hand_candidates = tuple(
-                    (str(c.ref), str(c.object_id), str(c.logical_object_id))
-                    for c in eligible_hand_cards(host, current)
-                )
-                if not hand_candidates:
-                    discard_choices_acc[current] = None
-                    discard_identities_acc[current] = None
-                    discard_flags_acc[current] = False
-                    queue = remaining
-                    continue
-                if getattr(context, "actor", None) != current:
-                    next_effect = FrozenMap({
-                        **base_effect,
-                        "_stage": "discard_choose",
-                        "player": current,
-                        "_controller": controller,
-                        "_apnap_order": apnap_order,
-                        "_player_queue": (current, *remaining),
-                        "_discard_choices_acc": discard_choices_acc,
-                        "_discard_identities_acc": discard_identities_acc,
-                        "_discard_flags_acc": discard_flags_acc,
-                        "_source_ref": source_ref,
-                        "_source_object_id": source_oid,
-                        "_source_logical_object_id": source_lid,
-                        "_stack_label": stack_label,
-                    })
-                    return automatic_preparation(
-                        continuation_effect=FrozenMap(base_effect),
-                        reason=f"dispatching optional discard choice to {current} in APNAP order",
-                        prepend_effects=(next_effect,),
-                    )
-                continuation_effect = FrozenMap({
-                    **base_effect,
-                    "_stage": "discard_choose",
-                    "_controller": controller,
-                    "_apnap_order": apnap_order,
-                    "_player_queue": remaining,
-                    "_choice_actor": current,
-                    "_affected_player": current,
-                    "player": current,
-                    "_hand_candidates": hand_candidates,
-                    "_discard_choices_acc": discard_choices_acc,
-                    "_discard_identities_acc": discard_identities_acc,
-                    "_discard_flags_acc": discard_flags_acc,
-                    "_source_ref": source_ref,
-                    "_source_object_id": source_oid,
-                    "_source_logical_object_id": source_lid,
-                    "_stack_label": stack_label,
-                })
-                # WotC ruling 2016-08-23: players know IF earlier players chose to discard
-                # (boolean only), NEVER what cards they chose.
-                return requested_preparation(
-                    prompt="You may discard a card. If you do, you may search your library for a basic land card.",
-                    choice=ObjectChoice(
-                        field_name="objects",
-                        legal_refs=tuple(ref for ref, _, _ in hand_candidates),
-                        zones=("hand",),
-                        minimum=0,
-                        maximum=1,
-                        optional=True,
-                        visibility="actor_private",
-                        owner_relation="actor",
-                    ),
-                    public_context=FrozenMap({
-                        "operation": OPERATION,
-                        "phase": "discard_choose",
-                        "stack": context.stack_ref,
-                        "affected_player": current,
-                        "discard_decisions": dict(discard_flags_acc),
-                    }),
-                    continuation_effect=continuation_effect,
-                )
-
-            if not any(discard_choices_acc.get(seat) is not None for seat in apnap_order if seat in active_seats):
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(base_effect),
-                    reason="no player chose to discard a card",
-                )
-            return automatic_preparation(
-                continuation_effect=FrozenMap(base_effect),
-                reason="proceeding to simultaneous reveal and discard",
-                prepend_effects=(
-                    FrozenMap({
-                        **base_effect,
-                        "_stage": "discard_commit",
-                        "_controller": controller,
-                        "_apnap_order": apnap_order,
-                        "_discard_choices_acc": discard_choices_acc,
-                        "_discard_identities_acc": discard_identities_acc,
-                        "_discard_flags_acc": discard_flags_acc,
-                        "_source_ref": source_ref,
-                        "_source_object_id": source_oid,
-                        "_source_logical_object_id": source_lid,
-                        "_stack_label": stack_label,
-                    }),
-                ),
+            return _prepare_discard_choice(
+                host, effect, context, base_effect, source_identity, stack_label, active_seats,
             )
-
         if stage == "discard_commit":
-            controller = str(effect.get("_controller") or getattr(context, "actor", "") or "")
-            apnap_order = tuple(effect.get("_apnap_order") or _apnap_players(host))
-            discard_choices_acc = dict(thaw_value(effect.get("_discard_choices_acc") or {}))
-            discard_identities_acc = dict(thaw_value(effect.get("_discard_identities_acc") or {}))
-            discard_flags_acc = {
-                str(k): bool(v)
-                for k, v in (thaw_value(effect.get("_discard_flags_acc") or {})).items()
-            }
-            discard_members = tuple(
-                (seat, str(ident[0]), str(ident[1]))
-                for seat in apnap_order
-                if (ident := discard_identities_acc.get(seat)) is not None
-            )
-            history_cursor = len(tuple(host._current_turn_history("card_discarded")))
-            return automatic_preparation(
-                continuation_effect=FrozenMap(base_effect),
-                reason="simultaneously revealing and discarding chosen cards",
-                intent=DomainEffectIntent(
-                    operation=OPERATION,
-                    actor=controller,
-                    effect={
-                        **base_effect,
-                        "_stage": "discard_commit",
-                        "apnap_order": apnap_order,
-                        "discard_choices": discard_choices_acc,
-                        "discard_identities": discard_identities_acc,
-                    },
-                    reason=stack_label,
-                ),
-                prepend_effects=(
-                    FrozenMap({
-                        **base_effect,
-                        "_stage": "search_choose",
-                        "_controller": controller,
-                        "_apnap_order": apnap_order,
-                        "_history_cursor": history_cursor,
-                        "_discard_members": discard_members,
-                        "_discard_flags": discard_flags_acc,
-                        "_search_queue": None,
-                        "_discarded_players": None,
-                        "_search_choices_acc": {},
-                        "_search_identities_acc": {},
-                        "_searched_flags_acc": {},
-                        "_source_ref": source_ref,
-                        "_source_object_id": source_oid,
-                        "_source_logical_object_id": source_lid,
-                        "_stack_label": stack_label,
-                    }),
-                ),
-            )
-
-        # stage == "search_choose"
-        controller = str(effect.get("_controller") or "")
-        apnap_order = tuple(effect.get("_apnap_order") or _apnap_players(host))
-        history_cursor = effect.get("_history_cursor")
-        discard_members = tuple(
-            (str(m[0]), str(m[1]), str(m[2]))
-            for m in (thaw_value(effect.get("_discard_members") or ()))
-        )
-        discard_flags = {
-            str(k): bool(v)
-            for k, v in (thaw_value(effect.get("_discard_flags") or {})).items()
-        }
-        raw_queue = effect.get("_search_queue")
-        if raw_queue is None:
-            events = tuple(host._current_turn_history("card_discarded"))
-            cursor = int(history_cursor or 0)
-            committed = committed_discard_members(
-                events[cursor:],
-                ((seat, lid) for seat, _oid, lid in discard_members),
-            )
-            committed_seats = {seat for seat, _ in committed}
-            discarded_players = tuple(
-                seat for seat in apnap_order if seat in committed_seats and seat in active_seats
-            )
-            search_queue = discarded_players
-        else:
-            discarded_players = tuple(effect.get("_discarded_players") or ())
-            search_queue = tuple(raw_queue)
-
-        search_choices_acc = dict(thaw_value(effect.get("_search_choices_acc") or {}))
-        search_identities_acc = dict(thaw_value(effect.get("_search_identities_acc") or {}))
-        searched_flags_acc = {
-            str(k): bool(v)
-            for k, v in (thaw_value(effect.get("_searched_flags_acc") or {})).items()
-        }
-
-        while search_queue:
-            current = search_queue[0]
-            remaining = search_queue[1:]
-            if current not in active_seats or current not in discarded_players:
-                search_queue = remaining
-                continue
-            if library_search_constraint(host, current, library_owner=current).prohibited:
-                search_choices_acc[current] = None
-                search_identities_acc[current] = None
-                searched_flags_acc[current] = False
-                search_queue = remaining
-                continue
-            eligible_cards = eligible_basic_land_cards(host, current)
-            search_candidates = tuple(
-                (str(c.ref), str(c.object_id), str(c.logical_object_id))
-                for c in eligible_cards
-            )
-            if not search_candidates:
-                search_choices_acc[current] = None
-                search_identities_acc[current] = None
-                searched_flags_acc[current] = False
-                search_queue = remaining
-                continue
-            if getattr(context, "actor", None) != current:
-                next_effect = FrozenMap({
-                    **base_effect,
-                    "_stage": "search_choose",
-                    "player": current,
-                    "_controller": controller,
-                    "_apnap_order": apnap_order,
-                    "_discarded_players": discarded_players,
-                    "_search_queue": (current, *remaining),
-                    "_search_choices_acc": search_choices_acc,
-                    "_search_identities_acc": search_identities_acc,
-                    "_searched_flags_acc": searched_flags_acc,
-                    "_history_cursor": history_cursor,
-                    "_discard_members": discard_members,
-                    "_discard_flags": discard_flags,
-                    "_source_ref": source_ref,
-                    "_source_object_id": source_oid,
-                    "_source_logical_object_id": source_lid,
-                    "_stack_label": stack_label,
-                })
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(base_effect),
-                    reason=f"dispatching basic-land search choice to {current} in APNAP order",
-                    prepend_effects=(next_effect,),
-                )
-            continuation_effect = FrozenMap({
-                **base_effect,
-                "_stage": "search_choose",
-                "_controller": controller,
-                "_apnap_order": apnap_order,
-                "_discarded_players": discarded_players,
-                "_search_queue": remaining,
-                "_choice_actor": current,
-                "_affected_player": current,
-                "player": current,
-                "_search_candidates": search_candidates,
-                "_search_choices_acc": search_choices_acc,
-                "_search_identities_acc": search_identities_acc,
-                "_searched_flags_acc": searched_flags_acc,
-                "_history_cursor": history_cursor,
-                "_discard_members": discard_members,
-                "_discard_flags": discard_flags,
-                "_source_ref": source_ref,
-                "_source_object_id": source_oid,
-                "_source_logical_object_id": source_lid,
-                "_stack_label": stack_label,
-            })
-            return requested_preparation(
-                prompt="You may search your library for a basic land card, reveal it, put it into your hand, then shuffle.",
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=tuple(ref for ref, _, _ in search_candidates),
-                    zones=("library",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap({
-                    "operation": OPERATION,
-                    "phase": "search_choose",
-                    "stack": context.stack_ref,
-                    "affected_player": current,
-                    "discarded_players": list(discarded_players),
-                }),
-                continuation_effect=continuation_effect,
-            )
-
-        if not any(searched_flags_acc.get(seat) for seat in discarded_players if seat in active_seats):
-            return automatic_preparation(
-                continuation_effect=FrozenMap(base_effect),
-                reason="no discarding player chose to search their library",
-            )
-        return automatic_preparation(
-            continuation_effect=FrozenMap(base_effect),
-            reason="simultaneously revealing searched basic lands, moving to hand, and shuffling",
-            intent=DomainEffectIntent(
-                operation=OPERATION,
-                actor=controller,
-                effect={
-                    **base_effect,
-                    "_stage": "search_commit",
-                    "discarded_players": discarded_players,
-                    "search_choices": search_choices_acc,
-                    "search_identities": search_identities_acc,
-                    "searched_flags": searched_flags_acc,
-                },
-                reason=stack_label,
-            ),
+            return _prepare_discard_commit(host, effect, context, base_effect, source_identity, stack_label)
+        return _prepare_basic_land_search(
+            host, effect, context, base_effect, source_identity, stack_label, active_seats,
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -1110,85 +783,9 @@ class EtbEachMayDiscardSearchBasicChoiceHandler:
         source_lid = eff.get("_source_logical_object_id")
 
         if stage == "discard_choose":
-            if set(eff) != _DISCARD_CHOOSE_CONTINUATION_KEYS:
-                raise SemanticChoiceError(f"{OPERATION} discard continuation is malformed")
-            saved_candidates = tuple(
-                (str(r), str(o), str(l)) for r, o, l in (thaw_value(eff.get("_hand_candidates") or ()))
-            )
-            current_candidates = _query_hand_candidates(query, affected_player)
-            if current_candidates != saved_candidates:
-                raise SemanticChoiceError("Player hand changed while discard choice was pending")
-
-            selected = response.get("objects", ())
-            if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-                raise SemanticChoiceError("Choose at most one card to discard")
-            by_ref = {ref: (oid, lid) for ref, oid, lid in current_candidates}
-            chosen_ref: str | None = None
-            chosen_ident: tuple[str, str] | None = None
-            if selected:
-                raw_ref = selected[0]
-                if type(raw_ref) is not str or raw_ref not in by_ref:
-                    raise SemanticChoiceError("Selected discard card is not in your hand")
-                chosen_ref = raw_ref
-                chosen_ident = by_ref[raw_ref]
-
-            discard_choices_acc = dict(thaw_value(eff.get("_discard_choices_acc") or {}))
-            discard_identities_acc = dict(thaw_value(eff.get("_discard_identities_acc") or {}))
-            discard_flags_acc = {
-                str(k): bool(v)
-                for k, v in (thaw_value(eff.get("_discard_flags_acc") or {})).items()
-            }
-            discard_choices_acc[affected_player] = chosen_ref
-            discard_identities_acc[affected_player] = chosen_ident
-            discard_flags_acc[affected_player] = chosen_ref is not None
-
-            remaining = tuple(eff.get("_player_queue") or ())
-            if remaining and remaining[0] == affected_player:
-                remaining = remaining[1:]
-            while remaining:
-                next_seat = remaining[0]
-                rest = remaining[1:]
-                if next_seat not in active_seats:
-                    remaining = rest
-                    continue
-                return SemanticChoiceCompletion(
-                    prepend_effects=(
-                        FrozenMap({
-                            **base_effect,
-                            "_stage": "discard_choose",
-                            "player": next_seat,
-                            "_controller": controller,
-                            "_apnap_order": apnap_order,
-                            "_player_queue": (next_seat, *rest),
-                            "_discard_choices_acc": discard_choices_acc,
-                            "_discard_identities_acc": discard_identities_acc,
-                            "_discard_flags_acc": discard_flags_acc,
-                            "_source_ref": source_ref,
-                            "_source_object_id": source_oid,
-                            "_source_logical_object_id": source_lid,
-                            "_stack_label": stack_label,
-                        }),
-                    )
-                )
-
-            if not any(discard_choices_acc.get(seat) is not None for seat in apnap_order if seat in active_seats):
-                return SemanticChoiceCompletion()
-            return SemanticChoiceCompletion(
-                prepend_effects=(
-                    FrozenMap({
-                        **base_effect,
-                        "_stage": "discard_commit",
-                        "_controller": controller,
-                        "_apnap_order": apnap_order,
-                        "_discard_choices_acc": discard_choices_acc,
-                        "_discard_identities_acc": discard_identities_acc,
-                        "_discard_flags_acc": discard_flags_acc,
-                        "_source_ref": source_ref,
-                        "_source_object_id": source_oid,
-                        "_source_logical_object_id": source_lid,
-                        "_stack_label": stack_label,
-                    }),
-                )
+            return _complete_discard_choice(
+                eff, response, query, base_effect, affected_player, active_seats, controller, apnap_order,
+                stack_label, (source_ref, source_oid, source_lid),
             )
 
         if stage == "search_choose":
@@ -1332,3 +929,436 @@ __all__ = [
     "resolve_etb_each_may_discard_search_basic",
     "validate_effect_dict",
 ]
+
+
+def _prepare_discard_choice(host, effect, context, base_effect, source_identity, stack_label, active_seats):
+    from ..semantic_choices.model import ObjectChoice, SemanticChoiceError, automatic_preparation, requested_preparation
+
+    source_ref, source_oid, source_lid = source_identity
+    if "_player_queue" not in effect:
+        controller = str(getattr(context, "stack_controller", None) or getattr(context, "actor", "") or "")
+        if not controller:
+            raise SemanticChoiceError(f"{OPERATION} requires a valid controller")
+        apnap_order = _apnap_players(host)
+        queue = apnap_order
+        discard_choices_acc: dict[str, str | None] = {}
+        discard_identities_acc: dict[str, tuple[str, str] | None] = {}
+        discard_flags_acc: dict[str, bool] = {}
+    else:
+        controller = str(effect.get("_controller") or "")
+        if not controller:
+            raise SemanticChoiceError(f"{OPERATION} continuation missing controller")
+        apnap_order = tuple(effect.get("_apnap_order") or ())
+        queue = tuple(effect.get("_player_queue") or ())
+        discard_choices_acc = dict(thaw_value(effect.get("_discard_choices_acc") or {}))
+        discard_identities_acc = dict(thaw_value(effect.get("_discard_identities_acc") or {}))
+        discard_flags_acc = {
+            str(k): bool(v)
+            for k, v in (thaw_value(effect.get("_discard_flags_acc") or {})).items()
+        }
+
+    while queue:
+        current = queue[0]
+        remaining = queue[1:]
+        if current not in active_seats:
+            queue = remaining
+            continue
+        hand_candidates = tuple(
+            (str(c.ref), str(c.object_id), str(c.logical_object_id))
+            for c in eligible_hand_cards(host, current)
+        )
+        if not hand_candidates:
+            discard_choices_acc[current] = None
+            discard_identities_acc[current] = None
+            discard_flags_acc[current] = False
+            queue = remaining
+            continue
+        if getattr(context, "actor", None) != current:
+            next_effect = FrozenMap({
+                **base_effect,
+                "_stage": "discard_choose",
+                "player": current,
+                "_controller": controller,
+                "_apnap_order": apnap_order,
+                "_player_queue": (current, *remaining),
+                "_discard_choices_acc": discard_choices_acc,
+                "_discard_identities_acc": discard_identities_acc,
+                "_discard_flags_acc": discard_flags_acc,
+                "_source_ref": source_ref,
+                "_source_object_id": source_oid,
+                "_source_logical_object_id": source_lid,
+                "_stack_label": stack_label,
+            })
+            return automatic_preparation(
+                continuation_effect=FrozenMap(base_effect),
+                reason=f"dispatching optional discard choice to {current} in APNAP order",
+                prepend_effects=(next_effect,),
+            )
+        continuation_effect = FrozenMap({
+            **base_effect,
+            "_stage": "discard_choose",
+            "_controller": controller,
+            "_apnap_order": apnap_order,
+            "_player_queue": remaining,
+            "_choice_actor": current,
+            "_affected_player": current,
+            "player": current,
+            "_hand_candidates": hand_candidates,
+            "_discard_choices_acc": discard_choices_acc,
+            "_discard_identities_acc": discard_identities_acc,
+            "_discard_flags_acc": discard_flags_acc,
+            "_source_ref": source_ref,
+            "_source_object_id": source_oid,
+            "_source_logical_object_id": source_lid,
+            "_stack_label": stack_label,
+        })
+        # WotC ruling 2016-08-23: players know IF earlier players chose to discard
+        # (boolean only), NEVER what cards they chose.
+        return requested_preparation(
+            prompt="You may discard a card. If you do, you may search your library for a basic land card.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=tuple(ref for ref, _, _ in hand_candidates),
+                zones=("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap({
+                "operation": OPERATION,
+                "phase": "discard_choose",
+                "stack": context.stack_ref,
+                "affected_player": current,
+                "discard_decisions": dict(discard_flags_acc),
+            }),
+            continuation_effect=continuation_effect,
+        )
+
+    if not any(discard_choices_acc.get(seat) is not None for seat in apnap_order if seat in active_seats):
+        return automatic_preparation(
+            continuation_effect=FrozenMap(base_effect),
+            reason="no player chose to discard a card",
+        )
+    return automatic_preparation(
+        continuation_effect=FrozenMap(base_effect),
+        reason="proceeding to simultaneous reveal and discard",
+        prepend_effects=(
+            FrozenMap({
+                **base_effect,
+                "_stage": "discard_commit",
+                "_controller": controller,
+                "_apnap_order": apnap_order,
+                "_discard_choices_acc": discard_choices_acc,
+                "_discard_identities_acc": discard_identities_acc,
+                "_discard_flags_acc": discard_flags_acc,
+                "_source_ref": source_ref,
+                "_source_object_id": source_oid,
+                "_source_logical_object_id": source_lid,
+                "_stack_label": stack_label,
+            }),
+        ),
+    )
+
+
+def _prepare_discard_commit(host, effect, context, base_effect, source_identity, stack_label):
+    from ..semantic_choices.model import automatic_preparation
+    from ..semantic_runtime.domain_intent import DomainEffectIntent
+
+    source_ref, source_oid, source_lid = source_identity
+    controller = str(effect.get("_controller") or getattr(context, "actor", "") or "")
+    apnap_order = tuple(effect.get("_apnap_order") or _apnap_players(host))
+    discard_choices_acc = dict(thaw_value(effect.get("_discard_choices_acc") or {}))
+    discard_identities_acc = dict(thaw_value(effect.get("_discard_identities_acc") or {}))
+    discard_flags_acc = {
+        str(k): bool(v)
+        for k, v in (thaw_value(effect.get("_discard_flags_acc") or {})).items()
+    }
+    discard_members = tuple(
+        (seat, str(ident[0]), str(ident[1]))
+        for seat in apnap_order
+        if (ident := discard_identities_acc.get(seat)) is not None
+    )
+    history_cursor = len(tuple(host._current_turn_history("card_discarded")))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(base_effect),
+        reason="simultaneously revealing and discarding chosen cards",
+        intent=DomainEffectIntent(
+            operation=OPERATION,
+            actor=controller,
+            effect={
+                **base_effect,
+                "_stage": "discard_commit",
+                "apnap_order": apnap_order,
+                "discard_choices": discard_choices_acc,
+                "discard_identities": discard_identities_acc,
+            },
+            reason=stack_label,
+        ),
+        prepend_effects=(
+            FrozenMap({
+                **base_effect,
+                "_stage": "search_choose",
+                "_controller": controller,
+                "_apnap_order": apnap_order,
+                "_history_cursor": history_cursor,
+                "_discard_members": discard_members,
+                "_discard_flags": discard_flags_acc,
+                "_search_queue": None,
+                "_discarded_players": None,
+                "_search_choices_acc": {},
+                "_search_identities_acc": {},
+                "_searched_flags_acc": {},
+                "_source_ref": source_ref,
+                "_source_object_id": source_oid,
+                "_source_logical_object_id": source_lid,
+                "_stack_label": stack_label,
+            }),
+        ),
+    )
+
+
+def _prepare_basic_land_search(host, effect, context, base_effect, source_identity, stack_label, active_seats):
+    from ..semantic_choices.model import ObjectChoice, automatic_preparation, requested_preparation
+    from ..semantic_runtime.domain_intent import DomainEffectIntent
+
+    source_ref, source_oid, source_lid = source_identity
+    controller = str(effect.get("_controller") or "")
+    apnap_order = tuple(effect.get("_apnap_order") or _apnap_players(host))
+    history_cursor = effect.get("_history_cursor")
+    discard_members = tuple(
+        (str(m[0]), str(m[1]), str(m[2]))
+        for m in (thaw_value(effect.get("_discard_members") or ()))
+    )
+    discard_flags = {
+        str(k): bool(v)
+        for k, v in (thaw_value(effect.get("_discard_flags") or {})).items()
+    }
+    raw_queue = effect.get("_search_queue")
+    if raw_queue is None:
+        events = tuple(host._current_turn_history("card_discarded"))
+        cursor = int(history_cursor or 0)
+        committed = committed_discard_members(
+            events[cursor:],
+            ((seat, lid) for seat, _oid, lid in discard_members),
+        )
+        committed_seats = {seat for seat, _ in committed}
+        discarded_players = tuple(
+            seat for seat in apnap_order if seat in committed_seats and seat in active_seats
+        )
+        search_queue = discarded_players
+    else:
+        discarded_players = tuple(effect.get("_discarded_players") or ())
+        search_queue = tuple(raw_queue)
+
+    search_choices_acc = dict(thaw_value(effect.get("_search_choices_acc") or {}))
+    search_identities_acc = dict(thaw_value(effect.get("_search_identities_acc") or {}))
+    searched_flags_acc = {
+        str(k): bool(v)
+        for k, v in (thaw_value(effect.get("_searched_flags_acc") or {})).items()
+    }
+
+    while search_queue:
+        current = search_queue[0]
+        remaining = search_queue[1:]
+        if current not in active_seats or current not in discarded_players:
+            search_queue = remaining
+            continue
+        if library_search_constraint(host, current, library_owner=current).prohibited:
+            search_choices_acc[current] = None
+            search_identities_acc[current] = None
+            searched_flags_acc[current] = False
+            search_queue = remaining
+            continue
+        eligible_cards = eligible_basic_land_cards(host, current)
+        search_candidates = tuple(
+            (str(c.ref), str(c.object_id), str(c.logical_object_id))
+            for c in eligible_cards
+        )
+        if not search_candidates:
+            search_choices_acc[current] = None
+            search_identities_acc[current] = None
+            searched_flags_acc[current] = False
+            search_queue = remaining
+            continue
+        if getattr(context, "actor", None) != current:
+            next_effect = FrozenMap({
+                **base_effect,
+                "_stage": "search_choose",
+                "player": current,
+                "_controller": controller,
+                "_apnap_order": apnap_order,
+                "_discarded_players": discarded_players,
+                "_search_queue": (current, *remaining),
+                "_search_choices_acc": search_choices_acc,
+                "_search_identities_acc": search_identities_acc,
+                "_searched_flags_acc": searched_flags_acc,
+                "_history_cursor": history_cursor,
+                "_discard_members": discard_members,
+                "_discard_flags": discard_flags,
+                "_source_ref": source_ref,
+                "_source_object_id": source_oid,
+                "_source_logical_object_id": source_lid,
+                "_stack_label": stack_label,
+            })
+            return automatic_preparation(
+                continuation_effect=FrozenMap(base_effect),
+                reason=f"dispatching basic-land search choice to {current} in APNAP order",
+                prepend_effects=(next_effect,),
+            )
+        continuation_effect = FrozenMap({
+            **base_effect,
+            "_stage": "search_choose",
+            "_controller": controller,
+            "_apnap_order": apnap_order,
+            "_discarded_players": discarded_players,
+            "_search_queue": remaining,
+            "_choice_actor": current,
+            "_affected_player": current,
+            "player": current,
+            "_search_candidates": search_candidates,
+            "_search_choices_acc": search_choices_acc,
+            "_search_identities_acc": search_identities_acc,
+            "_searched_flags_acc": searched_flags_acc,
+            "_history_cursor": history_cursor,
+            "_discard_members": discard_members,
+            "_discard_flags": discard_flags,
+            "_source_ref": source_ref,
+            "_source_object_id": source_oid,
+            "_source_logical_object_id": source_lid,
+            "_stack_label": stack_label,
+        })
+        return requested_preparation(
+            prompt="You may search your library for a basic land card, reveal it, put it into your hand, then shuffle.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=tuple(ref for ref, _, _ in search_candidates),
+                zones=("library",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap({
+                "operation": OPERATION,
+                "phase": "search_choose",
+                "stack": context.stack_ref,
+                "affected_player": current,
+                "discarded_players": list(discarded_players),
+            }),
+            continuation_effect=continuation_effect,
+        )
+
+    if not any(searched_flags_acc.get(seat) for seat in discarded_players if seat in active_seats):
+        return automatic_preparation(
+            continuation_effect=FrozenMap(base_effect),
+            reason="no discarding player chose to search their library",
+        )
+    return automatic_preparation(
+        continuation_effect=FrozenMap(base_effect),
+        reason="simultaneously revealing searched basic lands, moving to hand, and shuffling",
+        intent=DomainEffectIntent(
+            operation=OPERATION,
+            actor=controller,
+            effect={
+                **base_effect,
+                "_stage": "search_commit",
+                "discarded_players": discarded_players,
+                "search_choices": search_choices_acc,
+                "search_identities": search_identities_acc,
+                "searched_flags": searched_flags_acc,
+            },
+            reason=stack_label,
+        ),
+    )
+
+
+def _complete_discard_choice(
+    eff, response, query, base_effect, affected_player, active_seats, controller, apnap_order,
+    stack_label, source_identity,
+):
+    from ..semantic_choices.model import SemanticChoiceCompletion, SemanticChoiceError
+
+    source_ref, source_oid, source_lid = source_identity
+    if set(eff) != _DISCARD_CHOOSE_CONTINUATION_KEYS:
+        raise SemanticChoiceError(f"{OPERATION} discard continuation is malformed")
+    saved_candidates = tuple(
+        (str(r), str(o), str(l)) for r, o, l in (thaw_value(eff.get("_hand_candidates") or ()))
+    )
+    current_candidates = _query_hand_candidates(query, affected_player)
+    if current_candidates != saved_candidates:
+        raise SemanticChoiceError("Player hand changed while discard choice was pending")
+
+    selected = response.get("objects", ())
+    if not isinstance(selected, (list, tuple)) or len(selected) > 1:
+        raise SemanticChoiceError("Choose at most one card to discard")
+    by_ref = {ref: (oid, lid) for ref, oid, lid in current_candidates}
+    chosen_ref: str | None = None
+    chosen_ident: tuple[str, str] | None = None
+    if selected:
+        raw_ref = selected[0]
+        if type(raw_ref) is not str or raw_ref not in by_ref:
+            raise SemanticChoiceError("Selected discard card is not in your hand")
+        chosen_ref = raw_ref
+        chosen_ident = by_ref[raw_ref]
+
+    discard_choices_acc = dict(thaw_value(eff.get("_discard_choices_acc") or {}))
+    discard_identities_acc = dict(thaw_value(eff.get("_discard_identities_acc") or {}))
+    discard_flags_acc = {
+        str(k): bool(v)
+        for k, v in (thaw_value(eff.get("_discard_flags_acc") or {})).items()
+    }
+    discard_choices_acc[affected_player] = chosen_ref
+    discard_identities_acc[affected_player] = chosen_ident
+    discard_flags_acc[affected_player] = chosen_ref is not None
+
+    remaining = tuple(eff.get("_player_queue") or ())
+    if remaining and remaining[0] == affected_player:
+        remaining = remaining[1:]
+    while remaining:
+        next_seat = remaining[0]
+        rest = remaining[1:]
+        if next_seat not in active_seats:
+            remaining = rest
+            continue
+        return SemanticChoiceCompletion(
+            prepend_effects=(
+                FrozenMap({
+                    **base_effect,
+                    "_stage": "discard_choose",
+                    "player": next_seat,
+                    "_controller": controller,
+                    "_apnap_order": apnap_order,
+                    "_player_queue": (next_seat, *rest),
+                    "_discard_choices_acc": discard_choices_acc,
+                    "_discard_identities_acc": discard_identities_acc,
+                    "_discard_flags_acc": discard_flags_acc,
+                    "_source_ref": source_ref,
+                    "_source_object_id": source_oid,
+                    "_source_logical_object_id": source_lid,
+                    "_stack_label": stack_label,
+                }),
+            )
+        )
+
+    if not any(discard_choices_acc.get(seat) is not None for seat in apnap_order if seat in active_seats):
+        return SemanticChoiceCompletion()
+    return SemanticChoiceCompletion(
+        prepend_effects=(
+            FrozenMap({
+                **base_effect,
+                "_stage": "discard_commit",
+                "_controller": controller,
+                "_apnap_order": apnap_order,
+                "_discard_choices_acc": discard_choices_acc,
+                "_discard_identities_acc": discard_identities_acc,
+                "_discard_flags_acc": discard_flags_acc,
+                "_source_ref": source_ref,
+                "_source_object_id": source_oid,
+                "_source_logical_object_id": source_lid,
+                "_stack_label": stack_label,
+            }),
+        )
+    )

@@ -571,3 +571,64 @@ def _combat_receiving_life_result(binding, body):
     from ..rules.combat_receiving_life import COMBAT_RECEIVING_LIFE_TEMPLATE, combat_receiving_life_effects
 
     return ((COMBAT_RECEIVING_LIFE_TEMPLATE, combat_receiving_life_effects(), None, ("cr-119-life",)), True)
+
+
+def combat_damage_and_attack_closure(effects, target_schema, mechanics, trusted_mechanics):
+    from ..rules.equipped_combat_damage_effects import (
+        CONNIVE_X_MECHANIC as EQUIPPED_CONNIVE_X_MECH,
+        GY_CAST_MECHANIC as EQUIPPED_GY_CAST_MECH,
+        equipped_connive_x_node_capabilities,
+        equipped_gy_cast_node_capabilities,
+    )
+    if EQUIPPED_CONNIVE_X_MECH in mechanics and (
+        ecx_caps := equipped_connive_x_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return ecx_caps, frozenset(trusted_mechanics) | {EQUIPPED_CONNIVE_X_MECH}
+    if EQUIPPED_GY_CAST_MECH in mechanics and (
+        egc_caps := equipped_gy_cast_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return egc_caps, frozenset(trusted_mechanics) | {EQUIPPED_GY_CAST_MECH}
+    from ..rules.combat_damage_remove_time_counters import (
+        MECHANIC as CDRTC_MECH,
+        combat_damage_remove_time_counters_node_capabilities,
+    )
+    if CDRTC_MECH in mechanics and (
+        cdrtc_caps := combat_damage_remove_time_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return cdrtc_caps, frozenset(trusted_mechanics) | {CDRTC_MECH, "cr-702-62-suspend"}
+    from ..rules.backup_attack_triggers import (
+        COPY_MODIFIED_MECHANIC as BACKUP_COPY_MOD_MECHANIC,
+        LOOK_TOP_POWER_MECHANIC as BACKUP_LOOK_TOP_MECHANIC,
+        REANIMATE_MECHANIC as BACKUP_REANIMATE_MECHANIC,
+        attack_copy_modified_node_capabilities,
+        attack_look_top_power_node_capabilities,
+        attack_reanimate_nonland_node_capabilities,
+    )
+    if BACKUP_REANIMATE_MECHANIC in mechanics and (
+        br_caps := attack_reanimate_nonland_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return br_caps, frozenset(trusted_mechanics) | {BACKUP_REANIMATE_MECHANIC}
+    if BACKUP_COPY_MOD_MECHANIC in mechanics and (
+        bc_caps := attack_copy_modified_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return bc_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                BACKUP_COPY_MOD_MECHANIC, "cr-508-1", "cr-508-4", "cr-603-7", "cr-700-9", "cr-707-2",
+            }
+        }
+    if BACKUP_LOOK_TOP_MECHANIC in mechanics and (
+        bl_caps := attack_look_top_power_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return bl_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                BACKUP_LOOK_TOP_MECHANIC, "cr-107-numbers-and-symbols", "cr-202-3-mana-value",
+                "cr-401-4-bottom-random-order", "cr-701-13-look-at-top",
+            }
+        }
+    return None

@@ -11027,7 +11027,7 @@
           ]
         },
         {
-          "bundle_id": "bundle:batched-commander-exact-support-v1301",
+          "bundle_id": "bundle:commander-source-registration",
           "canonical_owner_ids": [
             "capability:activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random",
             "capability:activated.necron_overlord.tap_x_artifacts_lose_life",
@@ -11643,9 +11643,9 @@
     "semantic_transition_declaration": {
       "transition_id": "oracle-ir-v1301-commander-exact-support",
       "compiler_version": "oracle-ir-v1301",
-      "bundle_id": "bundle:batched-commander-exact-support-v1301",
+      "bundle_id": "bundle:commander-source-registration",
       "candidate_ids": [
-        "bundle:batched-commander-exact-support-v1301"
+        "bundle:commander-source-registration"
       ],
       "family_ids": [
         "activated_cost:complete-alternate-additional-cost-grammar",
@@ -12216,7 +12216,7 @@
         "zone.single_owner_move.fixed_destination"
       ],
       "non_harvest_reason": null,
-      "measurement_id": "measurement:batched-commander-exact-support-v1301"
+      "measurement_id": "measurement:commander-source-registration"
     },
     "forecast_corrections": [
       {

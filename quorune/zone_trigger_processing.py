@@ -939,31 +939,7 @@ def dispatch_zone_change_occurrence(
 
             context = capture_sacrifice_arrivals(host, context, occurrence, composition_departures)
         if event.kind == "creature.dies":
-            from .event_card_return import death_source_exile_context, event_library_departure_context
-            _append_allocated_populate_triggers(host, occurrence, pending)
-
-            from .rules.death_battlefield_return import death_battlefield_return_context
-            from .rules.alone_combat_death_exile import (
-                SNAPSHOT_FIELD as _ALONE_COMBAT_DEATH_SNAPSHOT,
-            )
-
-            context = death_source_exile_context(host, context, occurrence, composition_departures)
-            context = death_battlefield_return_context(host, context, occurrence, composition_departures)
-            if _ALONE_COMBAT_DEATH_SNAPSHOT in occurrence.previous_characteristics:
-                context = {
-                    **context,
-                    "object_id": occurrence.object_id,
-                    _ALONE_COMBAT_DEATH_SNAPSHOT: dict(
-                        occurrence.previous_characteristics[_ALONE_COMBAT_DEATH_SNAPSHOT]
-                    ),
-                }
-            from .rules.entry_death_shrink import collect_entry_death_shrinks
-
-            collect_entry_death_shrinks(host, context, pending)
-            if composition_departures:
-                context = event_library_departure_context(
-                    host, context, occurrence, composition_departures, event=event.kind,
-                )
+            context = _capture_creature_death_context(host, occurrence, context, composition_departures, pending, event)
         if event.kind == "artifact.graveyard" and occurrence.composition is not None:
             from .delayed_object_actions import capture_artifact_graveyard_composition
 
@@ -1211,3 +1187,32 @@ __all__ = [
     "build_zone_change_occurrence",
     "semantic_event_sources",
 ]
+
+
+def _capture_creature_death_context(host, occurrence, context, composition_departures, pending, event):
+    from .event_card_return import death_source_exile_context, event_library_departure_context
+    _append_allocated_populate_triggers(host, occurrence, pending)
+
+    from .rules.death_battlefield_return import death_battlefield_return_context
+    from .rules.alone_combat_death_exile import (
+        SNAPSHOT_FIELD as _ALONE_COMBAT_DEATH_SNAPSHOT,
+    )
+
+    context = death_source_exile_context(host, context, occurrence, composition_departures)
+    context = death_battlefield_return_context(host, context, occurrence, composition_departures)
+    if _ALONE_COMBAT_DEATH_SNAPSHOT in occurrence.previous_characteristics:
+        context = {
+            **context,
+            "object_id": occurrence.object_id,
+            _ALONE_COMBAT_DEATH_SNAPSHOT: dict(
+                occurrence.previous_characteristics[_ALONE_COMBAT_DEATH_SNAPSHOT]
+            ),
+        }
+    from .rules.entry_death_shrink import collect_entry_death_shrinks
+
+    collect_entry_death_shrinks(host, context, pending)
+    if composition_departures:
+        context = event_library_departure_context(
+            host, context, occurrence, composition_departures, event=event.kind,
+        )
+    return context

@@ -300,6 +300,8 @@ class SequenceSearch:
                 self.payment = row[1], first, price - first
         self.examined = horizon.examined
         if best[0] < 0 and self.evaluator.passing:
+            if horizon.prevention:
+                return 1., self.evaluator.passing, "Keep mana available to prevent a lethal return attack"
             return 1., self.evaluator.passing, "Preserve the blocker needed to survive the return attack"
         self.pending = intention
         return best

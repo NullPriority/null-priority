@@ -149,33 +149,10 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
     selected_cards = conspire_payment_cards(host, seat, card, option, selected_cards)
     if selected_cards is None:
         return None
-    from ..tap_creatures_flash_cost import (
-        TAP_FLASH_CHOICE_FIELD,
-        TapPermanentsFlashError,
-        finalize_tap_permanents_flash_selection,
-        has_tap_permanents_flash_option,
-        validate_tap_permanents_flash_payment,
-    )
-    tap_flash_cards: tuple[Any, ...] = ()
-    if has_tap_permanents_flash_option(option):
-        finalized_tap = finalize_tap_permanents_flash_selection(
-            host, seat, card, option, response, hint=hint,
-        )
-        if finalized_tap is None:
-            return None
-        try:
-            tap_flash_cards = validate_tap_permanents_flash_payment(
-                host, seat, card, finalized_tap,
-            )
-        except TapPermanentsFlashError:
-            return None
-        reserved_ids = {payment_card.object_id for payment_card in selected_cards}
-        if any(flash_card.object_id in reserved_ids for flash_card in tap_flash_cards):
-            return None
-        option = finalized_tap
-        tap_choice_entry = (option.get("choice_schema") or {}).get(TAP_FLASH_CHOICE_FIELD)
-        if isinstance(tap_choice_entry, Mapping):
-            choice_schema[TAP_FLASH_CHOICE_FIELD] = dict(tap_choice_entry)
+    selection = _finalize_flash_taps(host, seat, card, option, response, hint, selected_cards, choice_schema)
+    if selection is None:
+        return None
+    option, tap_flash_cards = selection
     from .assist_costs import ASSIST_OPTION_FIELD, select_assist_cost
     excluded = (
         {payment_card.object_id for payment_card in selected_cards}
@@ -334,3 +311,102 @@ def _bind_payment_allocation(host, seat, card, schema, option, announcement, *, 
     return bind_cast_allocation_option(
         host, seat, card, schema, option, announcement, hint=open_quote, has_x=has_x,
     )
+
+
+def _finalize_flash_taps(host, seat, card, option, response, hint, selected_cards, choice_schema):
+    from ..tap_creatures_flash_cost import (
+        TAP_FLASH_CHOICE_FIELD,
+        TapPermanentsFlashError,
+        finalize_tap_permanents_flash_selection,
+        has_tap_permanents_flash_option,
+        validate_tap_permanents_flash_payment,
+    )
+    tap_flash_cards: tuple[Any, ...] = ()
+    if has_tap_permanents_flash_option(option):
+        finalized_tap = finalize_tap_permanents_flash_selection(
+            host, seat, card, option, response, hint=hint,
+        )
+        if finalized_tap is None:
+            return None
+        try:
+            tap_flash_cards = validate_tap_permanents_flash_payment(
+                host, seat, card, finalized_tap,
+            )
+        except TapPermanentsFlashError:
+            return None
+        reserved_ids = {payment_card.object_id for payment_card in selected_cards}
+        if any(flash_card.object_id in reserved_ids for flash_card in tap_flash_cards):
+            return None
+        option = finalized_tap
+        tap_choice_entry = (option.get("choice_schema") or {}).get(TAP_FLASH_CHOICE_FIELD)
+        if isinstance(tap_choice_entry, Mapping):
+            choice_schema[TAP_FLASH_CHOICE_FIELD] = dict(tap_choice_entry)
+    return option, tap_flash_cards
+
+
+def _validate_flash_taps(host, proposal, card, selected_option, *, status):
+    from .model import CastProposalError
+    from ..tap_creatures_flash_cost import validate_tap_permanents_flash_payment
+
+    try:
+        cards = validate_tap_permanents_flash_payment(host, proposal.seat, card, selected_option)
+        if any(c.ref in proposal.tap_cost_refs for c in cards):
+            raise ValueError("Tap-flash permanent overlaps another tap cost")
+        return cards
+    except ValueError as exc:
+        raise CastProposalError(str(exc), status=status, reason="stale_tap_flash_cost") from exc
+
+
+def revalidate_cast_tap_reservations(host, proposal, card, selected_option):
+    from .model import CastProposalError
+    from .waterbend_costs import validate_cast_waterbend
+
+    try:
+        waterbend = validate_cast_waterbend(host, proposal.seat, card, selected_option)
+        if not {c.ref for c in waterbend} <= set(proposal.tap_cost_refs):
+            raise ValueError("Waterbend reservation changed")
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason="stale_waterbend_cost") from exc
+    _validate_flash_taps(host, proposal, card, selected_option, status="unavailable")
+
+
+def cast_payment_exclusions(host, proposal, card, selected_option, tap_cards):
+    tap_flash_cards = _validate_flash_taps(host, proposal, card, selected_option, status="unpayable")
+    return (
+        {
+            card.object_id,
+            *(payment_card.object_id for payment_card in tap_cards),
+            *(flash_card.object_id for flash_card in tap_flash_cards),
+        }
+        | hand_credit_reserved_ids(selected_option)
+    )
+
+
+def commit_cast_flash_taps(host, proposal, card, selected_option):
+    from .model import CastProposalError
+    from ..tap_creatures_flash_cost import commit_tap_permanents_flash_payment
+
+    try:
+        commit_tap_permanents_flash_payment(
+            host,
+            proposal.seat,
+            card,
+            selected_option,
+            cost_option_id=proposal.cost_option_id,
+        )
+    except ValueError as exc:
+        raise CastProposalError(str(exc), status="unpayable", reason="stale_tap_flash_cost") from exc
+
+
+def bind_paid_zone_and_convoke_costs(host, item, card, selected_option, committed_taps, seat, costs):
+    """Bind paid object identities only after the final stack item exists."""
+    if costs.beheld_linked_exile is not None:
+        from ...beheld_exile_state import bind_paid_beheld_exile
+
+        bind_paid_beheld_exile(item, card, costs.beheld_linked_exile)
+    if costs.delve_linked_exile:
+        from ..attack_return_linked_exile import bind_paid_delve_exile
+
+        bind_paid_delve_exile(item, card, costs.delve_linked_exile)
+    from ..etb_counter_on_convoke_payers import bind_paid_convoke_payers
+    bind_paid_convoke_payers(host, item, card, selected_option, committed_taps, seat)

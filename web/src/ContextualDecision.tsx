@@ -128,6 +128,14 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
       || typeof label !== "string" || !label || byRef.has(value)) return;
     byRef.set(value, JSON.stringify([card, label]));
   }
+  // Only the engine knows which occurrence facts the resolver consumes.
+  // Equal titles alone are insufficient, e.g. attacks against two defenders.
+  const hint = asList(decision.ctx.equivalent_order);
+  if (hint.length === options.length && triggers.size === options.length
+    && hint.every((ref): ref is string => typeof ref === "string" && byRef.has(ref))
+    && new Set(hint).size === hint.length && new Set(byRef.values()).size === 1) {
+    return { equivalent: hint, byRef };
+  }
   const byIdentity = new Map([...byRef].map(([ref, identity]) => [identity, ref]));
   if (byIdentity.size !== byRef.size) return;
   const key = `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, "order", [...byIdentity.keys()].sort()])}`;
@@ -301,7 +309,7 @@ function StandardDecision({
         recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]));
       }
       if (remember && preferenceKey) sessionStorage.setItem(preferenceKey, JSON.stringify(next[String(field.name)]));
-      if (remember && triggerOrder) {
+      if (remember && triggerOrder?.key) {
         const identities = asList(next.triggers).map((ref) => triggerOrder.byRef.get(String(ref)));
         sessionStorage.setItem(triggerOrder.key, JSON.stringify(identities));
       }
@@ -319,7 +327,9 @@ function StandardDecision({
   useEffect(() => {
     if (manualOnly || !autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
     let next: ChoiceValues;
-    if (triggerOrder) {
+    if (triggerOrder?.equivalent) {
+      next = { triggers: triggerOrder.equivalent };
+    } else if (triggerOrder) {
       const saved = sessionStorage.getItem(triggerOrder.key);
       if (saved === null) return;
       let order: unknown;
@@ -477,7 +487,7 @@ function StandardDecision({
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>{rememberAbility ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
-      {!manualOnly && !minimized && triggerOrder && <label className="remember-choice">
+      {!manualOnly && !minimized && triggerOrder?.key && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>Remember this order for these triggers{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}

@@ -80,7 +80,7 @@ def _sample_madness_spec(cost_text: str = "{1}{B}") -> FixedCastLifecycleSpec:
 
 
 class EtbIfMadnessPaidReturnGyUnitTests(unittest.TestCase):
-    def test_template_matching_and_fail_closed(self) -> None:
+    def test_madness_return_template_accepts_only_the_paid_condition(self) -> None:
         compiled = etb_if_madness_paid_return_gy_template(
             PRINTED_ETB_LINE,
             source_is_permanent=True,
@@ -185,7 +185,7 @@ class EtbIfMadnessPaidReturnGyUnitTests(unittest.TestCase):
                 f"Expected fail-closed rejection for: {bad_line!r}",
             )
 
-    def test_capabilities_reused_and_trusted_all_profiles(self) -> None:
+    def test_madness_return_capabilities_are_trusted_in_each_profile(self) -> None:
         reg = load_default_capability_registry()
         for profile in ("traditional", "commander_duel", "commander_review"):
             missing = [

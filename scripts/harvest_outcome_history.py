@@ -517,7 +517,13 @@ def durable_report_blobs(
 
     repository = None
     if base_bundle is None and os.environ.get("HARVEST_HISTORY_BASE_SHA") == commit:
-        repository = os.environ.get("GITHUB_REPOSITORY")
+        # A local owner run and the automatic finalizer use the same reader
+        # as --base-bundle. The file is evidence only after full verification.
+        local_archive = os.environ.get("HARVEST_HISTORY_BASE_BUNDLE")
+        if local_archive:
+            base_bundle = Path(local_archive)
+        else:
+            repository = os.environ.get("GITHUB_REPOSITORY")
     if base_bundle is None and not repository:
         raise HarvestOutcomeHistoryError(
             f"Durable-main reports for {commit} require the exact generated bundle"

@@ -256,6 +256,18 @@ class ActivatedCantBeRegeneratedCompilerTests(unittest.TestCase):
         self.assertIsNone(activated_cant_be_regenerated_binding(": " + EXACT_BODY))
         self.assertIsNone(activated_cant_be_regenerated_binding("{R}: " + bad_bodies[1]))
 
+    def test_regeneration_prohibition_dispatch_preserves_independent_destruction_owners(self) -> None:
+        from quorune.rules.event_outcome_shapes import activation_and_trigger_capabilities as capabilities
+
+        effect = owner.activated_cant_be_regenerated_effect()
+        target = owner.activated_cant_be_regenerated_target_schema()
+        self.assertEqual(owner.DEPENDENCIES, capabilities((effect,), target, owner.CORE_MECHANICS, None))
+        for invalid in ((effect, effect), ({**effect, "extra": 1},), ({**effect, "keyword": "Flying"},)):
+            self.assertEqual((), capabilities(invalid, target, owner.CORE_MECHANICS, None))
+        self.assertEqual((), capabilities((effect,), None, owner.CORE_MECHANICS, None))
+        for operation in ("destroy", "destroy_set"):
+            self.assertIsNone(capabilities(({"op": operation},), None, ("destroy", owner.MECHANIC), None))
+
     def test_owner_capabilities_closure_and_effect_model_activated_cant_be_regenerated(self) -> None:
         effect = owner.activated_cant_be_regenerated_effect()
         schema = owner.activated_cant_be_regenerated_target_schema()

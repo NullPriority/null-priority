@@ -22,13 +22,14 @@ export const accountControls = ["account.read", "account.credentials", "account.
 export const sectionLabels: Record<AdministrationSection, string> = {
   accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches", artwork: "Artwork templates",
   performance: "Game performance", dashboard: "Dashboard", analytics: "Analytics", tokens: "Token usage",
-  configuration: "Configuration",
+  animations: "Animations", configuration: "Configuration",
 };
 
 export const destinations: { name: string; pages: AdministrationSection[] }[] = [
   { name: "Overview", pages: ["dashboard", "analytics", "tokens"] },
   { name: "People", pages: ["accounts", "roles", "permissions"] },
   { name: "Games", pages: ["matches", "performance"] },
+  { name: "Animations", pages: ["animations"] },
   { name: "Artwork", pages: ["artwork"] },
   { name: "Configuration", pages: ["configuration"] },
 ];

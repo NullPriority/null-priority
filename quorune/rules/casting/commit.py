@@ -12,7 +12,7 @@ from .zone_cost_commit import (
     _resolve_fixed_zone_change_additional_cost,
 )
 from .whole_zone_costs import commit_whole_zone_costs
-from .colored_hand_credit import commit_hand_credit_payment, hand_credit_reserved_ids, selected_hand_credit_objects
+from .colored_hand_credit import commit_hand_credit_payment, selected_hand_credit_objects
 from ...impending_model import impending_payment_context
 from ..paid_alternative_cast_facts import paid_alternative_cast_context
 from ...scalar_effect_amount_model import (
@@ -1534,15 +1534,7 @@ def _dispatch_cast_events(
     from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
 
     x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
-    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
-    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
-    from ..first_face_down_cast_discount import record_face_down_creature_spell_cast
-    record_face_down_creature_spell_cast(
-        host.state,
-        proposal.seat,
-        cast_method=thaw_json(proposal.details).get("cast_method"),
-        type_line=cast_type_line,
-    )
+    _record_spell_characteristic_history(host, proposal, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -2095,18 +2087,9 @@ def _revalidate_cast_contracts(
         fixed_taps=validate_fixed_tap_payment(host,proposal.seat,card,selected_option)
         if not {c.ref for c in fixed_taps}<=set(proposal.tap_cost_refs):raise ValueError('Fixed tap reservation changed')
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_fixed_tap_cost') from exc
-    from .waterbend_costs import validate_cast_waterbend
-    try:
-        waterbend_cards=validate_cast_waterbend(host,proposal.seat,card,selected_option)
-        if not {c.ref for c in waterbend_cards}<=set(proposal.tap_cost_refs):raise ValueError('Waterbend reservation changed')
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_waterbend_cost') from exc
-    from ..tap_creatures_flash_cost import validate_tap_permanents_flash_payment
-    try:
-        tap_flash_cards = validate_tap_permanents_flash_payment(host, proposal.seat, card, selected_option)
-        if any(c.ref in proposal.tap_cost_refs for c in tap_flash_cards):
-            raise ValueError('Tap-flash permanent overlaps another tap cost')
-    except ValueError as exc:
-        raise CastProposalError(str(exc), reason='stale_tap_flash_cost') from exc
+    from .payment_finalization import revalidate_cast_tap_reservations
+
+    revalidate_cast_tap_reservations(host, proposal, card, selected_option)
     return selected_option
 
 
@@ -2477,24 +2460,9 @@ def _commit_cast_costs_and_stack_body(
     spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option, origin=payment_origin)
     from .splice_costs import announce_splice_sources
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
-    from ..tap_creatures_flash_cost import (
-        commit_tap_permanents_flash_payment,
-        validate_tap_permanents_flash_payment,
-    )
-    try:
-        tap_flash_cards = validate_tap_permanents_flash_payment(host, proposal.seat, card, selected_option)
-        if any(c.ref in proposal.tap_cost_refs for c in tap_flash_cards):
-            raise ValueError('Tap-flash permanent overlaps another tap cost')
-    except ValueError as exc:
-        raise CastProposalError(str(exc), status="unpayable", reason="stale_tap_flash_cost") from exc
-    excluded = (
-        {
-            card.object_id,
-            *(payment_card.object_id for payment_card in tap_cards),
-            *(flash_card.object_id for flash_card in tap_flash_cards),
-        }
-        | hand_credit_reserved_ids(selected_option)
-    )
+    from .payment_finalization import bind_paid_zone_and_convoke_costs, cast_payment_exclusions, commit_cast_flash_taps
+
+    excluded = cast_payment_exclusions(host, proposal, card, selected_option, tap_cards)
     blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
     prior_next_spell_uncounterable = bool(
         host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False)
@@ -2513,16 +2481,7 @@ def _commit_cast_costs_and_stack_body(
     from ..convoked_connive import committed_convoker_context
 
     committed_taps = _commit_tap_costs(host, proposal, card)
-    try:
-        commit_tap_permanents_flash_payment(
-            host,
-            proposal.seat,
-            card,
-            selected_option,
-            cost_option_id=proposal.cost_option_id,
-        )
-    except ValueError as exc:
-        raise CastProposalError(str(exc), status="unpayable", reason="stale_tap_flash_cost") from exc
+    commit_cast_flash_taps(host, proposal, card, selected_option)
     convoked_connive_context = committed_convoker_context(host, program, selected_option, committed_taps, proposal.seat)
     _pay_cast_choice_life_costs(host, proposal, card, selected_option)
     validate_payment()
@@ -2612,16 +2571,7 @@ def _commit_cast_costs_and_stack_body(
     )
     current_payment = _StackPayment.capture(item)
     commit_reveal_additional_costs(host,proposal,card,item,selected_option)
-    if costs.beheld_linked_exile is not None:
-        from ...beheld_exile_state import bind_paid_beheld_exile
-
-        bind_paid_beheld_exile(item, card, costs.beheld_linked_exile)
-    if costs.delve_linked_exile:
-        from ..attack_return_linked_exile import bind_paid_delve_exile
-
-        bind_paid_delve_exile(item, card, costs.delve_linked_exile)
-    from ..etb_counter_on_convoke_payers import bind_paid_convoke_payers
-    bind_paid_convoke_payers(host, item, card, selected_option, committed_taps, proposal.seat)
+    bind_paid_zone_and_convoke_costs(host, item, card, selected_option, committed_taps, proposal.seat, costs)
     from .behold_costs import commit_behold_additional_costs
     beheld = commit_behold_additional_costs(host, proposal, card, item, selected_option)
     if beheld is not None:
@@ -2693,3 +2643,15 @@ __all__ = [
     "project_process_draw_for_viewer",
     "queue_deferred_process_draw_event",
 ]
+
+
+def _record_spell_characteristic_history(host, proposal, cast_type_line):
+    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
+    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
+    from ..first_face_down_cast_discount import record_face_down_creature_spell_cast
+    record_face_down_creature_spell_cast(
+        host.state,
+        proposal.seat,
+        cast_method=thaw_json(proposal.details).get("cast_method"),
+        type_line=cast_type_line,
+    )

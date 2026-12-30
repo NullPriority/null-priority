@@ -5,7 +5,8 @@ from random import Random
 from time import perf_counter
 
 from .local_ai_choices import complete
-from .local_ai_observation import SeatHistory, enrich_observation
+from .local_ai_features import enrich_observation
+from .local_ai_observation import SeatHistory
 from .local_ai_planning import TurnPlanner, strategic_score
 from .local_ai_scoring import Candidate, Scorer, UtilityScorer, activation_key
 from .pilot import PilotResponse

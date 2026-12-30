@@ -165,6 +165,13 @@ def present_trigger_order(projector: Any, decision: Any, context: dict[str, Any]
                                  "artwork_seat": card.owner})
         if previews:
             context["preview_cards"] = previews
+        items = batch.groups[0].items
+        resolver = projector.stack_program_resolver
+        if len(previews) == len(offered) == len(items) and len(items) > 1 and resolver and items[0].source_ability_id:
+            from .rules.declared_attacks_damage import interchangeable_attack_triggers
+
+            if interchangeable_attack_triggers(items, resolver(items[0].source_ability_id)):
+                context["equivalent_order"] = [item.ref for item in items]
         return
 
 

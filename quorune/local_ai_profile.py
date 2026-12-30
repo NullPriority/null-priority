@@ -34,8 +34,8 @@ def roles(card):
     keys = keywords(card)
     ops = visible_ops(card)
     facts = card.get("forecast", {})
-    provide = types.intersection({"land", "artifact", "enchantment", "creature", "instant",
-                                  "sorcery", "equipment", "aura", "legendary", "saga", "vehicle"})
+    provide = types.intersection({"land", "artifact", "enchantment", "creature", "instant", "planeswalker",
+                                  "sorcery", "equipment", "aura", "legendary", "saga", "vehicle", "battle"})
     want = set()
     if "land" not in types:
         provide.add("spell")
@@ -55,17 +55,20 @@ def roles(card):
         provide.add("counters")
     if "double_counters_on_targets" in ops:
         want.add("counters")
-    if "modify_all_matching_permanents_until_end_of_turn" in ops or "pump_controlled_creatures" in ops:
+    if "pump_controlled_creatures" in ops or any(
+            "team" in n and (n.get("team_power") or n.get("team_maximum_power") or "minimum_power" in n)
+            for n in facts.values()):
         want.add("body")
         want.add("tokens")
     if ("equipment" in types or "aura" in types) and "attach" in ops:
         want.add("body")
     if ops.keys() & ({"reanimate", "return_graveyard_card_to_owner_hand", "reanimate_targets"}):
+        provide.add("recursion")
         want.add("graveyard")
     if ops.keys() & {"mill", "surveil", "discard"}:
         provide.add("graveyard")
-    if "land" not in types and any(n.get("mana_source") or n.get("destination") == "battlefield"
-                                   for n in facts.values()):
+    if "land" not in types and ("attached_mana" in ops or any(
+            n.get("mana_source") or n.get("destination") == "battlefield" for n in facts.values())):
         provide.add("ramp")
     if "land" not in types and number(card.get("mv")) >= 5:
         want.add("ramp")
@@ -73,8 +76,16 @@ def roles(card):
         provide.add("selection")
     if (COUNTERS | REMOVAL).intersection(ops) and "creature" not in types:
         provide.add("interaction")
-    if (any(note.get("can_protect") for note in facts.values()) or
-            any(note.get("granted") in ("hexproof", "protection", "indestructible") for note in facts.values())):
+    if COUNTERS.intersection(ops):
+        provide.add("counterspell")
+    if ops.keys() & {"destroy_all", "_creature_sweep"}:
+        provide.update(("sweep", "interaction"))
+    if any(effect.get("_engine") and facts.get(key, {}).get("trigger") != "permanent.enter.self"
+           for key, effect in card.get("effects", {}).items()):
+        provide.add("engine")
+    if (ops.keys() & {"create_damage_prevention_shield", "protection_from_everything_until_next_turn"}
+            or any(note.get("can_protect") or note.get("granted") in ("hexproof", "protection", "indestructible")
+                   or {"hexproof", "indestructible"}.intersection(note.get("team", ())) for note in facts.values())):
         provide.add("protection")
     if ("damage_each_opponent" in ops or any(row.get("targets_players") for row in facts.values())
             and {"damage", "lose_life"} & ops.keys()):

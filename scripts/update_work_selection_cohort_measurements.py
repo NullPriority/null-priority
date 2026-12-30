@@ -276,8 +276,8 @@ def _measurement_frontier_before_non_harvest_updates(
     return None
 
 
-def _untracked_checkpoint_frontier(base_bundle: Path | None) -> dict:
-    """A new transition must measure from durable main, never the freshly built head frontier."""
+def _untracked_checkpoint_frontier(base_bundle: Path | None, *, recorded_blob: dict | None = None) -> dict:
+    """Measure from verified durable main, never the freshly built head frontier."""
     from scripts.harvest_outcome_history import durable_report_blobs
 
     base = os.environ.get("HARVEST_HISTORY_BASE_SHA", "")
@@ -294,7 +294,11 @@ def _untracked_checkpoint_frontier(base_bundle: Path | None) -> dict:
         if fetched.returncode:
             raise ValueError("Unable to fetch the exact cohort base commit")
     reports = durable_report_blobs(ROOT, base, base_bundle=base_bundle)
-    _, raw = reports["coverage/card-unlock-frontier.json.gz"]
+    oid, raw = reports["coverage/card-unlock-frontier.json.gz"]
+    if recorded_blob is not None and (
+        oid != recorded_blob.get("git_blob_oid") or hashlib.sha256(raw).hexdigest() != recorded_blob.get("raw_sha256")
+    ):
+        raise ValueError("Verified durable frontier does not match the recorded base blob")
     return _decode_frontier(raw, label="Durable-main checkpoint")
 
 
@@ -387,6 +391,16 @@ def _source_checkpoint_frontier(transition_id: str, *, base_bundle: Path | None 
                 )
                 if recovered is not None:
                     return recovered
+                # An artifact-only frontier does not become a Git object when
+                # the proposal is recorded. Reuse the authenticated base only
+                # for that exact blob and original measurement fingerprint.
+                if base_bundle is not None or (os.environ.get("HARVEST_HISTORY_BASE_SHA") and (
+                    os.environ.get("HARVEST_HISTORY_BASE_BUNDLE") or os.environ.get("GITHUB_REPOSITORY")
+                )):
+                    value = _untracked_checkpoint_frontier(base_bundle, recorded_blob=blob)
+                    if value.get("fingerprint") != expected:
+                        raise ValueError("Landed transition base-frontier identity is inconsistent")
+                    return value
                 return _durable_main_frontier(
                     expected_fingerprint=expected,
                 )

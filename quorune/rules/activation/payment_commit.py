@@ -213,3 +213,42 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
             }, source_ref=source.ref, summary="The activating card was revealed from hand.")
     host.state.stack.append(frame)
     return frame
+
+
+def activation_payment_context(host, paid_objects, special_cost_context):
+    """Finalize paid-object facts without replacing announced source information."""
+    from ...replacement.immutable import thaw_value
+    from .model import ActivationProposalError
+
+    if special_cost_context is not None:
+        from ..paid_artifact_library_search import validate_paid_artifact_search_payment
+        from .paid_mana_value_damage import validate_paid_damage_mana_value_payment
+
+        validate_paid_artifact_search_payment(paid_objects, special_cost_context)
+        from .paid_characteristic_price import PAID_ENCHANTMENT_MANA_VALUE_CONTEXT
+
+        if (special_cost_context[0] == PAID_ENCHANTMENT_MANA_VALUE_CONTEXT
+                and list(paid_objects) != [special_cost_context[1]["paid_object_id"]]):
+            raise ActivationProposalError("The paid enchantment did not match the captured mana value")
+        validate_paid_damage_mana_value_payment(paid_objects, special_cost_context)
+    from copy import deepcopy
+
+    snapshots = [deepcopy(host._target_snapshot(host.state.cards[object_id].ref)) for object_id in paid_objects]
+    return {
+        "cost_objects": [
+            host.state.cards[object_id].ref for object_id in paid_objects
+        ],
+        "cost_object_snapshots": snapshots,
+        **(
+            {
+                special_cost_context[0]: deepcopy(thaw_value(special_cost_context[1]))
+            }
+            if special_cost_context is not None
+            else {}
+        ),
+        "cost_mana_value_plus_one": (
+            float(snapshots[0].get("mana_value", 0)) + 1
+            if len(snapshots) == 1
+            else None
+        ),
+    }

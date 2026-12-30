@@ -153,7 +153,7 @@ class SeatHistory:
         self.last_view = observation.get("view")
         for row in observation.get("defs", ()):
             self.definitions[row["cid"]] = {key: row[key] for key in (
-                "cid", "n", "t", "mv", "m", "colors", "produced_mana", "k", "p", "q", "effects"
+                "cid", "n", "t", "mv", "m", "colors", "produced_mana", "k", "p", "q", "effects", "forecast"
             ) if key in row}
         turn = state.get("turn", {}).get("seq", 0)
         if turn != self.turn:

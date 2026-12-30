@@ -23,7 +23,7 @@ from quorune.record_state_provenance import format_state_versions,validate_state
 from scripts.build_test_database import build_fixture_database, export_fixture
 import test_fixed_mana_abilities as mana_actions
 import quorune.mana_mode_effects as mode_effects
-import quorune.rules.activation.commit as activation_commit
+from quorune.rules.activation import payment_commit
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
 from stack_item_support import pass_session_until
@@ -1091,11 +1091,11 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
                 before=authoritative_state_hash(s.state)
                 rejected=s.act('pilot:A',{'action_id':row['id'],'mana_output':{'C':1}})
                 self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(s.state))
-                observed=[];pay=activation_commit.pay_life_cost
+                observed=[];pay=payment_commit.pay_life_cost
                 def observe_pay(host, seat, amount, *, source_ref=None, recorded_by_caller=False):
                     observed.append(host.state.players[seat].mana_pool['U'])
                     return pay(host, seat, amount, source_ref=source_ref, recorded_by_caller=recorded_by_caller)
-                with patch.object(activation_commit,'pay_life_cost',side_effect=observe_pay):
+                with patch.object(payment_commit,'pay_life_cost',side_effect=observe_pay):
                     accepted=s.act('pilot:A',{'action_id':row['id'],'mana_output':{'U':1}})
                 self.assertTrue(accepted.ok,accepted.summary);self.assertEqual([0],observed)
                 self.assertEqual(39,s.state.players['A'].life);self.assertEqual(1,s.state.players['A'].mana_pool['U'])

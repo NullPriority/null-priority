@@ -1071,3 +1071,18 @@ __all__ = [
     "unplayed_opponent_land_entry_node_capabilities",
     "unplayed_opponent_land_entry_program_dependencies",
 ]
+
+
+def unplayed_entry_condition_verdict(host, source, context, condition, values):
+    """Return a verdict only for the exact unplayed-land condition."""
+    from ..replacement.immutable import thaw_value
+
+    if len(values) != 3 or not any(
+        isinstance(item, Mapping) and item.get("field") == "played_land"
+        and item.get("op") == "eq" and item.get("value") is False
+        for item in values
+    ):
+        return None
+    if thaw_value(condition) != unplayed_opponent_land_entry_condition():
+        return None
+    return event_matches_unplayed_opponent_land_entry(host, source_controller=source.controller, context=context)

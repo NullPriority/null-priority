@@ -17,6 +17,7 @@ from .local_ai_features import description
 from .local_ai_intent import matches
 from .local_ai_observation import keywords, number, power
 from .local_ai_race import next_attack
+from .local_ai_roles import ignores_prevention
 
 _GONE = ("sacrifice_cards", "cost_cards", "discard_cards", "exile_cards", "delve_cards")
 _TAPPED = ("improvise_cards", "convoke_cards", "tap_cost_cards")
@@ -111,11 +112,50 @@ class Horizon:
         self.engines = [c for c in self.own if self._engine(c)][:6]
         self.critical = {s.ref for s in self.funds.now if s.loss > 0}
         self.supports_race = (len(board.players) <= 4 and all(len(g) <= 16 for g in board.boards.values()))
+        self.prevention = self._reserve_prevention()
 
     @staticmethod
     def _engine(card):
         return any(note.get("own_cast") or note.get("trigger") == "creature.enter"
                    for note in card.get("forecast", {}).values())
+
+    def _reserve_prevention(self):
+        """The player needs an actual damage answer, not permanent hexproof."""
+        if not self.race or not self.supports_race or self.funds.pool:
+            return []
+        answers = []
+        for card in self.board.hand[:16]:
+            if card["id"] not in self.board.castable or "Instant" not in card.get("t", ""):
+                continue
+            facts = description(card)
+            if (not (facts.get("prevent_combat") or facts.get("prevent_player"))
+                    or not card.get("m") or ignores_prevention(self.board, self.race.rival)):
+                continue
+            cost = printed_price(card)
+            cost["GENERIC"] = max(0, cost["GENERIC"] + self.tax)
+            if self.funds.pay(cost) is not None:
+                answers.append((card["id"], cost))
+        return answers
+
+    def _unlock(self, added, spent):
+        """Value a real spell newly funded after untap, assuming no particular draw."""
+        if not self.race or not self.supports_race:
+            return 0., None
+        sources = [c for c in added if c.get("produced_mana")
+                   and any(n.get("mana_source") and not n.get("sacrifices") for n in c.get("forecast", {}).values())]
+        if not sources:
+            return 0., None
+        best = 0., None
+        for card in self.board.hand[:12]:
+            if (card["id"] in spent or card["id"] in self.board.castable
+                    or "p" not in card or not card.get("m") or "X" in card["m"]):
+                continue
+            price = printed_price(card)
+            if not self.funds.can_untap_into(price, spent) and self.funds.can_untap_into(price, spent, sources):
+                gain = min(11., 3. + power(card))
+                if gain > best[0]:
+                    best = gain, (sources[0]["id"], card["id"])
+        return best
 
     def _answer(self, play):
         candidate = play.candidate
@@ -195,7 +235,7 @@ class Horizon:
 
     def _combat(self, spent, tapped, added, price):
         """Stress a visible return attack and a single, still payable, relevant response."""
-        if not self.supports_race or not (self.critical.intersection(tapped | spent) or self.remedies):
+        if not self.supports_race or not (self.critical.intersection(tapped | spent) or self.remedies or self.prevention):
             return 0., None
         before, first_hit = next_attack(self.board)
         guards = [c for c in added if "p" in c and not c.get("tap") and not any(
@@ -208,6 +248,10 @@ class Horizon:
         elif hit > first_hit:
             penalty = -min(12., (hit - first_hit) * 2.)
         best = 0., None
+        if exposed and self.prevention:
+            for ref, cost in self.prevention:
+                if ref not in spent and self.funds.pay(cost, spent | tapped) is not None:
+                    return 12., ref
         for play, target, card in self.remedies[:3]:
             if target in spent or play.consumes.intersection(spent):
                 continue
@@ -222,6 +266,9 @@ class Horizon:
             gain = 15. if exposed else min(5., hit - harm)
             if gain > best[0]:
                 best = gain, card["id"]
+        if exposed and self.prevention and not best[1]:
+            # A cheaper development line or a pass can still keep a real answer.
+            return -90., None
         return penalty + best[0], best[1]
 
     def evaluate(self, plan, price, payment):
@@ -229,6 +276,9 @@ class Horizon:
         spent, tapped = payment
         added, immediate, future, pair = self._engine_line(plan, spent)
         defense, reserved = self._combat(spent, tapped, added, price)
+        unlock, partner = self._unlock(added, spent)
+        if unlock > future and defense >= 0:
+            future, pair = unlock, partner
         if pair and pair[1] == reserved:
             # A response used on the opponent's turn is not a second trigger at the next untap.
             future, pair = 0., None
@@ -238,6 +288,8 @@ class Horizon:
         elif immediate:
             purpose = ("Put the payoff in play before the spell that triggers it" if self.ordered_trigger
                        else "Use an ability already in play")
+        elif pair and pair == partner:
+            purpose = "Develop the mana for a creature we can cast after untapping"
         elif pair:
             purpose = "Set up a matching spell for the next untap"
         bonus = 0.

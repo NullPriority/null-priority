@@ -116,60 +116,9 @@ def direct_effect_program_is_closed(program):
         return True
     if is_closed_life_gain_loss(program):
         return True
-    from ..rules.verse_counter_upkeep_enchantment import is_closed_verse_counter_sacrifice_program
-
-    if is_closed_verse_counter_sacrifice_program(program):
-        return True
-    from collections.abc import Mapping
-    from ..rules.adjust_time_counter_choice import adjust_time_counter_choice_runtime_dependencies
-    from ..rules.adjust_time_counters import adjust_time_counters_runtime_dependencies
-    from ..rules.return_nonland_or_suspended import return_nonland_or_suspended_runtime_dependencies
-
-    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counter_choice":
-        try:
-            if adjust_time_counter_choice_runtime_dependencies(program):
-                return True
-        except (TypeError, ValueError, KeyError):
-            return False
-    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counters":
-        try:
-            if adjust_time_counters_runtime_dependencies(program):
-                return True
-        except (TypeError, ValueError, KeyError):
-            return False
-    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "return_nonland_or_suspended":
-        try:
-            if return_nonland_or_suspended_runtime_dependencies(program):
-                return True
-        except (TypeError, ValueError, KeyError):
-            return False
-    if (
-        len(program.effects) == 1
-        and isinstance(program.effects[0], Mapping)
-        and program.effects[0].get("op") in {"choose_per_power_destroy_rest", "reanimate_each_player_decayed_zombie"}
-        and (program.event, program.active_zone) == ("resolve", "stack")
-        and program.target_schema is None
-        and not program.handlers
-        and program.effects[0].get("version") == 1
-        and program.effects[0].get("player") == "$controller"
-    ):
-        return True
-    if (
-        len(program.effects) == 1
-        and program.target_schema is None
-        and set(program.effects[0]) == {"op", "card"}
-        and program.effects[0].get("op") == "destroy"
-        and isinstance(program.effects[0].get("card"), dict)
-        and program.effects[0]["card"].get("kind") == "source_attachment"
-        and {"permanent.destroy.effect", "attachment.reference.current_or_lki"} <= set(program.capability_dependencies)
-    ):
-        from ..attachment_references import AttachmentReferenceSpec
-
-        try:
-            AttachmentReferenceSpec.from_dict(program.effects[0]["card"])
-        except (KeyError, TypeError, ValueError):
-            return False
-        return True
+    counter_result = _counter_and_permanent_result_closure(program)
+    if counter_result is not None:
+        return counter_result
     from ..rules.currency_converter_linked import (
         linked_discard_exile_runtime_dependencies,
         uses_linked_discard_exile,
@@ -949,3 +898,65 @@ def source_and_selection_recognizers():
         is_closed_stack_spell_exile_program,
         is_closed_opposing_graveyard_return_program,
     )
+
+
+def _counter_and_permanent_result_closure(program):
+    from ..rules.verse_counter_upkeep_enchantment import is_closed_verse_counter_sacrifice_program
+
+    if is_closed_verse_counter_sacrifice_program(program):
+        return True
+    from collections.abc import Mapping
+    from ..rules.adjust_time_counter_choice import adjust_time_counter_choice_runtime_dependencies
+    from ..rules.adjust_time_counters import adjust_time_counters_runtime_dependencies
+    from ..rules.return_nonland_or_suspended import return_nonland_or_suspended_runtime_dependencies
+
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counter_choice":
+        try:
+            if adjust_time_counter_choice_runtime_dependencies(program):
+                return True
+        except (TypeError, ValueError, KeyError):
+            return False
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counters":
+        try:
+            if adjust_time_counters_runtime_dependencies(program):
+                return True
+        except (TypeError, ValueError, KeyError):
+            return False
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "return_nonland_or_suspended":
+        try:
+            if return_nonland_or_suspended_runtime_dependencies(program):
+                return True
+        except (TypeError, ValueError, KeyError):
+            return False
+    if (
+        len(program.effects) == 1
+        and isinstance(program.effects[0], Mapping)
+        and program.effects[0].get("op") in {"choose_per_power_destroy_rest", "reanimate_each_player_decayed_zombie"}
+    ):
+        from ..rules.event_outcome_shapes import controller_choice_spell_capabilities
+
+        required = controller_choice_spell_capabilities(
+            program.effects, program.target_schema, program.coverage, program.cost_schema,
+        )
+        return bool(
+            required and set(required) <= set(program.capability_dependencies)
+            and (program.event, program.active_zone) == ("resolve", "stack")
+            and not program.handlers and program.event_condition is None and program.trigger_limit is None
+        )
+    if (
+        len(program.effects) == 1
+        and program.target_schema is None
+        and set(program.effects[0]) == {"op", "card"}
+        and program.effects[0].get("op") == "destroy"
+        and isinstance(program.effects[0].get("card"), dict)
+        and program.effects[0]["card"].get("kind") == "source_attachment"
+        and {"permanent.destroy.effect", "attachment.reference.current_or_lki"} <= set(program.capability_dependencies)
+    ):
+        from ..attachment_references import AttachmentReferenceSpec
+
+        try:
+            AttachmentReferenceSpec.from_dict(program.effects[0]["card"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return True
+    return None

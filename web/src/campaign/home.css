@@ -71,8 +71,31 @@
 .campaign-invitation.duel-invitation::before,
 .hero-copy .duel-invitation::before,
 .lobby-profile-adventure .duel-invitation::before {
-  background: linear-gradient(98deg, #071b23 8%, #09191fcf 40%, #11222c5e 75%, #070f16a6),
-    url("/assets/table-previews/tide.webp") center right / cover;
+  background:
+    linear-gradient(90deg, #071b23 0%, #081822eb 28%, #0a192444 48%, transparent 60%, #08121d33 86%, #081420a8),
+    url("./duel.svg") 79% center / auto 110% no-repeat,
+    linear-gradient(118deg, #082329, #092235 55%, #14212a);
+}
+.lobby-profile-adventure .duel-invitation {
+  display: grid;
+  gap: .8rem;
+  align-content: center;
+  justify-content: stretch;
+  justify-items: start;
+}
+.lobby-profile-adventure .duel-invitation .campaign-invitation-copy { width: min(52%, 28rem); text-wrap: balance; }
+.lobby-profile-adventure .duel-invitation .campaign-invitation-link { font-size: .82rem; }
+.lobby-profile-adventure .duel-invitation::before {
+  background-position: 0 0, right -8% center, center;
+  background-size: cover, 72% 100%, cover;
+}
+@media (max-width: 999px) {
+  .lobby-profile-adventure .duel-invitation::before { background-size: cover, 62% 100%, cover; }
+}
+@media (max-width: 480px) {
+  .lobby-profile-adventure .duel-invitation .campaign-invitation-copy { width: 55%; }
+  .lobby-profile-adventure .duel-invitation::before { background-position: center, right -28% center, center; }
+  .hero-copy .duel-invitation::before { background-position: center, 74% 50%, center; background-size: cover, 82% auto, cover; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .campaign-invitation:hover::before { transform: scale(1.04); }

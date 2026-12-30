@@ -93,6 +93,7 @@ export const pacing = {
   takeoff: 360,
   gather: 490,
   impact: 810,
+  abilityImpact: 515,
   aftermath: 1060,
   release: 1270,
   settled: 1710,
@@ -108,3 +109,16 @@ export const pacing = {
   sweepStart: 460,
   propagation: 578,
 } as const;
+
+export function contactSpacing(count: number) {
+  return Math.min(160, 1200 / Math.max(1, count));
+}
+
+// A slow first paint can otherwise consume the entire wall-clock watchdog
+// while the virtual clock is still lifting the card. Land exactly on the
+// impact frame, including after a stall. Never advance a hidden scene.
+export function nextResolutionFrame(before: number, delta: number, impact: number, pickup: boolean) {
+  const step = Math.min(Math.max(0, delta), delta > 100 ? 205 : pickup && before < 220 ? 40 : 75);
+  const next = before + step;
+  return before < impact && next >= impact ? impact : next;
+}

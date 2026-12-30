@@ -1499,7 +1499,12 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
 
     def test_partial_card_does_not_receive_a_morph_cast_offer(self):
         session = self.session(70237007, players=2)
-        card = self.add_card(session, name="Kheru Spellsnatcher", ref="MORPH-PARTIAL")
+        from common import registry_without_capability
+
+        # Keep the morph handler, but withhold the other printed ability's owner.
+        missing_trigger = registry_without_capability("trigger.turn_face_up.counter_exile_free_cast")
+        with mock.patch.object(self, "capabilities", missing_trigger):
+            card = self.add_card(session, name="Kheru Spellsnatcher", ref="MORPH-PARTIAL")
         session.engine.state.players["B"].mana_pool["C"] = 3
         self.prepare_priority(session)
 

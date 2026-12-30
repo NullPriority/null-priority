@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any, Mapping, Sequence
+
+from ..rules.capabilities import CapabilityRegistry
+from .dependency_gate import dependency_gate
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from . import regex_working_set as re
 from ..native_rules import native
 
@@ -1104,4 +1109,498 @@ def _first_x_spell_copy_node(
         reason='First X-cost spell copy requires optional event-spell copy capabilities',
         template_id='first-x-cost-spell-optional-copy-v1', effects=(effect,), event_condition=condition,
         mechanics=('cr-603-handling-triggered-abilities', 'trigger-event-normalized-spell-cast', FIXED_OPTIONAL_EFFECT_MECHANIC, EVENT_SPELL_COPY_MECHANIC, 'cr-707-copying-objects', 'cr-115-targets'),
+    )
+
+
+def entry_and_upkeep_trigger_node(*, material_line, **kwargs):
+    folded = material_line.casefold()
+    if "planeswalker you control enters" in folded and "loyalty counter" in folded:
+        if node := _pw_entry_loyalty_node(material_line=material_line, **kwargs):
+            return node
+    if "reveal the top" in folded and "into your hand" in folded and "into your graveyard" in folded:
+        if node := _reveal_top_split_node(material_line=material_line, **kwargs):
+            return node
+    if "look at the top" in folded and "back on top of your library" in folded and "into your graveyard" in folded:
+        if node := _etb_look_top_keep_one_mill_rest_node(material_line=material_line, **kwargs):
+            return node
+    if "mill " in folded and "from among the cards milled this way into your hand" in folded:
+        if node := _etb_mill_return_type_or_counter_node(material_line=material_line, **kwargs):
+            return node
+    if "each opponent sacrifices" in folded and "unless" in folded and "pay {" in folded:
+        if node := _etb_opp_sac_pay_node(material_line=material_line, **kwargs):
+            return node
+    if ("reveals their hand" in folded and "exile that card" in folded) or ("leaves the battlefield" in folded and "return the exiled card to its owner's hand" in folded):
+        if node := _etb_hand_exile_ltb_node(material_line=material_line, **kwargs):
+            return node
+    if "for each kind of counter on target permanent" in folded and "or remove one from it" in folded:
+        if node := _etb_each_kind_counter_adjust_node(material_line=material_line, **kwargs):
+            return node
+    if "sacrifice it unless you discard" in folded and "at random" in folded:
+        if node := _etb_sacrifice_unless_random_discard_node(material_line=material_line, **kwargs):
+            return node
+    if "becomes blocked" in folded and "beyond the first" in folded:
+        if node := _blocked_shrink_beyond_first_node(material_line=material_line, **kwargs):
+            return node
+    if "any player may sacrifice a land" in folded and "on top of its owner's library" in folded:
+        if node := _etb_any_player_sac_land_node(material_line=material_line, **kwargs):
+            return node
+    if "each player may discard a card" in folded and "basic land card, reveal it, put it into their hand, then shuffle" in folded:
+        from .etb_each_may_discard_search_basic_templates import etb_each_may_discard_search_basic_node
+        if node := etb_each_may_discard_search_basic_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "destroy the creature with the least power" in folded:
+        if node := _upkeep_destroy_least_power_node(material_line=material_line, **kwargs):
+            return node
+    if "at the beginning of your upkeep, you may put a feather counter on target creature" in folded and "base power and toughness 3/1 and has flying" in folded:
+        if node := _upkeep_counter_set_pt_keyword_node(material_line=material_line, **kwargs):
+            return node
+    if "at the beginning of your upkeep, each player mills three cards" in folded and "exile a creature card from among the cards milled this way" in folded and "becomes a copy of that card, except it has this ability" in folded:
+        if node := _upkeep_each_mill_exile_copy_node(material_line=material_line, **kwargs):
+            return node
+    if "at the beginning of your end step, each opponent dealt combat damage this game by a creature named" in folded:
+        from .end_step_combat_name_life_loss_templates import end_step_combat_name_life_loss_node
+        if node := end_step_combat_name_life_loss_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "at the beginning of each end step, if" in folded and "dealt damage to an opponent this turn" in folded:
+        from .end_step_damaged_opponent_counter_templates import end_step_damaged_opponent_counter_node
+        if node := end_step_damaged_opponent_counter_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "tap those creatures" in folded and "damage to each creature" in folded:
+        from .etb_damage_and_tap_matching_templates import etb_damage_and_tap_matching_node
+        if node := etb_damage_and_tap_matching_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    return _combat_and_zone_trigger_node(folded, material_line=material_line, **kwargs)
+
+
+def _combat_and_zone_trigger_node(folded, *, material_line, **kwargs):
+    if "dies, you may distribute a number of" in folded and "counters equal to the number of" in folded:
+        from .dies_distribute_source_counters_templates import dies_distribute_source_counters_node
+        if node := dies_distribute_source_counters_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "when this creature dies, create " in folded and (
+        "you may put an aura card from your hand and/or graveyard onto the battlefield attached to it" in folded
+        or "at the beginning of your upkeep, sacrifice this token and return target card named " in folded
+    ):
+        from .dies_create_token_triggers_templates import dies_create_token_triggers_node
+        if node := dies_create_token_triggers_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "in your graveyard" in folded and "roll a " in folded and "die" in folded:
+        from .graveyard_upkeep_die_roll_templates import graveyard_upkeep_die_roll_node
+        if node := graveyard_upkeep_die_roll_node(material_line=material_line, **kwargs):
+            return node
+    if "attacking or blocking alone" in folded:
+        if node := _alone_combat_death_exile_node(material_line=material_line, **kwargs):
+            return node
+    if "dies or deals combat damage to a player" in folded:
+        from ..rules.nontoken_subtype_death_or_damage import CORE_MECHANICS as NSDD_CORE_MECHS
+        from .nontoken_subtype_death_or_damage_templates import nontoken_subtype_death_or_damage_node
+        if node := nontoken_subtype_death_or_damage_node(
+            material_line=material_line, trusted_mechanics=frozenset(NSDD_CORE_MECHS), source_is_permanent=True, **kwargs
+        ):
+            return node
+    if "at the beginning of your next upkeep" in folded and "when this creature dies" in folded:
+        if node := _self_death_next_upkeep_node(material_line=material_line, **kwargs):
+            return node
+    if (
+        ("each opponent creates" in folded and "can't block" in folded)
+        or "creatures in your party" in folded
+    ):
+        if node := _etb_each_opponent_effect_node(material_line=material_line, **kwargs):
+            return node
+    if "this creature enters or attacks" in folded:
+        if node := _etb_or_attack_triggers_node(material_line=material_line, **kwargs):
+            return node
+    if "exiled with this creature to its owner's hand" in folded:
+        from .attack_return_linked_exile_templates import attack_return_linked_exile_node
+        if node := attack_return_linked_exile_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "madness cost was paid" in folded:
+        from .etb_if_madness_paid_return_gy_templates import etb_if_madness_paid_return_gy_node
+        if node := etb_if_madness_paid_return_gy_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "card_name", "source_is_permanent", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "each creature that convoked it" in folded:
+        from .etb_counter_on_convoke_payers_templates import etb_counter_on_convoke_payers_node
+        if node := etb_counter_on_convoke_payers_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "each of any number of target" in folded and "counter on each of any number of target" in folded:
+        from .etb_grouped_target_counters_templates import etb_grouped_target_counters_node
+        if node := etb_grouped_target_counters_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if "divided as you choose among up to x target creatures, where x is its power" in folded:
+        from .etb_divided_damage_per_controller_power_templates import etb_divided_damage_node
+        if node := etb_divided_damage_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
+    if (
+        "at the beginning of combat on your turn" in folded
+        and "choose an opponent at random" in folded
+        and "attacks that player this combat if able" in folded
+    ):
+        if node := _begin_combat_random_opponent_must_attack_node(material_line=material_line, **kwargs):
+            return node
+    return None
+
+
+def _begin_combat_random_opponent_must_attack_node(
+    *, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused,
+):
+    normalized = " ".join(material_line.casefold().split()).removesuffix(".")
+    if normalized != (
+        "at the beginning of combat on your turn, choose an opponent at random. "
+        "this creature attacks that player this combat if able"
+    ):
+        return None
+    from ..rules.condition_schema_common import controller_step_condition
+    from ..semantic_runtime.static_control_04_runtime import RUHAN_CAPABILITY, RUHAN_OP
+
+    mechanics = ("cr-400-7", "cr-507-1", "cr-508-1d", "cr-603-2")
+    compiled = (
+        "begin-combat-random-opponent-must-attack-v1",
+        ({"op": RUHAN_OP, "p2_b4_60_version": 1, "player": "$controller"},),
+        None,
+        mechanics,
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="step.begin",
+        event_condition=controller_step_condition("beginning_combat"),
+        compiled=compiled, dependencies=(RUHAN_CAPABILITY,),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Begin-combat random opponent attack requirement requires its trusted runtime",
+    )
+
+
+def _etb_each_opponent_effect_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_each_opponent_effect import (
+        OPPONENT_TOKEN_DEPENDENCIES,
+        PARTY_DRAIN_DEPENDENCIES,
+        TEMPLATE_OPPONENT_TOKEN,
+        compile_etb_each_opponent_template,
+    )
+    compiled = compile_etb_each_opponent_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    deps = OPPONENT_TOKEN_DEPENDENCIES if compiled[0] == TEMPLATE_OPPONENT_TOKEN else PARTY_DRAIN_DEPENDENCIES
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=deps,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB each-opponent effect requires its trusted runtime",
+    )
+
+
+def _etb_or_attack_triggers_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_or_attack_triggers import (
+        ACTIVE_ZONE,
+        DISTINCT_POWERS_DOUBLE_STRIKE_DEPENDENCIES,
+        DRAW_EXILE_FORETELL_DEPENDENCIES,
+        EVENT,
+        EVENT_SUBSCRIPTIONS,
+        compile_etb_or_attack_distinct_powers_double_strike,
+        compile_etb_or_attack_draw_exile_foretell,
+    )
+    compiled = compile_etb_or_attack_distinct_powers_double_strike(material_line, source_is_permanent=True)
+    deps = DISTINCT_POWERS_DOUBLE_STRIKE_DEPENDENCIES
+    if compiled is None:
+        compiled = compile_etb_or_attack_draw_exile_foretell(material_line, source_is_permanent=True)
+        deps = DRAW_EXILE_FORETELL_DEPENDENCIES
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition={"event_subscriptions": [dict(sub) for sub in EVENT_SUBSCRIPTIONS]},
+        compiled=compiled, dependencies=deps,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB-or-attack trigger requires its trusted runtime",
+    )
+
+
+def _upkeep_counter_set_pt_keyword_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.upkeep_counter_and_mill_copy import (
+        ACTIVE_ZONE,
+        AVEN_DEPENDENCIES,
+        AVEN_MECHANIC,
+        AVEN_TEMPLATE,
+        CONTROLLER_UPKEEP,
+        EVENT,
+        upkeep_counter_set_pt_keyword_effect,
+        upkeep_counter_set_pt_keyword_target_schema,
+    )
+    del material_line
+    compiled = (
+        AVEN_TEMPLATE,
+        (upkeep_counter_set_pt_keyword_effect(),),
+        upkeep_counter_set_pt_keyword_target_schema(),
+        (AVEN_MECHANIC,),
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=CONTROLLER_UPKEEP, compiled=compiled, dependencies=AVEN_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Upkeep counter set P/T and keyword requires its trusted runtime",
+    )
+
+
+def _upkeep_each_mill_exile_copy_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.upkeep_counter_and_mill_copy import (
+        ACTIVE_ZONE,
+        CONTROLLER_UPKEEP,
+        EVENT,
+        SHADOW_KIN_DEPENDENCIES,
+        SHADOW_KIN_MECHANIC,
+        SHADOW_KIN_TEMPLATE,
+        upkeep_each_mill_exile_copy_effect,
+    )
+    del material_line
+    compiled = (
+        SHADOW_KIN_TEMPLATE,
+        (upkeep_each_mill_exile_copy_effect(),),
+        None,
+        (SHADOW_KIN_MECHANIC,),
+    )
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=CONTROLLER_UPKEEP, compiled=compiled, dependencies=SHADOW_KIN_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Upkeep each-player mill exile copy requires its trusted runtime",
+    )
+
+
+def _build_simple_trigger_node(
+    *, node_id: str, line: str, span: SourceSpan, active_zone: str, event: str,
+    event_condition: Mapping[str, Any] | None, compiled: Any, dependencies: Sequence[str],
+    runtime_coverage: Sequence[str] = (), capability_registry: CapabilityRegistry | None,
+    capability_profile: str, residuals: list[OracleResidual], reason: str,
+) -> OracleNode:
+    template_id, effects, target_schema, mechanics = compiled
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target_schema,
+        trusted_mechanics=frozenset(mechanics), capability_registry=capability_registry,
+        capability_profile=capability_profile, explicit_capabilities=tuple(dependencies),
+    )
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span, reason=reason)
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span,
+        active_zone=active_zone, event=event, event_condition=event_condition,
+        lowerable=True, exact=not residual_ids, template_id=template_id,
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
+        runtime_coverage=tuple(runtime_coverage), residual_ids=residual_ids,
+        **gate.node_capabilities(),
+    )
+
+
+def _pw_entry_loyalty_node(*, node_id, line, material_line, span, card_name, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.planeswalker_entry_loyalty_counter import (
+        ACTIVE_ZONE, DEPENDENCIES, EVENT, REQUIRED_COVERAGE, planeswalker_entry_loyalty_condition,
+    )
+    from .planeswalker_entry_loyalty_counter_templates import planeswalker_entry_loyalty_template
+    compiled = planeswalker_entry_loyalty_template(material_line, source_name=card_name, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=planeswalker_entry_loyalty_condition(), compiled=compiled, dependencies=DEPENDENCIES,
+        runtime_coverage=tuple(sorted(REQUIRED_COVERAGE)),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Planeswalker entry loyalty counter movement requires its trusted runtime",
+    )
+
+
+def _reveal_top_split_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.reveal_top_split_hand_graveyard import DEPENDENCIES
+    from .reveal_top_split_hand_graveyard_templates import reveal_top_split_hand_graveyard_template
+    compiled = reveal_top_split_hand_graveyard_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Reveal-top split to hand/graveyard requires its trusted runtime",
+    )
+
+
+def _etb_look_top_keep_one_mill_rest_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_look_top_keep_one_mill_rest import DEPENDENCIES
+    from .etb_look_top_keep_one_mill_rest_templates import etb_look_top_keep_one_mill_rest_template
+    compiled = etb_look_top_keep_one_mill_rest_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB private look-top keep-one mill-rest requires its trusted runtime",
+    )
+
+
+def _etb_mill_return_type_or_counter_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
+    from .etb_mill_return_type_or_counter_templates import etb_mill_return_type_or_counter_template
+    compiled = etb_mill_return_type_or_counter_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB mill-return-type-or-counter requires its trusted runtime",
+    )
+
+
+def _etb_opp_sac_pay_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_opponent_sacrifice_unless_pay import DEPENDENCIES
+    from .etb_opponent_sacrifice_unless_pay_templates import etb_opponent_sacrifice_unless_pay_template
+    compiled = etb_opponent_sacrifice_unless_pay_template(material_line, source_is_permanent=True)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB opponent sacrifice-unless-pay requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _etb_hand_exile_ltb_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_hand_exile_until_ltb import DEPENDENCIES
+    from .etb_hand_exile_until_ltb_templates import etb_hand_exile_linked_template, etb_hand_exile_until_ltb_template, ltb_hand_return_linked_template
+    for event, fn in (
+        ("permanent.enter.self", etb_hand_exile_until_ltb_template),
+        ("permanent.enter.self", etb_hand_exile_linked_template),
+        ("permanent.leave.self", ltb_hand_return_linked_template),
+    ):
+        if (compiled := fn(material_line, source_is_permanent=True)) is not None:
+            return _build_simple_trigger_node(
+                node_id=node_id, line=line, span=span, active_zone="battlefield", event=event,
+                event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+                compiled=compiled, dependencies=DEPENDENCIES,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+                reason="ETB hand exile until LTB requires its trusted runtime",
+            )
+    return None
+
+
+def _etb_each_kind_counter_adjust_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_each_kind_counter_adjust import ACTIVE_ZONE, DEPENDENCIES, EVENT
+    from .etb_each_kind_counter_adjust_templates import etb_each_kind_counter_adjust_template
+    compiled = etb_each_kind_counter_adjust_template(material_line)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=None, compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB each-kind counter adjustment requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _etb_sacrifice_unless_random_discard_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_sacrifice_unless_random_discard import DEPENDENCIES
+    from .etb_sacrifice_unless_random_discard_templates import etb_sacrifice_unless_random_discard_template
+    compiled = etb_sacrifice_unless_random_discard_template(material_line, source_is_permanent=True)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition=None, compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB sacrifice-unless-random-discard requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _blocked_shrink_beyond_first_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.blocked_shrink_beyond_first import DEPENDENCIES, blocked_shrink_beyond_first_condition
+    from .blocked_shrink_beyond_first_templates import blocked_shrink_beyond_first_template
+    compiled = blocked_shrink_beyond_first_template(material_line)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="creature.becomes_blocked",
+        event_condition=blocked_shrink_beyond_first_condition(), compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Blocked-beyond-first shrink requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _etb_any_player_sac_land_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.etb_any_player_sac_land_top_library import DEPENDENCIES
+    from .etb_any_player_sac_land_top_library_templates import etb_any_player_sac_land_top_library_template
+    compiled = etb_any_player_sac_land_top_library_template(material_line, source_is_permanent=True)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="permanent.enter.self",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"}, compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="ETB any-player sacrifice land requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _upkeep_destroy_least_power_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.upkeep_destroy_least_power_self_sac import CONTROLLER_UPKEEP, DEPENDENCIES
+    from .upkeep_destroy_least_power_self_sac_templates import upkeep_destroy_least_power_template
+    compiled = upkeep_destroy_least_power_template(material_line, source_is_permanent=True)
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone="battlefield", event="step.begin",
+        event_condition=CONTROLLER_UPKEEP, compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Upkeep destroy least power requires its trusted runtime",
+    ) if compiled is not None else None
+
+
+def _alone_combat_death_exile_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.alone_combat_death_exile import (
+        ACTIVE_ZONE, DEPENDENCIES, EVENT, alone_combat_death_event_condition,
+    )
+    from .alone_combat_death_exile_templates import alone_combat_death_exile_template
+    compiled = alone_combat_death_exile_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition=alone_combat_death_event_condition(), compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Alone-combat death exile and investigate requires its trusted runtime",
+    )
+
+
+def _self_death_next_upkeep_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
+    from ..rules.soulbond_death_return import ACTIVE_ZONE, DEPENDENCIES, EVENT
+    from .soulbond_death_return_templates import self_death_next_upkeep_return_template
+    compiled = self_death_next_upkeep_return_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return _build_simple_trigger_node(
+        node_id=node_id, line=line, span=span, active_zone=ACTIVE_ZONE, event=EVENT,
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        compiled=compiled, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        reason="Self-death optional next-upkeep return requires its trusted runtime",
     )

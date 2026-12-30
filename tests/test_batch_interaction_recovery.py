@@ -192,6 +192,10 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
             "Crater's Claws": ('fixture:changed-subject-in-x-damage', 'instead', 'to each opponent instead'),
         }
         newly_closed = {
+            'Kumano, Master Yamabushi': (
+                'zone.change.static_source_damage_death_exile', 'damage.source.stack_current_or_lki'),
+            'Frostwielder': (
+                'zone.change.static_source_damage_death_exile', 'damage.source.stack_current_or_lki'),
             'Arrow Storm': (
                 'resolution.effect.public_same_target_self_replacement', 'damage.source.stack_current_or_lki'),
             'Lightning Surge': (

@@ -6,6 +6,7 @@ from typing import Protocol
 
 from .local_ai_forecast import counter_value, land_utility, pump_value
 from .local_ai_observation import Position, keywords, number, power, value
+from .local_ai_roles import response_window
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,10 @@ def _mulligan(board):
 
 
 class UtilityScorer:
+    def __init__(self, *, assess_responses=True):
+        # Navigator applies the same check after pricing its selected modes and costs.
+        self.assess_responses = assess_responses
+
     def score(self, board, candidate):
         kind, action, choices = candidate.kind, candidate.action, candidate.choices
         if kind in {"keep", "mulligan"}:
@@ -212,6 +217,12 @@ class UtilityScorer:
         if choices.get("x") == 0 and "create_token" in effects and not choices.get("targets"):
             return -2, "Wait until a positive token payment is available"
         targets = [r for refs in choices.get("targets", {}).values() for r in refs]
+        if self.assess_responses and (activated or "Instant" in card.get("t", "")):
+            from .local_ai_features import description
+            info = description(card, action.get("ability"), choices.get("modes", ()))
+            window = response_window(board, card, targets, effects, info, activated=activated)
+            if window is not None:
+                return window
         if targets and not activated:
             window = _target_window(board, card, targets, effects)
             if window is not None:

@@ -35,6 +35,67 @@
   ],
   "path_rules": [
     {
+      "id": "cycling-and-kicker-owners",
+      "patterns": [
+        "quorune/compiler/p2_wire_specs/sa_43_56.json",
+        "quorune/compiler/hand_zone_cycling_grant_templates.py",
+        "quorune/rules/hand_zone_cycling_grant.py",
+        "quorune/compiler/cycling_alt_cost_templates.py",
+        "quorune/compiler/hand_historic_cycling_grant_templates.py",
+        "quorune/compiler/variable_kicker_effects_templates.py"
+      ],
+      "test_modules": [
+        "test_p2_wire_sa_53",
+        "test_rules_kw2_cycling_kicker",
+        "test_hand_zone_cycling_grant"
+      ]
+    },
+    {
+      "id": "table-inactivity-and-administration",
+      "patterns": [
+        "server/admin_animations.py",
+        "server/animation_*.json",
+        "server/admin_dashboard.py",
+        "server/idle_policy.py",
+        "server/lobby_lifecycle.py",
+        "server/user_admin.py",
+        "server/site_controls.py",
+        "server/store_games.py"
+      ],
+      "test_modules": [
+        "test_admin_animations",
+        "test_admin_matches",
+        "test_idle_policy",
+        "test_room_presence"
+      ]
+    },
+    {
+      "id": "animation-receipt-projections",
+      "patterns": [
+        "quorune/event_motion_projection.py",
+        "quorune/projection_packets.py"
+      ],
+      "test_modules": [
+        "test_resolution_motion",
+        "test_permissions_projection",
+        "test_admin_animations"
+      ]
+    },
+    {
+      "id": "local-ai-role-and-outcome-controls",
+      "patterns": [
+        "quorune/local_ai*.py",
+        "server/local_ai.py"
+      ],
+      "test_modules": [
+        "test_local_ai_roles",
+        "test_local_ai_target_intent",
+        "test_local_ai_policy",
+        "test_local_ai_timing",
+        "test_local_ai_server"
+      ]
+    },
+    {
       "id": "cast-payment-projection",
       "patterns": [
         "quorune/cast_payment_projection.py",
@@ -40032,6 +40093,7 @@
         "quorune/compiler/attack_event_results.py",
         "quorune/compiler/trigger_runtime_coverage.py",
         "quorune/rules/declared_attacks_damage.py",
+        "quorune/projection_decisions.py",
         "quorune/rules/event_damage_sources.py",
         "quorune/rules/stack_damage_sources.py",
         "quorune/semantic_runtime/stack_effect_binding.py",
@@ -42731,9 +42793,27 @@
       ]
     },
     {
-      "id": "wire-p2-b4-09-owner-controls",
-      "patterns": [],
+      "id": "choose-per-power-destruction",
+      "patterns": [
+        "quorune/compiler/choose_per_power_destroy_rest_templates.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/rules/event_outcome_shapes.py",
+        "quorune/rules/choose_per_power_destroy_rest.py"
+      ],
       "test_modules": [
+        "test_choose_and_reanimate_spells_e2e",
+        "test_neutral_face_handler_registry",
+        "test_p2_sb_127"
+      ]
+    },
+    {
+      "id": "wire-p2-b4-09-owner-controls",
+      "patterns": [
+        "quorune/compiler/reanimate_each_player_decayed_zombie_templates.py",
+        "quorune/rules/reanimate_each_player_decayed_zombie.py"
+      ],
+      "test_modules": [
+        "test_choose_and_reanimate_spells_e2e",
         "test_graveyard_target_token_copy",
         "test_neutral_face_handler_registry",
         "test_p2_sb_129"
@@ -42741,8 +42821,12 @@
     },
     {
       "id": "wire-p2-b4-34-owner-controls",
-      "patterns": [],
+      "patterns": [
+        "quorune/compiler/entwine_regrowth_or_commander_templates.py",
+        "quorune/rules/entwine_regrowth_or_commander.py"
+      ],
       "test_modules": [
+        "test_entwine_regrowth_or_commander_e2e",
         "test_face_up_exiled_card_owner_shuffle",
         "test_neutral_face_handler_registry",
         "test_p2_sb_154"

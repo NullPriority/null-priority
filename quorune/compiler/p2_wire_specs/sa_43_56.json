@@ -2767,8 +2767,10 @@
           ],
           "capability_deps": [
             "activation.cycling.hand",
+            "continuous.ability.hand_zone_cycling_grant",
             "continuous.characteristics.fixed_public_state",
-            "p2.sa_53.rhet_tomb_mystic_hand_creature_cycling"
+            "p2.sa_53.rhet_tomb_mystic_hand_creature_cycling",
+            "zone.draw.library_to_hand"
           ],
           "reason": "Rhet-Tomb Mystic requires a static layer-6 grant of cycling {1}{U} to creature cards in hand.",
           "event": "continuous",

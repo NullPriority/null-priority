@@ -73,6 +73,44 @@ class ChooseAndReanimateSpellsLiveE2ETests(InheritedNativeFixture, unittest.Test
                 )
                 self.assertEqual(ir.status, "exact", f"{name} on {profile}: {ir.material_residuals}")
 
+    def test_registered_choices_require_exact_payload_and_capabilities(self) -> None:
+        from dataclasses import replace
+
+        from quorune.compiler.program_generation import _is_closed_effect_program
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        records = (
+            self.db.lookup("Celestial Judgment", fuzzy=False),
+            self.db.lookup("Ghouls' Night Out", fuzzy=False),
+        )
+        registry = SemanticRegistry()
+        register_generated_programs(
+            self.db, registry, records, trust_level="provisional", capability_registry=self.registry,
+            capability_profile="commander_review", promote_exact_effect_programs=True,
+            promote_exact_runtime_handlers=True, promote_exact_capability_declarations=True,
+            promote_exact_trigger_programs=True,
+        )
+        for record in records:
+            with self.subTest(card=record.name):
+                program, = registry.programs_for_oracle(record.oracle_id)
+                self.assertEqual(program.trust_level, "trusted")
+                self.assertFalse(program.requires_arbiter)
+                self.assertTrue(_is_closed_effect_program(program))
+                effect, = program.effects
+                for payload in (
+                    {**effect, "version": True},
+                    {**effect, "version": 2},
+                    {**effect, "player": "B"},
+                    {**effect, "extra": 1},
+                ):
+                    self.assertFalse(_is_closed_effect_program(replace(program, effects=[payload])))
+                reduced = list(program.capability_dependencies[1:])
+                closure = self.registry.closure(reduced, profile="commander_review").to_dict() if reduced else None
+                self.assertFalse(_is_closed_effect_program(replace(
+                    program, capability_dependencies=reduced, capability_closure=closure,
+                )))
+
     def test_cars_e2e_catalog_action_celestial_judgment(self) -> None:
         rec = require_catalog_card(self, self.db, _CELESTIAL_NAME)
         self.assertEqual(rec.oracle_id, _CELESTIAL_OID)

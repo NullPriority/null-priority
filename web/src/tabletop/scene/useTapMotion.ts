@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { Group } from "three";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "../motion/planCues";
-import { changedBattlefieldTaps, sampleTapPose, tapDuration, tapProgress, type TapPose } from "../motion/planTapMotion";
+import { battlefieldTurns, sampleTapPose, tapDuration, tapProgress, type TapPose } from "../motion/planTapMotion";
 import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
 
 import { placeSlabLabels } from "./slabLabelPose";
@@ -10,7 +10,7 @@ import { refreshHover } from "./refreshHover";
 import { claimShift, positionLabels, projectedShift, type Anchor } from "../motion/useTapLabels";
 import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
-type Track = { anchor?: Anchor; turning: boolean; from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
+type Track = { anchor?: Anchor; turning: boolean; transform: boolean; from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
 type Presented = { motion?: BoardMotion; layout: BoardLayout; size: Size; perspective?: boolean };
 const maxTurningSlabs = 48;
 const measureTap = import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS === "1";
@@ -40,9 +40,12 @@ function place(node: Group | undefined, at: TapPose, rest: TapPose, track?: Trac
   if (track) positionLabels(track.anchor, progress);
   if (!node) return;
   const arc = track?.turning && progress < 1 ? Math.sin(progress * Math.PI) : 0;
-  const lift = arc * (track?.lift ?? 0);
+  // A transformed card lands from edge-on. Only the current public texture
+  // is drawn, so the movement never reconstructs or reveals a concealed side.
+  const reveal = track?.transform ? (1 - progress) * 1.42 : 0;
+  const lift = (arc + Math.sin(reveal) * 1.8) * (track?.lift ?? 0);
   node.position.set(at.x - rest.x, lift, at.z - rest.z - lift * .4);
-  node.rotation.set(-arc * .073, at.yaw - rest.yaw, arc * .09, "YXZ");
+  node.rotation.set(-arc * .073, at.yaw - rest.yaw, arc * .09 + reveal, "YXZ");
   if (track && track.from.yaw !== track.to.yaw) placeSlabLabels(node, at.yaw - rest.yaw);
   node.scale.set(1 + ((track?.sx ?? 1) - 1) * (1 - progress), 1, 1 + ((track?.sz ?? 1) - 1) * (1 - progress));
 }
@@ -97,8 +100,8 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
 
     const now = owner.performance.now();
     const destinations = new Map(parentRows(layout).map(row => [row.key, row]));
-    const changed = advance && old.motion && motion && (motion.view.receivedAt === undefined || now - motion.view.receivedAt < 400)
-      ? changedBattlefieldTaps(old.motion, motion) : new Map<string, boolean>();
+    const { taps: changed, transforms } = advance && old.motion && motion && (motion.view.receivedAt === undefined || now - motion.view.receivedAt < 400)
+      ? battlefieldTurns(old.motion, motion) : { taps: new Map<string, boolean>(), transforms: new Set<string>() };
     if (preview) {
       for (const prior of old.layout.cards) {
         const after = destinations.get(prior.key);
@@ -111,10 +114,10 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     let movingLands = 0;
     const starts = new Map<string, Track>();
     const departures = new Set(advance && old.motion && motion ? recentPublicEvents(old.motion, motion).map(departedRef) : []);
-    if (changed?.size) {
+    if (changed.size || transforms.size) {
       const sources = new Map<string, CardPlacement>();
       for (const row of parentRows(old.layout)) for (const member of members(row)) sources.set(member, row);
-      const affected = new Set([...changed.keys()].map(id => sources.get(id)?.seat));
+      const affected = new Set([...changed.keys(), ...transforms].map(id => sources.get(id)?.seat));
       const field = canvas.closest("[data-testid=meridian-field]");
       for (const row of destinations.values()) {
         if (!affected.has(row.seat)) continue;
@@ -122,10 +125,11 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
         const source = sources.get(refs[0]);
         if (!source || source.seat !== row.seat || source.card?.faceDown !== row.card?.faceDown ||
             refs.some(id => departures.has(id) || sources.get(id) !== source)) continue;
+        const transform = refs.length === 1 && members(source).length === 1 && transforms.has(refs[0]);
         const turning = refs.every(id => changed.get(id) === Boolean(row.card?.tapped));
         // A stable neighbour can slide to make space, even though its tap
         // state did not change. Never bridge a regroup, page or replacement.
-        if (!turning && (refs.some(id => changed.has(id)) || source.laneKey !== row.laneKey ||
+        if (!turning && !transform && (refs.some(id => changed.has(id)) || source.laneKey !== row.laneKey ||
             source.key !== row.key || source.card?.tapped !== row.card?.tapped ||
             source.card?.art !== row.card?.art || source.card?.name !== row.card?.name ||
             members(source).length !== refs.length)) continue;
@@ -133,7 +137,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
         const to = pose(row, size);
         if (running && samePose(running.to, to) && running.destination === destinationKey(row)) continue;
         const from = running ? sampleTapPose(running.from, running.to, running.elapsed) : pose(source, old.size);
-        if (samePose(from, to) && source.width === row.width && source.height === row.height) continue;
+        if (!transform && samePose(from, to) && source.width === row.width && source.height === row.height) continue;
         const remaining = running ? 1 - tapProgress(running.elapsed) : 0;
         const element = field?.querySelector<HTMLElement>('[data-scene-key="' + CSS.escape(row.key) + '"]');
         const anchor = element ? projectedShift(element, source, row, size, perspective) : undefined;
@@ -152,7 +156,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
         const land = row.lane === "lands";
         const delay = land && turning && !running ? Math.min(movingLands++, 4) * 55 : 0;
         starts.set(row.key, {
-          from, to, turning, anchor, last: now, elapsed: -delay, destination: destinationKey(row),
+          from, to, turning, transform, anchor, last: now, elapsed: -delay, destination: destinationKey(row),
           lift: Math.min(source.width, row.width) * .30,
           sx: swap ? height / (depth * row.width) : width / row.width,
           sz: swap ? width * depth / row.height : height / row.height,

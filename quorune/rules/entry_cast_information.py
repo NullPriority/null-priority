@@ -362,3 +362,42 @@ def _spell_receipt(host, card, item, *, include_escape):
     escaped = bool(include_escape) and stack_spell_used_escape(item, card=card, strict_origin=True)
     return CastSpellReceipt(event.actor,origin,card.owner,item.ref,card.logical_object_id,
                             schema_version=2 if escaped else 1, escaped=escaped)
+
+
+def entry_trigger_condition(host, field, condition, *, source, context):
+    """Read public entry facts including paid alternative costs and variable kicker."""
+    from .noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
+
+    if field == NONCAST_ENTRY_COPY:
+        return entry_condition_actual(host, field, condition, source=source, context=context)
+
+    from .unpaid_creature_entry import GRAVEYARD_COPY_CONDITION, graveyard_copy_condition_actual
+    from .nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
+
+    if field == GRAVEYARD_COPY_CONDITION:
+        return graveyard_copy_condition_actual(condition, context, source)
+    if field == "other_creatures_on_battlefield_at_least":
+        from .event_subscriptions import other_creatures_on_battlefield_at_least_holds
+
+        return other_creatures_on_battlefield_at_least_holds(host, condition, context, controller=source.controller)
+    if field == "first_x_cost_spell_this_turn":
+        from .spell_cast_events import first_x_cost_spell_this_turn_holds
+
+        return first_x_cost_spell_this_turn_holds(host, condition, context, source=source)
+    from .etb_if_madness_paid_return_gy import (
+        ENTRY_CONDITION_FIELD as MADNESS_ENTRY_CONDITION_FIELD,
+        madness_entry_condition_holds,
+    )
+    if field == MADNESS_ENTRY_CONDITION_FIELD:
+        return madness_entry_condition_holds(condition, context, source=source)
+    from .variable_kicker_effects import (
+        VARIABLE_KICKER_CONDITION_FIELD,
+        variable_kicker_entry_condition_holds,
+    )
+    if field == VARIABLE_KICKER_CONDITION_FIELD:
+        return variable_kicker_entry_condition_holds(condition, context, source=source)
+    if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
+                 'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
+
+        return entry_condition_actual(host, field, condition, source=source, context=context)
+    return None

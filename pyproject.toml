@@ -49,6 +49,8 @@ cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.package-data]
 server = [
+  "animation_cases.json",
+  "animation_cards.json",
   "commander-brackets.json",
   "campaign_data/*.json",
   "lesson_positions.json",

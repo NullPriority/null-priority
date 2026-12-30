@@ -639,3 +639,14 @@ def normalize_target_submission(targets: Any) -> list[Any]:
     raise GameRuleError(
         "Targets must be an array of refs or a group-to-refs object"
     )
+
+
+def bind_announcement_counter_targets(host, item, program, schema):
+    from ..announced_counter_allocation import bind_life_gained_counter_schema
+    from ..rules.etb_divided_damage_per_controller_power import bind_etb_divided_damage_target_schema
+
+    try:
+        schema = bind_life_gained_counter_schema(host, item, program, schema)
+        return bind_etb_divided_damage_target_schema(host, item, program, schema)
+    except (TypeError, KeyError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc

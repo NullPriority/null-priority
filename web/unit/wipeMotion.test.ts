@@ -1,11 +1,80 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { nextResolutionFrame } from "../src/tabletop/motion/effectLibrary.ts";
+import { cameraView, type Catalog } from "../src/userAdmin/animations/sceneCatalog.ts";
 import { Vector3 } from "three";
 import { list, record } from "../src/choices.ts";
 import type { ProjectedView } from "../src/protocol.ts";
 import { cardMotionFrames } from "../src/tabletop/dev/cardMotionCases.ts";
 import { carriesDeparture, resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { damageHoldMs, dissolveMs, energyPoint, pilePoint, wipeGroups } from "../src/tabletop/motion/wipePaths.ts";
+
+test("a stalled first paint cannot jump past contact or expire a spell during pickup", () => {
+  for (const interval of [16, 43, 180, 570, 900]) {
+    let time = 0;
+    for (let wall = interval; wall <= 6000 && time < 810; wall += interval) {
+      time = nextResolutionFrame(time, interval, 810, true);
+    }
+    assert.equal(time, 810, String(interval));
+  }
+  assert.equal(nextResolutionFrame(810, 0, 810, true), 810);
+});
+
+const receipts: Catalog = JSON.parse(readFileSync(new URL("../../server/animation_cases.json", import.meta.url), "utf8"));
+
+test("physical spells and permanent abilities reach every public recipient on both sides of the table", () => {
+  const expected: Record<string, [string, number]> = {
+    "beast-within": ["destroy", 1], "end-the-festivities": ["blast", 5], "raid-bombardment": ["damage", 2],
+    "prodigal-sorcerer": ["damage", 1], "blasphemous-act": ["blast", 2],
+    "lightning-bolt": ["damage", 1], "swords-to-plowshares": ["exile", 1],
+  };
+  for (const id of Object.keys(expected)) assert.ok(receipts.cases.some(row => row.id === id), id);
+  for (const {id, name, variants} of receipts.cases) {
+    if (!expected[id]) continue;
+    for (const [variant, pair] of Object.entries(variants)) for (const seat of ["", "A", "B"]) {
+      const camera = cameraView(pair, seat);
+      const [a, b] = [camera.before, camera.after].map(view => ({view, scope:"real"}));
+      const context = [id,variant,seat].join("/");
+      const plans = resolutionPlan(a, b);
+      const plan = plans.find(x => x.family === expected[id][0]);
+      assert.ok(plan, context);
+      const hits = id === "raid-bombardment" && variant.startsWith("step") ? 1 : expected[id][1];
+      assert.equal(plan.targets.length, hits, context);
+      assert.equal(plan.total, hits, context);
+      if (id === "raid-bombardment" || id === "prodigal-sorcerer") {
+        assert.equal(plan.source, undefined);
+        assert.equal(plan.emitter?.zone, "bf");
+        assert.equal(plan.emitter?.ref, "A899");
+        if (id === "raid-bombardment") assert.ok(plan.targets.every(t => t.ref === "B" && t.amount === 1));
+      } else {
+        assert.equal(plan.source?.n, name, context);
+        assert.equal(plan.to?.zone, "gy");
+      }
+      if (id === "end-the-festivities") {
+        assert.equal(plan.targets.filter(t => t.kind === "card").length, 2);
+        assert.equal(plan.targets.filter(t => t.to?.zone === "gy").length, 1);
+        assert.ok(plan.targets.every(t => t.amount === 1));
+      }
+      if (id === "beast-within") assert.equal(plan.targets[0].to?.zone, "gy");
+      assert.deepEqual(resolutionPlan(a, { ...b, view:{...b.view, fullSnapshot:true} }), []);
+      assert.deepEqual(resolutionPlan(a, { ...b, view:{...b.view, baseViewHash:"wrong"} }), []);
+      assert.deepEqual(resolutionPlan(b,b), []);
+    }
+  }
+});
+
+test("the public camera cannot be applied to private frames or expose a face after revocation", () => {
+  const pair = receipts.cases.find(c => c.id === "beast-within")!.variants.coalesced;
+  const copy = structuredClone(pair);
+  assert.throws(() => cameraView(copy, "Z"));
+  assert.throws(() => cameraView(cameraView(copy, "A"), "B"));
+  record(record(copy.before.state.players).B).hand = [];
+  assert.throws(() => cameraView(copy, "A"));
+  record(record(copy.after.state.players).A).gy = [];
+  const [a,b] = [copy.before, copy.after].map(view => ({view,scope:"real"}));
+  assert.ok(!resolutionPlan(a,b).some(p => p.source));
+});
 
 const base: ProjectedView = {
   principal: "pilot:A", packetNumber: 1, viewRevision: 1, viewHash: "before",

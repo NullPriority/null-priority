@@ -63,8 +63,26 @@ and artificial test cards. Review the narrow and crowded views using the
 same case link. **Issue notes** stores feedback in this browser and exports
 it by category or for all cases.
 
-For individual movement and sound checks, use the local animation viewer
-described in [the interaction coverage guide](../testing/interaction-coverage.md).
+For a shared review, open **Administration → Animations** at
+`/#/admin/animations`. Search by scene or card and filter by animation type.
+**Engine captures** replay public events from seeded matches. **Staged
+examples** isolate individual movements, effects and figure reactions.
+Choose a map and use **Focus board** to enlarge the preview. For a capture,
+change **Perspective** to see the same public event from another seat.
+Hands stay private. **From the stack** starts after casting. **Full action**
+includes events delivered together. Individual resolutions let you inspect
+a repeated trigger one hit at a time.
+
+**Sound cues** identifies the planned effects and indicates muted audio.
+Save a note under the preview to share it with the other administrators.
+Choose **With notes** in the type filter to return to saved feedback.
+Each playback variant keeps its own note, including the selected map and
+perspective. If another reviewer saved a change, compare it with your
+draft before choosing which to keep. **Export saved notes** downloads
+the nonempty notes as JSON. Unsaved drafts stay in this tab.
+
+Developers can also use the local viewer described in
+[the interaction coverage guide](../testing/interaction-coverage.md).
 Select a card movement, effect or figure action and choose **Play**.
 Switching examples keeps the table loaded. The first load prepares the
 shaders for the table's lighting. To review a life change, try **Each
@@ -497,6 +515,8 @@ or game. Fresh solo links check for a remembered sign-in even when a lobby
 is open in another tab. Check **Playing as** before starting. If you’re a new
 guest, type your name to enable **Start duel**. To return to an existing
 account, sign in from the home screen instead of creating another guest.
+Signed-in players keep the normal navigation and account controls during
+duel setup. Use **Tables** or **Decks** to leave and **Duel a bot** to return.
 
 The featured lists come from the authored starter catalog. The mono-color
 lists were built offline with the commander-only deck builder and reviewed
@@ -1530,6 +1550,9 @@ the cost is unpayable. If you can pay, you still choose.
 For a recurring optional effect such as Pawn of Ulamog’s token creation,
 check **Remember for this ability** before choosing **Apply** or **Decline**.
 Auto-pass repeats that answer for the same ability this game.
+For multiple identical attack triggers from one source hitting the same
+defender, Auto-pass submits their order for you. You can still respond to
+each trigger. Attacks split across defenders keep the ordering choice.
 Use **Concede on my next turn** in the game menu to pass priority until the
 first priority window you control on your next turn, when the server concedes
 for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your

@@ -362,13 +362,25 @@ test("priority, drawing, taps, speech and stale rows cannot trigger music", () =
   assert.equal(musicalSignal([], true)?.kind, "turn");
   assert.equal(musicalSignal(listen(frame(1), frame(2, [damage])), true)?.kind, "strike");
 });
+test("each confirmed trigger in a combined attack gets its own synchronized hit sound", () => {
+  const data = JSON.parse(readFileSync(new URL("../../server/animation_cases.json", import.meta.url), "utf8"));
+  const { before, after } = data.cases.find((row: Row) => row.id === "raid-bombardment").variants.coalesced;
+  const a = frame(1), b = frame(2);
+  a.board = { scope: "table", view: before };
+  b.board = { scope: "table", view: after };
+  const sounds = listen(a, b).filter(cue => cue.bus === "spells" && cue.family === "damage");
+  assert.equal(sounds.length, 2);
+  assert.deepEqual(sounds.map(cue => cue.contact), ["effect:22-S2", "effect:22-S2/1"]);
+  assert.equal(sounds[1].delay - sounds[0].delay, 160);
+});
+
 test("an unattributed hit only uses the public recipient and the local style choice", () => {
   const next = frame(2, [damage, damage]);
   next.effects = { damage: "ice" };
   const cues = listen(frame(1, [], [actor]), next);
   assert.deepEqual(cues, [
-    { bus: "spells", family: "damage", skin: "ice", weight: 4, delay: 74, pan: 0 },
-    { bus: "voices", figure: "fox", word: "hurt", delay: 123, pan: 0 },
+    { bus: "spells", family: "damage", skin: "ice", weight: 4, delay: 142, pan: 0, contact: "effect:2-damage" },
+    { bus: "voices", figure: "fox", word: "hurt", delay: 191, pan: 0, contact: "effect:2-damage" },
   ]);
 });
 test("no replay from private, old, stale, disconnected, foreign or discontinuous projections", () => {

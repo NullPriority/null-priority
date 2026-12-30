@@ -77,11 +77,11 @@ export const cardMotionCases = examples.map(([group, id, title]) => ({
 
 // Build two projected observations. No effects, audio, or DOM are invoked
 // here. The table consumes these through the same planners as a live delta.
-export function cardMotionFrames(id: string, base: ProjectedView): [ProjectedView, ProjectedView] {
+export function cardMotionFrames(id: string, base: ProjectedView, lookup?: Parameters<typeof scenario>[3]): [ProjectedView, ProjectedView] {
   const { before, after, player, rows, set, add, take, libraryDelta, event, motion, entry,
     greaves, bears, plains, battle, reverse, swords, cards, creature, unit, spell, resolve, grenzo,
     tokens, copy, counter, removal, bulkGraveyard, printed, combatDeath, blast, lifeChange,
-  } = scenario(base, id, examples.find(row => row[1] === id)?.[2]);
+  } = scenario(base, id, examples.find(row => row[1] === id)?.[2], lookup);
   switch (id) {
     case "ponder": {
       // The pilot has already reordered three cards and declines to shuffle.

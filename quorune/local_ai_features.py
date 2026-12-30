@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from .local_ai_resources import resource_view
+from .local_ai_roles import record_window
 from .local_ai_event_links import event_links
 from .local_ai_gameplan import counter_windows, program_signals
 from .local_ai_disruption import entry_answer
@@ -35,6 +36,9 @@ def _cast_filter(condition):
 
 def _permanent(handler, out):
     kind = handler.get("handler_id")
+    if (kind == "damage.prevention.prohibition.v1"
+            and (handler.get("rule") or {}).get("scope") == "controller_creatures_combat"):
+        out["unpreventable_combat"] = True
     if kind in ("replacement.damage.quantity.v1", "replacement.damage.quantity.v2"):
         condition = handler.get("condition") or {}
         mod = handler.get("modification") or {}
@@ -166,6 +170,7 @@ def _scalars(effects):
     info = {}
     for effect in nested_effects(effects):
         op = effect["op"]
+        record_window(effect, info)
         amount = effect.get("amount", effect.get("delta"))
         if isinstance(amount, Mapping):
             origin = amount.get("origin")
@@ -428,13 +433,8 @@ class ForecastHistory(SeatHistory):
                 self.commitment = None
             elif available or present:
                 board.commitment = cid
-        for row in observation.get("defs", ()):
-            if row.get("forecast"):
-                self.definitions[row["cid"]]["forecast"] = row["forecast"]
         for card in board.cards.values():
             definition = self.definitions.get(card.get("cid"), {})
-            if "forecast" in definition:
-                card["forecast"] = definition["forecast"]
             if definition.get("k"):
                 card["printed_keywords"] = tuple(k.lower() for k in definition["k"])
         if observation.get("principal") == f"pilot:{board.seat}":

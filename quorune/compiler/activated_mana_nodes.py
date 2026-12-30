@@ -1250,39 +1250,9 @@ def activated_oracle_node(
         template is not None or ability.mana_ability
     )
     cost = activated_ability_cost(ability, public_timing=public_timing)
-    from .revealed_hand_land_entry import activated_result_dependency_gate
-
-    effect_scope = dict(
-        effects=effects,
-        active_zone=ability.zones[0],
-        cost_schema=cost,
-        target_schema=target_schema,
-        mechanics=mechanics if template is not None else (),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
-    from ..rules.random_hand_exile_cast import activation_gate as random_hand_exile_gate
-    from ..rules.adjust_time_counter_choice import (
-        DEPENDENCIES as _atcc_deps,
-        adjust_time_counter_choice_node_capabilities as _atcc_caps,
-    )
-    from .dependency_gate import explicit_capabilities_gate as _explicit_caps_gate
-    _atcc_gate = (
-        _explicit_caps_gate(
-            _atcc_deps,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        if _atcc_caps(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost)
-        else None
-    )
-    gate = (
-        _atcc_gate
-        or random_hand_exile_gate(**effect_scope)
-        or opponents_only_gate(**effect_scope)
-        or activated_result_dependency_gate(**effect_scope)
-        or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)
+    gate = _activation_result_gate(
+        ability, template, effects, target_schema, mechanics, cost,
+        capability_registry, capability_profile, trusted_mechanics,
     )
     gate = _activated_cost_dependency_gate(
         ability,
@@ -1344,3 +1314,43 @@ __all__ = [
     "fixed_activated_mana_node",
     "unresolved_activated_mana_residual",
 ]
+
+
+def _activation_result_gate(
+    ability, template, effects, target_schema, mechanics, cost,
+    capability_registry, capability_profile, trusted_mechanics,
+):
+    from .revealed_hand_land_entry import activated_result_dependency_gate
+
+    effect_scope = dict(
+        effects=effects,
+        active_zone=ability.zones[0],
+        cost_schema=cost,
+        target_schema=target_schema,
+        mechanics=mechanics if template is not None else (),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
+    from ..rules.random_hand_exile_cast import activation_gate as random_hand_exile_gate
+    from ..rules.adjust_time_counter_choice import (
+        DEPENDENCIES as _atcc_deps,
+        adjust_time_counter_choice_node_capabilities as _atcc_caps,
+    )
+    from .dependency_gate import explicit_capabilities_gate as _explicit_caps_gate
+    _atcc_gate = (
+        _explicit_caps_gate(
+            _atcc_deps,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        if _atcc_caps(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost)
+        else None
+    )
+    return (
+        _atcc_gate
+        or random_hand_exile_gate(**effect_scope)
+        or opponents_only_gate(**effect_scope)
+        or activated_result_dependency_gate(**effect_scope)
+        or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)
+    )

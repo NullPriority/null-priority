@@ -11,6 +11,7 @@ from quorune.enchant_spec import SimpleEnchantSpec
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance
 from quorune.protection import ProtectionVerdict
+from quorune.rules.controlled_attachment_batch import attachment_set_choice
 from quorune.rules.name_stickers import NAME_STICKER_SHEETS, PLACEMENTS, NameSticker, NameStickerPlacement
 from quorune.token_creation import _commit_equipment_token_attachment, _planned_aura_identity
 
@@ -66,10 +67,12 @@ class AttachmentTests(unittest.TestCase):
         item = NS(controller="A", kind="triggered_ability", targets=["T1"], semantic_key="program",
                   context={"currently_resolving": True, "target_snapshots": {"T1": {
                       "object_id": "t", "zone_change_counter": 0, "category": "permanent"}}})
-        self.host.semantics = {"program": object()}
+        self.host.semantics = {"program": NS(effects=[attachment_set_choice()])}
         self.host.semantic_program_is_current_trusted = lambda _: True
         with patch.object(batch, "controlled_attachment_set_runtime_dependencies", return_value=(batch.CAPABILITY,)):
-            self.assertEqual(batch._retained_target(self.host, item, "A"), "T1")
+            self.assertEqual(batch._retained_target(self.host, item, "A", expected_version=batch.VERSION), "T1")
+            with self.assertRaisesRegex(GameRuleError, "version"):
+                batch._retained_target(self.host, item, "A", expected_version=batch.SELF_VERSION)
             original = _planned_aura_identity(self.host, "T1")
             self.target.zone_change_counter += 1
             self.assertNotEqual(_planned_aura_identity(self.host, "T1"), original)

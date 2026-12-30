@@ -9,6 +9,7 @@ import { avatarFaceSocket, type AvatarPose } from "../SeatAvatar";
 import { pitch, rectCenter, screenToWorld, type SeatPlacement, type Size } from "../boardLayout";
 import { arms, torsoFigure } from "./body";
 import { enamel, figureDetail, Sculpt, sides, type FigureDetail } from "./sculpt";
+import { previewListener } from "../animationPreview";
 import {useIdleVisit} from "../useIdleVisit";
 import { figureDurations, perform, watchTable, type Rig } from "./motion";
 import { followVisitor } from "./motion/watch";
@@ -239,14 +240,15 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       item.signal.addEventListener("abort",()=>{if(review.current===item)stop();},{once:true});
       invalidate();
     };
-    if(reviewEnabled)canvas.addEventListener("meridian-figure-review",play);
+    const previewStage = !!previewListener(canvas);
+    if(reviewEnabled || previewStage)canvas.addEventListener("meridian-figure-review",play);
     canvas.addEventListener("meridian-card-contact",hit);
     canvas.addEventListener("meridian-effect-contact",hit);
     reduced.addEventListener("change",stop);
     owner.document.addEventListener("visibilitychange",stop);
     return ()=>{
       reset();
-      if(reviewEnabled)canvas.removeEventListener("meridian-figure-review",play);
+      if(reviewEnabled || previewStage)canvas.removeEventListener("meridian-figure-review",play);
       canvas.removeEventListener("meridian-card-contact",hit);
       canvas.removeEventListener("meridian-effect-contact",hit);
       reduced.removeEventListener("change",stop);
@@ -264,7 +266,7 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   useFrame(()=>{
     const cue=clock.current;
     const item=review.current;
-    if(reviewEnabled&&item&&!cue&&item.name!=="priority"){
+    if(item&&!cue&&item.name!=="priority"){
       const now=owner.performance.now();
       item.start??=now;
       const progress=(now-item.start)/item.durationMs;

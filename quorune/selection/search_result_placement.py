@@ -11,6 +11,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_matches_query
 
 SEARCH_ENTRY_LIFE_CHOICE = "entry_pay_life"
+SEARCH_COMPLETION_FIELD = "_search_completion"
 
 
 def search_entry_life_choice(response: Mapping[str, Any]) -> bool:
@@ -106,3 +107,45 @@ def move_individual_search_results(
         )
         moved.append(retain_linked_artifact_search_result(host, item, effect, moved_card, actor=seat))
     return moved
+
+
+def request_search_placement_choice(
+    owner, context, choice_id, values, required, *, library_entry=False, aura=False,
+):
+    """Keep the selected refs private and resume the same stack instruction."""
+    from copy import deepcopy
+
+    from ..life_state import LifeStateError, prepare_life_payment
+
+    if aura:
+        from ..aura.decisions import issue_aura_entry_choice as request_choice
+        resume_effect = deepcopy(dict(context.effect))
+    else:
+        from ..replacement_decisions import issue_replacement_order_choice as request_choice
+        resume_effect = deepcopy(context.effect)
+    completion: dict[str, Any] = {
+        "actor": context.seat,
+        "choice_id": choice_id,
+        "selected_refs": values,
+    }
+    if library_entry:
+        pay_life = search_entry_life_choice(context.response)
+        if pay_life:
+            card = owner._resolve_object(context.seat, values[0], zones={"library"}, owned_only=True)
+            amount = owner._land_entry_life_amount(owner.card_record(card))
+            try:
+                prepare_life_payment(owner, context.seat, amount)
+            except LifeStateError as exc:
+                raise GameRuleError(str(exc)) from exc
+        completion[SEARCH_ENTRY_LIFE_CHOICE] = pay_life
+    resume_effect[SEARCH_COMPLETION_FIELD] = completion
+    request_choice(
+        owner,
+        item=context.item,
+        effect=resume_effect,
+        remaining=[dict(value) for value in context.continuation.get("remaining", [])],
+        destination=context.continuation.get("destination"),
+        note=str(context.continuation.get("note") or ""),
+        instruction_pointer=int(context.frame.get("instruction_pointer", 0)),
+        required=required,
+    )

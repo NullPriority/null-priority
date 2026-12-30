@@ -222,7 +222,7 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     { commander: mishra, cards: "1 Raging Goblin\n98 Mountain" },
     plainDeck, plainDeck,
   ], 2064, undefined, await zoomContext(browser, info), observeCombatArrows, undefined,
-  ["/", "/", "/tabletop", "/"]);
+  ["/", "/", "/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, attacker, meridianObserver] = pages;
   try {
     await cast(pages, host, "Ornithopter", info);

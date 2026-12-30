@@ -519,7 +519,7 @@ def _closed_static_body_node(
     )
     if counter_prohibition is not None:
         return counter_prohibition
-    kicked_entry = fixed_kicked_entry_node(
+    kicked_entry = _kicker_static_node(
         node_id=node_id,
         line=line,
         material_line=material_line,
@@ -530,18 +530,6 @@ def _closed_static_body_node(
     )
     if kicked_entry is not None:
         return kicked_entry
-    from .variable_kicker_effects_templates import colored_unique_x_restriction_node
-    vk_restriction = colored_unique_x_restriction_node(
-        node_id=node_id,
-        line=line,
-        material_line=material_line,
-        span=span,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        residuals=residuals,
-    )
-    if vk_restriction is not None:
-        return vk_restriction
     alternative_cost = fixed_public_alternative_cost_static_node(
         node_id=node_id,
         line=line,
@@ -604,3 +592,12 @@ def _closed_static_body_node(
 
 
 __all__ = ["closed_static_or_replacement_node"]
+
+
+def _kicker_static_node(**context):
+    from .variable_kicker_effects_templates import colored_unique_x_restriction_node
+
+    entry = fixed_kicked_entry_node(**context)
+    if entry is not None:
+        return entry
+    return colored_unique_x_restriction_node(**context)

@@ -70,7 +70,7 @@ from .rules.paired_kicker_entry_life import needs_paired_kicker_entry_fact as _n
 from .zone_move_validation import admit_single_move, validate_batch_inputs, validate_combat_entries
 from .zone_object_state import (
     apply_library_exile_visibility, mark_card_manifested, reset_card_after_zone_change,
-    stack_entry_cast_facts, validate_face_down_entry_move,
+    commit_paid_entry_facts, stack_entry_cast_facts, validate_face_down_entry_move,
 )
 from .multikicker_result_amounts import needs_multikicker_entry_fact
 from .discard_effect_origin import DiscardEffectOrigin
@@ -1463,17 +1463,7 @@ class ZoneTransitionOwner:
         suspension_arrival=None,
     ) -> None:
         card = plan.card
-        if departure.paid_beheld_exile is not None:
-            from .beheld_exile_state import commit_beheld_exile_entry
-
-            commit_beheld_exile_entry(self.host, card, departure)
-        if departure.paid_delve_exile is not None:
-            from .rules.attack_return_linked_exile import commit_delve_exile_entry
-
-            commit_delve_exile_entry(self.host, card, departure)
-        if departure.paid_convoke_payers is not None:
-            from .rules.etb_counter_on_convoke_payers import commit_convoke_payers_entry
-            commit_convoke_payers_entry(self.host, card, departure)
+        commit_paid_entry_facts(self.host, card, departure)
         journal_visibility = None
         if replacement_journal_viewer is not None and (card.face_down or card.zone not in PUBLIC_ZONES):
             journal_visibility = (replacement_journal_viewer, "analyst")

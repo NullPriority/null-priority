@@ -4,7 +4,7 @@ import { allowed, themes, type Loadout, type StyleSlot } from "../motion/effectL
 import { cardMotionCases, cardMotionFrames } from "./cardMotionCases.ts";
 import { entryCases, entryFrames } from "./entryCases.ts";
 import type { ArrivalStyle } from "../arrivalAppearance";
-import { playerMotionCases } from "./playerMotionCases";
+import { playerMotionCases } from "./playerMotionCases.ts";
 import { normalizeCardFaces, reviewFace, supplementTable } from "./fixtureRoster.ts";
 
 type Row = Record<string, JsonValue>;
@@ -58,7 +58,7 @@ export function reviewBase(input: ProjectedView) {
 }
 
 const members=(view:ProjectedView, seat:string)=>object(object(view.state.players)[seat]);
-function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedView] {
+function fxFrames(key: string, table: ProjectedView, lookup = reviewFace): [ProjectedView, ProjectedView] {
   const before=structuredClone(table);
   const actors=["A","B","C","D"];
   const player=(v:ProjectedView, id:string)=>members(v,id);
@@ -71,7 +71,7 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
     before.definitions[String(face.cid)] = { cid: face.cid, n: face.n, p: face.p, q: face.q };
   }
   if (key==="first-strike") {
-    replaceBody(attacker,reviewFace("Jor Kadeen, the Prevailer",attacking));
+    replaceBody(attacker,lookup("Jor Kadeen, the Prevailer",attacking));
   } else if (key==="commander-hit") {
     const seat = player(before,"A");
     const [commander,...remaining] = seat.cmd as Row[];
@@ -83,11 +83,11 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
   delete attacker.summoning_sick;
   // Aarakocra Sneak flies, so the blocking creature needs reach.
   if (["block","blocked","damage"].includes(key)) {
-    replaceBody(defender,reviewFace("Dwynen, Gilt-Leaf Daen",blocking,"B"));
+    replaceBody(defender,lookup("Dwynen, Gilt-Leaf Daen",blocking,"B"));
   }
   const isCombat=["attack","block","unblocked","blocked","first-strike","commander-hit"].includes(key);
   const isBlocked=["block","blocked"].includes(key);
-  const spell = isCombat || key==="pulse" ? undefined : reviewFace("Lightning Bolt", "A969");
+  const spell = isCombat || key==="pulse" ? undefined : lookup("Lightning Bolt", "A969");
   if (spell) before.state.stack=[{...spell,id:"S970",kind:"spell",ctl:"A",targets:[key==="bolt"?"B":blocking]}];
   if (isCombat) {
     before.state.turn={seq:7,number:7,phase:"combat",step:key==="attack"?"declare_attackers":
@@ -146,11 +146,12 @@ function fxFrames(key: string, table: ProjectedView): [ProjectedView, ProjectedV
   return [before, after];
 }
 
-export function animationFrames(item: MotionCase, base: ProjectedView) {
+export function animationFrames(item: MotionCase, base: ProjectedView, lookup?: typeof reviewFace) {
   if (item.kind==="Players") return [base,base] as const;
-  if (item.kind==="Entries") return entryFrames(item.key,base).map(normalizeCardFaces);
+  const normalize = lookup ? (view: ProjectedView) => view : normalizeCardFaces;
+  if (item.kind==="Entries") return entryFrames(item.key, base, lookup).map(normalize);
   const pair=item.kind==="Effects" && !["drain","combat-death"].includes(item.key)
     && (combat.some(c=>c.key===item.key)||["damage","bolt"].includes(item.key))
-    ? fxFrames(item.key,base) : cardMotionFrames(item.key,base);
-  return pair.map(normalizeCardFaces);
+    ? fxFrames(item.key, base, lookup) : cardMotionFrames(item.key, base, lookup);
+  return pair.map(normalize);
 }

@@ -957,31 +957,7 @@ class ApnapChoiceOwnerMixin:
         if self._complete_delegated_apnap_choice(decision, operation_id):
             return
         legacy_state = dict(raw_continuation.get("choice_state") or {})
-        legacy = SelectionContinuation(
-            contract=SelectionContract.NONTARGET_CHOICE,
-            operation_id=APNAP_OPERATION_ID,
-            actor=seat,
-            state_revision=decision.created_revision,
-            stack_ref=str(
-                dict(legacy_state.get("resume") or {}).get("stack_ref") or ""
-            )
-            or None,
-            visibility=(
-                "actor_private"
-                if _private_apnap_choice(dict(legacy_state.get("effect") or {}))
-                else "public"
-            ),
-            payload=FrozenMap(
-                {
-                    "choice_state": legacy_state,
-                    "legal_refs": self._choice_options(
-                        seat, dict(legacy_state.get("effect") or {}), resume=legacy_state.get("resume"),
-                    )
-                    if legacy_state
-                    else (),
-                }
-            ),
-        )
+        legacy = _legacy_apnap_continuation(self, seat, decision, legacy_state)
         try:
             selection = decode_selection_continuation(
                 raw_continuation,
@@ -1183,16 +1159,7 @@ class ApnapChoiceOwnerMixin:
             return
         effect = state["effect"]
         if COUNTER_TRUCE in effect:
-            from ..rules.apnap_counter_attack_truce import counter_attack_truce_commit_effect
-
-            resume = state["resume"]
-            self._continue_resolution(
-                stack_ref=resume["stack_ref"],
-                effects=[counter_attack_truce_commit_effect(self, state), *resume["effects"]],
-                destination=resume.get("destination"),
-                note=str(resume.get("note") or ""),
-                instruction_pointer=resume["semantic_frame"]["instruction_pointer"],
-            )
+            _resume_counter_truce(self, state)
             return
         if blight_item := validate_opponent_blight_choice(self, effect, state["resume"]):
             apply_opponent_blight_choices(self, state, blight_item)
@@ -1521,3 +1488,44 @@ class ApnapChoiceOwnerMixin:
                     instruction_pointer=int(semantic_frame.get("instruction_pointer", 0)),
                 )
         return resolved
+
+
+def _legacy_apnap_continuation(owner, seat, decision, legacy_state):
+    return SelectionContinuation(
+        contract=SelectionContract.NONTARGET_CHOICE,
+        operation_id=APNAP_OPERATION_ID,
+        actor=seat,
+        state_revision=decision.created_revision,
+        stack_ref=str(
+            dict(legacy_state.get("resume") or {}).get("stack_ref") or ""
+        )
+        or None,
+        visibility=(
+            "actor_private"
+            if _private_apnap_choice(dict(legacy_state.get("effect") or {}))
+            else "public"
+        ),
+        payload=FrozenMap(
+            {
+                "choice_state": legacy_state,
+                "legal_refs": owner._choice_options(
+                    seat, dict(legacy_state.get("effect") or {}), resume=legacy_state.get("resume"),
+                )
+                if legacy_state
+                else (),
+            }
+        ),
+    )
+
+
+def _resume_counter_truce(owner, state):
+    from ..rules.apnap_counter_attack_truce import counter_attack_truce_commit_effect
+
+    resume = state["resume"]
+    owner._continue_resolution(
+        stack_ref=resume["stack_ref"],
+        effects=[counter_attack_truce_commit_effect(owner, state), *resume["effects"]],
+        destination=resume.get("destination"),
+        note=str(resume.get("note") or ""),
+        instruction_pointer=resume["semantic_frame"]["instruction_pointer"],
+    )

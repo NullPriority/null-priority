@@ -602,6 +602,33 @@ for (const [accept, operation, labelText] of [
   expect(fixture.commands.length).toBe(2);
 });
 
+test("auto-orders each equivalent attack trigger only when every occurrence is certified", async ({ page }) => {
+  const fixture = await table(page, { autoPass: true });
+  const refs = Array.from({ length: 6 }, (_, i) => "S" + (i + 10));
+  async function offer(id: string, hint?: string[]) {
+    const rows = refs.map(value => ({ id: value, label: "Raid Bombardment" }));
+    const order = {
+      ...modal(id, [{ name: "triggers", control: "refs", required: true, ordered: true,
+        minimum: 6, maximum: 6, options: rows.map(row => ({value: row.id, label: row.label})), default: refs }], ""),
+      kind: "trigger.order", allow: ["order"], ctx: { triggers: rows, equivalent_order: hint,
+        preview_cards: rows.map(row => ({id: row.id, n: row.label, cid: "00000001"})) },
+    };
+    order.legal_actions[0] = { ...order.legal_actions[0], id: "order", action: "order" };
+    await fixture.publish(order);
+  }
+  await offer("identical", refs);
+  await expect.poll(() => fixture.commands.map(move => move.choices.triggers)).toEqual([refs]);
+  await fixture.publish(null);
+  await offer("identical", refs);
+  await offer("different-defenders");
+  await expect(page.getByTestId("submit-choice")).toBeVisible();
+  await offer("duplicate-occurrence", [...refs.slice(1), refs[5]]);
+  await expect(page.getByTestId("submit-choice")).toBeVisible();
+  await offer("not-an-option", [...refs.slice(1), "S999"]);
+  await expect(page.getByTestId("submit-choice")).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
+});
+
 test("remembers a trigger order only for the same visible abilities in this match", async ({ page }) => {
   const fixture = await table(page, { autoPass: true });
   const choice = (id: string, sentinel: string, rhystic: string, rhysticLabel = "Rhystic Study") => {
@@ -2020,6 +2047,37 @@ test("@browser-lifecycle @T27 never yields on a mismatched priority acknowledgem
   await expect(page.getByTestId("priority-stop-sync")).toHaveText("Synced with match");
   expect(writes[1]).toEqual(writes[0]);
   await expect.poll(() => fixture.commands.map(command => command.decision_id)).toEqual(["upkeep-priority"]);
+});
+
+test("@browser-rules @T28 a declined activation stops once per turn until its legal options change", async ({ page }) => {
+  await quietTable(page);
+  const fixture = await table(page, { autoPass:true, autoMana:true }, "A", "/tabletop");
+  fixture.enableFastEmptyPriority();
+  const source = {id:"A17", n:"Endless Atlas", t:"Artifact"};
+  const offer = (id: string, amount: number) => {
+    const decision = feederPriority(id, "Draw a card");
+    decision.ctx = { manual_main_priority:true };
+    decision.legal_actions = decision.legal_actions.map(action => action.action === "activate"
+      ? {...action, expiry_revision:Number(id), proposal_fingerprint:id, cost_summary:{tap:true, m:{GENERIC:amount}}}
+      : action);
+    return fixture.publish(decision, "active", [], [source], []);
+  };
+  fixture.showTurn("A", "precombat_main", "main", 1);
+  await offer("11", 2);
+  const pass = page.getByTestId("action-pass");
+  await expect(pass).toBeEnabled();
+  await pass.click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish(null);
+  await offer("12", 2);
+  await expect.poll(() => fixture.commands.map(c => c.decision_id)).toEqual(["11","12"]);
+  await offer("13", 1);
+  await expect(pass).toBeEnabled();
+  expect(fixture.commands).toHaveLength(2);
+  fixture.showTurn("B", "precombat_main", "main", 2);
+  await offer("14", 2);
+  await expect(pass).toBeEnabled();
+  expect(fixture.commands).toHaveLength(2);
 });
 
 test("@browser-rules @T28 auto-passes exhausted mains but keeps a legal play", async ({ page }) => {
@@ -5359,7 +5417,9 @@ for (const width of [1366, 390]) {
       return fixture.publish(decision, "active", [], [], [], physical, undefined, true, visible);
     }
     fixture.setLocalZones(zones);
-    fixture.showTurn("A","beginning","upkeep",0);
+    // Compare phases within the same turn. Turn zero shows the enlarged
+    // opening hand and deliberately reflows when normal play starts.
+    fixture.showTurn("A","beginning","upkeep",1);
     await update(null);
     const hand = page.getByTestId("tabletop-hand");
     const outside = hand.locator("[data-zone-offer]");

@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from .local_ai_combinations import _price, burn
 from .local_ai_dynamics import body_value
-from .local_ai_features import description
-from .local_ai_forecast import visible_ops
 from .local_ai_intent import facts, mana_source, matches
 from .local_ai_observation import keywords, number
 from .local_ai_planning import _fits, _payment, _pool
 from .local_ai_scoring import COUNTERS
+from .local_ai_roles import response_window
 
 
 def cast_damage(board, cast):
@@ -55,13 +54,6 @@ def _sacrifice_finish(board, candidate, refs, ops):
 
 
 def _responses(board, ops, info, refs):
-    if "indestructible" in info.get("team", ()):
-        for row in board.stack:
-            danger = board.cards.get(row["id"], {})
-            if description(danger).get("destroy_creatures") or "destroy_all" in visible_ops(danger):
-                saves = sum("p" in c and "indestructible" not in keywords(c) for c in board.boards[board.seat])
-                if saves:
-                    return 230. + min(saves, 20), "Protect the board from the pending sweep"
     if "counter_unless_pay" in ops:
         target = next((row for row in board.stack if row["id"] in refs), None)
         if target is None or target.get("ctl") not in board.players:
@@ -77,6 +69,13 @@ def _responses(board, ops, info, refs):
 
 
 def interaction(board, candidate, card, refs, ops, info):
+    response = response_window(board, card, refs, ops, info, activated=candidate.kind == "activate")
+    if response is not None:
+        if candidate.kind == "cast" and response[0] < 0 and len(board.players) == 2:
+            enemy = next(s for s in board.players if s != board.seat)
+            if cast_damage(board, card) >= board.players[enemy]["life"]:
+                return 321., "Finish the duel with a visible cast trigger"
+        return response
     if board.stack:
         reaction = _responses(board, ops, info, refs)
         if reaction is not None:

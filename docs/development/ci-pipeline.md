@@ -866,6 +866,14 @@ workflow may fetch the exact event base bundle during full history validation
 when those Git paths are absent. Retain a verified base bundle before it
 expires when a transition still needs its reports.
 
+For local owner runs that do not pass command-line options to each child,
+set `HARVEST_HISTORY_BASE_SHA` to the full event base and
+`HARVEST_HISTORY_BASE_BUNDLE` to the absolute path of its verified ZIP in
+the same process. An explicit `--base-bundle` takes precedence. Child
+processes verify the same source, manifest and ledger-bound report bytes.
+When a recorded cohort's base is absent from Git, recovery from that bundle
+also requires the original frontier blob and measurement fingerprint.
+
 Base and head semantic
 receipts plus the transition-measurement receipt are content identities with no
 feature-commit field. They survive squash, so review, merge, and the next

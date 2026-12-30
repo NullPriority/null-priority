@@ -731,32 +731,7 @@ def resolve_upkeep_each_mill_exile_copy(
             )
             eligible: dict[str, Any] = {card.ref: card for card, _ in live_pairs}
         else:
-            order = apnap_order(host.state.active_seats(), actor)
-            requests = tuple(
-                MillRequest(
-                    actor=actor,
-                    player=seat,
-                    count=spec.mill_count,
-                    reason=reason,
-                )
-                for seat in order
-            )
-            mill_results = mill_player_batch(
-                host,
-                requests,
-                replacement_selections=replacement_selections,
-                graveyard_orders=graveyard_orders,
-            )
-            public_milled: list[Any] = []
-            for result in mill_results:
-                cards = current_public_milled_cards(host, result)
-                milled_by_seat[result.player] = tuple(card.ref for card in cards)
-                public_milled.extend(cards)
-            eligible = {
-                card.ref: card
-                for card in public_milled
-                if want_type in _active_card_types(host, card)
-            }
+            milled_by_seat, eligible, public_milled = _mill_eligible_copy_cards(host, actor, spec, reason, replacement_selections, graveyard_orders, want_type)
             if stage == "mill":
                 host._log(
                     actor,
@@ -897,3 +872,34 @@ __all__ = [
     "upkeep_each_mill_exile_copy_node_capabilities",
     "upkeep_each_mill_exile_copy_program_dependencies",
 ]
+
+
+def _mill_eligible_copy_cards(host, actor, spec, reason, replacement_selections, graveyard_orders, want_type):
+    milled_by_seat: dict[str, tuple[str, ...]] = {}
+    order = apnap_order(host.state.active_seats(), actor)
+    requests = tuple(
+        MillRequest(
+            actor=actor,
+            player=seat,
+            count=spec.mill_count,
+            reason=reason,
+        )
+        for seat in order
+    )
+    mill_results = mill_player_batch(
+        host,
+        requests,
+        replacement_selections=replacement_selections,
+        graveyard_orders=graveyard_orders,
+    )
+    public_milled: list[Any] = []
+    for result in mill_results:
+        cards = current_public_milled_cards(host, result)
+        milled_by_seat[result.player] = tuple(card.ref for card in cards)
+        public_milled.extend(cards)
+    eligible = {
+        card.ref: card
+        for card in public_milled
+        if want_type in _active_card_types(host, card)
+    }
+    return milled_by_seat, eligible, public_milled

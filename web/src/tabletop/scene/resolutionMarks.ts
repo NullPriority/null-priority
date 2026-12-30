@@ -27,6 +27,11 @@ export function drawSpellChargeAndDeparture(
   const { light, haze } = palette;
 
   const charging = soft((age - 145) / 207) * (1 - soft((age - (act.wave ? 427 : 710)) / 215));
+  if (act.fromPermanent && age < act.impact) {
+    const charge = Math.sin(Math.PI * age / act.impact);
+    glow(focus, u * .95, haze, charge * .48);
+    ring(focus, .02 * u, u * (.18 + .22 * charge), 1.15, charge, true);
+  }
   if (act.hero && charging > 0) {
     const approach = spellApproach(act, age);
     const centre = tmp.copy(act.source).lerp(focus, approach);
@@ -144,7 +149,10 @@ export function drawMarkEffects(
       drawLifeChange(act, m, age, hit, parts, draw);
       continue;
     }
-    const shot = act.hero && j < pacing.maxRays && !wide && age >= hit - 349 && age < hit + 240;
+    // Repeated ability hits are staggered, so the ray budget applies to
+    // concurrent rays. A damage wave has its own shared travelling front.
+    const shot = (act.hero || act.fromPermanent) && (j < pacing.maxRays || act.fromPermanent)
+      && !wide && age >= hit - 349 && age < hit + 240;
     if (shot) {
       // Keep the arrival bright, then expose the figure's actual recoil.
       const figure = m.kind === "seat";
@@ -217,8 +225,9 @@ export function drawMarkEffects(
       }
     }
     if (age < hit) continue;
-    if (!touched.has(m.ref)) {
-      touched.add(m.ref);
+    const contact = j + "/" + m.ref;
+    if (!touched.has(contact)) {
+      touched.add(contact);
       if (isDamage && m.kind === "seat") {
         canvas.dispatchEvent(
           new CustomEvent("meridian-effect-contact", {

@@ -354,6 +354,19 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 def trigger_public_predicate_value(host, field, *, source, context):
     from .experience_casts import FIELD as EXPERIENCE_CAST_THRESHOLD, cast_exceeds_experience
 
+    if field == "played_land":
+        from .unplayed_opponent_land_entry import is_played_land_entry_context
+
+        return is_played_land_entry_context(context)
+    if field == "source_controller_is_active_player":
+        return source.controller == host.state.active_player
+    if field == "defender_is_source_opponent":
+        defender = context.get("defender")
+        if type(defender) is not str or defender not in host.state.players:
+            return False
+        from ..team import TeamLedger
+
+        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     if field == "source_is_tapped":
         return bool(getattr(source, "tapped", False)) and not getattr(source, "phased_out", False)
     if field == "player_is_source_opponent":
@@ -579,3 +592,63 @@ def recheck_original_source_tap(host, context, *, event, controller, source_obje
     if value["departure_tapped"] is None:
         raise ValueError("A departed source requires its last known tap status")
     return value["departure_tapped"] is expected_tapped
+
+
+def match_death_or_damage_source(program, source, event, context):
+    """Use the death or damage occurrence's source identity before generic conditions."""
+    from ..errors import GameRuleError
+
+    if event in ("creature.dies", "damage.dealt"):
+        from .nontoken_subtype_death_or_damage import (
+            CAPABILITY_ID as NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY,
+            extract_nontoken_subtype_from_condition,
+            matches_nontoken_subtype_death_or_damage_event,
+        )
+
+        is_nontoken_subtype = (
+            NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY in program.capability_dependencies
+            or (
+                isinstance(program.event_condition, Mapping)
+                and "event_subscriptions" in program.event_condition
+                and extract_nontoken_subtype_from_condition(program.event_condition) is not None
+            )
+        )
+        if is_nontoken_subtype:
+            subtype = extract_nontoken_subtype_from_condition(program.event_condition)
+            if subtype is None:
+                return False
+            observer_logical_id = (
+                context.get("source_logical_object_id")
+                if "intervening_condition_controller" in context
+                else source.logical_object_id
+            )
+            observer_controller = context.get(
+                "intervening_condition_controller",
+                source.controller,
+            )
+            return matches_nontoken_subtype_death_or_damage_event(
+                event,
+                context,
+                subtype=subtype,
+                source_ref=source.ref,
+                source_logical_object_id=observer_logical_id,
+                source_controller=observer_controller,
+            )
+    if event == "creature.dies":
+        from .alone_combat_death_exile import (
+            CAPABILITY as ALONE_COMBAT_DEATH_CAPABILITY,
+            SNAPSHOT_FIELD as ALONE_COMBAT_DEATH_SNAPSHOT,
+            is_alone_combat_death_event,
+        )
+
+        if ALONE_COMBAT_DEATH_CAPABILITY in program.capability_dependencies:
+            if ALONE_COMBAT_DEATH_SNAPSHOT not in context:
+                return False
+            try:
+                return is_alone_combat_death_event(
+                    {**context, "event": event},
+                    source_object_id=source.object_id,
+                )
+            except ValueError as exc:
+                raise GameRuleError(str(exc)) from exc
+    return None

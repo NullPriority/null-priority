@@ -989,3 +989,18 @@ __all__ = [
     "reset_card_after_zone_change",
     "turn_card_face_up",
 ]
+
+
+def commit_paid_entry_facts(host, card, departure):
+    """Bind paid cast objects to the arriving permanent before journal publication."""
+    if departure.paid_beheld_exile is not None:
+        from .beheld_exile_state import commit_beheld_exile_entry
+
+        commit_beheld_exile_entry(host, card, departure)
+    if departure.paid_delve_exile is not None:
+        from .rules.attack_return_linked_exile import commit_delve_exile_entry
+
+        commit_delve_exile_entry(host, card, departure)
+    if departure.paid_convoke_payers is not None:
+        from .rules.etb_counter_on_convoke_payers import commit_convoke_payers_entry
+        commit_convoke_payers_entry(host, card, departure)

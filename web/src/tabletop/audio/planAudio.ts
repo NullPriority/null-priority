@@ -5,7 +5,7 @@ import { publicClashes } from "../motion/combatClash.ts";
 import { contactArrival, strikeTiming } from "../motion/contactPose.ts";
 import { defaultFigure, gestures, isFigure } from "../motion/figureCatalog.ts";
 import type { SeatAvatarObservation } from "../motion/seatAvatarMotion";
-import { pacing, styleFor, type Family, type Loadout } from "../motion/effectLibrary.ts";
+import { contactSpacing, pacing, styleFor, type Family, type Loadout } from "../motion/effectLibrary.ts";
 import { landContact } from "../motion/cardTravel.ts";
 import { combatCueEntities, consecutiveMotion, planCombatCues, recentPublicEvents, type BoardMotion } from "../motion/planCues.ts";
 import { planOutcomeCues } from "../motion/planOutcomeMotion.ts";
@@ -113,7 +113,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       const wide = isWave(s.family);
       const nominal = s.family === "pulse" ? pacing.pulse :
         s.family === "restore" || s.family === "drain" ? s.source ? pacing.impact : s.lifeSource ? pacing.drain : 142 :
-        s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
+        s.source || s.emitter ? (wide ? pacing.sweepStart : s.source ? pacing.impact : pacing.abilityImpact) : (wide ? 82 : 142);
       const delay = s.copy ? nominal / pacing.copySpeed : nominal;
       const contact = animated ? "effect:" + s.key : undefined;
       // A dead recipient is absent from motion.hits. Use the physical
@@ -124,6 +124,18 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         if (pair) out.push({ bus: "cards", action: "leave", pan: pan(pair.blocker),
           delay: animated && contacts ? contactArrival : 0,
           ...(animated && contacts ? { contact: "effect:clash-" + pair.event } : {}) });
+      }
+      if (s.emitter && s.family === "damage" && s.targets.length > 1) {
+        // Each independently resolved trigger has a physical contact, even
+        // when several are delivered together. The mixer still limits voices.
+        for (const [index, mark] of s.targets.entries()) {
+          const at = delay + index * contactSpacing(s.targets.length);
+          const landed = contact && index ? contact + "/" + index : contact;
+          spell("damage", at, mark.ref, mark.amount, undefined, landed);
+          if (mark.kind === "seat" && mark.amount) react(mark.seat, mark.amount, animated ? at : 0, landed);
+          covered.add(mark.ref);
+        }
+        continue;
       }
       if (s.family === "drain") spell("drain", delay, target.ref, target.loss, s.seat, contact);
       else if (s.family === "pulse") spell("pulse", delay, s.seat, target.amount, target.ref, contact);

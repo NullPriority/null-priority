@@ -228,45 +228,11 @@ def semantic_event_value(
 
 
 def _entry_condition_actual(host, field, condition, *, source, context):
-    from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
+    from .rules.entry_cast_information import entry_trigger_condition
 
     if field == GREATER_POWER_ENTRY_FIELD:
         return evolve_event_condition_holds(host, source, context, power_only=True)
-    if field == NONCAST_ENTRY_COPY:
-        from .rules.entry_cast_information import entry_condition_actual
-        return entry_condition_actual(host, field, condition, source=source, context=context)
-
-    from .rules.unpaid_creature_entry import GRAVEYARD_COPY_CONDITION, graveyard_copy_condition_actual
-    from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
-
-    if field == GRAVEYARD_COPY_CONDITION:
-        return graveyard_copy_condition_actual(condition, context, source)
-    if field == "other_creatures_on_battlefield_at_least":
-        from .rules.event_subscriptions import other_creatures_on_battlefield_at_least_holds
-
-        return other_creatures_on_battlefield_at_least_holds(host, condition, context, controller=source.controller)
-    if field == "first_x_cost_spell_this_turn":
-        from .rules.spell_cast_events import first_x_cost_spell_this_turn_holds
-
-        return first_x_cost_spell_this_turn_holds(host, condition, context, source=source)
-    from .rules.etb_if_madness_paid_return_gy import (
-        ENTRY_CONDITION_FIELD as MADNESS_ENTRY_CONDITION_FIELD,
-        madness_entry_condition_holds,
-    )
-    if field == MADNESS_ENTRY_CONDITION_FIELD:
-        return madness_entry_condition_holds(condition, context, source=source)
-    from .rules.variable_kicker_effects import (
-        VARIABLE_KICKER_CONDITION_FIELD,
-        variable_kicker_entry_condition_holds,
-    )
-    if field == VARIABLE_KICKER_CONDITION_FIELD:
-        return variable_kicker_entry_condition_holds(condition, context, source=source)
-    if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
-                 'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
-        from .rules.entry_cast_information import entry_condition_actual
-
-        return entry_condition_actual(host, field, condition, source=source, context=context)
-    return None
+    return entry_trigger_condition(host, field, condition, source=source, context=context)
 
 
 def _semantic_condition_actual(
@@ -411,19 +377,6 @@ def _semantic_condition_actual(
             return named_echo_holds(host, condition, source, context)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
-    if field == "played_land":
-        from .rules.unplayed_opponent_land_entry import is_played_land_entry_context
-
-        return is_played_land_entry_context(context)
-    if field == "source_controller_is_active_player":
-        return source.controller == host.state.active_player
-    if field == "defender_is_source_opponent":
-        defender = context.get("defender")
-        if type(defender) is not str or defender not in host.state.players:
-            return False
-        from .team import TeamLedger
-
-        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     from .extra_combat_model import (
         MAIN_PHASE_EXTRA_COMBAT_CONDITION_FIELD, main_phase_extra_combat_condition, own_main_phase_for_combat,
     )
@@ -510,28 +463,11 @@ def semantic_event_condition_matches(
         values = condition.get("all")
         if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
             raise GameRuleError("Semantic event 'all' must be a list")
-        if (
-            len(values) == 3
-            and any(
-                isinstance(item, Mapping)
-                and item.get("field") == "played_land"
-                and item.get("op") == "eq"
-                and item.get("value") is False
-                for item in values
-            )
-        ):
-            from .replacement.immutable import thaw_value
-            from .rules.unplayed_opponent_land_entry import (
-                event_matches_unplayed_opponent_land_entry,
-                unplayed_opponent_land_entry_condition,
-            )
+        from .rules.unplayed_opponent_land_entry import unplayed_entry_condition_verdict
 
-            if thaw_value(condition) == unplayed_opponent_land_entry_condition():
-                return event_matches_unplayed_opponent_land_entry(
-                    host,
-                    source_controller=source.controller,
-                    context=context,
-                )
+        unplayed = unplayed_entry_condition_verdict(host, source, context, condition, values)
+        if unplayed is not None:
+            return unplayed
         return all(
             semantic_event_condition_matches(
                 host,
@@ -748,59 +684,11 @@ def semantic_event_matches(
     )
     if source_match is not None:
         return source_match
-    if event in ("creature.dies", "damage.dealt"):
-        from .rules.nontoken_subtype_death_or_damage import (
-            CAPABILITY_ID as NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY,
-            extract_nontoken_subtype_from_condition,
-            matches_nontoken_subtype_death_or_damage_event,
-        )
+    from .rules.trigger_source_information import match_death_or_damage_source
 
-        is_nontoken_subtype = (
-            NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY in program.capability_dependencies
-            or (
-                isinstance(program.event_condition, Mapping)
-                and "event_subscriptions" in program.event_condition
-                and extract_nontoken_subtype_from_condition(program.event_condition) is not None
-            )
-        )
-        if is_nontoken_subtype:
-            subtype = extract_nontoken_subtype_from_condition(program.event_condition)
-            if subtype is None:
-                return False
-            observer_logical_id = (
-                context.get("source_logical_object_id")
-                if "intervening_condition_controller" in context
-                else source.logical_object_id
-            )
-            observer_controller = context.get(
-                "intervening_condition_controller",
-                source.controller,
-            )
-            return matches_nontoken_subtype_death_or_damage_event(
-                event,
-                context,
-                subtype=subtype,
-                source_ref=source.ref,
-                source_logical_object_id=observer_logical_id,
-                source_controller=observer_controller,
-            )
-    if event == "creature.dies":
-        from .rules.alone_combat_death_exile import (
-            CAPABILITY as ALONE_COMBAT_DEATH_CAPABILITY,
-            SNAPSHOT_FIELD as ALONE_COMBAT_DEATH_SNAPSHOT,
-            is_alone_combat_death_event,
-        )
-
-        if ALONE_COMBAT_DEATH_CAPABILITY in program.capability_dependencies:
-            if ALONE_COMBAT_DEATH_SNAPSHOT not in context:
-                return False
-            try:
-                return is_alone_combat_death_event(
-                    {**context, "event": event},
-                    source_object_id=source.object_id,
-                )
-            except ValueError as exc:
-                raise GameRuleError(str(exc)) from exc
+    observed = match_death_or_damage_source(program, source, event, context)
+    if observed is not None:
+        return observed
     if event_condition is not None:
         return semantic_event_condition_matches(
             host,

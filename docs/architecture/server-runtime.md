@@ -446,6 +446,15 @@ live library or an opponent’s roster. Publicly visible cards and the
 pilot’s own disclosed cards have extra certified effect parameters such as
 X scaling, costs, keywords and trigger conditions.
 
+The duel policy evaluates the change a play can make over passing.
+It checks the beneficiary of a mana Aura, the recipients of an opposing
+effect, pending protection and combat trades. Protection can save even a
+land under threat, while an attack against a player alone gives a shield
+no defensive value. The scorer preserves independent reasons to play a
+multi-effect card, such as a useful combat boost. The same typed assessment
+is available to every skill level. The pilot has no access to hidden
+opponent choices.
+
 The pilot reserves an offered pass and constructs an initial completion
 for each offer it examines. Navigator can then narrow the offered domain
 and run the original form solver again for other modes, targets, divisions

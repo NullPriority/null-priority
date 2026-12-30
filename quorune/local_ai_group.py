@@ -1,10 +1,100 @@
 """Compare a visible team effect to attacking with the current board."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .local_ai_features import description
-from .local_ai_exchange import Unit, intercept
+from .local_ai_exchange import Unit, exchange, intercept
+from .local_ai_forecast import visible_ops
 from .local_ai_observation import number
 from .local_ai_outlook import _cast_without, _hits, _ready
+from .local_ai_roles import ignores_prevention
+
+
+def save_combatants(board, affected, power, health, indestructible):
+    """Reprice only declared exchanges touched by the proposed temporary effect."""
+    eligible = {unit["id"] for unit in affected}
+    blocks = board.combat.get("blk", {})
+    if not eligible or len(blocks) > 16:
+        return 0.
+
+    def projected(unit):
+        if unit.ref not in eligible:
+            return unit
+        return replace(unit, power=max(0, unit.power + power), health=unit.health + health,
+                       abilities=unit.abilities | {"indestructible"} if indestructible else unit.abilities)
+
+    change = 0.
+    for ref, guards in blocks.items():
+        if (not guards or len(guards) > 12 or ref not in board.cards
+                or ref not in eligible and not eligible.intersection(guards)):
+            continue
+        attacker = Unit.read(board.cards[ref], board)
+        defenders = [Unit.read(board.cards[g], board) for g in guards if g in board.cards]
+        before = exchange(attacker, defenders)
+        after = exchange(projected(attacker), [projected(unit) for unit in defenders])
+        delta = before.lost - after.lost + after.killed - before.killed
+        if board.controller.get(ref) == board.seat:
+            change += delta
+        else:
+            change += before.damage - after.damage - delta
+    return change
+
+
+def minor_hit(board, ref, increase):
+    """Preserve a shield on an open lane unless the boost threatens a real finish."""
+    attacks = board.combat["atk"]
+    opponent = attacks[ref]
+    if (len(board.players) != 2 or opponent not in board.players or len(attacks) > 16
+            or board.combat.get("blk", {}).get(ref)):
+        return False
+    fighter = Unit.read(board.cards[ref], board)
+    if fighter.commander or fighter.abilities.intersection({"lifelink", "infect"}):
+        return False
+    # Even an optimistic unblocked estimate leaves the opponent more than two attacks away.
+    total = sum(Unit.read(board.cards[r], board).hit for r, seat in attacks.items()
+                if seat == opponent and r in board.cards)
+    boosted = replace(fighter, power=fighter.power + increase)
+    return 2 * (total + boosted.hit - fighter.hit) < board.players[opponent]["life"]
+
+
+def prevent_damage(board, info):
+    """Player damage and permanent destruction are different emergencies."""
+    damage = 0
+    if info.get("prevent_player"):
+        for row in board.stack[:16]:
+            ops = visible_ops(board.cards.get(row["id"], {}))
+            if board.seat in row.get("targets", ()):
+                damage += number(ops.get("damage"))
+            if row.get("ctl") in board.players and row.get("ctl") != board.seat:
+                damage += number(ops.get("damage_each_opponent"))
+    poison = number(board.me.get("poison"))
+    lethal = False
+    if (board.turn.get("step") in ("declare_attackers", "declare_blockers")
+            and not ignores_prevention(board, board.turn.get("active"))):
+        blocks = board.combat.get("blk", {})
+        for ref, defender in board.combat.get("atk", {}).items():
+            if defender != board.seat or ref not in board.cards:
+                continue
+            card = board.cards[ref]
+            attacker = Unit.read(card, board)
+            guards = [Unit.read(board.cards[g], board) for g in blocks.get(ref, ())[:12] if g in board.cards]
+            hit = exchange(attacker, guards).damage
+            if "infect" in attacker.abilities:
+                poison += hit
+            else:
+                damage += hit
+            if attacker.commander:
+                prior = sum(r.get("amount", 0) for r in board.me.get("cmd_dmg", ())
+                            if r.get("cid") in (card.get("cmd_id"), card.get("cid")))
+                lethal |= prior + hit >= 21
+            if damage >= board.me["life"] or poison >= 10 or lethal:
+                break
+    if lethal or poison >= 10 or damage >= board.me["life"] and damage:
+        return 320., "Prevent lethal damage to our seat"
+    if damage >= max(4, board.me["life"] // 2):
+        return 18. + damage, "Prevent a large hit to our seat"
+    return -6., "Keep damage prevention for a larger hit"
 
 
 def _eligible(unit, info):

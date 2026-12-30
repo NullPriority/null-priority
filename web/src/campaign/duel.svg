@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 840 320" fill="none">
+  <defs>
+    <radialGradient id="glow"><stop stop-color="#ffde9e"/><stop offset=".22" stop-color="#ff9b4e" stop-opacity=".72"/><stop offset="1" stop-color="#b03b21" stop-opacity="0"/></radialGradient>
+    <radialGradient id="tide"><stop stop-color="#bcfff0"/><stop offset=".36" stop-color="#289499" stop-opacity=".66"/><stop offset="1" stop-color="#07669c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff2b9"/><stop offset=".29" stop-color="#b77a4d"/><stop offset=".65" stop-color="#ffdb83"/><stop offset="1" stop-color="#a16c44"/>
+    </linearGradient>
+    <linearGradient id="ink" x1=".2" y1="0" x2=".9" y2="1">
+      <stop stop-color="#257b80"/><stop offset=".6" stop-color="#083b4a"/><stop offset="1" stop-color="#0a162c"/>
+    </linearGradient>
+    <linearGradient id="ember" x1=".7" y1="0" x2="0" y2="1">
+      <stop stop-color="#a74430"/><stop offset=".5" stop-color="#782c2a"/><stop offset="1" stop-color="#260f21"/>
+    </linearGradient>
+    <path id="spark" d="M0-14 2-2 10 0 2 2 0 14-2 2-10 0-2-2Z" fill="currentColor"/>
+    <g id="corner" stroke="currentColor" stroke-width="1.3">
+      <path d="M-67-49V-84Q-53-84-53-98H-15M-67-92V-98H-61M-40-97Q-37-78-65-76"/>
+      <path d="m-60-88 9-8-3 10-10 3Z" fill="currentColor"/>
+    </g>
+    <g id="engraving">
+      <rect x="-73" y="-104" width="146" height="208" rx="8" stroke="currentColor" stroke-width="1.2"/>
+      <use xlink:href="#corner"/><use xlink:href="#corner" transform="scale(-1 1)"/>
+      <use xlink:href="#corner" transform="scale(1 -1)"/><use xlink:href="#corner" transform="scale(-1)"/>
+      <g stroke="currentColor">
+        <path d="M0-92Q9-61 60 0Q9 61 0 92Q-9 61-60 0Q-9-61 0-92Z"/>
+        <ellipse rx="50" ry="79" stroke-opacity=".45"/>
+        <circle r="52" stroke-dasharray="1.2 5.6" stroke-width="4"/>
+        <circle r="47" stroke-width=".8"/><circle r="39" fill="#071928" stroke-width="2"/>
+        <path d="M-67 45V-45M67 45V-45M0-81V-46M0 46V81"/>
+      </g>
+      <use xlink:href="#spark" y="-68"/><use xlink:href="#spark" y="68"/>
+    </g>
+    <g id="rays" stroke="url(#brass)" stroke-width="2">
+      <path d="M0-34V-20M0 20V34M20 0H34M-20 0H-34"/>
+      <path d="M-23-23-14-14M23 23 14 14M-23 23-14 14M23-23 14-14"/>
+    </g>
+    <g id="stars" fill="currentColor">
+      <circle cx="-134" cy="-25" r="1.6"/><circle cx="3" cy="-62" r="2"/><circle cx="152" cy="-47" r="1"/>
+      <circle cx="105" cy="72" r="1.6"/><circle cx="-113" cy="63" r="2.1"/><circle cx="42" cy="87" r="1"/>
+      <path d="m70-62 12-8-8 12ZM-94-79l-9-8 12 5ZM-68 94l-8 9 14-8Z"/>
+      <use xlink:href="#spark" x="-110" y="15"/><use xlink:href="#spark" x="133" y="-74"/>
+    </g>
+  </defs>
+  <g transform="translate(420 160)">
+    <ellipse fill="url(#tide)" cx="-117" rx="290" ry="243"/>
+    <ellipse fill="url(#glow)" cx="119" rx="277" ry="208" opacity=".86"/>
+    <g stroke="#f2d692" opacity=".4" transform="rotate(-12)">
+      <circle r="171" stroke-dasharray="1 7" stroke-width="10"/><circle r="185"/>
+      <circle r="151" stroke-width="2"/><circle r="206" stroke-dasharray="108 38 6 3"/>
+      <ellipse rx="328" ry="78" transform="rotate(19)"/>
+      <ellipse rx="272" ry="111" transform="rotate(-16)"/>
+      <path d="m-270 0h540M0-189V190M-194-112 194 112M-194 112 194-112"/>
+    </g>
+    <use xlink:href="#stars" color="#8af1e7" transform="translate(-153 -22)"/>
+    <use xlink:href="#stars" color="#ffd593" transform="translate(164 28) rotate(160)"/>
+    <g transform="translate(-101 12) rotate(-16)" color="#94efe2">
+      <rect x="-80" y="-103" width="160" height="222" rx="13" fill="#030c16" opacity=".78"/>
+      <rect x="-78" y="-109" width="156" height="218" rx="11" fill="url(#ink)" stroke="#bbede7" stroke-width="2.5"/>
+      <use xlink:href="#engraving"/>
+      <path fill="#c7fff1" d="M14-27a30 30 0 1 0 15 35A26 26 0 1 1 14-27Z"/>
+      <use xlink:href="#spark" x="11" y="-9"/>
+    </g>
+    <g transform="translate(100 -12) rotate(16)" color="#ffdb8d">
+      <rect x="-80" y="-103" width="160" height="222" rx="13" fill="#080c16" opacity=".8"/>
+      <rect x="-78" y="-109" width="156" height="218" rx="11" fill="url(#ember)" stroke="url(#brass)" stroke-width="3"/>
+      <use xlink:href="#engraving"/>
+      <use xlink:href="#rays"/><use xlink:href="#rays" transform="rotate(22.5) scale(.84)"/>
+      <circle r="16" stroke="#f6c46e" stroke-width="2"/><circle r="12" fill="url(#brass)"/>
+    </g>
+    <path d="M-277 6Q-145 136 0 0Q147-145 284-4Q150-133 0 5Q-142 145-277 6Z" fill="url(#brass)"/>
+    <ellipse rx="82" ry="98" fill="url(#glow)"/>
+    <path d="M0-86 6-14 31-28 11-5 78 0 10 6 35 31 5 14 0 86-6 14-31 28-11 5-78 0-10-6-35-31-5-14Z" fill="#ffdda0"/>
+    <use xlink:href="#spark" color="#ffffef" transform="scale(3.8)"/>
+    <use xlink:href="#spark" x="-202" y="-108" color="#d5fff5"/><use xlink:href="#spark" x="209" y="78" color="#ffe4a1"/>
+  </g>
+</svg>

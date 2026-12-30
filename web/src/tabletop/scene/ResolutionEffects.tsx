@@ -1,6 +1,7 @@
 import { useMemo, useRef, useLayoutEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, InstancedMesh, Object3D } from "three";
+import { nextResolutionFrame } from "../motion/effectLibrary";
 import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
 import { clashKick, clashPose } from "../motion/combatClash";
 import { pacing } from "../motion/effectLibrary";
@@ -27,6 +28,9 @@ export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDe
     if (!primary) return;
     const { plan, palette, wave, marks, routes } = primary;
     canvas.dataset.resolution = plan.family;
+    if (primary.fromPermanent && plan.emitter) canvas.dataset.resolutionEmitter = plan.emitter.ref;
+    if (primary.hero) canvas.dataset.resolutionSpell = plan.sourceRef;
+    canvas.dataset.resolutionTargets = String(marks.length);
     if (marks.some(mark => mark.kind === "seat" && (mark.effect === "restore" || mark.effect === "drain"))) {
       canvas.dataset.lifeOrigin = primary.lifeOrigin ? plan.lifeSource?.kind ?? "health" : "health";
     }
@@ -45,6 +49,9 @@ export function ResolutionEffects({ acts, textures, cards, kit, shadow }: FaceDe
     if (routes.groups.length) canvas.dataset.wipePiles = String(routes.groups.length);
     return () => {
       delete canvas.dataset.resolution;
+      delete canvas.dataset.resolutionEmitter;
+      delete canvas.dataset.resolutionSpell;
+      delete canvas.dataset.resolutionTargets;
       delete canvas.dataset.lifeOrigin;
       delete canvas.dataset.heroPickup;
       delete canvas.dataset.copyCue;
@@ -77,8 +84,11 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
   ], [act]);
   const clock = useRef({ time: 0, previous: -1, done: false });
   const elapsed = () => clock.current.time;
-  const marker = (phase: "start" | "impact" | "cancel") =>
-    canvas.dispatchEvent(new CustomEvent("meridian-resolution-marker", { detail: { key: act.plan.key, phase } }));
+  const marker = (phase: "start" | "impact" | "cancel", index = 0) => {
+    const key = index ? act.plan.key + "/" + index : act.plan.key;
+    canvas.dispatchEvent(new CustomEvent("meridian-resolution-marker", { detail: { key, phase } }));
+  };
+  const repeated = act.plan.emitter && act.plan.family === "damage" ? act.marks.length : 0;
   const clash = act.clash;
   const clashMarker = (phase: "start" | "impact" | "cancel") => {
     if (!clash) return;
@@ -132,8 +142,8 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
       return;
     }
     const before = step.time;
-    const limit = act.sourceWidth && step.time < 220 ? 20 : 58;
-    if (step.previous >= 0) step.time += Math.min(limit, Math.max(0, now - step.previous) * (act.plan.copy ? pacing.copySpeed : 1));
+    if (step.previous >= 0) step.time = nextResolutionFrame(before,
+      (now - step.previous) * (act.plan.copy ? pacing.copySpeed : 1), act.impact, Boolean(act.sourceWidth));
     step.previous = now;
     if (clash && before < contactArrival && step.time >= contactArrival) {
       step.time = contactArrival;
@@ -145,6 +155,10 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
       }}));
     }
     if (before < act.impact && step.time >= act.impact) marker("impact");
+    for (let i = 1; i < repeated; i++) {
+      const due = act.impact + act.marks[i].delay;
+      if (before < due && step.time >= due) marker("impact", i);
+    }
     if (step.time >= act.duration) {
       step.done = true;
       world.queueMicrotask(act.finish);
@@ -185,18 +199,20 @@ function Choreography({ act, textures, cards, kit, shadow }: FaceDetails & { act
 
   useLayoutEffect(() => {
     marker("start");
+    for (let i = 1; i < repeated; i++) marker("start", i);
     clashMarker("start");
     if (plan.family === "pulse" || plan.family === "drain") canvas.dataset.opponentEffect = plan.family;
     invalidate();
     return () => {
       marker("cancel");
+      for (let i = 1; i < repeated; i++) marker("cancel", i);
       clashMarker("cancel");
       resetClash();
       jolt.current?.cancel();
       if (canvas.dataset.opponentEffect === plan.family) delete canvas.dataset.opponentEffect;
       invalidate();
     };
-  }, [canvas, plan, form, invalidate]);
+  }, [canvas, plan, form, invalidate, repeated]);
 
   useFrame(() => {
     const rays = tubes.current;

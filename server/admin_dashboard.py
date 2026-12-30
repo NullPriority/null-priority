@@ -25,6 +25,8 @@ BENCHMARK = (
 
 
 def initialize_dashboard(db):
+    from .admin_animations import initialize as initialize_animations
+    initialize_animations(db)
     db.execute("""CREATE TABLE IF NOT EXISTS dashboard_activity (
         guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
         last_login TEXT, last_seen TEXT NOT NULL)""")

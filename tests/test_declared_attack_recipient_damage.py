@@ -17,6 +17,38 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         deck_name="Declared attack recipient damage",
     )
 
+    def test_interchangeable_order_is_pilot_only_and_keeps_every_trigger(self):
+        for split in (False, True):
+            with self.subTest(split=split):
+                game = self.session(60367954)
+                source = self.add(game.engine, "Raid Bombardment")
+                bears = [self.add(game.engine, "Grizzly Bears", ref=f"bear-{i}") for i in range(6)]
+                walker = self.add(game.engine, "Jace Beleren", seat="B")
+                walker.counters["loyalty"] = 3
+                for bear in bears:
+                    bear.acquired_control_turn_count = -1
+                scenario.prepare_checkpoint(self, game, source)
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                assignments = {card.ref: "B" for card in bears}
+                if split:
+                    assignments[bears[-1].ref] = walker.ref
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": assignments})
+                decision = game.packet("pilot:A", full=True)["decision"]
+                self.assertEqual(decision["kind"], "trigger.order")
+                refs = [row["id"] for row in decision["ctx"]["triggers"]]
+                self.assertEqual(len(set(refs)), 6)
+                self.assertEqual(decision["ctx"].get("equivalent_order"), None if split else refs)
+                for viewer in ("pilot:B", "spectator"):
+                    self.assertNotIn("equivalent_order", str(game.packet(viewer, full=True)["decision"]))
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
+                self.assertEqual(6, self.trigger_count(game, source))
+                self.resolve_top(game)
+                self.assertEqual(5, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(35 if split else 34, game.state.players["B"].life)
+                self.assertEqual(2 if split else 3, game.state.cards[walker.object_id].counters["loyalty"])
+                self.replay(game, load=True)
+
     def test_each_attacker_uses_its_own_recipient_even_above_two_power(self):
         game = self.session(60367951)
         source = self.add(game.engine, "Hellrider")

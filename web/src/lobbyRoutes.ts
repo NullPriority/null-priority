@@ -2,7 +2,7 @@ export const PUBLIC_GALLERY_PATH = "/artwork/templates/";
 export const ARTWORK_GALLERY_PATH = "#/artwork/templates";
 
 export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance"
-  | "dashboard" | "analytics" | "tokens" | "configuration";
+  | "dashboard" | "analytics" | "tokens" | "animations" | "configuration";
 
 export type LobbyRoute =
   | { kind: "lobby" }
@@ -79,7 +79,7 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   const account = /^#\/admin\/accounts\/([0-9a-f]{32})$/.exec(hash);
   if (account) return { kind: "administration", section: "accounts", profile: account[1] };
   if (hash === "#/admin") return { kind: "administration" };
-  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|analytics|tokens|configuration)$/.exec(hash);
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|analytics|tokens|animations|configuration)$/.exec(hash);
   if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };
