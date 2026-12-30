@@ -105,7 +105,7 @@ impl C10Bounty {
             PyString::new(py, " ").call_method1("join", (material.call_method0("split")?,))?;
         if !attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_opponent_target_bounty_text",
         )?
         .call1((normalized,))?

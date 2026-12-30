@@ -57,7 +57,7 @@ class EnduringStoryTests(InheritedNativeFixture,unittest.TestCase):
                                            if event.code == "player.enduring_story"])
 
     def test_native_threshold_counts_each_permanent_once(self):
-        from _quorune_rules_native import native_enduring_story_threshold
+        from _np_rules_native import native_enduring_story_threshold
         self.assertFalse(native_enduring_story_threshold([(True,True,True),(False,False,True)]))
         self.assertTrue(native_enduring_story_threshold([(True,True,True),(False,False,True),(False,True,False)]))
         self.assertFalse(native_enduring_story_threshold([]))

@@ -309,7 +309,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_mutation_skipping_the_empty_draw_is_killed(self):
         from unittest.mock import patch
 
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         with patch.object(native, "revealed_top_requires_draw", return_value=False):
             with self.assertRaisesRegex(AssertionError, "empty library still has one attempted draw"):

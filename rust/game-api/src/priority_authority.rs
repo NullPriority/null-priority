@@ -15,7 +15,7 @@ use crate::{
     PriorityDecisions, PriorityGrant, PriorityHoldSnapshot, PriorityJournalContext,
     PriorityReadCursor, PrioritySubmissionError, PriorityWindowRead, VerifiedCheckpoint,
 };
-use _quorune_rules_native::priority::PriorityFollowup;
+use _np_rules_native::priority::PriorityFollowup;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};

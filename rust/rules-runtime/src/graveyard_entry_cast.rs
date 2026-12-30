@@ -17,7 +17,7 @@ fn native_graveyard_creature_entry_counter(text: &str) -> Option<String> {
     Some(source.to_owned())
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct GraveyardEntryCounters;
 
 #[pymethods]

@@ -59,7 +59,7 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
     def test_optional_native_batch_preserves_combined_boundary(self):
         from quorune import state_based_actions as owner
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         permanents = [

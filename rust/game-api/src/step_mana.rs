@@ -8,7 +8,7 @@ use crate::{
     CheckpointDraft, GameEvent, PreparedCombatEnd, PreparedPriorityPass, PriorityContinuation,
     TurnAdvancePlan, VerifiedCheckpoint, prepare_combat_end,
 };
-use _quorune_rules_native::mana_search::{COLORS, Pool};
+use _np_rules_native::mana_search::{COLORS, Pool};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json, value::RawValue};
 use std::{

@@ -1,7 +1,7 @@
 //! Write-side checkpoint projection, live-rules capability gating, and
 //! consent/invalidation delegation for the 23 `yield_policy` continuation fields.
 //!
-//! Reuses `_quorune_rules_native::priority::yield_policy::{OpenGrant, WindowTime,
+//! Reuses `_np_rules_native::priority::yield_policy::{OpenGrant, WindowTime,
 //! YieldConsent, YieldError, YieldInvalidation, YieldMode, YieldPolicy, YieldStopStep,
 //! YieldWindow}` exclusively — never builds a parallel yield state model.
 //!
@@ -14,7 +14,7 @@
 
 use std::io;
 
-use _quorune_rules_native::priority::yield_policy::{
+use _np_rules_native::priority::yield_policy::{
     OpenGrant, Step, WindowTime, YieldConsent, YieldError, YieldInvalidation, YieldMode,
     YieldPolicy, YieldStopStep, YieldWindow,
 };
@@ -212,7 +212,7 @@ fn validate_stop_pair<S, A, T>(policy: &YieldPolicy<S, A, T>, path: &str) -> io:
     {
         return Err(malformed(&format!("{path}.created_step")));
     }
-    if policy.stop_phase == Some(_quorune_rules_native::priority::yield_policy::Phase::Opening) {
+    if policy.stop_phase == Some(_np_rules_native::priority::yield_policy::Phase::Opening) {
         return Err(malformed(&format!("{path}.stop_phase")));
     }
     if let Some(stop_step) = policy.stop_step {
@@ -222,7 +222,7 @@ fn validate_stop_pair<S, A, T>(policy: &YieldPolicy<S, A, T>, path: &str) -> io:
             }
             YieldStopStep::Exact(step) => step.phase(),
             YieldStopStep::EitherCombatDamage => {
-                _quorune_rules_native::priority::yield_policy::Phase::Combat
+                _np_rules_native::priority::yield_policy::Phase::Combat
             }
         };
         if policy.stop_phase != Some(stop_phase) {

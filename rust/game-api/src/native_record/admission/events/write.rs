@@ -19,7 +19,7 @@ use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 /// Local CR 616 replacement class mirror for unearth leave replacements.
-/// Maps directly to `_quorune_rules_native::game::events::replacement_order::ReplacementClass`
+/// Maps directly to `_np_rules_native::game::events::replacement_order::ReplacementClass`
 /// once Codex exports `pub use replacement_order::ReplacementClass;` from `game/events.rs`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum UnearthReplacementClass {

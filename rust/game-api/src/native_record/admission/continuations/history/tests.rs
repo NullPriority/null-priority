@@ -10,14 +10,14 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::combat::{AttackAssignment, CombatEvent};
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::combat::{AttackAssignment, CombatEvent};
+use _np_rules_native::game::events::{
     DamageKeywords, DamageSource, DamageTarget, DepartureCause, DepartureReceipt,
     Event as NativeEvent, EventId, EventKind, EventTimePhase, EventTimeStamp, SourceColors,
     ZoneDeparture,
 };
-use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
-use _quorune_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
+use _np_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
+use _np_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
 use serde_json::{Value, json, value::RawValue};
 
 use crate::VerifiedCheckpoint;

@@ -64,7 +64,7 @@ class NecklaceGirionC303Tests(InheritedNativeFixture,unittest.TestCase):
         self.resolve_top(game);self.assertEqual(2,game.state.cards[body.object_id].counters['+1/+1']);self.replay(game,load=True)
 
     def test_c303_distinct_principals_and_text_variants_fail_closed(self):
-        from _quorune_rules_native import native_color_cast_basic_land_entry_counter as parse
+        from _np_rules_native import native_color_cast_basic_land_entry_counter as parse
         base='Whenever you cast a green spell and whenever a Forest you control enters, put a +1/+1 counter on target creature you control.'
         self.assertEqual(('green','forest'),parse(base))
         for text in (base.replace('you cast','an opponent casts'),base.replace('target creature you control','any target'),

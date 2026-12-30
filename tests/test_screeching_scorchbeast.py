@@ -107,7 +107,7 @@ class ScreechingScorchbeastTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_scorchbeast_requires_the_exact_once_per_turn_optional_token_result(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

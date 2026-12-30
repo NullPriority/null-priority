@@ -37,7 +37,7 @@ mod turn_command;
 mod turn_schedule;
 mod turn_step_contract;
 
-pub use _quorune_rules_native::command::GAME_COMMAND_PATH;
+pub use _np_rules_native::command::GAME_COMMAND_PATH;
 pub use activation_sources::{ActivationSourceIndex, ActivationSources};
 pub use browser_auth::{BrowserCommandAuth, BrowserCommandIdentity, serve_browser_command_request};
 pub use browser_view::ResidentBrowserView;

@@ -30,7 +30,7 @@ import uuid
 
 from tests.p2_engine_fixture import engine_fixture_database
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -387,8 +387,8 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
         cls.trusted_reg = _cloned_registry_with_sb07_trusted()
 
     def test_native_rules_extension_and_fast_path_intact_p2_sb_07(self) -> None:
-        self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
+        self.assertIs(native_rules.native, _np_rules_native)
+        self.assertTrue(Path(_np_rules_native.__file__).name.startswith("_np_rules_native") and Path(_np_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
     def test_handlers_registered(self) -> None:

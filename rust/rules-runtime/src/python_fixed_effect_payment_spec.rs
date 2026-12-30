@@ -885,7 +885,7 @@ fn requirements<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
     tuple(py, &caps)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct FixedEffectPaymentModel;
 
 #[pymethods]

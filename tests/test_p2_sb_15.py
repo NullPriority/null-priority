@@ -37,7 +37,7 @@ from unittest.mock import patch
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -236,10 +236,10 @@ class P2Sb15WireAndCompileTests(unittest.TestCase):
         cls.trusted_reg = _integrated_registry()
 
     def test_native_rules_extension_and_wire_discovery_p2_sb_15(self) -> None:
-        self.assertIs(native_rules.native, _quorune_rules_native)
-        native_name = Path(str(_quorune_rules_native.__file__)).name
+        self.assertIs(native_rules.native, _np_rules_native)
+        native_name = Path(str(_np_rules_native.__file__)).name
         self.assertTrue(
-            native_name.startswith("_quorune_rules_native")
+            native_name.startswith("_np_rules_native")
             and native_name.endswith((".pyd", ".so")),
             f"Unexpected native extension filename: {native_name}",
         )

@@ -88,7 +88,7 @@ pub(crate) const PRIORITY_SPECIAL_ACTIONS_VERSION_SPEC: MarkerSpec = MarkerSpec:
 /// is rejected as malformed.
 ///
 /// Vanguard non-opening formats require `1` (`quorune/vanguard.py:77,129`).
-/// Aligned with `_quorune_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
+/// Aligned with `_np_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
 /// (`supported_value() == Some(1)`), `native_record::dialect`, and `native_record::opening`.
 pub(crate) const MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC: MarkerSpec = MarkerSpec::new(
     "mulligan_bottom_on_keep_version",

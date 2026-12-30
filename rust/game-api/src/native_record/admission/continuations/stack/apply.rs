@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::game::artifacts::CastMethod;
-use _quorune_rules_native::game::scheduler::StackKind;
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::artifacts::CastMethod;
+use _np_rules_native::game::scheduler::StackKind;
+use _np_rules_native::game::state::Zone;
 use serde_json::{Value, value::RawValue};
 
 use crate::native_record_state::{malformed, unsupported};

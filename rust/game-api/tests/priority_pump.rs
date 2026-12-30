@@ -155,7 +155,7 @@ fn holds_and_invalidation_preserve_meaningful_priority() {
 
 #[test]
 fn yield_expires_on_monotonic_step_occurrence_epochs_stops_and_authority() {
-    use _quorune_rules_native::priority::yield_policy::{
+    use _np_rules_native::priority::yield_policy::{
         ChangeEpochs, ControlScope, OpenGrant, Phase, Step, TurnClock, WindowTime, YieldConsent,
         YieldError, YieldInvalidation, YieldMode, YieldStop, YieldStopStep, YieldWindow,
     };

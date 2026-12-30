@@ -24,10 +24,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::events::{
     Event, EventId, EventKind, EventTimePhase, EventTimeStamp,
 };
-use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
+use _np_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
 use serde_json::{Map, Value, value::RawValue};
 
 use crate::VerifiedCheckpoint;

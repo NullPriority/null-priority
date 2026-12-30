@@ -105,7 +105,7 @@ class AnnouncedXTokenThresholdTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_record(replace(
                 original, oracle_text=original.oracle_text.replace("10 or more", replacement),
             )).status)
-        with patch("_quorune_rules_native.native_announced_token_threshold_match", return_value=False):
+        with patch("_np_rules_native.native_announced_token_threshold_match", return_value=False):
             self.assertNotEqual("exact", compile_record(original).status)
         payload = announced_x_token_threshold_effect()
         for mutated in ({**payload, "minimum": 9}, {**payload, "effects": payload["effects"][:1]}):

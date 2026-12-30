@@ -462,7 +462,7 @@ class MulticoloredDeathOwnerHandTests(InheritedNativeFixture, unittest.TestCase)
         self._scope()
 
     def test_mutating_the_original_death_parser_is_killed(self):
-        with patch('_quorune_rules_native.delayed_death_node_text', return_value=None):
+        with patch('_np_rules_native.delayed_death_node_text', return_value=None):
             with self.assertRaises(AssertionError):
                 self._scope()
 

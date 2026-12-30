@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 from inspect import getsource
-from ..native_rules import native as _quorune_rules_native
+from ..native_rules import native as _np_rules_native
 
 from ..rules.time_travel import TimeTravelIntent
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent, queue_paid_damage
@@ -1416,7 +1416,7 @@ def _prepare_intent_routes() -> dict[type, int]:
         source = "\n".join(getsource(_execute_single_intent).splitlines())
     except (OSError, TypeError):
         return {}
-    if sha256(source.encode("utf-8")).hexdigest() != _quorune_rules_native.SEMANTIC_INTENT_SOURCE_SHA256:
+    if sha256(source.encode("utf-8")).hexdigest() != _np_rules_native.SEMANTIC_INTENT_SOURCE_SHA256:
         return {}
 
     def selector_types(selectors):
@@ -1429,7 +1429,7 @@ def _prepare_intent_routes() -> dict[type, int]:
     scope = globals()
     groups = [
         tuple(selector_types(scope.get(name) for name in names))
-        for names in _quorune_rules_native.SEMANTIC_INTENT_SELECTORS
+        for names in _np_rules_native.SEMANTIC_INTENT_SELECTORS
     ]
     for group in groups:
         if not group or any(type(selector) is not type for selector in group):
@@ -1456,7 +1456,7 @@ def execute_intent_plan(sink: SemanticIntentSink, plan: IntentPlan) -> object:
         if route is None:
             results.append(_execute_single_intent(sink, intent))
         else:
-            results.append(_quorune_rules_native.dispatch_semantic_intent((sink, intent), scope, builtin_scope, route))
+            results.append(_np_rules_native.dispatch_semantic_intent((sink, intent), scope, builtin_scope, route))
     _synchronize_instruction_observers(sink)
     if plan.result_shape == "by_player":
         return dict(results)

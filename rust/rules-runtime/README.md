@@ -10,7 +10,7 @@ maintenance: "hand-maintained"
 # Null Priority native rules
 
 The Rust rules library can run without CPython. The default build exports
-the `_quorune_rules_native` extension required by the Python rules entry
+the `_np_rules_native` extension required by the Python rules entry
 points. Its existing detached kernels leave authoritative mutations, events,
 and persistence with their current callers. The `native-game` feature adds
 the shared authoritative game core for the admitted native mechanic slice.

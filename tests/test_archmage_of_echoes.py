@@ -91,7 +91,7 @@ class ArchmageOfEchoesTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_archmage_uses_the_exact_permanent_subtype_matcher_and_retains_targets(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(ARCHMAGE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

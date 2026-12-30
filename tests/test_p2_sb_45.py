@@ -33,7 +33,7 @@ import unittest
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native  # noqa: F401
+import _np_rules_native  # noqa: F401
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts

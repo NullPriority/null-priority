@@ -1,4 +1,4 @@
-use _quorune_rules_native::priority::PriorityFollowup;
+use _np_rules_native::priority::PriorityFollowup;
 use null_priority_game_api::{
     CommandEnvelope, CommandGate, CommandReceipt, GameRecordDirectory, PreparedPriorityPass,
     PriorityControl, PriorityDecisions, PriorityJournalContext, PrioritySubmissionError,

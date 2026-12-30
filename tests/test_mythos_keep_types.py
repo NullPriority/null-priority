@@ -67,5 +67,5 @@ class MythosKeepTypesTests(InheritedNativeFixture,unittest.TestCase):
 
 class MythosKeepTypesScopeTests(unittest.TestCase):
     def test_native_paid_color_condition_is_conjunctive(self):
-        from _quorune_rules_native import native_mythos_controller_chooses as chooses
+        from _np_rules_native import native_mythos_controller_chooses as chooses
         self.assertTrue(chooses(1,1));self.assertFalse(chooses(0,1));self.assertFalse(chooses(1,0));self.assertFalse(chooses(0,0))

@@ -166,7 +166,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "quorune-rules-native"
+name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
  "pyo3",

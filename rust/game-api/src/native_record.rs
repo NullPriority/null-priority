@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::io::{self, BufRead};
 use std::sync::Arc;
 
-use _quorune_rules_native::{
+use _np_rules_native::{
     game::{
         Game,
         artifacts::{
@@ -1546,8 +1546,8 @@ fn project_offers(
 }
 
 pub(crate) fn fixed_basic_source(
-    definition: &_quorune_rules_native::game::artifacts::CardDefinition,
-    program: &_quorune_rules_native::game::artifacts::AbilityDefinition,
+    definition: &_np_rules_native::game::artifacts::CardDefinition,
+    program: &_np_rules_native::game::artifacts::AbilityDefinition,
 ) -> Option<(String, ManaColor)> {
     let AbilityKind::Activated { activation } = &program.kind else {
         return None;
@@ -1618,7 +1618,7 @@ fn preserve_reopened_command_diagnostic(
     decision: &Decision,
     offers: &mut Value,
 ) -> io::Result<()> {
-    use _quorune_rules_native::game::scheduler::{Step, turn};
+    use _np_rules_native::game::scheduler::{Step, turn};
     let player = state.player(decision.actor).map_err(io::Error::other)?;
     let phase = match turn(state).step {
         Step::PrecombatMain => "precombat_main",

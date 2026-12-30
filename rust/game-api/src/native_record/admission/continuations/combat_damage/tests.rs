@@ -6,9 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::combat::compute_damage_outcome_for_recipient;
-use _quorune_rules_native::game::events::DamageTarget;
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::combat::compute_damage_outcome_for_recipient;
+use _np_rules_native::game::events::DamageTarget;
+use _np_rules_native::game::state::{
     CommanderDesignationId, ObjectId, ObjectRef, PhysicalCardId, SeatId,
 };
 use serde_json::{Value, json};

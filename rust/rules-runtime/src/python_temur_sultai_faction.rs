@@ -40,7 +40,7 @@ fn matches_wire(actual: &Value<'_>, expected: &Value<'_>) -> PyResult<bool> {
     frozen_map(actual)?.eq(frozen_map(expected)?)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct TemurSultaiFaction;
 
 #[pymethods]

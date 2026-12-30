@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 import unittest
 
-from _quorune_rules_native import ActivationPriceCompiler, native_controlled_creature_fixed_counter
+from _np_rules_native import ActivationPriceCompiler, native_controlled_creature_fixed_counter
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.external_entry_counters import external_entry_counter_handler

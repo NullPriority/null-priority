@@ -4,7 +4,7 @@ use crate::CommandEnvelope;
 use crate::checkpoint_io::{
     hex_decode_sha256, hex_encode, sha256_bytes, write_canonical_json,
 };
-use _quorune_rules_native::canonical_wire::write_string;
+use _np_rules_native::canonical_wire::write_string;
 use serde_json::value::RawValue;
 use std::fmt;
 

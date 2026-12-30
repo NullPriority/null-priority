@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::GameConfig;
+use _np_rules_native::game::state::GameConfig;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

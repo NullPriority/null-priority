@@ -23,13 +23,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::ManaColor;
-use _quorune_rules_native::game::combat::restrictions::AttackTaxScope;
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::artifacts::ManaColor;
+use _np_rules_native::game::combat::restrictions::AttackTaxScope;
+use _np_rules_native::game::combat::{
     AttackedPermanentKind, attack_aim_option_id, parse_attack_aim_option_id,
 };
-use _quorune_rules_native::game::layers::CharacteristicFacts;
-use _quorune_rules_native::game::state::{Card, GoadExpiry, ObjectId, ObjectRef, SiegeMode};
+use _np_rules_native::game::layers::CharacteristicFacts;
+use _np_rules_native::game::state::{Card, GoadExpiry, ObjectId, ObjectRef, SiegeMode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, value::RawValue};
 
@@ -146,7 +146,7 @@ pub(crate) struct LastAttackRow {
     pub(crate) logical_object_id: Option<String>,
 }
 
-/// Wire mirror of `_quorune_rules_native::game::combat::restrictions::AttackTaxScope` (CR 508.1h).
+/// Wire mirror of `_np_rules_native::game::combat::restrictions::AttackTaxScope` (CR 508.1h).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AttackTaxScopeWire {
@@ -208,7 +208,7 @@ pub(crate) struct AttackTaxRow {
     pub(crate) scope: Option<AttackTaxScopeWire>,
 }
 
-/// Wire mirror of `_quorune_rules_native::game::state::GoadExpiry`.
+/// Wire mirror of `_np_rules_native::game::state::GoadExpiry`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum GoadExpiryWire {
@@ -232,7 +232,7 @@ impl GoadExpiryWire {
     }
 }
 
-/// Wire mirror of `_quorune_rules_native::game::state::GoadDesignation`.
+/// Wire mirror of `_np_rules_native::game::state::GoadDesignation`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CardGoadWire {

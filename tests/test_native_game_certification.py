@@ -131,7 +131,7 @@ class NativeCertificationLedgerTests(unittest.TestCase):
             self.assertNotRegex(value, tool.PYTHON_LIBRARY)
         for value in ("pyo3", "pyo3-ffi", "cpython", "rustpython-vm", "python3-dll-a"):
             self.assertRegex(value, tool.PYTHON_PACKAGE)
-        self.assertNotRegex("quorune-rules-native", tool.PYTHON_PACKAGE)
+        self.assertNotRegex("np-rules-native", tool.PYTHON_PACKAGE)
 
 
     def test_linux_graph_inspects_embedded_dependency_rows(self):
@@ -139,14 +139,14 @@ class NativeCertificationLedgerTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "tree.txt"
             graph = (
-                "quorune-rules-native v0.1.0 (/source/rust/rules-runtime) [native-game]\n"
+                "np-rules-native v0.1.0 (/source/rust/rules-runtime) [native-game]\n"
                 "└── ring v0.17.14 []\n"
                 "    [build-dependencies]\n"
                 "    └── cc v1.14.0 []\n"
             )
             path.write_text(graph, encoding="utf-8")
             actual = tool.graph_evidence(path)
-            self.assertEqual(["cc", "quorune-rules-native", "ring"], actual["package_names"])
+            self.assertEqual(["cc", "np-rules-native", "ring"], actual["package_names"])
             path.write_text(graph + "        └── pyo3-build-config v0.27.2 []\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "pyo3-build-config"):
                 tool.graph_evidence(path)

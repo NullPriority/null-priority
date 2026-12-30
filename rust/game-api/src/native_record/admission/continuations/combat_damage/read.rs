@@ -22,10 +22,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::combat::{
     CombatDamageTraits, DamageOutcomeBreakdown, DamageRecipientKind,
 };
-use _quorune_rules_native::game::state::CommanderDesignationId;
+use _np_rules_native::game::state::CommanderDesignationId;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;
@@ -128,7 +128,7 @@ impl DamageRecipientFlags {
 
 /// Keyword traits affecting CR 120.3 / 510 / 702 combat damage resolution.
 ///
-/// Mirrors `_quorune_rules_native::game::combat::CombatDamageTraits`.
+/// Mirrors `_np_rules_native::game::combat::CombatDamageTraits`.
 /// `Keyword::{Infect, Wither, Toxic}` are now live variants in `artifacts.rs`;
 /// `CombatDamageTraits::from_effective` still awaits counter wiring in
 /// `events/damage.rs`.

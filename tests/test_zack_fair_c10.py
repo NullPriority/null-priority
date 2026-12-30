@@ -29,7 +29,7 @@ class ZackFairC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c289_original_exact_grammar_and_authority_mutation(self):
         record=self.db.lookup('Zack Fair',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
         self.assertEqual('exact',compile_oracle_card(record,**opts).status)
-        with patch('_quorune_rules_native.native_sacrificed_equipment_result_source',return_value=None):
+        with patch('_np_rules_native.native_sacrificed_equipment_result_source',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c289_actual_sacrifice_retains_every_counter_and_original_equipment(self):
@@ -56,7 +56,7 @@ class ZackFairC10Tests(InheritedNativeFixture,unittest.TestCase):
         self.assertIsNone(game.state.cards[first.object_id].attached_to);self.replay(game,load=True)
 
     def test_c289_native_snapshot_rejects_duplicate_and_invalid_facts(self):
-        from _quorune_rules_native import native_sacrificed_source_facts_valid
+        from _np_rules_native import native_sacrificed_source_facts_valid
         self.assertTrue(native_sacrificed_source_facts_valid([('+1/+1',2),('flying',1)],[('one','one@1')]))
         self.assertFalse(native_sacrificed_source_facts_valid([('+1/+1',-1)],[]))
         self.assertFalse(native_sacrificed_source_facts_valid([],[('one','one@1'),('one','one@1')]))

@@ -1368,7 +1368,7 @@ class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_missing_cast_receipt_and_missing_copy_root_fail_closed(self):
         from types import SimpleNamespace
 
-        from _quorune_rules_native import bind_cast_locked_amount_native, cast_locked_copy_fields_native
+        from _np_rules_native import bind_cast_locked_amount_native, cast_locked_copy_fields_native
         from quorune.cast_event_amounts import CAST_LOCKED_COPY_FIELD
 
         with self.assertRaisesRegex(ValueError, "complete committed facts"):
@@ -1430,7 +1430,7 @@ class OwnTurnGraveyardDepartureDrawTests(InheritedNativeFixture, unittest.TestCa
     def test_mutating_the_closed_departure_lowering_is_killed(self):
         from unittest.mock import patch
 
-        with patch('_quorune_rules_native.native_own_turn_graveyard_departure_draw', return_value=None):
+        with patch('_np_rules_native.native_own_turn_graveyard_departure_draw', return_value=None):
             with self.assertRaises(AssertionError):
                 self._compile_closed_scope()
 

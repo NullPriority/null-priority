@@ -191,7 +191,7 @@ dependencies = [
  "base64",
  "chrono",
  "percent-encoding",
- "quorune-rules-native",
+ "np-rules-native",
  "ring",
  "rusqlite",
  "serde",
@@ -238,7 +238,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "quorune-rules-native"
+name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
  "ring",

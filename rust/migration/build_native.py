@@ -11,8 +11,8 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
-MODULE_NAME = "_quorune_rules_native"
-PACKAGE_NAME = "quorune-rules-native"
+MODULE_NAME = "_np_rules_native"
+PACKAGE_NAME = "np-rules-native"
 STANDALONE_FEATURE = "native-game"
 STANDALONE_BINARIES = ("np_native", "np_project")
 STANDALONE_FEATURES = ("native-game", "native-profile")

@@ -17974,7 +17974,7 @@
         "quorune.damage._excess_branch",
         "quorune.excess_damage.ExcessThreshold",
         "quorune.excess_damage.committed_recipient_excess",
-        "_quorune_rules_native.committed_lethal_excess"
+        "_np_rules_native.committed_lethal_excess"
       ],
       "notes": [
         "Verified live in B12-w4 (5/5 new tests + 2/2 existing witnesses passed): excess damage redirection executes before replacement/prevention, accounts for marked damage and simultaneous peer sources, enforces deathtouch >1 threshold and lethal point retention, handles planeswalker loyalty, battle defense, and multi-typed greatest-excess selection, supports 4-player divided excess, and rejects invalid/combat/self/duplicate/incomplete/nondamageable routes atomically."

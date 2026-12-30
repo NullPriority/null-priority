@@ -17,7 +17,7 @@ from .rules.mana_pool_payment import mana_pool_choice_context
 from .session import CommanderSession
 from .turn_priority_model import PriorityWindowHolds
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 
 
 COMMAND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -44,7 +44,7 @@ class CommandEnvelope:
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "CommandEnvelope":
         if type(value) is dict:
-            fields = _quorune_rules_native.validated_command_fields(value)
+            fields = _np_rules_native.validated_command_fields(value)
             if fields is not None:
                 return cls(*fields[:-1], choices=copy.deepcopy(fields[-1]))
         if not isinstance(value, Mapping):
@@ -145,7 +145,7 @@ class CommandReceipt:
 
     def to_dict(self) -> dict[str, Any]:
         if type(self) is CommandReceipt:
-            wire = _quorune_rules_native.wire_command_receipt(self)
+            wire = _np_rules_native.wire_command_receipt(self)
             if wire is not None:
                 return wire
         return {

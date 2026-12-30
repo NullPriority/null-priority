@@ -108,7 +108,7 @@ class EquippedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(row, capability_registry=self.registry, capability_profile="commander_review")
 
         self.assertEqual("exact", compile_card().status)
-        with patch("_quorune_rules_native.native_equipped_creature_phase_out_text", return_value=False):
+        with patch("_np_rules_native.native_equipped_creature_phase_out_text", return_value=False):
             self.assertNotEqual("exact", compile_card().status)
         instruction = equipped_creature_phase_out_effect()
         self.assertIn(PHASE_OUT_CAPABILITY, phase_out_node_capabilities((instruction,), None))

@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::ManaSpendRestriction,
     state::{ManaPool, legacy_stack::HistoricalObjectOccurrence},
 };

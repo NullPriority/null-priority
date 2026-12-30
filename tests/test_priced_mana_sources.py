@@ -600,7 +600,7 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
             funding = planner.ManaPlanFunding(pool, lambda *_: True, None, life_budget=budget)
             return auto_plan_payment({"G": 1}, (seed, filtered), funding=funding)
 
-        native = planner._quorune_rules_native
+        native = planner._np_rules_native
         with patch.object(native, "ordered_fixed_mana_from_fields", wraps=native.ordered_fixed_mana_from_fields) as ordered:
             actual = plan(2)
             with self.assertRaises(ManaPlanError):
@@ -660,7 +660,7 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         demand = (normalize_mana_bundle({"G": 2}), 0, normalize_mana_bundle({"B": 1}))
         allows = lambda *_: True
 
-        native = planner._quorune_rules_native
+        native = planner._np_rules_native
         with (patch.object(native, "exact_mana_payments_from_demand", None, create=True),
               patch.object(native, "ordered_fixed_mana_from_fields", None, create=True)):
             legacy_payments = list(planner.available_mode_payments(mode, pool, allows))
@@ -723,7 +723,7 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         from quorune import mana
         from quorune.triggered_mana import FixedManaMode, TriggeredManaOutput
 
-        native = mana._quorune_rules_native
+        native = mana._np_rules_native
         consume = mana.ManaMode({"G": 2}, side_effects=({"op": "sacrifice_source"},))
         preserve = mana.ManaMode({"G": 2}, side_effects=({"op": "pay_life", "amount": 2},))
         provider = mana.ManaSource("provider", "provider", "Provider", (consume, preserve))

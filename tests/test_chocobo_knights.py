@@ -62,7 +62,7 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_knights_require_the_countered_creature_group_and_original_keyword(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(KNIGHTS, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

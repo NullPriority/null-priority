@@ -13,7 +13,7 @@ from .event_log_projection import (
     attach_public_zone_transfers, entry_history_boundary,
     public_spell_positions, public_zone_positions,
 )
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .event_motion_projection import attach_resolution_motion
 from .protocol import PROTOCOL_VERSION, ProtocolError, detach_projection, view_hash
 
@@ -140,7 +140,7 @@ class ProjectionPacketOwner:
 
             parallel = pending_search_views(self.state, principal)
 
-        begun = _quorune_rules_native.begin_projection_packet(
+        begun = _np_rules_native.begin_projection_packet(
             PROTOCOL_VERSION,
             principal,
             full,
@@ -175,7 +175,7 @@ class ProjectionPacketOwner:
                                          cursor.public_spell_positions, cursor.snapshot, self._target_activity.stack_commit)
                 if adjacent or any(row.get("motion", {}).get("departure_events") for row in events):
                     attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
-        activity_cards = _quorune_rules_native.collect_activity_cards(events)
+        activity_cards = _np_rules_native.collect_activity_cards(events)
         views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)
         visible, ambiguous = self._visible_oracles(*views)
         seen_oracles = set() if principal_changed else cursor.seen_oracles
@@ -183,7 +183,7 @@ class ProjectionPacketOwner:
         # reconnect. An identity-only row replaces any stale fallback text.
         read_definition = self._observation_definition if observation_epoch is not None else self._definition
         next_packet_no = cursor.packet_no + 1
-        _quorune_rules_native.finalize_projection_packet(
+        _np_rules_native.finalize_projection_packet(
             payload, events, visible, ambiguous, seen_oracles, read_definition, next_packet_no,
         )
 

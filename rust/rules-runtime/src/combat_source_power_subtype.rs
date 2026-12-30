@@ -54,7 +54,7 @@ fn unmark<'py>(row: &Value<'py>) -> PyResult<Bound<'py, PyDict>> {
     Ok(result)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct CombatSourcePowerSubtype;
 
 #[pymethods]

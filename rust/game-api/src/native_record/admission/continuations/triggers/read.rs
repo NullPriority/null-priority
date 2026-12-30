@@ -8,15 +8,15 @@
 //!
 //! Purely typed Rust 2024 module with zero `serde_json::Value` catch-alls.
 //! Reuses `admission/mod.rs` helpers, `native_record_state::{malformed, unsupported}`,
-//! and `_quorune_rules_native::game::events::triggers::{DelayClock, DelayedTriggerId, TriggerId}`.
+//! and `_np_rules_native::game::events::triggers::{DelayClock, DelayedTriggerId, TriggerId}`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::events::{
     DelayClock, DelayRepetition, DelayedTriggerId, TriggerId, UsageLimit,
 };
-use _quorune_rules_native::game::state::SeatId;
+use _np_rules_native::game::state::SeatId;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

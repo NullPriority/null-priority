@@ -142,7 +142,7 @@ impl C10Zack {
     fn valid_cost(value: &Bound<'_, PyAny>) -> PyResult<bool> {
         let py = value.py();
         if !map(value)?
-            || !attr(py, "_quorune_rules_native", "native_nonzero_mana_profile")?
+            || !attr(py, "_np_rules_native", "native_nonzero_mana_profile")?
                 .call1((get(value, "mana")?, (("GENERIC", 1),)))?
                 .is_truthy()?
             || !get(value, "sacrifice_source")?.is(&PyBool::new(py, true))
@@ -181,7 +181,7 @@ impl C10Zack {
             PyString::new(py, " ").call_method1("join", (text.call_method0("split")?,))?;
         let subject = attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_sacrificed_equipment_result_source",
         )?
         .call1((normalized,))?;
@@ -398,7 +398,7 @@ impl C10Zack {
         let rows = sorted.call1((rows,))?;
         if !attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_sacrificed_source_facts_valid",
         )?
         .call1((&counters, &rows))?
@@ -462,7 +462,7 @@ impl C10Zack {
         let equipment = rows(&get(value, "equipment")?)?;
         if !attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_sacrificed_source_facts_valid",
         )?
         .call1((&counters, &equipment))?

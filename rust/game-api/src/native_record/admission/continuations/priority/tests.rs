@@ -15,10 +15,10 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::priority::window::{
+use _np_rules_native::priority::window::{
     Disposition, OfferFact, WindowBoundary, WindowFacts, WindowPolicies, WindowRules, YieldInput,
 };
-use _quorune_rules_native::priority::yield_policy::{
+use _np_rules_native::priority::yield_policy::{
     ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldWindow,
 };
 use serde_json::{Value, json};
@@ -643,7 +643,7 @@ fn open_priority_grant_apnap_concession_and_stale_grant_checks() {
             stack_signature: &(),
         },
         active_turn_members: &active_members,
-        next_turn: _quorune_rules_native::priority::window::NextTurn::NoTurn,
+        next_turn: _np_rules_native::priority::window::NextTurn::NoTurn,
         stack_waiting: false,
         offers: &empty_offers,
     };

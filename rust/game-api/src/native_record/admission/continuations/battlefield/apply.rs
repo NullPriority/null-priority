@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::{AttachmentEffect, AttachmentTarget, Card, State, Zone};
+use _np_rules_native::game::state::{AttachmentEffect, AttachmentTarget, Card, State, Zone};
 use serde_json::{Map, Value, value::RawValue};
 
 use crate::native_record::admission::characteristics::read::{

@@ -72,6 +72,6 @@ class FlorianTopSelectionTests(InheritedNativeFixture,unittest.TestCase):
 
 class FlorianSelectionScopeTests(unittest.TestCase):
     def test_native_total_counts_loss_not_gain_and_rejects_bad_amount(self):
-        from _quorune_rules_native import native_opponent_life_lost_total as total
+        from _np_rules_native import native_opponent_life_lost_total as total
         self.assertEqual(6,total([(False,99),(True,2),(True,4)]))
         self.assertEqual(0,total([]));self.assertIsNone(total([(True,-1)]))

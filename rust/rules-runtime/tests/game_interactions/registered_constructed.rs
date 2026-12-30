@@ -2,18 +2,18 @@ use super::{
     A, B, FOREST, ISLAND, command, observe, pass, pass_round, reject_unchanged, snapshot, store,
     submit,
 };
-use _quorune_rules_native::game::artifacts::{
+use _np_rules_native::game::artifacts::{
     CapabilityProfile, ManaColor, RegistrationRole, RegistrationScope,
 };
-use _quorune_rules_native::game::events::{DamageTarget, EventKind};
-use _quorune_rules_native::game::scheduler::Step;
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::events::{DamageTarget, EventKind};
+use _np_rules_native::game::scheduler::Step;
+use _np_rules_native::game::state::{
     GameConfig, GameFormat, RegisteredMatchSetup, RegisteredSeatSetup,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceValue, ErrorCode, ManaModeId, Target, Viewer,
 };
-use _quorune_rules_native::game::{Catalog, Game};
+use _np_rules_native::game::{Catalog, Game};
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;

@@ -29,8 +29,8 @@ class NeyithC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c288_pinned_original_and_distinct_native_grammar_mutations(self):
         record=self.db.lookup('Neyith of the Dire Hunt',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
         self.assertEqual('exact',compile_oracle_card(record,**opts).status)
-        for name in ('_quorune_rules_native.native_fight_or_block_draw_text',
-                     '_quorune_rules_native.native_hybrid_combat_payment_text'):
+        for name in ('_np_rules_native.native_fight_or_block_draw_text',
+                     '_np_rules_native.native_hybrid_combat_payment_text'):
             with patch(name,return_value=False):self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c288_payment_targets_before_choice_and_pays_one_hybrid_alternative(self):
@@ -65,7 +65,7 @@ class NeyithC10Tests(InheritedNativeFixture,unittest.TestCase):
                 self.replay(game,load=True)
 
     def test_c288_native_group_counts_each_controller_once_and_rejects_forgery(self):
-        from _quorune_rules_native import native_fight_or_block_group_qualifies
+        from _np_rules_native import native_fight_or_block_group_qualifies
         rows=[('A','a@1'),('A','b@1'),('B','c@2')]
         self.assertTrue(native_fight_or_block_group_qualifies('A',rows))
         self.assertTrue(native_fight_or_block_group_qualifies('B',rows))

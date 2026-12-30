@@ -27,9 +27,9 @@ class FainCounterPaymentsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = [node for node in ir.faces[0].nodes if SELECTED_PERMANENT_COUNTER_COST_CAPABILITY in node.capability_dependencies]
         self.assertEqual("Treasure Token", node.effects[0]["name"])
-        from _quorune_rules_native import ActivationPriceCompiler
+        from _np_rules_native import ActivationPriceCompiler
 
-        with patch("_quorune_rules_native.ActivationPriceCompiler", wraps=ActivationPriceCompiler) as native:
+        with patch("_np_rules_native.ActivationPriceCompiler", wraps=ActivationPriceCompiler) as native:
             native.selected_any_counter_payer.return_value = None
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

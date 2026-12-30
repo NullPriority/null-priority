@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::State;
+use _np_rules_native::game::state::State;
 use serde_json::{Value, json, value::RawValue};
 
 use crate::native_record::admission::{

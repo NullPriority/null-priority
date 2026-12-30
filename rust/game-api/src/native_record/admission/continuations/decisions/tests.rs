@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::game::events::ReplacementResumeKind;
+use _np_rules_native::game::events::ReplacementResumeKind;
 use serde_json::{Value, value::to_raw_value};
 
 use crate::decision::PriorityControl;

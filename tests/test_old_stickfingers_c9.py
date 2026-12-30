@@ -56,7 +56,7 @@ class OldStickfingersC9Tests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game,load=True)
 
     def test_c274_native_prefix_zero_exhaustion_and_negative_mutants(self):
-        from _quorune_rules_native import native_reveal_until_count
+        from _np_rules_native import native_reveal_until_count
         self.assertEqual(([],[]),native_reveal_until_count([True,False],0))
         self.assertEqual(([1,3],[0,2]),native_reveal_until_count([False,True,False,True,True],2))
         self.assertEqual(([1],[0]),native_reveal_until_count([False,True],3))

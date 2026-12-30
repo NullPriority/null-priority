@@ -1792,7 +1792,7 @@ impl CorePrefilterSet {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "python")]
-#[pyclass(module = "_quorune_rules_native", frozen)]
+#[pyclass(module = "_np_rules_native", frozen)]
 pub struct RegexPrefilter {
     inner: PatternFilter,
 }
@@ -1860,7 +1860,7 @@ impl RegexPrefilter {
 }
 
 #[cfg(feature = "python")]
-#[pyclass(module = "_quorune_rules_native", frozen)]
+#[pyclass(module = "_np_rules_native", frozen)]
 pub struct RegexPrefilterSet {
     inner: CorePrefilterSet,
 }
@@ -1907,7 +1907,7 @@ impl RegexPrefilterSet {
 /// - `3`: special Unicode fold char (`\u0130`, `\u0131`, `\u017f`, `\u212a`) present;
 ///        run exact `full_fm(text)`
 #[cfg(feature = "python")]
-#[pyclass(module = "_quorune_rules_native", frozen)]
+#[pyclass(module = "_np_rules_native", frozen)]
 pub struct ActiveRefPrefilter {
     full_filter: PatternFilter,
     pruned_filter: PatternFilter,

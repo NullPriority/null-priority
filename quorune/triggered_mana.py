@@ -13,7 +13,7 @@ from .characteristic_read_frames import characteristic_read_method, read_charact
 from .errors import GameRuleError
 from .fixed_mana_abilities import MANA_KEYS, FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .triggered_mana_model import (
     CHOSEN_TRIGGERED_MANA_CAPABILITY,
     FIXED_TRIGGERED_MANA_CAPABILITY,
@@ -376,7 +376,7 @@ def _subject_matches(spec: FixedTriggeredManaSpec, source: TapManaSource) -> boo
     if spec.subject == LAND_CREATURE_MANA_SUBJECT:
         return "land" in source.types and "creature" in source.types
     if spec.subject == NONLAND_MANA_SUBJECT:
-        return _quorune_rules_native.is_nonland_mana_permanent(source.types)
+        return _np_rules_native.is_nonland_mana_permanent(source.types)
     if spec.basic_only and "basic" not in source.supertypes:
         return False
     if spec.subtypes_any and source.subtypes.isdisjoint(spec.subtypes_any):
@@ -476,7 +476,7 @@ def _prepared_output_variants(rows, departures):
             row.append((group, tuple(output.bundle.bundle.values())))
         prepared.append(row)
     try:
-        positions = _quorune_rules_native.triggered_mana_choices(prepared)
+        positions = _np_rules_native.triggered_mana_choices(prepared)
     except OverflowError:
         return None
     if positions is None:

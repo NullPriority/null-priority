@@ -114,7 +114,7 @@ fn dependencies(py: Python<'_>, other: bool) -> PyResult<Value<'_>> {
     )
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct DeathOrExile;
 
 #[pymethods]

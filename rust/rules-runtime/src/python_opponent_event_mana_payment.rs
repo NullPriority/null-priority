@@ -594,7 +594,7 @@ fn resolved<'py>(
     tuple(effect.py(), &[spec, children])
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct OpponentEventManaPayment;
 
 #[pymethods]

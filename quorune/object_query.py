@@ -22,7 +22,7 @@ from .object_predicate import (
 )
 from .replacement.immutable import FrozenMap
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
-from .native_rules import OBJECT_QUERY_PLAN_FIELDS, native as _quorune_rules_native, packed_object_query
+from .native_rules import OBJECT_QUERY_PLAN_FIELDS, native as _np_rules_native, packed_object_query
 from .characteristic_read_frames import read_native_object_table
 
 
@@ -645,7 +645,7 @@ def _native_query_plan(spec):
     packed["state"] = _native_state_plan(state) if state is not None else None
     packed["counters"] = _native_counter_plan(state) if state is not None else None
     packed["receiver_union"] = [(packed_object_query(part), part.exclude_ref) for part in spec.any_of]
-    return _quorune_rules_native.ObjectQueryPlan(packed)
+    return _np_rules_native.ObjectQueryPlan(packed)
 
 
 def _native_state_plan(state):
@@ -730,7 +730,7 @@ def _native_object_table(rows, need_keywords, need_state, need_counters):
             "state_flags": state,
             "counters": counters, "counter_total": total,
         })
-    return _quorune_rules_native.ObjectTable(facts)
+    return _np_rules_native.ObjectTable(facts)
 
 
 def _has_empty_controller_filter(spec: ObjectQuerySpec) -> bool:
@@ -796,7 +796,7 @@ def _query_objects_native(rows, spec):
 
 
 def _query_objects_direct_native(rows, spec):
-    if _quorune_rules_native is None:
+    if _np_rules_native is None:
         return None
     validated = _validate_native_query_spec(spec)
     if validated is None:
@@ -808,7 +808,7 @@ def _query_objects_direct_native(rows, spec):
         rows_tuple = rows if type(rows) is tuple else tuple(rows)
         plan = _native_query_plan(spec)
         frozen_type = FrozenMap if (need_state or need_counters) else None
-        indices = _quorune_rules_native.object_query_positions(
+        indices = _np_rules_native.object_query_positions(
             rows_tuple, ObjectQueryResult, plan, frozen_type,
         )
     except (TypeError, ValueError, UnicodeError, OverflowError):
@@ -819,7 +819,7 @@ def _query_objects_direct_native(rows, spec):
 def _count_objects_direct_native(rows, specs):
     if not specs:
         return 0
-    if _quorune_rules_native is None:
+    if _np_rules_native is None:
         return None
     need_frozen = False
     plans = []
@@ -834,7 +834,7 @@ def _count_objects_direct_native(rows, specs):
         plans.append(_native_query_plan(spec))
     try:
         rows_tuple = rows if type(rows) is tuple else tuple(rows)
-        return _quorune_rules_native.object_query_count(
+        return _np_rules_native.object_query_count(
             rows_tuple, ObjectQueryResult, tuple(plans), FrozenMap if need_frozen else None,
         )
     except (TypeError, ValueError, UnicodeError, OverflowError):
@@ -864,7 +864,7 @@ def _is_direct_numeric_creature_query(spec: ObjectQuerySpec) -> bool:
 
 def _query_numeric_creatures_native(rows, spec):
     if (
-        _quorune_rules_native is None
+        _np_rules_native is None
         or type(rows) is not tuple or type(spec) is not ObjectQuerySpec
             or not _supports_native_numeric(spec.numeric_characteristic)
             or not (spec.controller is None or type(spec.controller) is str)):
@@ -872,7 +872,7 @@ def _query_numeric_creatures_native(rows, spec):
     try:
         if not _is_direct_numeric_creature_query(spec):
             return None
-        indices = _quorune_rules_native.numeric_creature_positions(
+        indices = _np_rules_native.numeric_creature_positions(
             rows, ObjectQueryResult, spec.controller, _numeric_plan(spec.numeric_characteristic),
         )
     except (TypeError, ValueError, UnicodeError, OverflowError):
@@ -967,7 +967,7 @@ def count_characteristic_matches(
                 for row in rows
             ):
                 try:
-                    return _quorune_rules_native.count_characteristic_matches([
+                    return _np_rules_native.count_characteristic_matches([
                         ((row.zone, row.types, row.subtypes, row.supertypes, row.colors, row.phased_out), row.token)
                         for row in rows
                     ], plans)

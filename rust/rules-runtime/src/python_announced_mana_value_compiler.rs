@@ -572,7 +572,7 @@ fn is_closed(program: &Value<'_>, body_closed: &Value<'_>) -> PyResult<bool> {
     truth(&body_closed.call1((body,))?)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct AnnouncedManaValueTargetCompiler;
 #[pymethods]
 impl AnnouncedManaValueTargetCompiler {

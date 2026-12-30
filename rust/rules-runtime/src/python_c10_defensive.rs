@@ -74,7 +74,7 @@ impl C10Defensive {
     fn valid_cost(cost: &Bound<'_, PyAny>) -> PyResult<bool> {
         let py = cost.py();
         if !map(cost)?
-            || !attr(py, "_quorune_rules_native", "native_nonzero_mana_profile")?
+            || !attr(py, "_np_rules_native", "native_nonzero_mana_profile")?
                 .call1((get(cost, "mana")?, (("GENERIC", 1),)))?
                 .is_truthy()?
             || !get(cost, "tap_source")?.is(&PyBool::new(py, false))
@@ -112,7 +112,7 @@ impl C10Defensive {
         )?;
         if !attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_remove_defensive_opponents_text",
         )?
         .call1((normalized,))?
@@ -252,7 +252,7 @@ impl C10Defensive {
         }
         let indices = attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_defensive_keyword_survivors",
         )?
         .call1((&labels, flags))?;
@@ -274,7 +274,7 @@ impl C10Defensive {
         let sorted = py.import("builtins")?.getattr("sorted")?.call1((labels,))?;
         let result = attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_defensive_keyword_survivors",
         )?
         .call1((sorted, PyList::empty(py)))?;

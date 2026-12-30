@@ -82,7 +82,7 @@ class MatoyaArchonElderTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_matoya_uses_both_original_controller_library_occurrences_and_exact_draw(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(MATOYA, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

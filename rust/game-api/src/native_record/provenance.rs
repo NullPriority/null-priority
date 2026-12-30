@@ -2,7 +2,7 @@
 
 use std::io;
 
-use _quorune_rules_native::game::artifacts::{CardType, Catalog};
+use _np_rules_native::game::artifacts::{CardType, Catalog};
 use serde_json::{Value, json, value::to_raw_value};
 
 use super::{malformed, unsupported};

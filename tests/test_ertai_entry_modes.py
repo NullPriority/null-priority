@@ -81,7 +81,7 @@ class ErtaiEntryModesTests(InheritedNativeFixture,unittest.TestCase):
 
 class ErtaiEntryModeScopeTests(unittest.TestCase):
     def test_native_both_exact_modes(self):
-        from _quorune_rules_native import native_ertai_entry_mode as mode
+        from _np_rules_native import native_ertai_entry_mode as mode
         first='Counter target spell, activated ability, or triggered ability. Its controller draws a card.'
         second='Destroy another target creature or planeswalker. Its controller draws a card.'
         self.assertEqual(1,mode(first));self.assertEqual(2,mode(second));self.assertIsNone(mode(second.replace('another target','target')))

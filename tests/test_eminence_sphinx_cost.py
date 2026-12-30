@@ -13,7 +13,7 @@ BODY = ('Eminence — As long as The Ur-Sphinx is in the command zone or on the 
 
 class EminenceSphinxCostTests(unittest.TestCase):
     def test_printed_source_grammar_and_other_sphinx_qualification(self):
-        from _quorune_rules_native import native_eminence_sphinx_applies
+        from _np_rules_native import native_eminence_sphinx_applies
         self.assertIsNotNone(compiler_component(BODY,card_name='The Ur-Sphinx'))
         for changed in (BODY.replace('other Sphinx','Sphinx'), BODY.replace('{1}','{2}'),
                         BODY.replace('command zone','graveyard'), BODY.replace('The Ur-Sphinx','Another')):

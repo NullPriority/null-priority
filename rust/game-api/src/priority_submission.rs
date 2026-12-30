@@ -9,7 +9,7 @@ use crate::{
     CommandEnvelope, CommandReceipt, DecisionError, GameEvent, PriorityControl, PriorityDecision,
     PriorityDecisions, PriorityWindow, RequestFingerprint, VerifiedCheckpoint,
 };
-use _quorune_rules_native::priority::{PriorityFollowup, PriorityPassError, PriorityPassEvent};
+use _np_rules_native::priority::{PriorityFollowup, PriorityPassError, PriorityPassEvent};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};

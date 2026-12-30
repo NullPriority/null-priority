@@ -111,6 +111,6 @@ class TokenAttackHistoryScopeTests(unittest.TestCase):
         self.assertIsNone(state.config.token_attack_history_version);self.assertIsNone(current_permission(state,'A',card))
 
     def test_native_token_fact_rejects_other_players_attacks(self):
-        from _quorune_rules_native import native_has_token_attack
+        from _np_rules_native import native_has_token_attack
         self.assertFalse(native_has_token_attack([(True,False),(False,True)]))
         self.assertTrue(native_has_token_attack([(False,True),(True,True)]))

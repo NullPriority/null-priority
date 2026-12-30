@@ -322,7 +322,7 @@ fn public_bounds<'py>(
     Ok(result.into_any())
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct AnnouncedManaValueQuote;
 #[pymethods]
 impl AnnouncedManaValueQuote {

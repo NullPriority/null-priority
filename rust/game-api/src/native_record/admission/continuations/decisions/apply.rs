@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::events::ReplacementResumeKind;
+use _np_rules_native::game::events::ReplacementResumeKind;
 use serde_json::{Map, Value, value::RawValue};
 
 use crate::decision::{PriorityControl, PriorityDecisions};

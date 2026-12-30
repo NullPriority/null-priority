@@ -90,7 +90,7 @@ def direct_prefix(args, paths, typed, fixture_terminal):
 def load_adapter(extension, artifact):
     started = perf_counter_ns()
     sys.path.insert(0, str(extension.parent))
-    import _quorune_rules_native as native
+    import _np_rules_native as native
 
     if Path(native.__file__).resolve() != extension:
         raise ValueError("adapter import does not match the selected extension artifact")

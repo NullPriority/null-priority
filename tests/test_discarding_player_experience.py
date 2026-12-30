@@ -115,7 +115,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         self.replay(game, load=True)
 
     def test_experience_stat_shapes_and_capability_withdrawal_preserve_fail_closed_boundary(self):
-        from _quorune_rules_native import experience_stat_delta
+        from _np_rules_native import experience_stat_delta
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.semantic_runtime.experience_characteristics import (
             CAPABILITY, SELF, ExperienceCharacteristicsHandler, experience_static_descriptor,
@@ -144,7 +144,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         self.assertNotEqual("exact", missing.status)
 
     def test_native_experience_modifier_omission_is_killed_by_original_runtime_witness(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         with patch.object(native, "experience_stat_delta", return_value=(0, 0)):
             with self.assertRaisesRegex(AssertionError, "source experience must apply"):
@@ -290,7 +290,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         self.replay(game, load=True)
 
     def test_original_experience_replays_kill_each_independent_result_omission(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         with patch("quorune.rules.live_modifier_quantities.defining_experience_quantity", return_value=1):
             with self.assertRaisesRegex(AssertionError, "the token must keep"):

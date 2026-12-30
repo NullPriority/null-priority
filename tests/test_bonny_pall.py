@@ -34,7 +34,7 @@ class BonnyPallTests(InheritedNativeFixture,unittest.TestCase):
         ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
         with patch('quorune.rules.hand_graveyard_land_entry.native_draw_hand_or_graveyard_land_text',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
-        with patch('_quorune_rules_native.native_legendary_live_token_shell',return_value=None):
+        with patch('_np_rules_native.native_legendary_live_token_shell',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_beau_tracks_lands_and_graveyard_choice_is_private_and_replayable(self):

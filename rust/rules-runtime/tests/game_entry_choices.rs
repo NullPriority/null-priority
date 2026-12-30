@@ -1,10 +1,10 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::{Catalog, ManaColor};
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::artifacts::{Catalog, ManaColor};
+use _np_rules_native::game::events::{
     self, EventKind, ZoneChoiceKind, ZoneContinuation, ZoneProgress, ZoneProposal, ZoneSelection,
 };
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, State, Zone,
 };
 
@@ -497,7 +497,7 @@ fn v6_state(
     life_a: i32,
     cards: &[(&str, SeatId, Zone)],
 ) -> State {
-    let game = _quorune_rules_native::game::Game::from_checked_fixture(
+    let game = _np_rules_native::game::Game::from_checked_fixture(
         std::sync::Arc::clone(&catalog),
         Fixture {
             game_id: "v6-entry-choices".into(),
@@ -945,9 +945,9 @@ fn v6_intrinsic_counter_handles_planeswalker_battle_and_saga_and_rejects_mismatc
 
 #[test]
 fn v6_if_kicked_counters_casts_with_and_without_kicker_and_validates_bounds() {
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::game::artifacts::cost::KickerEntryCounterSpec;
-    use _quorune_rules_native::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Viewer};
+    use _np_rules_native::game::Game;
+    use _np_rules_native::game::artifacts::cost::KickerEntryCounterSpec;
+    use _np_rules_native::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Viewer};
     use serde_json::json;
 
     assert!(
@@ -1133,7 +1133,7 @@ fn v6_if_kicked_counters_casts_with_and_without_kicker_and_validates_bounds() {
 
 #[test]
 fn v6_dynamic_counters_public_query_scales_with_coefficient_and_offset() {
-    use _quorune_rules_native::game::artifacts::entry::compute_dynamic_entry_amount;
+    use _np_rules_native::game::artifacts::entry::compute_dynamic_entry_amount;
     use serde_json::json;
 
     assert_eq!(compute_dynamic_entry_amount(2, 2, 1).unwrap(), 5);
@@ -1251,8 +1251,8 @@ fn v6_opponent_discard_to_battlefield_fails_closed_without_valid_discard_origin(
 
 #[test]
 fn v6_madness_discard_validation_fails_closed_and_discard_actor_tracks_opponent() {
-    use _quorune_rules_native::game::artifacts::ManaCost;
-    use _quorune_rules_native::game::artifacts::entry::EntryRule;
+    use _np_rules_native::game::artifacts::ManaCost;
+    use _np_rules_native::game::artifacts::entry::EntryRule;
     use serde_json::json;
 
     let rule = EntryRule::MadnessDiscard {
@@ -1319,10 +1319,10 @@ fn v6_madness_discard_validation_fails_closed_and_discard_actor_tracks_opponent(
 
 #[test]
 fn v6_sweep2_choose_siege_mode_and_madness_discard_axis_and_validation() {
-    use _quorune_rules_native::game::artifacts::ManaCost;
-    use _quorune_rules_native::game::artifacts::entry::{EntryAxis, EntryRule};
-    use _quorune_rules_native::game::state::SiegeMode;
-    use _quorune_rules_native::game::wire::ErrorCode;
+    use _np_rules_native::game::artifacts::ManaCost;
+    use _np_rules_native::game::artifacts::entry::{EntryAxis, EntryRule};
+    use _np_rules_native::game::state::SiegeMode;
+    use _np_rules_native::game::wire::ErrorCode;
 
     let siege = EntryRule::ChooseSiegeMode;
     assert!(siege.requires_v6());

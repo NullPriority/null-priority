@@ -84,7 +84,7 @@ class InTheDarknessBindThemTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_saga_iv_preserves_its_targeted_control_set_and_terminal_ring_result(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SAGA, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

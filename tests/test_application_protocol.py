@@ -89,7 +89,7 @@ class ApplicationProtocolTests(unittest.TestCase):
     def test_native_wire_adapters_keep_valid_fields_and_exact_errors(self):
         from quorune import service
 
-        native = service._quorune_rules_native
+        native = service._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         body = {

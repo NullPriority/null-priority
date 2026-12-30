@@ -136,7 +136,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
     def test_prepared_recipients_follow_object_and_incarnation(self):
         from quorune import continuous_effects as owner
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Scoped native continuous layers are unavailable")
         old = ContinuousObjectIdentity("permanent", "old")
@@ -259,7 +259,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from quorune import continuous_effects as owner
         from quorune.continuous_native import _lower, _vocabulary
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Scoped native continuous layers are unavailable")
         selected = ContinuousObjectIdentity("fixture-object", "current")
@@ -311,7 +311,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from quorune import continuous_effects as owner, continuous_native as adapter
         from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Scoped native continuous layers are unavailable")
 
@@ -360,7 +360,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from quorune.continuous_type_dependencies import TypeEffectOrder
         from quorune.object_predicate import ObjectQuerySpec
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         scope = {
@@ -399,7 +399,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from quorune import continuous_effects as owner
         from quorune.object_predicate import ObjectQuerySpec
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         copy = owner.ContinuousEffect(
@@ -430,7 +430,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from quorune import continuous_effects as owner
         from quorune.object_predicate import ObjectQuerySpec
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         types = owner.ContinuousEffect(
@@ -465,7 +465,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
             ContinuousObjectIdentity, ContinuousOperation, Layer,
         )
 
-        native = state_effects._quorune_rules_native
+        native = state_effects._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
 
@@ -605,7 +605,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune import continuous_effect_state as state_effects
 
-        native = state_effects._quorune_rules_native
+        native = state_effects._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         calls = []

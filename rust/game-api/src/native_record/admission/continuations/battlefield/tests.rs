@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::artifacts::{CounterKind, ManaColor};
-use _quorune_rules_native::game::state::{FaceDownForm, SiegeMode};
+use _np_rules_native::game::artifacts::{CounterKind, ManaColor};
+use _np_rules_native::game::state::{FaceDownForm, SiegeMode};
 use serde_json::{Value, json};
 
 use crate::VerifiedCheckpoint;

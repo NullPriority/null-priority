@@ -30,7 +30,7 @@ import re
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
-from ..native_rules import native as _quorune_rules_native
+from ..native_rules import native as _np_rules_native
 
 from ..fixed_token_production import AFTERLIFE_CAPABILITY_ID, AFTERLIFE_MECHANIC_ID, INVESTIGATE_CAPABILITY_ID, INVESTIGATE_MECHANIC_ID
 from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID, CLASS_MECHANIC_ID
@@ -343,7 +343,7 @@ class CapabilityClosure:
         )
 
 
-_STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_quorune_rules_native, "CapabilityGraph", None)
+_STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_np_rules_native, "CapabilityGraph", None)
 _STOCK_CAPABILITY_ENCODER = json._default_encoder
 _STOCK_CAPABILITY_ENCODER_MODULE = json.encoder
 _STOCK_CAPABILITY_COPY_POLICY = _capability_copy_policy()
@@ -423,7 +423,7 @@ class CapabilityRegistry:
             from . import evidence as _evidence
 
             if (_evidence._SOURCE_MANIFEST_TYPE is not None
-                    and getattr(_quorune_rules_native, "CapabilitySourceManifest", None) is _evidence._SOURCE_MANIFEST_TYPE
+                    and getattr(_np_rules_native, "CapabilitySourceManifest", None) is _evidence._SOURCE_MANIFEST_TYPE
                     and _evidence._SOURCE_MANIFEST_TYPE.matches is _evidence._SOURCE_MANIFEST_MATCHES):
                 entry = _evidence._DEFAULT_REGISTRY_BACKING_CACHE._entry
                 if (entry is not None
@@ -801,7 +801,7 @@ class CapabilityRegistry:
         if (_owns_capability_rows(self) and type(profile) is str
                 and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
             members = resolve_native_capability_members(
-                self, requested_ids, profile, native_runtime=_quorune_rules_native,
+                self, requested_ids, profile, native_runtime=_np_rules_native,
                 stock_graph_type=_STOCK_NATIVE_CAPABILITY_GRAPH, build_graph=_make_capability_graph,
             )
         reachable_ids, blocker_ids = members if members is not None else self._reference_members(requested_ids, profile)
@@ -922,7 +922,7 @@ def _registry_preparation_policy():
         CapabilityRegistry._expose_capability_rows, CapabilityRegistry._registry_rows, _capability_copy_policy,
         _owns_capability_rows,
         CapabilityRegistry.__getattr__, _make_capability_graph, _NormalizedRegistryBacking, normalized_registry_backing,
-        getattr(_quorune_rules_native, "CapabilityGraph", None), MappingProxyType, _DETACH_CAPABILITY_ROWS,
+        getattr(_np_rules_native, "CapabilityGraph", None), MappingProxyType, _DETACH_CAPABILITY_ROWS,
         _component_source_snapshot, _validate_trusted_capability, _require_exact_fields, _strings, _hash,
         require_exact_capability_fields, validate_capability_graph, validate_trusted_capability,
         implementation_component_resolves, stable_json, util._python_stable_json,

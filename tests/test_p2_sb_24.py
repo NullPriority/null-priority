@@ -31,7 +31,7 @@ from unittest.mock import patch
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
@@ -246,7 +246,7 @@ class P2Sb24ContractAndCompileTests(unittest.TestCase):
         cls.trusted_reg = _integrated_registry()
 
     def test_native_extension_and_registries_wired(self) -> None:
-        self.assertIsNotNone(_quorune_rules_native)
+        self.assertIsNotNone(_np_rules_native)
         hreg = default_semantic_handler_registry()
         creg = default_semantic_choice_registry()
         for op in (NARFI_CH1_MILL_OP, NARFI_CH23_OP, NICANZIL_NONLAND_OP):

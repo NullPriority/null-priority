@@ -5,7 +5,7 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-import _quorune_rules_native as native
+import _np_rules_native as native
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.continuous_effects import Layer
@@ -112,7 +112,7 @@ class AzureBeastbinderTests(InheritedNativeFixture, unittest.TestCase):
     def test_native_current_type_mutation_changes_the_ordinary_creature_result(self):
         game, _, angel, _, _ = self._attack(92235794)
         self.target(game, "A", [angel.ref])
-        with patch("_quorune_rules_native.EntryCharacteristicPlans", WithoutBaseSetting(native.EntryCharacteristicPlans)):
+        with patch("_np_rules_native.EntryCharacteristicPlans", WithoutBaseSetting(native.EntryCharacteristicPlans)):
             self.assertIsNone(self.resolve(game))
         self.assertEqual(4, game.engine._numeric_stat(angel.object_id, "power"))
         self.assertEqual({Layer.ABILITY}, {effect.layer for effect in self._effects_on(game, angel)})

@@ -333,7 +333,7 @@ fn ordered_discard_draw_damage<'py>(
     ))
 }
 
-#[pyclass(frozen, module = "_quorune_rules_native")]
+#[pyclass(frozen, module = "_np_rules_native")]
 struct TerminalSpellCompiler {
     compiler: Py<PyAny>,
     source_name: Py<PyAny>,

@@ -59,5 +59,5 @@ class MoltenPsycheTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_redraw_damage_mutation_that_skips_history_is_killed(self):
         test = type(self)("test_redraw_commits_before_independent_draw_damage_counts")
-        with patch("_quorune_rules_native.native_metalcraft_redraw_damage_shares", return_value=[]):
+        with patch("_np_rules_native.native_metalcraft_redraw_damage_shares", return_value=[]):
             self.assert_mutation_detected(test)

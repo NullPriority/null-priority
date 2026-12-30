@@ -31,7 +31,7 @@ else:
     )
 
 ROOT = Path(__file__).resolve().parents[1]
-EXTENSION = "_quorune_rules_native" + sysconfig.get_config_var("EXT_SUFFIX")
+EXTENSION = "_np_rules_native" + sysconfig.get_config_var("EXT_SUFFIX")
 
 
 def identity() -> dict:

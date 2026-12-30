@@ -75,7 +75,7 @@ class AttachmentEngine(unittest.TestCase):
                                      toughness=2))
             batch = sba.evaluate_permanent_state_based_actions(rows)
             self.assertEqual((source.object_id,), batch.detach)
-            if sba._quorune_rules_native is not None:
+            if sba._np_rules_native is not None:
                 self.assertEqual(batch, sba._native_state_based_batch(rows, ()))
             plan = prepare_state_based_execution(engine, batch)
             commit_state_based_zone_and_attachment_changes(engine, plan, batch.detach)

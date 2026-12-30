@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::artifacts::Catalog;
 use serde_json::{Value, value::RawValue};
 
 use crate::native_record::admission::write_state_marker_presence;

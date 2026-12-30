@@ -19,7 +19,7 @@ class BestowDualContinuousCountTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_exact_native_rule_retains_two_separately_typed_recipients(self):
-        from _quorune_rules_native import AbilityFragmentModels
+        from _np_rules_native import AbilityFragmentModels
 
         record = self.db.lookup(CARD, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -30,7 +30,7 @@ class BestowDualContinuousCountTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([2, 2], [len(node.handlers) for node in groups])
         programs = generated_programs(self.db, record, **options)
         self.assertEqual(len(programs), len({program.ability_id for program in programs}))
-        with patch("_quorune_rules_native.AbilityFragmentModels", wraps=AbilityFragmentModels) as native:
+        with patch("_np_rules_native.AbilityFragmentModels", wraps=AbilityFragmentModels) as native:
             native.is_controlled_creature_and_aura_dual_recipient_modifier.return_value = False
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

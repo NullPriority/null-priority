@@ -113,7 +113,7 @@ class ExileDistributedCopyTests(InheritedNativeFixture, unittest.TestCase):
 
 class ExileDistributedCopyNativeMutationTests(unittest.TestCase):
     def test_recipients_preserve_apnap_and_exclude_original_controller(self):
-        from _quorune_rules_native import native_exile_copy_recipients
+        from _np_rules_native import native_exile_copy_recipients
         self.assertEqual(['A', 'C', 'D'], native_exile_copy_recipients(['A','B','C','D'], 'B'))
         self.assertEqual(['B'], native_exile_copy_recipients(['B','A'], 'A'))
         with self.assertRaises(ValueError):

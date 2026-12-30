@@ -645,7 +645,7 @@ class LifeGainGraveyardDestinationTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(8, branch["schema_version"])
         self.assertEqual("$target.0", branch["effects"][0]["card"])
         self.assertEqual("$target.0", branch["otherwise_effects"][0]["card"])
-        with patch("_quorune_rules_native.native_same_owned_graveyard_creature_destination", return_value=False):
+        with patch("_np_rules_native.native_same_owned_graveyard_creature_destination", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
         changed = replace(record, oracle_text=self.BODY.replace("that card", "another creature"))
         self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)

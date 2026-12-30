@@ -65,7 +65,7 @@ class FoodChainC9Tests(InheritedNativeFixture,unittest.TestCase):
         self.replay(game, load=True)
 
     def test_c267_native_quote_rejects_duplicates_color_and_noncreature(self):
-        from _quorune_rules_native import native_exile_creature_mana_plan
+        from _np_rules_native import native_exile_creature_mana_plan
         rows=[('c','c@0',True,True,3)]
         self.assertEqual(('c','c@0','R',4),native_exile_creature_mana_plan('c','R',rows))
         self.assertIsNone(native_exile_creature_mana_plan('c','C',rows))

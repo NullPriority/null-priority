@@ -112,5 +112,5 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_ooze_lki_quantity_mutation_is_killed(self):
         test = type(self)("test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures")
-        with patch("_quorune_rules_native.native_departure_plus_counter_count", return_value=1):
+        with patch("_np_rules_native.native_departure_plus_counter_count", return_value=1):
             self.assert_mutation_detected(test, failures=2)

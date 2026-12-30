@@ -13,13 +13,13 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::combat::restrictions::AttackTaxScope;
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::combat::restrictions::AttackTaxScope;
+use _np_rules_native::game::combat::{
     AttackAssignment, AttackDeclaration, AttackRecipient, AttackedObject, AttackedPermanent,
     AttackedPermanentKind, CombatEvent, DeclaredAttack,
 };
-use _quorune_rules_native::game::layers::CharacteristicFacts;
-use _quorune_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
+use _np_rules_native::game::layers::CharacteristicFacts;
+use _np_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
 use serde_json::{Value, json};
 
 use crate::VerifiedCheckpoint;

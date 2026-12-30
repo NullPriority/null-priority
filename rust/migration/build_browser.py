@@ -26,9 +26,9 @@ def main():
     if args.projection:
         command.extend(("--features", "projection"))
     subprocess.run(command, check=True, cwd=repo)
-    module = crate / "target/wasm32-unknown-unknown/release/quorune_browser_rules.wasm"
+    module = crate / "target/wasm32-unknown-unknown/release/np_browser_rules.wasm"
     subprocess.run([bindgen, str(module), "--target", "web", "--out-dir", str(output),
-                    "--out-name", "quorune_browser_rules"], check=True, cwd=repo)
+                    "--out-name", "np_browser_rules"], check=True, cwd=repo)
     print(json.dumps({
         "source_commit": subprocess.check_output(("git", "-C", str(repo), "rev-parse", "HEAD"), text=True).strip(),
         "wasm_bindgen": subprocess.check_output((bindgen, "--version"), text=True).strip(),

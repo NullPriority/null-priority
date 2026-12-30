@@ -199,7 +199,7 @@ def reference(args) -> None:
     if extension is None:
         # Preserve the earlier CLI for callers already using a verified stock
         # environment. The canonical helper accepts an explicit copied file.
-        spec = importlib.util.find_spec("_quorune_rules_native")
+        spec = importlib.util.find_spec("_np_rules_native")
         if spec is None or spec.origin is None:
             raise ValueError("supply --stock-extension from the verified stock receipt")
         extension = Path(spec.origin)

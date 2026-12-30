@@ -1,15 +1,15 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::events::{EventKind, journal};
-use _quorune_rules_native::game::sba::SbaEvent;
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::events::{EventKind, journal};
+use _np_rules_native::game::sba::SbaEvent;
+use _np_rules_native::game::state::{
     AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef,
     SeatId, Snapshot, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Decision, Selection, Target,
 };
-use _quorune_rules_native::game::{Catalog, ErrorCode, Game, Viewer};
+use _np_rules_native::game::{Catalog, ErrorCode, Game, Viewer};
 use ring::digest::{SHA256, digest};
 use serde_json::json;
 use std::sync::Arc;
@@ -313,7 +313,7 @@ fn resolve_stack(game: &mut Game) {
         let pass = command(game, |action| *action == Action::Pass, Vec::new());
         game.submit(&pass).unwrap();
         if game.snapshot().state().player(A).unwrap().in_game
-            && _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty()
+            && _np_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty()
         {
             return;
         }
@@ -469,7 +469,7 @@ fn real_bonesplitter_remains_on_the_battlefield_after_its_creature_dies() {
             .attachments
             .contains(&equipment)
     );
-    let stats = _quorune_rules_native::game::layers::current_characteristics(
+    let stats = _np_rules_native::game::layers::current_characteristics(
         equipped.state(),
         &catalog,
         creature,
@@ -497,25 +497,25 @@ fn real_bonesplitter_remains_on_the_battlefield_after_its_creature_dies() {
 }
 
 mod v6_sba_witnesses {
-    use _quorune_rules_native::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
         ControllerRelation, CounterKind, Keyword, ManaCost, ObjectPredicate, Operation,
         TargetRequirement, TriggerEvent,
     };
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         self, Cardinality, EventKind, SourceRoster, SubjectRelation, Subscription, Timing,
         TriggerProgress, ZoneProposal, ZoneTiming, journal,
     };
-    use _quorune_rules_native::game::sba::{self, SbaChoice, SbaEvent, SbaProgress, SbaSelection};
-    use _quorune_rules_native::game::scheduler::apnap_order;
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::sba::{self, SbaChoice, SbaEvent, SbaProgress, SbaSelection};
+    use _np_rules_native::game::scheduler::apnap_order;
+    use _np_rules_native::game::state::{
         AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef,
         SeatId, Snapshot, State, Zone,
     };
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::state_based;
+    use _np_rules_native::game::Game;
+    use _np_rules_native::state_based;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::sync::Arc;
@@ -1517,7 +1517,7 @@ mod v6_sba_witnesses {
 
     #[test]
     fn v6_sweep2_copy_ceases_saga_final_chapter_and_poison_threshold() {
-        use _quorune_rules_native::state_based::{
+        use _np_rules_native::state_based::{
             card_copy_ceases, poison_defeats, saga_final_chapter_sacrifice, spell_copy_ceases,
         };
 

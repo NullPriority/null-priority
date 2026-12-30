@@ -91,7 +91,7 @@ class ObNixilisReignitedTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_ob_nixilis_requires_the_exact_opponent_target_and_draw_loss_child(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

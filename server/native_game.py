@@ -374,7 +374,7 @@ class NativeGames:
 
     @classmethod
     def _verify_pack(cls, raw: bytes) -> tuple[_Catalog, CatalogIdentity]:
-        from _quorune_rules_native import NativeGameCatalog
+        from _np_rules_native import NativeGameCatalog
 
         catalog = NativeGameCatalog(raw)
         return catalog, cls._catalog_identity(catalog)

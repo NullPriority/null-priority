@@ -1140,8 +1140,8 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             (root / "local" / "cloud-receipts" / "owners" / "fixture-owner.json").write_text("{}\n", encoding="utf-8")
             (root / "_cloud" / "owners").mkdir(parents=True)
             (root / "_cloud" / "owners" / "old.json").write_text("{}\n", encoding="utf-8")
-            (root / "_quorune_rules_native.cp312-win_amd64.pyd").write_bytes(b"binary")
-            (root / "_quorune_rules_native.cpython-312-x86_64-linux-gnu.so").write_bytes(b"so")
+            (root / "_np_rules_native.cp312-win_amd64.pyd").write_bytes(b"binary")
+            (root / "_np_rules_native.cpython-312-x86_64-linux-gnu.so").write_bytes(b"so")
             after = owner_input_identity(
                 broad_spec, specs=(broad_spec,), input_groups=empty_groups, root=root, database=None,
             )

@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from _quorune_rules_native import native_surveil_return_body
+from _np_rules_native import native_surveil_return_body
 from quorune.errors import GameRuleError
 from quorune.rules.surveil_reflexive import compiled, consequence, dependencies, optional_effect
 

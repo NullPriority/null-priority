@@ -587,7 +587,7 @@
         "quorune.damage._excess_branch",
         "quorune.excess_damage.ExcessThreshold",
         "quorune.excess_damage.committed_recipient_excess",
-        "_quorune_rules_native.committed_lethal_excess"
+        "_np_rules_native.committed_lethal_excess"
       ],
       "executable_test_ids": [
         "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_creature_marked_and_simultaneous_excess_routes_before_prevention",

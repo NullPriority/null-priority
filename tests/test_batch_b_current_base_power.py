@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
-from _quorune_rules_native import CurrentBasePowerCounters
+from _np_rules_native import CurrentBasePowerCounters
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture

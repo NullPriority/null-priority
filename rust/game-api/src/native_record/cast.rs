@@ -5,7 +5,7 @@
 
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::{CardType, CastMethod, CastPermission, Catalog, cost::PaidCostReceipt},
     events::{EventId, EventKind},
     scheduler::stack as native_stack,
@@ -594,7 +594,7 @@ pub(super) fn cast_types(types: &[CardType]) -> io::Result<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::{
         action_targets::{DamageShare, TargetGroupId},
         cost::{CostDeclaration, ModeId},
     };
@@ -633,7 +633,7 @@ mod tests {
         assert!(CastPath::Warp.is_turn_scoped_exile());
         assert_eq!(CastPath::from_wire_option("unknown_cost"), None);
 
-        let zero_mana = _quorune_rules_native::game::artifacts::ManaCost {
+        let zero_mana = _np_rules_native::game::artifacts::ManaCost {
             generic: 0,
             colored: [0; 6],
         };

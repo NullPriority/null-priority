@@ -121,7 +121,7 @@ import sys
 
 expected = Path(os.environ["NP_VERIFIED_NATIVE_APP_ADAPTER"]).resolve(strict=True)
 sys.path.insert(0, str(expected.parent))
-import _quorune_rules_native as native
+import _np_rules_native as native
 
 if Path(native.__file__).resolve() != expected or not hasattr(native, "NativeGameCatalog"):
     raise SystemExit("Unexpected native app verification adapter")
@@ -129,7 +129,7 @@ if Path(native.__file__).resolve() != expected or not hasattr(native, "NativeGam
 
     Push-Location $Repo
     try {
-        & $Python -B -P -c 'import _quorune_rules_native as n; print(n.__file__)' | Tee-Object -FilePath $log
+        & $Python -B -P -c 'import _np_rules_native as n; print(n.__file__)' | Tee-Object -FilePath $log
         if ($LASTEXITCODE -ne 0) { throw 'The isolated native extension did not load.' }
         if ($Suite -eq 'Http') {
             if ($HttpCase) {
@@ -142,7 +142,7 @@ if Path(native.__file__).resolve() != expected or not hasattr(native, "NativeGam
                 $optSeed = & $Python -B -P -c @'
 from pathlib import Path
 import json, os
-from _quorune_rules_native import NativeGameCatalog
+from _np_rules_native import NativeGameCatalog
 from tests.test_native_game_history import library_setup_seed
 
 data = Path(os.environ["MTG_NATIVE_GAME_PACK"]).read_bytes()
@@ -160,7 +160,7 @@ print(library_setup_seed(NativeGameCatalog(data), pack, "Opt", "Island", 1))
                 $motionSeeds = & $Python -B -P -c @'
 from pathlib import Path
 import json, os
-from _quorune_rules_native import NativeGameCatalog
+from _np_rules_native import NativeGameCatalog
 from tests.test_native_game_history import motion_setup_seeds
 
 data = Path(os.environ["MTG_NATIVE_GAME_PACK"]).read_bytes()

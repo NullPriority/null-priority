@@ -24,7 +24,7 @@ from pathlib import Path
 import sqlite3
 import unittest
 
-import _quorune_rules_native as native
+import _np_rules_native as native
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime

@@ -2,7 +2,7 @@
 
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::{
         ActivationAccess, ActivationSpec, ActivationTiming, Catalog, cost::PaidCostReceipt,
     },
@@ -207,7 +207,7 @@ impl ManaBoundary<'_> {
         let program = catalog
             .ability(ability)
             .ok_or_else(|| malformed("legacy mana program"))?;
-        if let _quorune_rules_native::game::artifacts::AbilityKind::Activated { activation } =
+        if let _np_rules_native::game::artifacts::AbilityKind::Activated { activation } =
             &program.kind
         {
             validate_activation_cost_envelope(activation)?;
@@ -304,7 +304,7 @@ impl ManaBoundary<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         artifacts::{
             ActivationCost, ActivationRequirements, ActivationResult, ActivationTiming, ManaCost,
             ManaOutput,

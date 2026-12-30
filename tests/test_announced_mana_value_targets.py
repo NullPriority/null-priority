@@ -134,7 +134,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.replay(game, load=True)
 
     def test_commander_entry_rider_native_shape_distinguishes_none_one_both_and_old_incarnation(self):
-        from _quorune_rules_native import commander_entry_counter_riders
+        from _np_rules_native import commander_entry_counter_riders
         from quorune.rules.commander_entry_counter_riders import FIELD, INSTRUCTION, TARGET, node_capabilities
 
         for creature, walker, expected in (
@@ -253,7 +253,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
 
     def test_land_name_link_rejects_old_or_unrelated_designations_and_nonlands(self):
         from types import SimpleNamespace
-        from _quorune_rules_native import chosen_name_lands
+        from _np_rules_native import chosen_name_lands
         from quorune.entry_designations import resolve_entry_card_name
         from quorune.rules.resolved_land_name import DESIGNATION_FIELD, current_linked_land_names, land_name_designation_fact
 
@@ -277,7 +277,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         ]))
 
     def test_authored_native_witnesses_kill_counter_and_name_scope_omissions(self):
-        import _quorune_rules_native as native_rules
+        import _np_rules_native as native_rules
         from quorune.semantic_runtime.intents import SetCardDesignationIntent
 
         original_riders = native_rules.commander_entry_counter_riders

@@ -4,12 +4,12 @@
 //! Purely typed Rust 2024 module with zero `serde_json::Value` catch-alls.
 //! Reuses `crate::native_record::admission`, `crate::native_record::dialect`,
 //! `crate::native_record_state::{malformed, unsupported}`, and
-//! `_quorune_rules_native::game::state::Zone`.
+//! `_np_rules_native::game::state::Zone`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::state::Zone;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

@@ -89,5 +89,5 @@ class SurveilGraveyardTransformTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_search_cannot_ignore_the_post_surveil_graveyard(self):
         test = type(self)("test_search_checks_the_graveyard_after_the_surveil_choice")
-        with patch("_quorune_rules_native.native_surveil_graveyard_transform_ready", return_value=False):
+        with patch("_np_rules_native.native_surveil_graveyard_transform_ready", return_value=False):
             self.assert_mutation_detected(test)

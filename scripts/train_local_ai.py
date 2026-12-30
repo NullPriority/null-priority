@@ -28,7 +28,7 @@ def source_key(db):
     for path in (*DECKS, ROOT / "server/deck_readiness.py", ROOT / "server/room_rules.py",
                  ROOT / "quorune/local_ai_value.py", ROOT / "quorune/local_ai_features.py",
                  ROOT / "scripts/local_ai_eval.py", ROOT / "scripts/local_ai_gauntlet.py",
-                 *sorted(ROOT.glob("_quorune_rules_native*.*")), Path(__file__), db):
+                 *sorted(ROOT.glob("_np_rules_native*.*")), Path(__file__), db):
         if path.is_file():
             digest.update(bytes.fromhex(sha256_file(path)))
     return digest.hexdigest()

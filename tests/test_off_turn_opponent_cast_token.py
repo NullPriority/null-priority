@@ -49,5 +49,5 @@ class OffTurnOpponentCastTokenTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_march_off_turn_match_mutation_is_killed(self):
         test = type(self)("test_march_requires_exact_cast_result_dependency")
-        with patch("_quorune_rules_native.native_off_turn_opponent_elephant_text", return_value=False):
+        with patch("_np_rules_native.native_off_turn_opponent_elephant_text", return_value=False):
             self.assert_mutation_detected(test)

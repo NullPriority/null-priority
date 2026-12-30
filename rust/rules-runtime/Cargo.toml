@@ -1,12 +1,12 @@
 [package]
-name = "quorune-rules-native"
+name = "np-rules-native"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false
 
 [lib]
-name = "_quorune_rules_native"
+name = "_np_rules_native"
 crate-type = ["cdylib", "rlib"]
 
 [features]

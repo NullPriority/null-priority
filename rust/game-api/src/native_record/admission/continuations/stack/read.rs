@@ -2,15 +2,15 @@
 //! (17 legacy fields across `GameState.stack`, `GameState.spell_resolution_name_ledger`,
 //! and `StackItem.*`).
 //!
-//! Reuses `_quorune_rules_native::game::{scheduler::StackKind, state::Zone}` and
+//! Reuses `_np_rules_native::game::{scheduler::StackKind, state::Zone}` and
 //! `crate::native_record::admission` helpers. No parallel game state model.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::CastMethod;
-use _quorune_rules_native::game::scheduler::StackKind;
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::artifacts::CastMethod;
+use _np_rules_native::game::scheduler::StackKind;
+use _np_rules_native::game::state::Zone;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

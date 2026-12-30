@@ -10,7 +10,7 @@ use crate::{
     CommandReceipt, EncodedCheckpoint, PreparedPriorityPass, PriorityContinuation, TraceLevel,
     VerifiedCheckpoint,
 };
-use _quorune_rules_native::priority::PriorityFollowup;
+use _np_rules_native::priority::PriorityFollowup;
 use serde::Deserialize;
 use serde_json::value::{RawValue, to_raw_value};
 use std::collections::{BTreeMap, BTreeSet};

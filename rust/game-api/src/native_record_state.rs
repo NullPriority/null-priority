@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::Catalog,
     events::EventId,
     scheduler::Step,
@@ -603,8 +603,8 @@ fn decode_in_scope(
         strict_mana,
         strict_timing,
         priority_controls: false,
-        format: _quorune_rules_native::game::state::GameFormat::Commander,
-        review_profile: _quorune_rules_native::game::artifacts::CapabilityProfile::CommanderReview,
+        format: _np_rules_native::game::state::GameFormat::Commander,
+        review_profile: _np_rules_native::game::artifacts::CapabilityProfile::CommanderReview,
         ..GameConfig::default()
     };
     let game_id: String = raw_member(verified, "game_id")?;
@@ -1472,7 +1472,7 @@ fn verify_original_color_identity(
     definition: &str,
     catalog: &Catalog,
 ) -> io::Result<()> {
-    use _quorune_rules_native::game::artifacts::ManaColor;
+    use _np_rules_native::game::artifacts::ManaColor;
 
     let Some(raw) = row.get("initial_identity") else {
         return Ok(());
@@ -1728,7 +1728,7 @@ mod legacy_object_kind_tests {
 
     #[test]
     fn extended_card_fields_fail_closed_distinguishing_absent_null_malformed_and_unsupported() {
-        use _quorune_rules_native::game::state::Zone;
+        use _np_rules_native::game::state::Zone;
         let seats = vec!["p1".to_owned(), "p2".to_owned()];
 
         // Absent and explicit null are neutral on legacy rows.

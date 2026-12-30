@@ -71,7 +71,7 @@ class FirespitterWhelpTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_firespitter_requires_the_exact_disjunctive_cast_head(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(WHELP, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

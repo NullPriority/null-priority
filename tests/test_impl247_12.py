@@ -62,7 +62,7 @@ class IndependentKickerTests(unittest.TestCase):
         )
 
     def test_ordinal_costs_preserve_native_legacy_contract_and_admission(self):
-        from _quorune_rules_native import paired_kicker_extra_costs
+        from _np_rules_native import paired_kicker_extra_costs
 
         first, second = self.pair.mana_vectors
         self.assertIsNone(paired_kicker_extra_costs(first, second))
@@ -343,7 +343,7 @@ class IndependentKickerTests(unittest.TestCase):
         self.assertEqual({}, self.source.annotations)
 
     def test_missing_native_ordinal_support_cannot_fall_back_to_prices(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         legacy = native.paired_kicker_extra_costs
         old_spec = paired_kicker_spec("Kicker {G} and/or {U}")

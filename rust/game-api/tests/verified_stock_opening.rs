@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Catalog, Game, Viewer, combat,
     scheduler::{self, Step},
     state::{GameResult, ObjectRef, RegisteredCopy, SeatId, Snapshot},
@@ -620,7 +620,7 @@ fn hex_digest(bytes: &[u8]) -> String {
 
 #[test]
 fn mulligan_bottom_on_keep_v1_marker_and_opening_config_contract() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         rules_profile::ConfigMarker,
         scheduler::{MulliganStatus, OpeningDecisionKind},
         state::GameConfig,

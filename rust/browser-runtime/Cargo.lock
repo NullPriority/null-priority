@@ -34,16 +34,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "quorune-browser-rules"
+name = "np-browser-rules"
 version = "0.1.0"
 dependencies = [
  "js-sys",
- "quorune-rules-native",
+ "np-rules-native",
  "wasm-bindgen",
 ]
 
 [[package]]
-name = "quorune-rules-native"
+name = "np-rules-native"
 version = "0.1.0"
 
 [[package]]

@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 import unittest
 
-from _quorune_rules_native import OutcomeTemplates, SourceQualifiedDamageDouble
+from _np_rules_native import OutcomeTemplates, SourceQualifiedDamageDouble
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import FixedDamageRecipient, fixed_damage_effect_template

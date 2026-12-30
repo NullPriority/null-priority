@@ -108,7 +108,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
 
         witness(402_608_348)
         # Simulate a binder dropping the current public power after the trigger binds.
-        with patch("_quorune_rules_native.native_entrant_current_power_counter_amount", return_value=0), self.assertRaises(AssertionError):
+        with patch("_np_rules_native.native_entrant_current_power_counter_amount", return_value=0), self.assertRaises(AssertionError):
             witness(402_608_349)
 
     def test_railway_brawler_exact_power_result_rejects_a_toughness_substitution(self):
@@ -122,7 +122,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(result.target_schema)
         changed = replace(record, oracle_text=record.oracle_text.replace("its power", "its toughness"))
         self.assertNotEqual("exact", compile_oracle_card(changed, **opts).status)
-        with patch("_quorune_rules_native.native_entrant_current_power_counters_text", return_value=False):
+        with patch("_np_rules_native.native_entrant_current_power_counters_text", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **opts).status)
 
     def test_actual_selvala_other_controller_tie_and_live_power_change(self):
@@ -559,7 +559,7 @@ class ControlledEntrantCounterBranchTests(InheritedNativeFixture, unittest.TestC
         self.assertIsNone(node.target_schema)
         self.assertEqual(entrant_source_power_counter_effect(), node.effects[0])
         self.assertIn(ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY, node.capability_dependencies)
-        with patch("_quorune_rules_native.native_entrant_power_counter_text", return_value=False):
+        with patch("_np_rules_native.native_entrant_power_counter_text", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
         foreign = replace(record, oracle_text=self.MATERIAL.replace("on Inara.", "on another creature."))
         self.assertNotEqual("exact", compile_oracle_card(foreign, **options).status)

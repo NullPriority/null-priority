@@ -320,7 +320,7 @@ authored-production size; measure accepted-card throughput separately.
   DFS with exact Kuhn bipartite matching (`6,839 / 6,840` logical lines).
   `scripts/tooling_io.py` is shared by 63 scripts (with unit tests in
   `tests/test_tooling_io.py`).
-- **Native loader & verified pilots:** `0` raw `_quorune_rules_native` bypasses
+- **Native loader & verified pilots:** `0` raw `_np_rules_native` bypasses
   remain in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
   `native_rules.py`).
   - Pilot #1 (`object_query.rs`, ABI 8): direct-attribute `ObjectQueryPlan`,

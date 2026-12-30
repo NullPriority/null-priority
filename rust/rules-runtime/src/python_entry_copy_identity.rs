@@ -295,7 +295,7 @@ fn expire<'py>(card: &Value<'py>, scale: &Value<'py>) -> PyResult<()> {
     Ok(())
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct EntryCopyIdentity;
 #[pymethods]
 impl EntryCopyIdentity {

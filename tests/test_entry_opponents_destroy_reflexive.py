@@ -48,7 +48,7 @@ class EntryOpponentsDestroyShapeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_entry_opponents_destroy_parent(program, fixed_effect_payment_spec('pay {1}'), child)
     def test_native_grammar_rejects_neighboring_price_and_scope(self):
-        from _quorune_rules_native import native_entry_opponents_destroy_reflexive_body as accepts
+        from _np_rules_native import native_entry_opponents_destroy_reflexive_body as accepts
         text = 'You may pay {2}. When you do, ' + BODY
         self.assertTrue(accepts(text))
         for other in (text.replace('{2}', '{1}'), text.replace('opponent', 'player'),

@@ -1,5 +1,5 @@
 """Load the verified native rules surface (hard-required, zero missing-native fallbacks)."""
-import _quorune_rules_native as native
+import _np_rules_native as native
 
 _EXPECTED = {
     "COMBAT_CAST_WINDOW_ABI": 1,

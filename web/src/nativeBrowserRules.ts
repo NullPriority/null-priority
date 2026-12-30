@@ -23,10 +23,10 @@ type NativeModule = Partial<Record<DisplayRule, (value: string) => string | unde
     subsetSizes: Uint32Array, subsetMaxima: Float64Array) => ReferenceSelectionIssue[] | undefined;
 };
 
-const artifact = "./generated/native-browser/quorune_browser_rules.js";
+const artifact = "./generated/native-browser/np_browser_rules.js";
 const loaders = (() => {
   try {
-    return import.meta.glob<NativeModule>("./generated/native-browser/quorune_browser_rules.js");
+    return import.meta.glob<NativeModule>("./generated/native-browser/np_browser_rules.js");
   } catch {
     return {};
   }

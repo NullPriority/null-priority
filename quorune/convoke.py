@@ -8,7 +8,7 @@ from itertools import combinations
 import json
 from typing import Any
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 
 MANA_VECTOR_KEYS = ("GENERIC", "W", "U", "B", "R", "G", "C")
 CONVOKE_COLOR_SYMBOLS = ("W", "U", "B", "R", "G")
@@ -336,8 +336,8 @@ def _candidate_color_masks(candidates):
 
 def _native_convoke_inputs_match(candidates):
     return (bool(candidates)
-            and _quorune_rules_native.CONVOKE_MANA_KEYS == MANA_VECTOR_KEYS
-            and _quorune_rules_native.CONVOKE_PAYMENT_SYMBOLS == CONVOKE_PAYMENT_SYMBOLS
+            and _np_rules_native.CONVOKE_MANA_KEYS == MANA_VECTOR_KEYS
+            and _np_rules_native.CONVOKE_PAYMENT_SYMBOLS == CONVOKE_PAYMENT_SYMBOLS
             and all(type(candidate) is ConvokeCandidate for candidate in candidates))
 
 
@@ -366,7 +366,7 @@ def convoke_plans_for_selected(
         return ()
     if _native_convoke_inputs_match(selected):
         try:
-            prepared = _quorune_rules_native.convoke_remainders(base, _candidate_color_masks(selected))
+            prepared = _np_rules_native.convoke_remainders(base, _candidate_color_masks(selected))
         except (TypeError, OverflowError):
             prepared = None
         if prepared is not None:
@@ -444,7 +444,7 @@ def find_convoke_plan(
             and select_convoke_plan is _STANDARD_CONVOKE_SELECTION):
         requirements_vector = tuple(base[symbol] for symbol in MANA_VECTOR_KEYS)
         try:
-            search = _quorune_rules_native.convoke_search(requirements_vector, _candidate_color_masks(ordered))
+            search = _np_rules_native.convoke_search(requirements_vector, _candidate_color_masks(ordered))
         except (TypeError, OverflowError):
             search = None
         if search is not None:

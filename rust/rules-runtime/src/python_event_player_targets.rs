@@ -982,7 +982,7 @@ fn compiler<'py>(
     )
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct EventPlayerTargets;
 #[pymethods]
 impl EventPlayerTargets {

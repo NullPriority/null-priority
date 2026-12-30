@@ -4,7 +4,7 @@ use crate::checkpoint_io::sha256_hex;
 use crate::fingerprint::write_value;
 use crate::priority_submission_contract as contract;
 use crate::{DecisionError, PriorityControl, PriorityDecisions, PriorityIssue};
-use _quorune_rules_native::priority::{window as neutral, yield_policy as typed};
+use _np_rules_native::priority::{window as neutral, yield_policy as typed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};

@@ -515,7 +515,7 @@ def _control_inputs():
         "dynamics", "branches", "response", "combinations",
     )}
     paths = [Path(__file__), Path(bench.__file__), ROOT / "scripts/tooling_io.py"]
-    paths.extend(p for p in ROOT.glob("_quorune_rules_native*") if p.is_file())
+    paths.extend(p for p in ROOT.glob("_np_rules_native*") if p.is_file())
     if (ROOT / "run.py").is_file():
         paths.append(ROOT / "run.py")
     for package in ("quorune", "server"):

@@ -301,7 +301,7 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers)
             self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
-        from _quorune_rules_native import FixedPaymentChoice
+        from _np_rules_native import FixedPaymentChoice
         method='test_actual_player_attack_pays_both_costs_draws_once_and_replays_private_choice'
         original = FixedPaymentChoice.complete
         for keep in ('mana', 'discard'):

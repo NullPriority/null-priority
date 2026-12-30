@@ -3,7 +3,7 @@
 use super::invalid;
 use crate::checkpoint_io::hex_encode;
 use crate::fingerprint::write_value;
-use _quorune_rules_native::canonical_wire::write_string;
+use _np_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
 use serde::{
     Deserialize, Deserializer,

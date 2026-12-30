@@ -3,7 +3,7 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Catalog, Game,
     combat::declaration_slot_id,
     policy::{ExpectedPolicy, Policy, PolicyVersion},
@@ -489,7 +489,7 @@ fn tactics_v3_separates_unconditional_protection_from_conditional_stats() {
     assert_eq!(bear.toughness, Some(2));
     assert!(
         bear.keywords
-            .contains(&_quorune_rules_native::game::artifacts::Keyword::Hexproof)
+            .contains(&_np_rules_native::game::artifacts::Keyword::Hexproof)
     );
     assert!(
         after_guard
@@ -1173,8 +1173,8 @@ fn context_v4_bite_requires_an_observed_beneficial_creature_pair() {
 #[test]
 #[ignore = "requires the exact V4 witness catalog in NP_NATIVE_GAME_PACK_V4"]
 fn issued_pilot_quotes_match_cold_direct_commit_and_preserve_failed_grants() {
-    use _quorune_rules_native::game::policy::PilotError;
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::policy::PilotError;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     for pay_kicker in [false, true] {
         let mut cards = vec![
@@ -1516,7 +1516,7 @@ fn v5_uses_ordered_search_roles_and_actual_hand_discard_cardinality() {
         card.reference == source
             && card
                 .card_types
-                .contains(&_quorune_rules_native::game::artifacts::CardType::Land)
+                .contains(&_np_rules_native::game::artifacts::CardType::Land)
     }));
     let after_land = pending(&game);
     assert_eq!(after_land.viewer, Viewer::Seat(A));
@@ -1558,7 +1558,7 @@ fn v5_uses_ordered_search_roles_and_actual_hand_discard_cardinality() {
                 card.reference == *object
                     && card
                         .card_types
-                        .contains(&_quorune_rules_native::game::artifacts::CardType::Land)
+                        .contains(&_np_rules_native::game::artifacts::CardType::Land)
             })
         })
         .collect();
@@ -1577,7 +1577,7 @@ fn v5_uses_ordered_search_roles_and_actual_hand_discard_cardinality() {
 #[test]
 #[ignore = "requires the exact registered V5 Constructed control"]
 fn cli_registered_constructed_keeps_the_pinned_sixty_card_private_setup() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         artifacts::RegistrationScope,
         state::{GameFormat, Snapshot},
     };
@@ -1771,8 +1771,8 @@ fn v6_pilot_binds_x_and_paid_kicker_to_both_genuine_targets() {
 #[test]
 #[ignore = "requires the exact V6 pack with all four ordered original Commander registrations"]
 fn registered_commander_cli_retains_actual_stock_role_order_and_opening_seats() {
-    use _quorune_rules_native::game::artifacts::{RegistrationRole, RegistrationScope};
-    use _quorune_rules_native::game::state::Snapshot;
+    use _np_rules_native::game::artifacts::{RegistrationRole, RegistrationScope};
+    use _np_rules_native::game::state::Snapshot;
     use std::collections::BTreeSet;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("set exact ordered V6 pack");
@@ -1895,7 +1895,7 @@ mod autonomous_commander_smoke {
     use std::fmt::Write as _;
     use std::sync::Arc;
 
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         Catalog, Game,
         artifacts::{
             AbilityDefinition, AbilityKind, ActivationCost, ActivationRequirements, ActivationResult,
@@ -2004,7 +2004,7 @@ mod autonomous_commander_smoke {
                 id: format!("{id}:mana"),
                 kind: AbilityKind::Activated {
                     activation: ActivationSpec {
-                        access: _quorune_rules_native::game::artifacts::ActivationAccess::BattlefieldController,
+                        access: _np_rules_native::game::artifacts::ActivationAccess::BattlefieldController,
                         timing: ActivationTiming::Priority,
                         cost: ActivationCost {
                             mana: ManaCost {
@@ -2409,9 +2409,9 @@ mod autonomous_commander_smoke {
                 .expect("pilot produces command for owner");
             for event in &transition.events {
                 let tag = match &event.kind {
-                    _quorune_rules_native::game::events::EventKind::LandPlayed { .. } => Some("land"),
-                    _quorune_rules_native::game::events::EventKind::SpellCast { .. } => Some("cast"),
-                    _quorune_rules_native::game::events::EventKind::Combat(_) => Some("combat"),
+                    _np_rules_native::game::events::EventKind::LandPlayed { .. } => Some("land"),
+                    _np_rules_native::game::events::EventKind::SpellCast { .. } => Some("cast"),
+                    _np_rules_native::game::events::EventKind::Combat(_) => Some("combat"),
                     _ => None,
                 };
                 if let Some(tag) = tag {
@@ -2533,7 +2533,7 @@ mod autonomous_commander_smoke {
 
     #[test]
     fn v6_sweep2_attack_tax_default_empty_and_serde_roundtrip() {
-        use _quorune_rules_native::game::combat::restrictions::{
+        use _np_rules_native::game::combat::restrictions::{
             AttackTaxQuote, AttackTaxScope, AttackTaxSource, calculate_attack_tax,
             can_afford_attack_tax, ghostly_prison_tax,
         };

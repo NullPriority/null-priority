@@ -10,11 +10,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::combat::{
     damage_stage_facts, in_first_strike_step, public_damage_step,
 };
-use _quorune_rules_native::game::state::{CommanderDesignationId, PhysicalCardId, State};
+use _np_rules_native::game::state::{CommanderDesignationId, PhysicalCardId, State};
 use serde_json::{Map, Value};
 
 use crate::native_record::admission::continuations::attack::read::copy_raw_object_to_value_map;

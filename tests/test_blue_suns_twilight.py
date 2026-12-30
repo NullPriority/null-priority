@@ -85,7 +85,7 @@ class BlueSunsTwilightTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_blue_sun_requires_the_exact_announced_x_target_and_copy_branch(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

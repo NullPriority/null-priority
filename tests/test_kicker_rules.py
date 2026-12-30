@@ -657,7 +657,7 @@ class PairedKickerPriceModelTests(unittest.TestCase):
                 recheck(second, ["{R}"])
 
     def test_paired_kicker_fails_closed_and_detects_omission_of_combined_option(self):
-        from _quorune_rules_native import paired_kicker_extra_costs
+        from _np_rules_native import paired_kicker_extra_costs
         from quorune.paired_kicker import paired_kicker_spec
 
         for text in (
@@ -672,7 +672,7 @@ class PairedKickerPriceModelTests(unittest.TestCase):
         def omit_both(left, right):
             return paired_kicker_extra_costs(left, right)[:2]
 
-        with mock.patch("_quorune_rules_native.paired_kicker_extra_costs", omit_both):
+        with mock.patch("_np_rules_native.paired_kicker_extra_costs", omit_both):
             with self.assertRaisesRegex(AssertionError, "paired-kicker:3"):
                 self.test_paired_kicker_options_and_cast_receipt_preserve_each_paid_piece()
 

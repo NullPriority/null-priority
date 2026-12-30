@@ -5388,7 +5388,7 @@ class MissingColorDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 AffectedPermanentSetSpec.from_dict({**raw, "missing_color_version": wrong})
         with self.assertRaises(ValueError):
             qualified_destruction_payload_dependencies({**effect, "regeneration_prohibited": True})
-        with patch("_quorune_rules_native.native_missing_color_destruction_clause", return_value=False):
+        with patch("_np_rules_native.native_missing_color_destruction_clause", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
     def test_missing_color_set_uses_live_effective_colors_and_simultaneous_destruction(self):

@@ -5,14 +5,14 @@ use super::{
     offered_creature_cast, pass, pass_round, real_two_seat_fixture, reject_unchanged, snapshot,
     store, submit,
 };
-use _quorune_rules_native::game::artifacts::CapabilityProfile;
-use _quorune_rules_native::game::events::EventKind;
-use _quorune_rules_native::game::layers::current_characteristics;
-use _quorune_rules_native::game::state::{GameConfig, ObjectRef, Zone};
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::artifacts::CapabilityProfile;
+use _np_rules_native::game::events::EventKind;
+use _np_rules_native::game::layers::current_characteristics;
+use _np_rules_native::game::state::{GameConfig, ObjectRef, Zone};
+use _np_rules_native::game::wire::{
     Action, ChoiceValue, Command, ErrorCode, PaymentQuoteRequest, Target, Viewer,
 };
-use _quorune_rules_native::game::{Catalog, Game};
+use _np_rules_native::game::{Catalog, Game};
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;

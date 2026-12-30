@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from _quorune_rules_native import (
+from _np_rules_native import (
     native_port_c10_life_effect,native_port_c10_life_target,native_port_c10_life_node,
     native_port_c10_plot_choice_start,native_port_c10_plot_choice_answer,
     native_port_c10_pirate_schema,native_port_c10_pirate_effect,native_port_c10_pirate_node,

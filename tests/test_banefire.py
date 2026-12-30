@@ -54,5 +54,5 @@ class BanefireTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_banefire_ignoring_high_x_is_detected(self):
         test = type(self)("test_banefire_announced_x_protects_the_spell_and_its_damage")
-        with patch("_quorune_rules_native.native_protected_announced_x_is_high", return_value=False):
+        with patch("_np_rules_native.native_protected_announced_x_is_high", return_value=False):
             self.assert_mutation_detected(test)

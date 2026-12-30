@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::game::artifacts::ManaColor;
+use _np_rules_native::game::artifacts::ManaColor;
 use serde_json::{Map, Value};
 
 use crate::native_record::admission::characteristics::read::ValidatedCounterTimestamps;

@@ -69,7 +69,7 @@ class ChainsawTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_chainsaw_requires_the_exact_single_optional_creature_schema(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
         from quorune.rules.damage_capability_shapes import fixed_damage_node_capabilities
 
         card = self.db.lookup(CHAINSAW, fuzzy=False)

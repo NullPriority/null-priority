@@ -86,7 +86,7 @@ class OpponentUpkeepCreatureTapTests(InheritedNativeFixture, unittest.TestCase):
                         replace(program, effects=[{'op': 'untap', 'card': '$target.0'}])):
             self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
                                                            profile=PROFILE)['strict'])
-        with patch('_quorune_rules_native.EventPlayerTargets.compiler', return_value=None):
+        with patch('_np_rules_native.EventPlayerTargets.compiler', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(card, **settings).status)
 
     def test_three_cards_supply_four_types_and_losing_one_stops_resolution(self):

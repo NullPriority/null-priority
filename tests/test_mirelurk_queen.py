@@ -70,7 +70,7 @@ class MirelurkQueenTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_queen_needs_the_exact_committed_mill_and_once_per_turn_shape(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(QUEEN, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

@@ -516,7 +516,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         )
 
     def test_prw2_mukotai_soulripper_fixed_payment_source_sequence(self):
-        from _quorune_rules_native import FixedPaymentShapes
+        from _np_rules_native import FixedPaymentShapes
 
         effects = (
             {

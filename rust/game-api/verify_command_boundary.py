@@ -37,7 +37,7 @@ def python_contract(repo, revision):
     service.body = [node for node in service.body if isinstance(node, ast.FunctionDef) and node.name in methods]
     if {node.name for node in service.body} != methods:
         raise ValueError("The pinned command service no longer matches the fixture extractor")
-    namespace = dict(re=re, copy=copy, dataclass=dataclass, Mapping=Mapping, _quorune_rules_native=None,
+    namespace = dict(re=re, copy=copy, dataclass=dataclass, Mapping=Mapping, _np_rules_native=None,
                      hashlib=hashlib, json=json, replace=replace, PROTOCOL_VERSION="3.0")
     exec(compile(ast.Module(body=keep, type_ignores=[]), "quorune/service.py", "exec"), namespace)
     return namespace, revision, hashlib.sha256(original).hexdigest()

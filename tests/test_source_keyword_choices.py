@@ -187,7 +187,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.assertIsNone(modifier.target_schema)
         mutation = replace(original, oracle_text=original.oracle_text.replace("or -1/+1", "or -1/+1 or +2/-2"))
         self.assertNotEqual("exact", compile_oracle_card(mutation, **args).status)
-        with patch("_quorune_rules_native.TemporaryInteractionCompiler.attached_stat_choice", return_value=None):
+        with patch("_np_rules_native.TemporaryInteractionCompiler.attached_stat_choice", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(original, **args).status)
 
     def test_pemmins_aura_kills_native_toughness_delta_mutation(self):
@@ -207,7 +207,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
 
         witness()
         # Alter one compiled delta while retaining two valid choices and the same attachment.
-        with patch("_quorune_rules_native.TemporaryInteractionCompiler.attached_stat_choice",
+        with patch("_np_rules_native.TemporaryInteractionCompiler.attached_stat_choice",
                    return_value=((1, -2), (-1, 1))), self.assertRaises(AssertionError):
             witness()
 

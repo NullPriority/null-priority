@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::{ObjectRef, SeatId};
+use _np_rules_native::game::state::{ObjectRef, SeatId};
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

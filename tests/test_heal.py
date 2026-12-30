@@ -124,7 +124,7 @@ class HealTests(DamageReplacementPipelineBase):
         self.assertEqual(1, sum(event.code == "damage.healed" for event in engine.state.events))
 
     def test_heal_removes_committed_marks_without_rewriting_dealt_damage(self):
-        from _quorune_rules_native import committed_permanent_damage_totals
+        from _np_rules_native import committed_permanent_damage_totals
         from quorune.damage import resolve_damage_batch
         from quorune.damage_results import damage_dealt_by_sources
 

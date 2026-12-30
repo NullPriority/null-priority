@@ -84,7 +84,7 @@ class ComposerOfSpringTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_composer_requires_exact_tapped_branches_and_six_enchantments(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         record = self.db.lookup(COMPOSER, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

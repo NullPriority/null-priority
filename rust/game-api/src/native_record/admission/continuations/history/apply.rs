@@ -2,18 +2,18 @@
 //! trace emission, and round-trip verification for the 15 `history` fields.
 //!
 //! Strictly delegates native journal inspection to
-//! `_quorune_rules_native::game::events::{event_at, events_after, tail}` and
+//! `_np_rules_native::game::events::{event_at, events_after, tail}` and
 //! reuses `crate::record_event::{GameEvent, TraceLevel}` without creating a
 //! parallel event store.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::combat::CombatEvent;
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::combat::CombatEvent;
+use _np_rules_native::game::events::{
     self as native_events, DamageTarget, DepartureReceipt, EventId, EventKind, EventTimeStamp,
 };
-use _quorune_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
+use _np_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
 use serde_json::{Map, Value};
 
 use crate::native_record::admission::read_unique_raw_map;

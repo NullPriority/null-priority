@@ -95,7 +95,7 @@ class ResurrectionOrbTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_orb_requires_equipped_death_owner_return_and_exact_next_end_step(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(ORB, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

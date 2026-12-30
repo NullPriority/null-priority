@@ -58,6 +58,6 @@ class MonarchCombatCreaturesTests(InheritedNativeFixture,unittest.TestCase):
 
 class MonarchCombatCreaturesScopeTests(unittest.TestCase):
     def test_native_positive_combat_player_creature_only(self):
-        from _quorune_rules_native import native_monarch_combat_creature_indices as indices
+        from _np_rules_native import native_monarch_combat_creature_indices as indices
         self.assertEqual([0],indices([(True,True,True,True,True),(False,True,True,True,True),
                                       (True,False,True,True,True),(True,True,False,True,True)]))

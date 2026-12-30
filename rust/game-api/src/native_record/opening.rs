@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Game,
     artifacts::{CardPrinting, Catalog, RegisteredDeckEntry, RegistrationRole, RulesSetupProfile},
     rules_profile::{RulesProfile, VerifiedStockRuleModes},

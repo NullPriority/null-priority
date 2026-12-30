@@ -105,7 +105,7 @@ import unittest
 repo = Path(sys.argv[1]).resolve(strict=True)
 expected = Path(sys.argv[2]).resolve(strict=True)
 sys.path[:0] = [str(expected.parent), str(repo)]
-import _quorune_rules_native as native
+import _np_rules_native as native
 
 if (not isinstance(native.__loader__, ExtensionFileLoader)
         or Path(native.__file__).resolve(strict=True) != expected
@@ -538,7 +538,7 @@ def run_adapter(repo: Path, output: Path, env: dict[str, str], receipt: Path, pr
     stock = Path(prepared["stock_extension"]["path"])
     library_input = seal(library)
     if (library.parent != module_directory or library == stock
-            or library.name not in ("_quorune_rules_native.pyd", "_quorune_rules_native.so")
+            or library.name not in ("_np_rules_native.pyd", "_np_rules_native.so")
             or library_input["sha256"] != build["binary_sha256"]):
         raise ValueError("Adapter does not match the separate verified binary")
     source_digests = runpy.run_path(str(repo / "rust/migration/build_native.py"))["source_digests"]

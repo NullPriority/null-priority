@@ -96,7 +96,7 @@ class KnollspineDragonTests(InheritedNativeFixture, unittest.TestCase):
     def test_native_damage_sum_mutation_changes_ordinary_redraw(self):
         game = self._enter_dragon(92238264, target="B")
         original = self._hand_refs(game)
-        with patch("_quorune_rules_native.native_committed_player_damage_total", return_value=0):
+        with patch("_np_rules_native.native_committed_player_damage_total", return_value=0):
             self.assertEqual(["A"], self.resolve(game).actors)
         self._choose(game, "discard_and_draw")
         self._order_discard(game, original)

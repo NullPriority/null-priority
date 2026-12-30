@@ -81,7 +81,7 @@ class UltimatumSearchTests(InheritedNativeFixture,unittest.TestCase):
 
 class UltimatumSearchScopeTests(unittest.TestCase):
     def test_native_color_and_shared_face_name_rejections(self):
-        from _quorune_rules_native import native_distinct_monocolored_candidates as valid
+        from _np_rules_native import native_distinct_monocolored_candidates as valid
         self.assertTrue(valid([(['U'],['first','second']),(['G'],['third'])]))
         self.assertFalse(valid([(['U'],['first','second']),(['G'],['second'])]))
         self.assertFalse(valid([(['U','G'],['first'])]));self.assertTrue(valid([]))

@@ -1422,7 +1422,7 @@ class ExperienceWardNativeTests(unittest.TestCase):
         for malformed in ({**spec.to_dict(), "experience_cost": 1}, {**spec.to_dict(), "generic_cost": 2}):
             with self.assertRaises(TriggerParticipationError):
                 WardSpec.from_dict(malformed)
-        with patch("_quorune_rules_native.experience_ward_generic_price", return_value=0):
+        with patch("_np_rules_native.experience_ward_generic_price", return_value=0):
             with self.assertRaisesRegex(AssertionError, "original controller's current experience"):
                 self._quoted_cost("mutated-quote", 2)
 

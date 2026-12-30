@@ -187,7 +187,7 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         from unittest.mock import patch
 
         self._rionya_copies_from_committed_casts(608200410)
-        with patch("_quorune_rules_native.native_controller_instant_sorcery_cast_count", return_value=0), self.assertRaises(AssertionError):
+        with patch("_np_rules_native.native_controller_instant_sorcery_cast_count", return_value=0), self.assertRaises(AssertionError):
             self._rionya_copies_from_committed_casts(608200411)
 
     def test_actual_hydra_death_uses_immediate_last_known_power_and_tapped_treasures(self):

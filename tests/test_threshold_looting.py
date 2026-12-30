@@ -112,5 +112,5 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
         for wording in ("eight or more", "seven cards"):
             counterfeit = replace(original, oracle_text=original.oracle_text.replace("seven or more", wording))
             self.assertNotEqual("exact", compile_record(counterfeit).status)
-        with patch("_quorune_rules_native.native_source_combat_threshold_loot", return_value=False):
+        with patch("_np_rules_native.native_source_combat_threshold_loot", return_value=False):
             self.assertNotEqual("exact", compile_record(original).status)

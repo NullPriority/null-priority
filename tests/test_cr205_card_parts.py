@@ -182,8 +182,8 @@ class CardPartControls(unittest.TestCase):
             is_standalone_parenthetical_reminder=lambda _: None,
             without_parenthetical_reminder=lambda _: None,
         )
-        for backend in (source._quorune_rules_native, fallback):
-            with patch.object(source, "_quorune_rules_native", backend):
+        for backend in (source._np_rules_native, fallback):
+            with patch.object(source, "_np_rules_native", backend):
                 for line, standalone, functional in cases:
                     with self.subTest(line=line):
                         self.assertIs(standalone, source.is_standalone_parenthetical_reminder(line))

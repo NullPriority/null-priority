@@ -82,5 +82,5 @@ class ViciousRumorsTests(InheritedNativeFixture, unittest.TestCase):
             ["damage_each_opponent", "choose_cards_apnap", "mill", "life"],
             [effect["op"] for effect in exact.faces[0].nodes[0].effects],
         )
-        with patch("_quorune_rules_native.native_opponent_discard_then_mill_clauses", return_value=None):
+        with patch("_np_rules_native.native_opponent_discard_then_mill_clauses", return_value=None):
             self.assertTrue(compile_original().material_residuals)

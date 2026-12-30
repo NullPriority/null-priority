@@ -171,7 +171,7 @@ class MikaeusCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile().status)
         with patch("quorune.compiler.granted_keyword_event_nodes.fixed_power_toughness_anthem_handler", return_value=None):
             self.assertTrue(self.compile().material_residuals)
-        with patch("_quorune_rules_native.DamageEventBindings.damage_permanent_binding_spec", return_value=None):
+        with patch("_np_rules_native.DamageEventBindings.damage_permanent_binding_spec", return_value=None):
             self.assertTrue(self.compile().material_residuals)
 
 

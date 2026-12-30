@@ -67,5 +67,5 @@ class VirtueOfCourageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_virtue_native_condition_match_mutation_is_detected(self):
         test = type(self)("test_virtue_requires_the_original_damage_and_impulse_capability")
-        with patch("_quorune_rules_native.matches_noncombat_opponent_damage_impulse", return_value=False):
+        with patch("_np_rules_native.matches_noncombat_opponent_damage_impulse", return_value=False):
             self.assert_mutation_detected(test)

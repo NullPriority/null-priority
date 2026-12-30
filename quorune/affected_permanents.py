@@ -7,7 +7,7 @@ from typing import Any, Iterable, Mapping
 
 from .event_player_modifier_model import DEFENDING_PLAYER_REFERENCE
 from .replacement.immutable import FrozenMap
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
 from .object_query import (
     ObjectQueryResult,
@@ -667,7 +667,7 @@ def select_affected_permanents(
         selected = tuple(
             row
             for row in selected
-            if _quorune_rules_native.native_creature_missing_a_color(row.colors)
+            if _np_rules_native.native_creature_missing_a_color(row.colors)
         )
     from .attachment_destruction_model import AttachmentDestructionSetSpec, select_attachment_destruction_rows
     if isinstance(spec, AttachmentDestructionSetSpec):
@@ -750,7 +750,7 @@ def _try_native_select_affected(
         and (spec.random_survivor is None or type(spec.random_survivor) is str)
         and type(spec.exclude_source) is bool
         and standard_object_matchers_active()
-        and _quorune_rules_native is not None
+        and _np_rules_native is not None
     ):
         return None
     mv_filter = spec.mana_value_filter
@@ -772,7 +772,7 @@ def _try_native_select_affected(
     relation_code = _CONTROLLER_RELATION_CODES[spec.controller_relation]
     try:
         plan = _native_query_plan(spec.query)
-        indices = _quorune_rules_native.select_affected_positions(
+        indices = _np_rules_native.select_affected_positions(
             candidates,
             ObjectQueryResult,
             plan,

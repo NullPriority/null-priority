@@ -314,7 +314,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
     def test_optional_native_read_copy_preserves_aliases_and_detaches_mutation(self):
         from quorune import characteristic_read_frames as owner
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         host = SimpleNamespace()
@@ -1838,7 +1838,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
     def test_immutable_cache_reads_skip_copy_and_reuse_the_active_frame(self):
         from quorune import characteristic_read_frames as frames
 
-        if frames._quorune_rules_native is None:
+        if frames._np_rules_native is None:
             self.skipTest("Native rules extension is not installed")
         host = object()
         reads = []
@@ -1850,7 +1850,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         with characteristic_read_frame(host):
             with (
                 patch.object(frames, "characteristic_read_frame", wraps=frames.characteristic_read_frame) as scope,
-                patch.object(frames._quorune_rules_native, "copy_characteristic_snapshot") as clone,
+                patch.object(frames._np_rules_native, "copy_characteristic_snapshot") as clone,
             ):
                 for index, value in enumerate((None, False, True, ())):
                     self.assertIs(value, memoized_characteristic_read(host, index, lambda: read(value)))
@@ -2049,7 +2049,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.skipTest("Native characteristic mapping copy is unavailable")
         card = CardInstance("card", "logical", "fixture", "Synthetic", "A", "A", "library")
         base = {"name": "Synthetic", "type_line": "Creature", "keywords": ["Flying"]}
-        native = frames._quorune_rules_native
+        native = frames._np_rules_native
         with patch.object(frames, "_COPY_MAPPING_ROOT", wraps=frames._COPY_MAPPING_ROOT) as fuse:
             with patch.object(evaluator, "_copy_root_read", wraps=frames._copy_root_read) as replaced:
                 expected = evaluator.evaluate_card_characteristics(card, base)

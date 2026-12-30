@@ -7,7 +7,7 @@
 //! duplicate parsing logic.
 //!
 //! Note on `ConfigMarker::MulliganBottomOnKeepVersion`:
-//! `_quorune_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
+//! `_np_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
 //! pins `supported_value() == Some(1)`, matching `stock_wire_probe()`
 //! (`accepted_small_integers == &[1]`) and `native_record::opening`'s requirement
 //! that `config.mulligan_bottom_on_keep_version == 1`. All 78 registered markers
@@ -20,10 +20,10 @@ use serde_json::{Value, value::RawValue};
 
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
-pub(crate) use _quorune_rules_native::game::rules_profile::{
+pub(crate) use _np_rules_native::game::rules_profile::{
     ConfigMarker, MarkerPresence, StateMarker,
 };
-use _quorune_rules_native::game::rules_profile::{StockCodecOutcome, StockMarkerWireProbe};
+use _np_rules_native::game::rules_profile::{StockCodecOutcome, StockMarkerWireProbe};
 
 /// Each legacy marker is parsed and preserved exactly once. Keep this with
 /// the verified record projection data, outside the live Game.

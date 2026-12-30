@@ -41,7 +41,7 @@ class TreasureAttackDamageTests(InheritedNativeFixture, unittest.TestCase):
         # The shared controlled-permanent query also recognizes Treasures.
         # It must preserve the amount, including nontokens, when the special
         # spelling is unavailable. Both paths require query authority.
-        with patch("_quorune_rules_native.native_attack_treasure_damage_result", return_value=None) as omitted:
+        with patch("_np_rules_native.native_attack_treasure_damage_result", return_value=None) as omitted:
             fallback = compile_oracle_card(card, **options)
             omitted.assert_called()
             self.assertEqual("exact", fallback.status, fallback.material_residuals)

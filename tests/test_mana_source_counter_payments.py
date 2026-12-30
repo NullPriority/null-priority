@@ -973,7 +973,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=registry).status)
 
     def test_storage_mutation(self):
-        with patch("_quorune_rules_native.storage_split", side_effect=lambda pair, x, amounts: amounts):
+        with patch("_np_rules_native.storage_split", side_effect=lambda pair, x, amounts: amounts):
             with self.assertRaises(AssertionError):
                 self.test_native_storage_split_parity()
 

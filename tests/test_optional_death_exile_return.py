@@ -21,7 +21,7 @@ class OptionalDeathExileReturnTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_exact_two_original_triggers_and_native_death_owner_in_each_profile(self):
-        from _quorune_rules_native import GraveyardReturnChoiceCompiler
+        from _np_rules_native import GraveyardReturnChoiceCompiler
 
         record = self.db.lookup(CARD, fuzzy=False)
         for profile in ("traditional", "commander_duel", "commander_review"):
@@ -32,7 +32,7 @@ class OptionalDeathExileReturnTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(2, len(ir.faces[0].nodes))
                 death, = [node for node in ir.faces[0].nodes if CAPABILITY in node.capability_dependencies]
                 self.assertEqual("creature.dies", death.event)
-                with patch("_quorune_rules_native.GraveyardReturnChoiceCompiler", wraps=GraveyardReturnChoiceCompiler) as native:
+                with patch("_np_rules_native.GraveyardReturnChoiceCompiler", wraps=GraveyardReturnChoiceCompiler) as native:
                     native.is_optional_death_exile_owned_return_text.return_value = False
                     self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

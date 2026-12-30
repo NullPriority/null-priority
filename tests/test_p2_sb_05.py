@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -256,10 +256,10 @@ class P2Sb05WiringAndCompilationTests(unittest.TestCase):
         cls.trusted_reg = _cloned_registry_with_sb05_trusted()
 
     def test_native_module_loaded_without_python_fallback_p2_sb_05(self) -> None:
-        self.assertIn("_quorune_rules_native", _quorune_rules_native.__file__)
+        self.assertIn("_np_rules_native", _np_rules_native.__file__)
         from importlib.machinery import EXTENSION_SUFFIXES
-        self.assertTrue(Path(_quorune_rules_native.__file__).name.endswith(tuple(EXTENSION_SUFFIXES)))
-        self.assertIs(native_rules.native, _quorune_rules_native)
+        self.assertTrue(Path(_np_rules_native.__file__).name.endswith(tuple(EXTENSION_SUFFIXES)))
+        self.assertIs(native_rules.native, _np_rules_native)
 
     def test_handlers_and_choices_registered_p2_sb_05(self) -> None:
         handler_reg = default_semantic_handler_registry()

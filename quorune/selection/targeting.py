@@ -12,7 +12,7 @@ from ..announced_counter_allocation import announce_target_allocations
 from ..entry_control_exchange_model import ENTRY_EXCHANGE_TARGET_FIELD
 from ..errors import GameRuleError
 from ..model import CardInstance, StackItem
-from ..native_rules import native as _quorune_rules_native
+from ..native_rules import native as _np_rules_native
 from ..object_query import exact_numeric_characteristic
 from ..object_predicate import (
     ObjectQueryError,
@@ -545,7 +545,7 @@ class TargetSelectionOwnerMixin:
                 card = current_spell_card(self, item)
                 data = self._effective_card_data(card) if card else {}
                 if (group.predicate == PRINTED_X_SPELL_TARGET
-                        and not _quorune_rules_native.native_printed_x_spell_target(
+                        and not _np_rules_native.native_printed_x_spell_target(
                             item.kind, str(data.get("mana_cost") or ""),
                         )):
                     continue
@@ -938,7 +938,7 @@ class TargetSelectionOwnerMixin:
                     return True
                 right_facts.append((reference, other))
             left_facts = [(reference, controller(reference)) for reference in left[1:]]
-            return _quorune_rules_native.same_controller_target_pair(left_facts, right_facts, distinct)
+            return _np_rules_native.same_controller_target_pair(left_facts, right_facts, distinct)
         except (GameRuleError, KeyError, TypeError, UnicodeError):
             return None
 
@@ -965,7 +965,7 @@ class TargetSelectionOwnerMixin:
                 return False
         prepared = self._native_target_assignment(plan, candidates)
         if prepared is not None:
-            feasible = _quorune_rules_native.target_assignment_feasible(prepared)
+            feasible = _np_rules_native.target_assignment_feasible(prepared)
             if feasible is not None:
                 return feasible
         slots = [
@@ -1097,7 +1097,7 @@ class TargetSelectionOwnerMixin:
             return (None,) * len(options)
         inputs = tuple(self._native_target_assignment(plan, candidates) for _, plan, candidates in options)
         if any(row is not None for row in inputs):
-            return _quorune_rules_native.target_assignments_feasible(inputs)
+            return _np_rules_native.target_assignments_feasible(inputs)
         return (None,) * len(options)
 
     @characteristic_read_method

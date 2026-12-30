@@ -158,7 +158,7 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([1, 1], [card.marked_damage for card in cards.values()])
 
     def test_committed_totals_keep_first_recipient_order_and_accumulate_each_incarnation(self):
-        from _quorune_rules_native import committed_lethal_excess, committed_permanent_damage_totals
+        from _np_rules_native import committed_lethal_excess, committed_permanent_damage_totals
 
         def hit(ref, amount, *, keywords=(), kind="permanent"):
             return SimpleNamespace(target_kind=kind, target_object_id=ref,

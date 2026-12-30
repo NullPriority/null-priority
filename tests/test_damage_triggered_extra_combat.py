@@ -1281,7 +1281,7 @@ class EquippedFirstCombatPhaseTests(InheritedNativeFixture, unittest.TestCase):
         self._compile_scope()
 
     def test_mutating_the_native_first_phase_match_is_killed(self):
-        with patch('_quorune_rules_native.native_equipped_combat_phase_text',return_value=False):
+        with patch('_np_rules_native.native_equipped_combat_phase_text',return_value=False):
             with self.assertRaises(AssertionError):
                 self._compile_scope()
 

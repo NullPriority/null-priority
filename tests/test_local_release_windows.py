@@ -205,7 +205,7 @@ def fixture(root, port):
             shutil.copyfile(ROOT / "server/managed_restart.py", app / "server/managed_restart.py")
             (app / "server/request_auth.py").write_text('NO_STORE="no-store"\n', "utf8")
             (directory / "run-product-release.py").write_text(OLD, "utf8")
-        (app / "_quorune_rules_native.pyd").write_bytes(b"never imported")
+        (app / "_np_rules_native.pyd").write_bytes(b"never imported")
         (app / ".quorune-build").write_text(build, "ascii")
         (app / "web/dist/index.html").write_text(f'<script src="/assets/{name}.js"></script>', "utf8")
         (app / f"web/dist/assets/{name}.js").write_bytes(name.encode())
@@ -216,7 +216,7 @@ def fixture(root, port):
         record = {
             "source_commit": build, "build": build, "source_tree": "e" * 40,
             "previous_live": "a" * 40, "verified": True,
-            "native_sha256": files["app/_quorune_rules_native.pyd"], "catalog_sha256": proof["catalog"],
+            "native_sha256": files["app/_np_rules_native.pyd"], "catalog_sha256": proof["catalog"],
             "precons_sha256": proof["precons"], "storage": proof["storage"], "durable_store": str(store),
             "compatibility": proof["compatibility"], "browser_probes": [f"/assets/{name}.js"],
             "file_checks": [{"path":k,"sha256":v} for k,v in files.items()],

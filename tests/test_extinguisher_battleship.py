@@ -73,7 +73,7 @@ class ExtinguisherBattleshipTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_extinguisher_battleship_keeps_the_original_damage_source_and_required_target(self):
-        from _quorune_rules_native import OutcomeTemplates
+        from _np_rules_native import OutcomeTemplates
 
         self.assertEqual("artifact", OutcomeTemplates.fixed_damage_source_kind("this Spacecraft"))
         self.assertIsNone(OutcomeTemplates.fixed_damage_source_kind("this planet"))

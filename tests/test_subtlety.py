@@ -28,7 +28,7 @@ class SubtletyTests(InheritedNativeFixture, unittest.TestCase):
                 trigger, = (node for node in ir.faces[0].nodes if node.event == "permanent.enter.self")
                 self.assertEqual(["creature", "planeswalker"], trigger.target_schema["types_any"])
                 self.assertEqual(1, trigger.target_schema["up_to"])
-                with patch("_quorune_rules_native.native_entry_spell_owner_library_text",
+                with patch("_np_rules_native.native_entry_spell_owner_library_text",
                            return_value=False):
                     self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

@@ -60,7 +60,7 @@ def package(root, state, letter):
     build = letter * 40
     directory = slots.reserve(root, build)
     files = {}
-    for relative in (".quorune-build", "server/release_runtime.py", "_quorune_rules_native.pyd",
+    for relative in (".quorune-build", "server/release_runtime.py", "_np_rules_native.pyd",
                      ".venv/Scripts/python.exe", "web/dist/index.html", "web/dist/assets/main.js"):
         path = directory / "app" / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,7 @@ def package(root, state, letter):
         "previous_live": "a" * 40, "durable_store": str(root / "server-data"), "storage": state["storage"],
         "precons_sha256": state["precons"], "compatibility": state["compatibility"], "catalog_sha256": state["catalog"],
         "file_checks": [{"path": k, "sha256": v} for k, v in files.items()],
-        "native_sha256": files["app/_quorune_rules_native.pyd"], "browser_probes": ["/assets/main.js"],
+        "native_sha256": files["app/_np_rules_native.pyd"], "browser_probes": ["/assets/main.js"],
         "verification": {
             "approval_sha256": "f" * 64, "manifest": slots.key(files),
             "checks": ["operator_cutover", "independent_review", "pilot_standby_and_rollback",
@@ -373,7 +373,7 @@ class NativeReuseTests(unittest.TestCase):
             checksum = hashlib.sha256(b"native").hexdigest()
             directory = root / "modules" / checksum
             directory.mkdir(parents=True)
-            library = directory / ("_quorune_rules_native" + (".pyd" if sys.platform == "win32" else ".so"))
+            library = directory / ("_np_rules_native" + (".pyd" if sys.platform == "win32" else ".so"))
             library.write_bytes(b"native")
             origin = {"source_commit": "a" * 40, "binary_sha256": checksum, "library": str(library),
                       "module_directory": str(directory), "source_sha256": {"a.rs": "x"},

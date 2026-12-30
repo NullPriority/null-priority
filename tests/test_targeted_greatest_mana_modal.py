@@ -92,7 +92,7 @@ class TargetedGreatestManaModalTests(InheritedNativeFixture,unittest.TestCase):
 
 class TargetedGreatestManaNativeTests(unittest.TestCase):
     def test_rank_then_remove_prohibited_ties_without_promoting_smaller(self):
-        from _quorune_rules_native import native_greatest_mana_eligible
+        from _np_rules_native import native_greatest_mana_eligible
         self.assertEqual(['walker'],native_greatest_mana_eligible([('creature',3,True),('walker',3,False),('low',2,False)]))
         self.assertEqual([],native_greatest_mana_eligible([('creature',3,True),('low',2,False)]))
         with self.assertRaises(ValueError):native_greatest_mana_eligible([('invalid',-1,False)])

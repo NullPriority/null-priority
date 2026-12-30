@@ -231,7 +231,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         self.assertIsNone(self.resolve(session))
         self.declare(session, "B", [(source, "C"), (ally, "D"), (wrong, "A"), (indirect, walker.ref)])
         self.assertEqual(1, self.trigger_count(session, aura))
-        with patch("_quorune_rules_native.native_contract_attacks_opponent", return_value=True):
+        with patch("_np_rules_native.native_contract_attacks_opponent", return_value=True):
             mutant = self.replay(session, load=True)
             self.assertIsNone(self.resolve(mutant))
             self.assertEqual(3, mutant.engine._numeric_stat(wrong.object_id, "power"))

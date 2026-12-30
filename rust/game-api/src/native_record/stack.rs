@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::{AbilityId, CardType, Catalog},
     events::{Event, EventKind},
     scheduler::{ProgramRef, StackEntry, StackKind, Step},
@@ -638,7 +638,7 @@ pub(crate) fn project_committed_damage_spell(
         .spell_ability()
         .ok_or_else(|| invalid("native spell program is absent"))?;
     if program.targets.as_slice()
-        != [_quorune_rules_native::game::artifacts::TargetRequirement::AnyTarget]
+        != [_np_rules_native::game::artifacts::TargetRequirement::AnyTarget]
         || entry.object.kind != StackKind::Spell
         || !(definition.has_type(CardType::Instant) || definition.has_type(CardType::Sorcery))
         || entry.object.program.ability.as_ref() != Some(&program.id)

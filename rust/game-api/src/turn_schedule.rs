@@ -5,7 +5,7 @@ use crate::turn_step_contract::{
     BEGIN_COMBAT, CLEANUP, END_COMBAT, END_STEP, POSTCOMBAT_MAIN, TURN_STEPS, UNTAP,
 };
 use crate::{CheckpointDraft, PriorityContinuation, VerifiedCheckpoint};
-use _quorune_rules_native::priority::PriorityFollowup;
+use _np_rules_native::priority::PriorityFollowup;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{

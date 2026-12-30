@@ -365,7 +365,7 @@ fn lower<'py>(raw: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {
     tuple(py, &[result])
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct SourceQualifiedDamageDouble;
 #[pymethods]
 impl SourceQualifiedDamageDouble {

@@ -1,4 +1,4 @@
-use _quorune_rules_native::projection_delta::{self, Operation, PatchTree, Shape, Slot, Tree};
+use _np_rules_native::projection_delta::{self, Operation, PatchTree, Shape, Slot, Tree};
 use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::prelude::*;
 

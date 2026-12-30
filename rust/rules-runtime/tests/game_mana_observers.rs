@@ -1,12 +1,12 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::Game;
-use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::events::{DamageTarget, EventKind};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::Game;
+use _np_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::events::{DamageTarget, EventKind};
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Offer, Selection, Target, Transition, Viewer,
 };
 use std::sync::Arc;
@@ -492,11 +492,11 @@ fn v6_land_def(
 
 #[test]
 fn v6_mana_self_damage_deals_noncombat_damage_and_disables_undo_and_priority_ignore() {
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         ManaProductionProposal, commit_mana_production_with_undo, prepare_mana_production,
     };
-    use _quorune_rules_native::game::scheduler::Step;
-    use _quorune_rules_native::game::state::ReversibleManaStamp;
+    use _np_rules_native::game::scheduler::Step;
+    use _np_rules_native::game::state::ReversibleManaStamp;
     use std::collections::BTreeSet;
 
     let pain_id = "60000000-0000-4000-8000-000000000001";
@@ -559,7 +559,7 @@ fn v6_mana_self_damage_deals_noncombat_damage_and_disables_undo_and_priority_ign
     assert!(!receipt.preserves_ordinary_undo());
     assert_eq!(state.player(A).unwrap().mana, [0, 0, 0, 0, 1, 0]);
     assert_eq!(state.player(A).unwrap().life, 39);
-    assert!(_quorune_rules_native::game::events::journal(&state).iter().any(|row| {
+    assert!(_np_rules_native::game::events::journal(&state).iter().any(|row| {
         row.cause == Some(receipt.base)
             && matches!(
                 row.kind,
@@ -576,15 +576,15 @@ fn v6_mana_self_damage_deals_noncombat_damage_and_disables_undo_and_priority_ign
 
 #[test]
 fn v6_mana_output_quantity_admits_in_v6_and_fails_closed_in_mana_production() {
-    use _quorune_rules_native::game::artifacts::activation::ManaOutput;
-    use _quorune_rules_native::game::artifacts::quantity::{
+    use _np_rules_native::game::artifacts::activation::ManaOutput;
+    use _np_rules_native::game::artifacts::quantity::{
         QueryDomain, QueryQuantity, QueryReduction,
     };
-    use _quorune_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::events::{
         EventError, ManaProductionProposal, prepare_mana_production,
     };
-    use _quorune_rules_native::game::wire::ErrorCode;
+    use _np_rules_native::game::wire::ErrorCode;
     use std::collections::BTreeSet;
 
     let dynamic = ManaOutput::Quantity {
@@ -651,11 +651,11 @@ fn v6_mana_output_quantity_admits_in_v6_and_fails_closed_in_mana_production() {
 
 #[test]
 fn v6_immediate_mana_rider_attached_chosen_color_utopia_sprawl_for_forest_and_land() {
-    use _quorune_rules_native::game::artifacts::ManaColor;
-    use _quorune_rules_native::game::attachments::{
+    use _np_rules_native::game::artifacts::ManaColor;
+    use _np_rules_native::game::attachments::{
         AuraEntry, AuraEntryProgress, prepare_aura_entry,
     };
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         self, ManaProductionProposal, ZoneProgress, ZoneProposal, ZoneSelection,
         commit_mana_production, commit_zone_change_attached, prepare_mana_production,
         prepare_zone_change, resume_zone_change,
@@ -827,7 +827,7 @@ fn v6_immediate_mana_rider_attached_chosen_color_utopia_sprawl_for_forest_and_la
 
 #[test]
 fn v6_snow_mana_provenance_records_snow_flag_on_events_and_lots() {
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         self, ManaProductionProposal, commit_mana_production, prepare_mana_production,
     };
     use std::collections::BTreeSet;
@@ -881,9 +881,9 @@ fn v6_snow_mana_provenance_records_snow_flag_on_events_and_lots() {
 
 #[test]
 fn v6_mana_spend_restriction_creature_spell_only_gates_casts_and_tags_lots() {
-    use _quorune_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
-    use _quorune_rules_native::game::events;
-    use _quorune_rules_native::game::wire::ManaModeId;
+    use _np_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
+    use _np_rules_native::game::events;
+    use _np_rules_native::game::wire::ManaModeId;
     use serde_json::json;
 
     let pin = "1".repeat(64);
@@ -1008,10 +1008,10 @@ fn v6_mana_spend_restriction_creature_spell_only_gates_casts_and_tags_lots() {
 
 #[test]
 fn v6_sweep2_mana_rider_snow_amount_and_basic_only_matching() {
-    use _quorune_rules_native::game::artifacts::mana_rider::{
+    use _np_rules_native::game::artifacts::mana_rider::{
         ImmediateManaRider, ManaRiderSubject,
     };
-    use _quorune_rules_native::game::artifacts::{CardType, ManaColor};
+    use _np_rules_native::game::artifacts::{CardType, ManaColor};
 
     let snow_basic_rider = ImmediateManaRider::AttachedLand {
         fixed_bundle: [0, 0, 0, 0, 1, 0],

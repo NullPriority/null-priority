@@ -1,15 +1,15 @@
 use std::io;
 
-use _quorune_rules_native::game::artifacts::object_predicate::{
+use _np_rules_native::game::artifacts::object_predicate::{
     ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound,
 };
-use _quorune_rules_native::game::artifacts::quantity::{
+use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _quorune_rules_native::game::artifacts::{CardType, CounterKind, Keyword, ManaColor};
-use _quorune_rules_native::game::events::{InterveningCondition, PreventionAmount};
-use _quorune_rules_native::game::layers::Duration;
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::artifacts::{CardType, CounterKind, Keyword, ManaColor};
+use _np_rules_native::game::events::{InterveningCondition, PreventionAmount};
+use _np_rules_native::game::layers::Duration;
+use _np_rules_native::game::state::Zone;
 
 use crate::native_record::admission::characteristics::read::ValidatedCounterTimestamps;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};

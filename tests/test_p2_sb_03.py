@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -203,8 +203,8 @@ def _effective_keywords(engine: CommanderEngine, card: CardInstance) -> set[str]
 
 
 def _case_test_native_extension_loaded_no_python_fallback() -> None:
-    mod_file = Path(_quorune_rules_native.__file__).resolve()
-    assert mod_file.name.startswith("_quorune_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}, (
+    mod_file = Path(_np_rules_native.__file__).resolve()
+    assert mod_file.name.startswith("_np_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}, (
         f"Expected native binary, got {mod_file}"
     )
 

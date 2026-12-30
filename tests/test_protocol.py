@@ -62,9 +62,9 @@ class ProtocolPatchTests(unittest.TestCase):
         encoded = dumps(projected, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual(sha256(encoded).hexdigest()[:20], view_hash(projected))
 
-    @unittest.skipIf(protocol._quorune_rules_native is None, "Rust extension is optional")
+    @unittest.skipIf(protocol._np_rules_native is None, "Rust extension is optional")
     def test_oracle_prefix_scan_uses_only_dicts_and_lists_and_keeps_lookup_hooks(self):
-        native = protocol._quorune_rules_native
+        native = protocol._np_rules_native
         projected = {"nested": [{"cid": "visible"}, {"cid": ""}, {"cid": None}],
                      "tuple": ({"cid": "ignored"},)}
         self.assertEqual({"visible"}, native.projected_oracle_prefixes((projected,)))
@@ -113,7 +113,7 @@ class ProtocolPatchTests(unittest.TestCase):
         detached = protocol.detach_projection(projected)
         self.assertIs(detached["custom"]["ref"], detached["left"])
 
-    @unittest.skipIf(protocol._quorune_rules_native is None, "Rust extension is optional")
+    @unittest.skipIf(protocol._np_rules_native is None, "Rust extension is optional")
     def test_rust_protocol_matches_exact_reference_edits(self):
         random = Random(206)
         before = {"a": [0, 1, 2, 3], "b": [{"id": "1", "a": 1, "b": 1, "c": 1}]}
@@ -134,7 +134,7 @@ class ProtocolPatchTests(unittest.TestCase):
                 new_cards.pop(random.randrange(len(new_cards)))
             cases.append(({"cards": old_cards}, {"cards": new_cards}))
 
-        native = protocol._quorune_rules_native
+        native = protocol._np_rules_native
         for old, new in cases:
             expected = json_patch(old, new)
             with self.subTest(expected=expected):

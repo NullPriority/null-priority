@@ -58,7 +58,7 @@ fn compile_node<'py>(
     } else {
         "native_fight_or_block_draw_text"
     };
-    if !attr(py, "_quorune_rules_native", matcher)?
+    if !attr(py, "_np_rules_native", matcher)?
         .call1((normalized,))?
         .is_truthy()?
     {
@@ -329,7 +329,7 @@ impl C10Neyith {
             .call1((controllers,))?;
         let qualifies = attr(
             py,
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_fight_or_block_group_qualifies",
         )?;
         for player in sorted.try_iter()? {
@@ -375,7 +375,7 @@ impl C10Neyith {
     fn validate_bound_child(effect: &Bound<'_, PyAny>) -> PyResult<()> {
         if !attr(
             effect.py(),
-            "_quorune_rules_native",
+            "_np_rules_native",
             "native_hybrid_combat_child",
         )?
         .call1((effect,))?

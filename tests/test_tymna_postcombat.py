@@ -51,6 +51,6 @@ class TymnaPostcombatTests(InheritedNativeFixture,unittest.TestCase):
                 self.replay(game,load=True)
 
     def test_native_excludes_noncombat_zero_and_duplicate_recipients(self):
-        from _quorune_rules_native import native_distinct_damaged_opponents
+        from _np_rules_native import native_distinct_damaged_opponents
         rows=[('B',True,1),('B',True,3),('C',False,10),('D',True,0),('A',True,2),('C',True,1)]
         self.assertEqual(2,native_distinct_damaged_opponents('A',['A','B','C','D'],rows))

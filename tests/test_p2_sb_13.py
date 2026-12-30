@@ -33,7 +33,7 @@ import unittest
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -196,8 +196,8 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_native_extension_and_no_python_fallback(self) -> None:
-        self.assertIsNotNone(_quorune_rules_native)
-        self.assertIs(native_rules.native, _quorune_rules_native)
+        self.assertIsNotNone(_np_rules_native)
+        self.assertIs(native_rules.native, _np_rules_native)
         self.assertFalse(hasattr(executor, "p2_b1_19_case_visage_solve"))
 
     def test_compile_register_and_bind_all_three_cards_p2_sb_13(self) -> None:

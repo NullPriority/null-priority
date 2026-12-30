@@ -83,7 +83,7 @@ class BarbarianClassTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(3, game.state.cards[source.object_id].class_level)
 
     def test_barbarian_level_two_and_three_exact_typed_children_require_their_matchers(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(BARBARIAN, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

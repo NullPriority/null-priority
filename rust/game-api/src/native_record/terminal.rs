@@ -2,7 +2,7 @@
 
 use std::io;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     events::EventKind,
     scheduler::SchedulerEvent,
     state::{GameResult, SeatId, State, Zone},

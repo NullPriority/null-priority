@@ -21,7 +21,7 @@ from .util import (
     normalize_mana_bundle,
 )
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 
 MANA_COLORS = MANA_TYPES
 ADD_CLAUSE_RE = re.compile(
@@ -342,7 +342,7 @@ def _has_unresolved_dynamic_output(oracle_text: str) -> bool:
 def _is_unrestricted_any_output(output_text: str) -> bool:
     if type(output_text) is str:
         try:
-            result = _quorune_rules_native.is_unrestricted_any_output(output_text)
+            result = _np_rules_native.is_unrestricted_any_output(output_text)
         except UnicodeError:
             result = None
         if result is not None:
@@ -599,8 +599,8 @@ def _snow_payment_option(
             else None
         )
     if (spending_policy is None
-            and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
-        prepared = _quorune_rules_native.unrestricted_snow_payment(
+            and _np_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
+        prepared = _np_rules_native.unrestricted_snow_payment(
             pool, snow_pool, fixed_need, reserve, generic_need, snow_required,
         )
         if prepared is not None:
@@ -680,8 +680,8 @@ def _select_unit_payment_sources(
     target_total: int,
 ) -> list[tuple[ManaSource, ManaMode]] | None:
     if (len(grouped) == len(colors)
-            and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
-        prepared = _quorune_rules_native.select_unit_mana_sources(
+            and _np_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
+        prepared = _np_rules_native.select_unit_mana_sources(
             colors, starting_pool, fixed_need, reserve, target_total,
         )
         if prepared is not None:
@@ -764,7 +764,7 @@ def _native_mana_sources(grouped, starting_pool, starting_snow_pool, fixed_need,
             groups.append({"index": intern(source.object_id), "snow": source.snow, "modes": modes})
         if len(identities) > 128:
             return None
-        return _quorune_rules_native.select_mana_sources(
+        return _np_rules_native.select_mana_sources(
             groups, pool(starting_pool), pool(starting_snow_pool),
             {"fixed": pool(fixed_need), "reserve": pool(reserve), "generic": generic_need, "snow": snow_required},
             prefer_lower_life_cost,
@@ -939,7 +939,7 @@ def _try_unified_rust_solver(
     prefer_lower_life_cost: bool = True,
     max_life_loss: int | None = None,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
-    solve = getattr(_quorune_rules_native, "solve_mana_plan", None)
+    solve = getattr(_np_rules_native, "solve_mana_plan", None)
     if solve is None:
         return None
     if any(src.snow or src.treasure for src in sources):

@@ -90,7 +90,7 @@ fn closed_program(program: &Value<'_>) -> PyResult<bool> {
         && frozen_map(&effects.get_item(0)?)?.eq(frozen_map(&draw_effect(py)?)?)?)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct OwnedSubtypeTurnDeath;
 
 #[pymethods]

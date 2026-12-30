@@ -78,7 +78,7 @@ class SorinImperiousBloodlordTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_sorin_requires_the_original_vampire_counter_clause_and_shared_announcement(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SORIN, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

@@ -101,5 +101,5 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
             )["strict"])
 
     def test_shortfall_implementation_mutation(self):
-        with patch("_quorune_rules_native.controlled_cast_shortfall_native", return_value=2):
+        with patch("_np_rules_native.controlled_cast_shortfall_native", return_value=2):
             self.assert_mutation_detected(type(self)("test_discounted_horror_loses_life_before_resolution"))

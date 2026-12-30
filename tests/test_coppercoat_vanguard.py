@@ -41,7 +41,7 @@ class CoppercoatVanguardTests(InheritedNativeFixture, unittest.TestCase):
             },
             set(exact.faces[0].nodes[0].capability_dependencies),
         )
-        with patch("_quorune_rules_native.native_anthem_ward_clauses", return_value=None):
+        with patch("_np_rules_native.native_anthem_ward_clauses", return_value=None):
             self.assertTrue(compile_original().material_residuals)
 
     def test_only_other_controlled_humans_gain_power_and_ward_in_targeting_replay(self):

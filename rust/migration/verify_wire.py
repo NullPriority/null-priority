@@ -60,7 +60,7 @@ def verify(repo, examples, report, decoder_examples=None, *, compare_reference=T
             assert_no_python_fallback(result, f"{record['model']}.to_dict")
             used += 1
             if compare_reference:
-                with patch.object(native_rules, "native", None), patch.object(module, "_quorune_rules_native", None, create=True):
+                with patch.object(native_rules, "native", None), patch.object(module, "_np_rules_native", None, create=True):
                     reference = model.to_dict()
                 if not same_wire(result, reference) or not same_wire(native(model), reference):
                     raise AssertionError(f"Native wire value differs for {record['model']}")

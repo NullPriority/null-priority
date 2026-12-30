@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 import unittest
 
-from _quorune_rules_native import ActivationPriceCompiler
+from _np_rules_native import ActivationPriceCompiler
 
 from quorune.carddb import CardDatabase
 from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context, with_spell_spend_colors

@@ -86,7 +86,7 @@ class AndTheyShallKnowNoFearTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_no_fear_requires_the_controlled_chosen_creatures_and_original_grant(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(CARD, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

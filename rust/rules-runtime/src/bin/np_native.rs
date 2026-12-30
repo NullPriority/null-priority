@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Game, Observation, Transition,
     artifacts::{
         AbilityKind, ArtifactAdmissionReport, ArtifactError, CapabilityProfile, CardDefinition,
@@ -730,7 +730,7 @@ fn attempt(
     index: usize,
 ) -> Attempt {
     #[cfg(feature = "native-profile")]
-    let _profile = _quorune_rules_native::game::profile::scope("runner.attempt");
+    let _profile = _np_rules_native::game::profile::scope("runner.attempt");
     let begin = Instant::now();
     let cpu_begin = (options.jobs == 1).then(process_cpu).flatten();
     let seed = prepared.seed(index);
@@ -739,7 +739,7 @@ fn attempt(
         .then(|| options.policy_seed.or(seed).unwrap_or(0));
     let game = {
         #[cfg(feature = "native-profile")]
-        let _profile = _quorune_rules_native::game::profile::scope("runner.setup");
+        let _profile = _np_rules_native::game::profile::scope("runner.setup");
         prepared.start(Arc::clone(catalog), index)
     };
     let setup = begin.elapsed();
@@ -783,7 +783,7 @@ fn execute(
     mut on_command: impl FnMut(Command),
 ) -> Outcome {
     #[cfg(feature = "native-profile")]
-    let _profile = _quorune_rules_native::game::profile::scope("runner.execute");
+    let _profile = _np_rules_native::game::profile::scope("runner.execute");
     let start = Instant::now();
     let mut policies = BTreeMap::new();
     let mut outcome = loop {
@@ -879,7 +879,7 @@ fn engine_outcome(error: Error) -> Outcome {
 struct Partition {
     attempts: Vec<Attempt>,
     #[cfg(feature = "native-profile")]
-    profile: Option<_quorune_rules_native::game::profile::Profile>,
+    profile: Option<_np_rules_native::game::profile::Profile>,
 }
 
 fn play(
@@ -895,7 +895,7 @@ fn play(
     let run_partition = |worker: usize| {
         let run = || {
             #[cfg(feature = "native-profile")]
-            let _profile = _quorune_rules_native::game::profile::scope("runner.worker");
+            let _profile = _np_rules_native::game::profile::scope("runner.worker");
             (worker..options.games)
                 .step_by(options.jobs)
                 .map(|index| attempt(options, prepared, catalog, commands, index))
@@ -903,7 +903,7 @@ fn play(
         };
         #[cfg(feature = "native-profile")]
         if options.profile_out.is_some() {
-            let (attempts, profile) = _quorune_rules_native::game::profile::capture(run)
+            let (attempts, profile) = _np_rules_native::game::profile::capture(run)
                 .map_err(|error| error.to_string())?;
             return Ok::<_, String>(Partition {
                 attempts,
@@ -1034,7 +1034,7 @@ fn play(
     write_line(&mut io::stdout().lock(), &summary)?;
     #[cfg(feature = "native-profile")]
     if let Some(path) = &options.profile_out {
-        let timing = _quorune_rules_native::game::profile::Profile::merge(profiles);
+        let timing = _np_rules_native::game::profile::Profile::merge(profiles);
         let mut output = OpenOptions::new()
             .write(true)
             .create_new(true)

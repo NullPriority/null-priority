@@ -83,7 +83,7 @@ class CurseOfDisturbanceTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_disturbance_uses_its_exact_zombie_body_and_keeps_the_older_gold_wire(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(CURSE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

@@ -26,7 +26,7 @@ import unittest
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native  # noqa: F401
+import _np_rules_native  # noqa: F401
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_face_registry import reset_p2_face_registry_cache
 from quorune.engine import CommanderEngine

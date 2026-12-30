@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
@@ -173,8 +173,8 @@ def _battlefield_cards(engine: CommanderEngine, controller: str, *, name: str | 
 
 
 def _case_test_native_module_loaded_without_python_fallback_p2_sb_04() -> None:
-    mod_file = Path(_quorune_rules_native.__file__).resolve()
-    assert mod_file.name.startswith("_quorune_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}
+    mod_file = Path(_np_rules_native.__file__).resolve()
+    assert mod_file.name.startswith("_np_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}
 
 
 def _case_test_cap_fragment_is_promotion_ready_p2_sb_04() -> None:

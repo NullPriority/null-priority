@@ -2,7 +2,7 @@
 //! SHA-256 digests, canonical JSON writing, and atomic file replacement.
 
 use crate::record_state::{CheckpointDraft, VerifiedCheckpoint};
-use _quorune_rules_native::canonical_wire::write_string;
+use _np_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, Digest, SHA256, digest};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;

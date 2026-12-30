@@ -97,7 +97,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(unsupported=new):
                 ir = compile_oracle_card(record(card.oracle_text.replace(old, new), "Sorcery"), capability_registry=self.registry)
                 self.assertNotEqual("exact", ir.status)
-        with patch("_quorune_rules_native.main_phase_combat_material_version", return_value=None):
+        with patch("_np_rules_native.main_phase_combat_material_version", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry).status)
         raw = self.session(1594000).state.to_dict()
         self.assertNotIn(INSERTED_MAIN_COUNT_FIELD, raw)

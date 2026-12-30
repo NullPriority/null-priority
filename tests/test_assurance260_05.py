@@ -3,7 +3,7 @@ import unittest
 
 import test_casting_payment_keywords as payment
 from common import find_fixture_card, load_assets, register_current_fixture_programs
-from _quorune_rules_native import native_same_turn_draw_schedule
+from _np_rules_native import native_same_turn_draw_schedule
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.control_effects import gain_control_of_stack_spell
 from quorune.evoke import EVOKE_PAYMENT_FIELD, validate_evoke_payment_marker

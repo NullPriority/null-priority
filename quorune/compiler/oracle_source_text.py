@@ -5,7 +5,7 @@ from typing import Iterable
 
 from .ir_model import SourceSpan
 from ..characteristic_evaluation import type_parts
-from ..native_rules import native as _quorune_rules_native
+from ..native_rules import native as _np_rules_native
 
 
 _ORDINARY_SAGA_RULES_REMINDER = re.compile(
@@ -99,7 +99,7 @@ def source_lines(text: str) -> Iterable[tuple[str, SourceSpan]]:
 def without_parenthetical_reminder(text: str) -> str:
     if type(text) is str:
         try:
-            translated = _quorune_rules_native.without_parenthetical_reminder(text)
+            translated = _np_rules_native.without_parenthetical_reminder(text)
         except UnicodeError:
             translated = None
         if translated is not None:
@@ -133,7 +133,7 @@ def is_standalone_parenthetical_reminder(text: str) -> bool:
         return False
     if type(text) is str:
         try:
-            translated = _quorune_rules_native.is_standalone_parenthetical_reminder(stripped)
+            translated = _np_rules_native.is_standalone_parenthetical_reminder(stripped)
         except UnicodeError:
             translated = None
         if translated is not None:

@@ -1,4 +1,4 @@
-use _quorune_rules_native::priority::{PriorityFollowup, PriorityRound};
+use _np_rules_native::priority::{PriorityFollowup, PriorityRound};
 use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
 use std::{fs, path::PathBuf};
@@ -909,7 +909,7 @@ fn four_player_checkpoint(
 
 #[test]
 fn four_player_priority_progression_elimination_mid_window_and_stack() {
-    use _quorune_rules_native::priority::PriorityPassError;
+    use _np_rules_native::priority::PriorityPassError;
     use null_priority_game_api::PriorityWindow;
     use serde_json::json;
 

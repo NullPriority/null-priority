@@ -67,7 +67,7 @@ class YojimboChapterTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(game,load=True)
 
     def test_distinct_opponents_are_counted_at_resolution(self):
-        from _quorune_rules_native import native_opponent_power_treasure_count,native_opponent_artifact_enchantment_or_tapped_creature
+        from _np_rules_native import native_opponent_power_treasure_count,native_opponent_artifact_enchantment_or_tapped_creature
         self.assertEqual(2,native_opponent_power_treasure_count('A',['A','B','C','D'],[('A',9),('B',4),('B',8),('C',3),('D',5)]))
         self.assertFalse(native_opponent_artifact_enchantment_or_tapped_creature(['creature'],False))
         self.assertTrue(native_opponent_artifact_enchantment_or_tapped_creature(['creature'],True))

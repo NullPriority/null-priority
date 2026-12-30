@@ -346,7 +346,7 @@ class FixedOptionalManaPaymentCompilerTests(unittest.TestCase):
         self.assertEqual(1, wrapper["cost"]["G"])
 
     def test_source_damage_payment_rejects_other_players_variable_costs_and_riders(self):
-        from _quorune_rules_native import FixedPaymentShapes
+        from _np_rules_native import FixedPaymentShapes
 
         text = "At the beginning of your upkeep, this creature deals 3 damage to you unless you pay {2}."
         for old, new in (("your upkeep", "each upkeep"), ("you pay", "an opponent pays"),

@@ -29,7 +29,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
-import _quorune_rules_native
+import _np_rules_native
 from quorune.attachments import PLAYER_ATTACHMENT_PREFIX
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -254,7 +254,7 @@ def _load_db() -> CardDatabase:
 
 class P2Sb11MetadataTests(unittest.TestCase):
     def test_fragment_and_native_module_sanity(self) -> None:
-        self.assertIsNotNone(_quorune_rules_native)
+        self.assertIsNotNone(_np_rules_native)
         handler_reg = default_semantic_handler_registry()
         choice_reg = default_semantic_choice_registry()
         handler_ops = {entry["operation"] for entry in handler_reg.inventory()}

@@ -60,11 +60,11 @@ from .source_tap_effect import RUNTIME_SOURCE_CONTINUITY_FIELD, SOURCE_TAP_EFFEC
 from .source_untap_rule_model import ResolvedSourceUntapRestraint
 from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .native_rules import same_ordered_objects
 
 _locked_effect_reads = local()
-_LOCKED_EFFECT_INDEX = getattr(_quorune_rules_native, "LockedEffects", None)
+_LOCKED_EFFECT_INDEX = getattr(_np_rules_native, "LockedEffects", None)
 _LOCKED_EFFECT_METHODS = vars(_LOCKED_EFFECT_INDEX) if type(_LOCKED_EFFECT_INDEX) is type else {}
 _LOCKED_EFFECT_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup")
 _LOCKED_EFFECT_STOCK_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup_with_stock_duration_slots")
@@ -973,7 +973,7 @@ def _native_locked_effects(journal, identity, *, copy_only=False):
         if any(isinstance(effect, ContinuousEffect) and type(effect) is not ContinuousEffect for effect in effects):
             return None
         try:
-            index = _quorune_rules_native.LockedEffects([
+            index = _np_rules_native.LockedEffects([
                 [(lock.object_id, lock.logical_object_id) for lock in effect.locked_objects]
                 if type(effect) is ContinuousEffect else []
                 for effect in effects

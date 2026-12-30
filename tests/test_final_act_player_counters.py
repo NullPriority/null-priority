@@ -20,7 +20,7 @@ class FinalActPlayerCounterTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_five_modes_require_the_native_counter_leaf_under_each_supported_profile(self):
-        from _quorune_rules_native import DestructionCompiler
+        from _np_rules_native import DestructionCompiler
 
         record = self.db.lookup("Final Act", fuzzy=False)
         for profile in ("traditional", "commander_duel", "commander_review"):
@@ -31,7 +31,7 @@ class FinalActPlayerCounterTests(InheritedNativeFixture, unittest.TestCase):
                 spell, = ir.faces[0].nodes
                 self.assertEqual((1, 5), (spell.target_schema["min_modes"], spell.target_schema["max_modes"]))
                 self.assertIn(ALL_OPPONENT_COUNTERS_CAPABILITY, spell.capability_dependencies)
-                with patch("_quorune_rules_native.DestructionCompiler", wraps=DestructionCompiler) as native:
+                with patch("_np_rules_native.DestructionCompiler", wraps=DestructionCompiler) as native:
                     native.is_all_opponents_lose_counters.return_value = False
                     self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

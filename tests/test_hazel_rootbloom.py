@@ -60,7 +60,7 @@ class HazelRootbloomTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(game,load=True)
 
     def test_copy_count_reads_current_effective_subtype_once(self):
-        from _quorune_rules_native import native_squirrel_token_copy_count,native_hazel_payment
+        from _np_rules_native import native_squirrel_token_copy_count,native_hazel_payment
         self.assertEqual(2,native_squirrel_token_copy_count(['creature','squirrel']))
         self.assertEqual(1,native_squirrel_token_copy_count(['elf']))
         self.assertIsNone(native_hazel_payment(['a','a'],[('G',2)],[('a','a@0')]))

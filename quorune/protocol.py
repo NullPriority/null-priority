@@ -5,7 +5,7 @@ from copy import deepcopy as _standard_deepcopy
 import hashlib
 from typing import Any, Mapping, Sequence
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .util import stable_json_bytes
 
 PROTOCOL_VERSION = "3.0"
@@ -24,7 +24,7 @@ def view_hash(value: Any) -> str:
 def detach_projection(value: Any) -> Any:
     """Detach a projected graph with its existing Python copy protocol."""
     if copy.deepcopy is _standard_deepcopy:
-        return _quorune_rules_native.copy_characteristic_snapshot(
+        return _np_rules_native.copy_characteristic_snapshot(
             value, _standard_deepcopy, deepcopy_compatible=True,
         )
     return copy.deepcopy(value)
@@ -32,7 +32,7 @@ def detach_projection(value: Any) -> Any:
 
 def projected_oracle_prefixes(*views: Any) -> set[str]:
     """Collect definition references from already authorized projected values."""
-    prefixes = _quorune_rules_native.projected_oracle_prefixes(views)
+    prefixes = _np_rules_native.projected_oracle_prefixes(views)
     if prefixes is None:
         raise ProtocolError(
             "Projected oracle prefix scan requires exact dict/list/str values within depth limit"
@@ -41,12 +41,12 @@ def projected_oracle_prefixes(*views: Any) -> set[str]:
 
 
 def _unescape_pointer(value: str) -> str:
-    return _quorune_rules_native.unescape_pointer(value)
+    return _np_rules_native.unescape_pointer(value)
 
 
 def snapshot_json_patch(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
     """Create a delta between builtin trees owned by the projection producer."""
-    result = _quorune_rules_native.diff_projection(old, new, "", projected_snapshot=True)
+    result = _np_rules_native.diff_projection(old, new, "", projected_snapshot=True)
     if result is None:
         raise ProtocolError("Projection diff requires exact JSON-compatible values within depth limit")
     return result
@@ -58,7 +58,7 @@ def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
     Preserve card positions when their projected identities agree. Insertions
     and removals use a common-prefix/common-suffix edit.
     """
-    result = _quorune_rules_native.diff_projection(old, new, path)
+    result = _np_rules_native.diff_projection(old, new, path)
     if result is None:
         raise ProtocolError("Projection diff requires exact JSON-compatible values within depth limit")
     return result
@@ -96,7 +96,7 @@ def apply_json_patch(document: Any, operations: Sequence[Mapping[str, Any]]) -> 
     """Apply the supported RFC-6902 subset and return a deep-copied document."""
 
     if type(operations) in (list, tuple):
-        result = _quorune_rules_native.patch_projection(document, operations)
+        result = _np_rules_native.patch_projection(document, operations)
         if result is not None:
             return result[0]
     return _reference_apply_json_patch(document, operations)

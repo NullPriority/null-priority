@@ -9,7 +9,7 @@ from .counter_maximums import validated_counter_maximums
 from .model import GameState
 from .saga_lifecycle import SagaFinalChapterSnapshot
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 
 
 def player_loss_seats(
@@ -401,7 +401,7 @@ def _native_state_based_batch(
                 "pair": (int(counters.get("+1/+1", 0)), int(counters.get("-1/-1", 0))),
                 "maxima_and_actual": [(kind, maximum, max(0, int(counters.get(kind, 0)))) for kind, maximum in maxima],
             })
-        result = _quorune_rules_native.evaluate_state_based(prepared, [
+        result = _np_rules_native.evaluate_state_based(prepared, [
             (row.object_id, row.zone.casefold(), row.is_token, row.is_spell_copy,
              row.is_card_copy, row.retained_prepare_spell is True)
             for row in objects if row.is_token or row.is_spell_copy or row.is_card_copy

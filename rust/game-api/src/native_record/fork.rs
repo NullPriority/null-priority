@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Game,
     artifacts::{Catalog, LibraryInstruction, Operation},
     scheduler,
@@ -372,11 +372,11 @@ fn verify_frame_scope(before: &VerifiedCheckpoint, held: &VerifiedCheckpoint) ->
 struct OfferAddress {
     actor: SeatId,
     revision: u64,
-    decision: _quorune_rules_native::game::wire::DecisionId,
-    offer: _quorune_rules_native::game::wire::OfferId,
+    decision: _np_rules_native::game::wire::DecisionId,
+    offer: _np_rules_native::game::wire::OfferId,
 }
 impl OfferAddress {
-    fn from_offer(decision: &Decision, offer: _quorune_rules_native::game::wire::OfferId) -> Self {
+    fn from_offer(decision: &Decision, offer: _np_rules_native::game::wire::OfferId) -> Self {
         Self {
             actor: decision.actor,
             revision: decision.revision,
@@ -672,10 +672,10 @@ fn verify_held(
     let advice = observation
         .library_advice()
         .ok_or_else(|| malformed("native fork has no authorized private preview"))?;
-    let enclosing_targets = |slot: &_quorune_rules_native::game::wire::ChoiceSlot| {
+    let enclosing_targets = |slot: &_np_rules_native::game::wire::ChoiceSlot| {
         slot.options.as_slice()
             == [ChoiceValue::Target {
-                target: _quorune_rules_native::game::wire::Target::Object { object: inspected },
+                target: _np_rules_native::game::wire::Target::Object { object: inspected },
             }]
             || slot.options.as_slice() == [ChoiceValue::CostObject { object: inspected }]
     };

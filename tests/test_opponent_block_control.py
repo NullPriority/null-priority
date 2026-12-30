@@ -129,7 +129,7 @@ class OpponentBlockControlTests(InheritedNativeFixture,unittest.TestCase):
 
 class OpponentBlockControlScopeTests(unittest.TestCase):
     def test_native_exact_clause_and_latest_live_controller(self):
-        from _quorune_rules_native import native_opponent_block_control as parse,native_latest_block_controller as latest
+        from _np_rules_native import native_opponent_block_control as parse,native_latest_block_controller as latest
         self.assertTrue(parse('Creatures your opponents control block this turn if able, and you choose how those creatures block.'))
         self.assertFalse(parse('Creatures your opponents control block this turn if able.'))
         self.assertEqual(2,latest([(2,True),(9,False),(4,True)]));self.assertIsNone(latest([(2,False)]))

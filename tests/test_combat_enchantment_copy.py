@@ -89,7 +89,7 @@ class CombatEnchantmentCopyTests(InheritedNativeFixture,unittest.TestCase):
 
 class CombatEnchantmentCopyScopeTests(unittest.TestCase):
     def test_native_observer_union_and_closed_runtime_shape(self):
-        from _quorune_rules_native import native_combat_enchantment_copy_matches as matches
+        from _np_rules_native import native_combat_enchantment_copy_matches as matches
         from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from quorune.rules.combat_enchantment_copy import CAPABILITY,EVENT,condition,effect,runtime_dependencies
         self.assertTrue(matches(True,False,False,False,True,True,True))

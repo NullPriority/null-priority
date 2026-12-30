@@ -4,7 +4,7 @@ use std::io;
 
 use serde_json::{Map, Value, json};
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::{CardType, Catalog, ManaColor, Operation, TargetRequirement},
     effects::resolution_target_count,
     events::{DamageSource, DamageTarget, EventKind},
@@ -582,7 +582,7 @@ pub(super) fn encode_combat_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _quorune_rules_native::game::state::ObjectId;
+    use _np_rules_native::game::state::ObjectId;
 
     #[test]
     fn resolution_event_guards_distinguish_ward_manifest_and_discard() {
@@ -667,9 +667,9 @@ mod tests {
 
         let exile_perm = EventKind::FaceUpExiled {
             actor: SeatId(0),
-            price: _quorune_rules_native::game::state::PermittedPlayPrice::Printed,
+            price: _np_rules_native::game::state::PermittedPlayPrice::Printed,
             issued_own_turn: 1,
-            duration: _quorune_rules_native::game::state::PlayPermissionDuration::WhileForetold,
+            duration: _np_rules_native::game::state::PlayPermissionDuration::WhileForetold,
             issued_turn: Some(1),
             contents: Vec::new(),
         };
@@ -683,7 +683,7 @@ mod tests {
                 incarnation: 1,
             },
             goader: SeatId(0),
-            expiry: _quorune_rules_native::game::state::GoadExpiry::NextTurn { turns_begun: 1 },
+            expiry: _np_rules_native::game::state::GoadExpiry::NextTurn { turns_begun: 1 },
         };
         assert!(unsupported_resolution_event_reason(&goad)
             .unwrap()

@@ -1,18 +1,18 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};
+use _np_rules_native::game::events::{
     DamageModifierEffect, DamageScope, DamageTarget, EventKind, NewDamageModifier,
     PreventionAmount, TriggerContext, register_damage_modifier,
 };
-use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::scheduler::{SchedulerEvent, Step};
+use _np_rules_native::game::state::{
     DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, PlayerSetup, SeatId, Snapshot, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Decision, PaymentQuoteRequest, Selection, Target,
 };
-use _quorune_rules_native::game::{Catalog, Command, ErrorCode, Game, Transition, Viewer};
+use _np_rules_native::game::{Catalog, Command, ErrorCode, Game, Transition, Viewer};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ const LIGHTNING_BOLT: &str = "4457ed35-7c10-48c8-9776-456485fdf070";
 #[test]
 #[ignore = "requires the approved V6 trigger mode source"]
 fn tectonic_giant_announces_its_actual_mode_before_priority_and_replays() {
-    use _quorune_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::scheduler::stack;
     let [a, b] = [SeatId(0), SeatId(1)];
     let (catalog, mut game) = packed_game(
         "NP_NATIVE_GAME_PACK_V6",
@@ -111,7 +111,7 @@ fn tectonic_giant_announces_its_actual_mode_before_priority_and_replays() {
 #[test]
 #[ignore = "requires the approved V6 conditional counter source"]
 fn mana_leak_holds_the_targeted_spell_controllers_payment() {
-    use _quorune_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::scheduler::stack;
     let [a, b] = [SeatId(0), SeatId(1)];
     let mut cards = vec![
         ("Mana Leak", a, Zone::Hand),
@@ -1113,7 +1113,7 @@ fn raid_bombardment_preserves_two_distinct_recipients_through_a_response() {
     );
     game.submit(&reorder).unwrap();
     let snapshot = game.snapshot();
-    let entries = _quorune_rules_native::game::scheduler::stack(snapshot.state());
+    let entries = _np_rules_native::game::scheduler::stack(snapshot.state());
     assert_eq!(2, entries.len());
     let top = entries.last().unwrap();
     assert_eq!(
@@ -1309,17 +1309,17 @@ fn paid_mind_stone_activation_keeps_its_original_source_after_sacrifice() {
                 definition.instructions.iter().any(|operation| {
                     matches!(
                         operation,
-                        _quorune_rules_native::game::artifacts::Operation::Draw { amount: 1 }
+                        _np_rules_native::game::artifacts::Operation::Draw { amount: 1 }
                     )
                 })
             })
     });
     let snapshot = game.snapshot();
-    let [entry] = _quorune_rules_native::game::scheduler::stack(snapshot.state()) else {
+    let [entry] = _np_rules_native::game::scheduler::stack(snapshot.state()) else {
         panic!("paid non-mana activation must use the stack")
     };
     assert_eq!(
-        _quorune_rules_native::game::scheduler::StackKind::ActivatedAbility,
+        _np_rules_native::game::scheduler::StackKind::ActivatedAbility,
         entry.object.kind
     );
     assert_eq!(Some(stone), entry.object.source);
@@ -1465,10 +1465,10 @@ fn priority_control_fixture(cards: Vec<FixtureCard>) -> Game {
 
 #[test]
 fn scoped_hold_edit_keeps_the_current_grant_and_explicit_pass_advances() {
-    use _quorune_rules_native::game::scheduler::{
+    use _np_rules_native::game::scheduler::{
         PriorityEdit, PriorityHoldView, PriorityWindowOutcome,
     };
-    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+    use _np_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
 
     let [a, b] = [SeatId(0), SeatId(1)];
     let mut game = priority_control_fixture(Vec::new());
@@ -1526,8 +1526,8 @@ fn scoped_hold_edit_keeps_the_current_grant_and_explicit_pass_advances() {
 
 #[test]
 fn no_response_yield_reopens_for_a_meaningful_current_activation() {
-    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
-    use _quorune_rules_native::priority::yield_policy::YieldInvalidation;
+    use _np_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _np_rules_native::priority::yield_policy::YieldInvalidation;
 
     let b = SeatId(1);
     let mut game = priority_control_fixture(vec![
@@ -1582,7 +1582,7 @@ fn no_response_yield_reopens_for_a_meaningful_current_activation() {
 
 #[test]
 fn auto_pass_reaches_the_real_commander_choice_without_answering_it() {
-    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _np_rules_native::game::scheduler::PriorityWindowOutcome;
 
     let [a, b] = [SeatId(0), SeatId(1)];
     let mut game = priority_control_fixture(
@@ -1794,8 +1794,8 @@ fn opt_holds_one_private_scry_and_does_not_draw_before_its_authorized_reply() {
 
 #[test]
 fn timeline_fork_keeps_pending_priority_and_retires_transient_controls() {
-    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
-    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+    use _np_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
+    use _np_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
 
     let a = SeatId(0);
     let mut game = priority_control_fixture(Vec::new());
@@ -1854,9 +1854,9 @@ fn timeline_fork_keeps_pending_priority_and_retires_transient_controls() {
 
 #[test]
 fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
-    use _quorune_rules_native::game::policy::{PilotError, Policy};
-    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
-    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+    use _np_rules_native::game::policy::{PilotError, Policy};
+    use _np_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView};
+    use _np_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
 
     let [a, b] = [SeatId(0), SeatId(1)];
     let mut game = priority_control_fixture(Vec::new());
@@ -1888,7 +1888,7 @@ fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
 
     let select = || game.submit_pilot_with_command(a, &mut policy);
     #[cfg(feature = "native-profile")]
-    let (selected, pilot_profile) = _quorune_rules_native::game::profile::capture(select).unwrap();
+    let (selected, pilot_profile) = _np_rules_native::game::profile::capture(select).unwrap();
     #[cfg(not(feature = "native-profile"))]
     let selected = {
         let mut select = select;
@@ -1906,7 +1906,7 @@ fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
 
     #[cfg(feature = "native-profile")]
     let (fresh, direct_profile) =
-        _quorune_rules_native::game::profile::capture(|| direct.submit(&accepted)).unwrap();
+        _np_rules_native::game::profile::capture(|| direct.submit(&accepted)).unwrap();
     #[cfg(not(feature = "native-profile"))]
     let fresh = direct.submit(&accepted);
     let fresh = fresh.unwrap();
@@ -1923,7 +1923,7 @@ fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
 
     #[cfg(feature = "native-profile")]
     {
-        use _quorune_rules_native::game::profile::Profile;
+        use _np_rules_native::game::profile::Profile;
         let calls = |profile: &Profile, suffix: &[&str]| -> u64 {
             assert_eq!(0, profile.omitted_spans);
             profile
@@ -1959,7 +1959,7 @@ fn trusted_pilot_reuses_only_the_current_issuance_and_matches_fresh_submit() {
 #[test]
 #[ignore = "requires the approved NP_NATIVE_GAME_PACK_V4 artifact"]
 fn ordinary_mana_can_be_skipped_but_an_attached_mana_observer_keeps_the_window() {
-    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _np_rules_native::game::scheduler::PriorityWindowOutcome;
     let [a, b] = [SeatId(0), SeatId(1)];
     let (_, mut game) = packed_game(
         "NP_NATIVE_GAME_PACK_V4",
@@ -2229,7 +2229,7 @@ fn shock_land_waits_for_the_owner_before_life_land_quota_and_entry_change() {
 #[test]
 #[ignore = "requires the approved scheduler continuation artifact"]
 fn coldsteel_heart_uses_the_issued_color_after_a_real_entry_restore() {
-    use _quorune_rules_native::game::artifacts::ManaColor;
+    use _np_rules_native::game::artifacts::ManaColor;
     let [a, b] = [SeatId(0), SeatId(1)];
     let (catalog, mut game) = packed_game(
         "NP_NATIVE_GAME_PACK_V5",
@@ -2250,7 +2250,7 @@ fn coldsteel_heart_uses_the_issued_color_after_a_real_entry_restore() {
     assert_eq!(1, game.observe(Viewer::Spectator).unwrap().stack.len());
     assert_eq!(Some(a), game.decision_owner());
     let held = game.snapshot();
-    let origin = &_quorune_rules_native::game::scheduler::stack(held.state())[0];
+    let origin = &_np_rules_native::game::scheduler::stack(held.state())[0];
     let saved = serde_json::to_vec(&held).unwrap();
     let mut restored = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
     let reply = |game: &Game, id: &str| {
@@ -2427,7 +2427,7 @@ fn mogg_echo_uses_the_held_upkeep_payment_and_resumes_both_outcomes() {
 
 #[test]
 fn turn_step_automatic_actions_follow_the_native_config() {
-    use _quorune_rules_native::game::scheduler::{phase_index, step_occurrence, turn, upkeep_completed};
+    use _np_rules_native::game::scheduler::{phase_index, step_occurrence, turn, upkeep_completed};
 
     let [a, b] = [SeatId(0), SeatId(1)];
     let catalog = catalog();
@@ -2540,7 +2540,7 @@ fn turn_step_automatic_actions_follow_the_native_config() {
 #[test]
 #[ignore = "requires the approved V6 native source with Plains and Isamaru"]
 fn paid_london_mulligan_uses_actual_guard_then_a_separate_keeper_choice() {
-    use _quorune_rules_native::game::scheduler::{
+    use _np_rules_native::game::scheduler::{
         MulliganStatus, OpeningDecisionKind, mulligan_penalty, mulligan_round, mulligan_status,
         opening_decision_scope, upkeep_completed,
     };
@@ -2695,8 +2695,8 @@ fn write_scheduler_observation(name: &str, observed: &Value) {
 #[test]
 #[ignore = "requires the approved V6 native Lightning Bolt source"]
 fn cast_note_is_owned_by_the_authentic_stack_author_and_reopens_privately() {
-    use _quorune_rules_native::game::events::{EventScope, event_scope};
-    use _quorune_rules_native::game::scheduler::{stack, stack_note};
+    use _np_rules_native::game::events::{EventScope, event_scope};
+    use _np_rules_native::game::scheduler::{stack, stack_note};
     let [a, b] = [SeatId(0), SeatId(1)];
     let (catalog, mut game) = packed_game(
         "NP_NATIVE_GAME_PACK_V6",
@@ -2776,7 +2776,7 @@ fn cast_note_is_owned_by_the_authentic_stack_author_and_reopens_privately() {
 #[test]
 #[ignore = "requires the approved V6 Lightning Bolt and commander source"]
 fn resolved_spell_holds_actual_post_resolution_priority_during_commander_choice() {
-    use _quorune_rules_native::game::scheduler::{
+    use _np_rules_native::game::scheduler::{
         post_resolution_priority_seat, priority_concession_resume_from,
     };
     let [a, b, c] = [SeatId(0), SeatId(1), SeatId(2)];
@@ -2807,7 +2807,7 @@ fn resolved_spell_holds_actual_post_resolution_priority_during_commander_choice(
             "concession_resume": priority_concession_resume_from(state),
             "post_resolution": post_resolution_priority_seat(state),
             "pilot": game.decision_owner(),
-            "stack_items": _quorune_rules_native::game::scheduler::stack(state).len(),
+            "stack_items": _np_rules_native::game::scheduler::stack(state).len(),
         })
     };
     let before = read(&game);
@@ -2856,9 +2856,9 @@ fn resolved_spell_holds_actual_post_resolution_priority_during_commander_choice(
 #[test]
 #[ignore = "requires the approved V6 StateAuthority source"]
 fn explicit_native_yield_binds_terms_to_the_actual_pass_and_expires_after_restore() {
-    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
-    use _quorune_rules_native::game::view::browser;
-    use _quorune_rules_native::priority::yield_policy::YieldInvalidation;
+    use _np_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _np_rules_native::game::view::browser;
+    use _np_rules_native::priority::yield_policy::YieldInvalidation;
 
     let [a, b] = [SeatId(0), SeatId(1)];
     let (catalog, mut game) = packed_game(
@@ -3029,8 +3029,8 @@ fn explicit_native_yield_binds_terms_to_the_actual_pass_and_expires_after_restor
 #[test]
 #[ignore = "requires the approved V6 StateAuthority source"]
 fn explicit_native_yield_deadline_issues_a_grant_with_empty_auto_pass_enabled() {
-    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityWindowOutcome};
-    use _quorune_rules_native::priority::{
+    use _np_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityWindowOutcome};
+    use _np_rules_native::priority::{
         window::HoldStop,
         yield_policy::{Step as PolicyStep, YieldInvalidation},
     };
@@ -3113,7 +3113,7 @@ fn explicit_native_yield_deadline_issues_a_grant_with_empty_auto_pass_enabled() 
 
 #[test]
 fn native_wide_priority_values_round_trip_without_json_number_coercion() {
-    use _quorune_rules_native::game::wire::ChoiceSlot;
+    use _np_rules_native::game::wire::ChoiceSlot;
     let large = ChoiceValue::WideNumber { value: u64::MAX };
     let wire = json!({"kind": "wide_number", "value": "18446744073709551615"});
     assert_eq!(wire, serde_json::to_value(&large).unwrap());
@@ -3138,26 +3138,26 @@ fn native_wide_priority_values_round_trip_without_json_number_coercion() {
 }
 
 mod v6_scheduler_witnesses {
-    use _quorune_rules_native::game::artifacts::instruction_path::InstructionPath;
-    use _quorune_rules_native::game::artifacts::recipient::RecipientRef;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::instruction_path::InstructionPath;
+    use _np_rules_native::game::artifacts::recipient::RecipientRef;
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
         ManaColor, ManaCost, ManaOutput, Operation, TargetRequirement,
     };
-    use _quorune_rules_native::game::events::{self, EventId, EventKind};
-    use _quorune_rules_native::game::layers::{self, Modifier};
-    use _quorune_rules_native::game::scheduler::{
+    use _np_rules_native::game::events::{self, EventId, EventKind};
+    use _np_rules_native::game::layers::{self, Modifier};
+    use _np_rules_native::game::scheduler::{
         self, Direction, MulliganStatus, PhaseBoundary, SchedulerEvent, Step, TurnGrantSource,
     };
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::state::{
         DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef,
         PlayPermissionDuration, PlayerSetup, SeatId, Snapshot, StackId, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
     };
-    use _quorune_rules_native::game::Game;
+    use _np_rules_native::game::Game;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::sync::Arc;

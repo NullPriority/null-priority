@@ -1,6 +1,6 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::{
+use _np_rules_native::game::artifacts::{
     AbilityKind, ActivationResult, CapabilityProfile, Catalog, ManaOutput, Operation,
 };
 use ring::digest::{SHA256, digest};
@@ -448,22 +448,22 @@ fn v3_profile_proof_binds_each_compiled_catalog_to_the_expected_profile() {
 }
 
 mod v6_artifacts_tests {
-    use _quorune_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _quorune_rules_native::game::artifacts::activation_requirements::{
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::activation_requirements::{
         ActivationPriceOption, ActivationUseLimit, AttachmentActivation, PriceOptionId,
         SourceCounterCost,
     };
-    use _quorune_rules_native::game::artifacts::attachment::PlayerEnchant;
-    use _quorune_rules_native::game::artifacts::entry::IntrinsicCounterType;
-    use _quorune_rules_native::game::artifacts::object_predicate::KindredTypeFilter;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::attachment::PlayerEnchant;
+    use _np_rules_native::game::artifacts::entry::IntrinsicCounterType;
+    use _np_rules_native::game::artifacts::object_predicate::KindredTypeFilter;
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
         ActivationResult, ActivationSpec, ActivationTiming, AuraEnchant, CapabilityProfile,
         CardDefinition, CardProvenance, CardType, Catalog, ControllerRelation, CounterKind,
         EntryRule, LibraryInstruction, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
         ObjectPredicate, Operation, TargetGroup, TargetRequirement, TokenDefinition,
     };
-    use _quorune_rules_native::game::state::Zone;
+    use _np_rules_native::game::state::Zone;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::fmt::Write as _;
@@ -1577,7 +1577,7 @@ mod v6_artifacts_tests {
 
     #[test]
     fn v6_sweep2_devoid_split_second_infect_wither_toxic_and_kindred_contracts() {
-        use _quorune_rules_native::game::artifacts::Keyword;
+        use _np_rules_native::game::artifacts::Keyword;
 
         assert!(CardType::Kindred.requires_v6());
         let kindred_rt: CardType =
@@ -1614,12 +1614,12 @@ mod v6_artifacts_tests {
 
     #[test]
     fn v6_sweep2_new_operations_validate_roundtrip_and_reject_invalid() {
-        use _quorune_rules_native::game::artifacts::instruction::{
+        use _np_rules_native::game::artifacts::instruction::{
             EntryCounterOperand, LinkedReturnDestination, TokenCleanup,
         };
-        use _quorune_rules_native::game::artifacts::quantity::AmountExpr;
-        use _quorune_rules_native::game::artifacts::RecipientRef;
-        use _quorune_rules_native::game::state::ExileLinkLifetime;
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use _np_rules_native::game::artifacts::RecipientRef;
+        use _np_rules_native::game::state::ExileLinkLifetime;
         use serde_json::json;
 
         let red_one = ManaCost {
@@ -1783,10 +1783,10 @@ mod v6_artifacts_tests {
 
     #[test]
     fn v6_sweep2_mana_outputs_validate_evaluate_and_reject_invalid() {
-        use _quorune_rules_native::game::artifacts::quantity::{
+        use _np_rules_native::game::artifacts::quantity::{
             QueryDomain, QueryQuantity, QueryReduction,
         };
-        use _quorune_rules_native::game::state::Zone;
+        use _np_rules_native::game::state::Zone;
 
         let pair_ok = ManaOutput::ControlledLandSubtypePair {
             subtypes: ["island".into(), "swamp".into()],

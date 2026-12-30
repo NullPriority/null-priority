@@ -772,7 +772,7 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
             with self.subTest(mutant=mutant):
                 changed = replace(record, oracle_text=record.oracle_text.replace(original, mutant))
                 self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        with patch("_quorune_rules_native.native_infinity_end_step_blink_matches", return_value=False):
+        with patch("_np_rules_native.native_infinity_end_step_blink_matches", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
     def test_actual_mind_stone_harnesses_and_replays_optional_owner_return(self):

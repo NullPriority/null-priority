@@ -2,7 +2,7 @@
 
 use std::{fs, io, path::PathBuf, sync::Arc};
 
-use _quorune_rules_native::game::Catalog;
+use _np_rules_native::game::Catalog;
 use null_priority_game_api::{
     GameRecordDirectory, JournalUpdate, RecordUpdate, native_record::submit_priority_pass,
 };
@@ -29,7 +29,7 @@ fn load_fixture() -> (Fixture, Arc<Catalog>) {
 #[test]
 #[ignore = "requires verified original Game Record and its real native Catalog"]
 fn explicit_stock_profile_requires_the_verified_anchor_after_actual_priority_handoff() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         Game, Viewer,
         rules_profile::RulesEdition,
         state::{SeatId, Snapshot},
@@ -575,7 +575,7 @@ fn historical_closing_passes_resolve_both_spells_and_enter_combat() {
 #[test]
 #[ignore = "requires genuine pinned stock held Scry and its native interaction Catalog"]
 fn verified_stock_scry_forks_to_a_fresh_native_only_private_continuation() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         Game,
         state::{SeatId, Snapshot, Zone},
         wire::{ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer},
@@ -827,7 +827,7 @@ fn canonical_state_hash(state: &Value) -> String {
 #[test]
 fn all_78_dialect_markers_and_mulligan_bottom_on_keep_are_registered_and_consistent() {
     use std::collections::BTreeSet;
-    use _quorune_rules_native::game::rules_profile::{
+    use _np_rules_native::game::rules_profile::{
         ConfigMarker, StateMarker, StockCodecOutcome,
     };
 
@@ -893,7 +893,7 @@ fn all_78_dialect_markers_and_mulligan_bottom_on_keep_are_registered_and_consist
 #[test]
 fn verified_stock_opening_inputs_and_legacy_archive_fail_closed() {
     use std::collections::BTreeMap;
-    use _quorune_rules_native::game::state::{StateError, archive::LegacyCheckpointArchive};
+    use _np_rules_native::game::state::{StateError, archive::LegacyCheckpointArchive};
     use null_priority_game_api::native_record::opening::VerifiedStockOpeningInputs;
 
     let bogus = b"{}";
@@ -1005,7 +1005,7 @@ fn verified_stock_opening_inputs_and_legacy_archive_fail_closed() {
 
 #[test]
 fn event_time_exile_links_player_counters_commander_id_and_face_down_forms_roundtrip() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         events::{EventId, EventTimePhase, EventTimeStamp},
         rules_profile::{RulesEdition, RulesProfile},
         scheduler::Step,

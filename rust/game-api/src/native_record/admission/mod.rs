@@ -3,7 +3,7 @@
 //!
 //! All submodules reuse the existing `VerifiedCheckpoint`, `CheckpointDraft`,
 //! `native_record_state`, `native_record::dialect::LegacyDialect`, and
-//! `_quorune_rules_native::game` types without introducing a second game state,
+//! `_np_rules_native::game` types without introducing a second game state,
 //! Python callback, invented default, card-name dispatch, or silent fallback.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -661,7 +661,7 @@ pub(crate) fn validate_turn_count_map(raw: &RawValue, path: &str) -> io::Result<
 /// by computing its canonical authoritative hash and running `record_state::decode_verified`.
 #[cfg(test)]
 pub(crate) fn test_verified_from_json(state_json: &str) -> VerifiedCheckpoint {
-    use _quorune_rules_native::canonical_wire::write_string;
+    use _np_rules_native::canonical_wire::write_string;
     use std::io::Cursor;
     let members: BTreeMap<String, Box<RawValue>> =
         serde_json::from_str(state_json).expect("valid test state JSON object");

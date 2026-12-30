@@ -5,7 +5,7 @@
 
 use std::io::ErrorKind;
 
-use _quorune_rules_native::priority::yield_policy::{
+use _np_rules_native::priority::yield_policy::{
     ChangeEpochs, ControlScope, OpenGrant, Phase, Step, TurnClock, WindowTime, YieldInvalidation,
     YieldMode, YieldStopStep, YieldWindow,
 };

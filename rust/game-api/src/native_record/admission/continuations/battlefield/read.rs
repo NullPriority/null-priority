@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::{CounterKind, ManaColor};
-use _quorune_rules_native::game::state::{FaceDownForm, SiegeMode};
+use _np_rules_native::game::artifacts::{CounterKind, ManaColor};
+use _np_rules_native::game::state::{FaceDownForm, SiegeMode};
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;
@@ -109,7 +109,7 @@ impl<'a> BattlefieldAdmission<'a> {
 /// Wire representation of all 6 face-down forms (`Morph`, `Megamorph`,
 /// `Disguise`, `Cloak`, `Manifest`, `Generic`).
 ///
-/// NOTE: `_quorune_rules_native::game::state::FaceDownForm` defines
+/// NOTE: `_np_rules_native::game::state::FaceDownForm` defines
 /// `{Manifest, Morph, Disguise, Cloak, Megamorph}` (no `Generic` variant).
 /// `Generic` maps to `None` in [`Self::to_native_form`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

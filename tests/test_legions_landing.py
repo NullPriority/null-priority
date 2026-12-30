@@ -67,7 +67,7 @@ class LegionsLandingTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_legions_landing_requires_the_original_grouped_declaration_and_self_transform(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(LANDING, fuzzy=False)
         opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}

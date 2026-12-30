@@ -14,7 +14,7 @@ from scripts.build_test_database import build_fixture_database
 class HeiBaiC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_reveal_native_response_rejects_changed_stack_and_malformed_selection(self):
         from types import SimpleNamespace
-        from _quorune_rules_native import c10_shrine_response_valid
+        from _np_rules_native import c10_shrine_response_valid
         effect = {'op': 'reveal_until_optional_shrine_entry', 'schema_version': 1, 'player': 'P',
                   '_stack_ref': 'S', '_selected': {'ref': 'R', 'identity': 'L'}}
         continuation = SimpleNamespace(stack_ref='S')
@@ -40,7 +40,7 @@ class HeiBaiC10Tests(InheritedNativeFixture,unittest.TestCase):
         ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
         with patch('quorune.rules.shrine_reveal_entry.native_reveal_shrine_entry_shuffle_text',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
-        with patch('_quorune_rules_native.native_nonspirit_block_clause',return_value=False):
+        with patch('_np_rules_native.native_nonspirit_block_clause',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c283_first_shrine_is_optional_and_shuffle_occurs_after_choice(self):

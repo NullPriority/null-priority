@@ -4,7 +4,7 @@ use super::invalid;
 use crate::checkpoint_io::{
     hex_encode, is_json_object, raw_empty_array, raw_empty_object, write_canonical_json,
 };
-use _quorune_rules_native::canonical_wire::write_string;
+use _np_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;

@@ -2,7 +2,7 @@
 
 use crate::checkpoint_io::pilot_seat;
 use crate::{CommandEnvelope, CommandReceipt, RequestFingerprint};
-use _quorune_rules_native::command::VERSION;
+use _np_rules_native::command::VERSION;
 use std::collections::HashMap;
 use subtle::ConstantTimeEq;
 

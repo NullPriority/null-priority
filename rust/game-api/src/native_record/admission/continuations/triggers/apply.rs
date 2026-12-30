@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use _quorune_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
+use _np_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
 use serde::Serialize;
 use serde_json::value::RawValue;
 

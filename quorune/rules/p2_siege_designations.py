@@ -6,7 +6,7 @@ under `source_annotation.chosen_faction`) and both public designation
 capabilities (`zone.entry.public_designation`, `zone.entry.faction_designation`).
 
 `Outpost Siege` is already lowered end-to-end by
-`quorune.rules.khans_dragons_faction` / `_quorune_rules_native`; this module
+`quorune.rules.khans_dragons_faction` / `_np_rules_native`; this module
 delegates `Outpost Siege` directly to `khans_dragons_branch` and
 `khans_dragons_runtime_dependencies` so there is zero drift between the
 existing native owner and the full 5-card cycle spec.

@@ -1020,7 +1020,7 @@ fn node<'py>(
     sorted_tuple(&caps)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct FixedPaymentShapes;
 #[pymethods]
 impl FixedPaymentShapes {

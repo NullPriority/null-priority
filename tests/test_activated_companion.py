@@ -110,7 +110,7 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_exact_companion_source_and_native_requirement(self):
-        from _quorune_rules_native import native_activated_companion_deck_valid
+        from _np_rules_native import native_activated_companion_deck_valid
         source=self.db.lookup('Zirda, the Dawnwaker',fuzzy=False)
         options={'capability_registry':self.registry,'capability_profile':'commander_review'}
         result=compile_oracle_card(source,**options);self.assertEqual('exact',result.status,result.material_residuals)

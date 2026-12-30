@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     Catalog, Game,
     events::EventKind,
     scheduler::stack,
@@ -186,7 +186,7 @@ fn real_chosen_and_fixed_mana_pay_counter_and_paid_activation_then_replay() {
         .options;
     let blue = |expected| {
         source_options.iter().find(|value| matches!(value,
-        ChoiceValue::ManaSourceMode {source,mode:ManaModeId::Color(_quorune_rules_native::game::artifacts::ManaColor::Blue),..} if *source==expected
+        ChoiceValue::ManaSourceMode {source,mode:ManaModeId::Color(_np_rules_native::game::artifacts::ManaColor::Blue),..} if *source==expected
     )).unwrap().clone()
     };
     let choices = vec![
@@ -216,7 +216,7 @@ fn real_chosen_and_fixed_mana_pay_counter_and_paid_activation_then_replay() {
     );
     let mut double = next.clone();
     double.selection.choices[1].values[1] = source_options.iter().find(|value| matches!(value,
-        ChoiceValue::ManaSourceMode{source,mode:ManaModeId::Color(_quorune_rules_native::game::artifacts::ManaColor::White),..} if *source==tower
+        ChoiceValue::ManaSourceMode{source,mode:ManaModeId::Color(_np_rules_native::game::artifacts::ManaColor::White),..} if *source==tower
     )).unwrap().clone();
     let before = serde_json::to_vec(&game.snapshot()).unwrap();
     assert_eq!(
@@ -269,8 +269,8 @@ fn real_chosen_and_fixed_mana_pay_counter_and_paid_activation_then_replay() {
 #[test]
 #[ignore = "requires the reviewed real-card V3 pack in NP_NATIVE_GAME_PACK_V3"]
 fn real_priced_source_then_paid_sacrifice_uses_the_actual_departure_and_replays() {
-    use _quorune_rules_native::game::artifacts::ManaColor;
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::artifacts::ManaColor;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V3").expect("pinned M2.1 pack path");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -798,7 +798,7 @@ fn real_owner_relative_trigger_recovers_rites_and_pays_its_own_creature_cost() {
 #[test]
 #[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
 fn real_printed_x_issues_an_exact_bound_and_seals_the_value_through_restore() {
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -940,14 +940,14 @@ fn real_printed_x_issues_an_exact_bound_and_seals_the_value_through_restore() {
     assert_eq!(receipt.mana_spent, [1, 0, 0, 0, 2, 0]);
     let item = &stack(held.state())[0];
     assert_eq!(
-        _quorune_rules_native::game::actions::spell_mana_spent(item),
+        _np_rules_native::game::actions::spell_mana_spent(item),
         Some((item.object.source.unwrap(), [1, 0, 0, 0, 2, 0]))
     );
     assert_eq!(
         receipt.mana_colors_spent().collect::<Vec<_>>(),
         [
-            _quorune_rules_native::game::artifacts::ManaColor::White,
-            _quorune_rules_native::game::artifacts::ManaColor::Green,
+            _np_rules_native::game::artifacts::ManaColor::White,
+            _np_rules_native::game::artifacts::ManaColor::Green,
         ]
     );
 
@@ -1118,7 +1118,7 @@ fn real_kicker_is_paid_only_when_selected_before_the_stack_and_no_land_is_a_targ
 #[test]
 #[ignore = "requires the reviewed restricted-mana V4 pack in NP_NATIVE_GAME_PACK_V4"]
 fn real_creature_only_mana_cannot_seed_signet_before_a_creature_cast() {
-    use _quorune_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
+    use _np_rules_native::game::artifacts::{ManaColor, ManaSpendRestriction};
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
     let definition = |name| {
@@ -1514,7 +1514,7 @@ fn real_bite_down_preserves_two_target_roles_and_cannot_use_a_replaced_source() 
 #[test]
 #[ignore = "requires the reviewed real-card V4 pack in NP_NATIVE_GAME_PACK_V4"]
 fn real_v4_total_cost_freezes_power_sum_and_all_creature_count() {
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("audited V4 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -1677,8 +1677,8 @@ fn real_v4_total_cost_freezes_power_sum_and_all_creature_count() {
 #[test]
 #[ignore = "requires the reviewed Return to Nature V4 diagnostic pack"]
 fn real_modal_return_to_nature_keeps_branch_targets_and_receipt_exact() {
-    use _quorune_rules_native::game::artifacts::cost::ModeId;
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::artifacts::cost::ModeId;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path =
         std::env::var_os("NP_NATIVE_GAME_PACK_V4").expect("reviewed V4 modal diagnostic pack");
@@ -1847,8 +1847,8 @@ fn real_modal_return_to_nature_keeps_branch_targets_and_receipt_exact() {
 #[test]
 #[ignore = "requires the reviewed M2.3 shared native playthrough pack"]
 fn real_fixed_flashback_exiles_only_the_actual_countered_graveyard_cast() {
-    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed M2.3 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -1951,7 +1951,7 @@ fn real_fixed_flashback_exiles_only_the_actual_countered_graveyard_cast() {
 
         pass(&mut game, &mut journal, A);
         let before_stale = serde_json::to_vec(&game.snapshot()).unwrap();
-        let unknown = _quorune_rules_native::game::state::StackId(firebolt.0 + 7);
+        let unknown = _np_rules_native::game::state::StackId(firebolt.0 + 7);
         let forged = command(
             &game,
             B,
@@ -2209,8 +2209,8 @@ fn real_siege_gang_can_sacrifice_its_exact_own_source_for_activated_damage() {
 #[test]
 #[ignore = "requires the actual Powder Crew V5 pack in the shared gate"]
 fn real_bushwhacker_uses_only_its_exact_paid_permanent_cast_for_kicked_entry() {
-    use _quorune_rules_native::game::artifacts::Keyword;
-    use _quorune_rules_native::game::layers::effective_creature;
+    use _np_rules_native::game::artifacts::Keyword;
+    use _np_rules_native::game::layers::effective_creature;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed shared V5 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -2335,7 +2335,7 @@ fn real_bushwhacker_uses_only_its_exact_paid_permanent_cast_for_kicked_entry() {
 #[test]
 #[ignore = "requires the reviewed shared V5 native playthrough pack"]
 fn real_wrenn_exile_permission_can_play_a_land_and_restore_a_paid_stack_spell() {
-    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+    use _np_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -2469,9 +2469,9 @@ fn real_wrenn_exile_permission_can_play_a_land_and_restore_a_paid_stack_spell() 
 #[test]
 #[ignore = "requires the reviewed shared V5 native playthrough pack"]
 fn real_mizzium_mortars_overload_has_actual_alternate_price_and_no_target_slots() {
-    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
-    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
-    use _quorune_rules_native::game::wire::PaymentQuoteRequest;
+    use _np_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+    use _np_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _np_rules_native::game::wire::PaymentQuoteRequest;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -2601,7 +2601,7 @@ fn real_mizzium_mortars_overload_has_actual_alternate_price_and_no_target_slots(
 #[test]
 #[ignore = "requires the reviewed shared V5 card artifact"]
 fn native_rules_flags_keep_declared_price_and_priority_authority_distinct() {
-    use _quorune_rules_native::game::actions::QuotedManaPrice;
+    use _np_rules_native::game::actions::QuotedManaPrice;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
     let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
@@ -2794,7 +2794,7 @@ fn advance_actions_case(
 #[test]
 #[ignore = "requires the strict V6 draw-event pack in NP_NATIVE_GAME_PACK_V6"]
 fn equipped_block_pairs_offer_distinct_private_draws_through_restore() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         combat::{CombatEvent, declaration_slot_id},
         events::{TriggerContext, journal},
         scheduler::StackKind,
@@ -2875,7 +2875,7 @@ fn equipped_block_pairs_offer_distinct_private_draws_through_restore() {
         pass(&mut game, &mut tape, actor);
     }
     assert_eq!(
-        _quorune_rules_native::game::attachments::current_object_attachment(
+        _np_rules_native::game::attachments::current_object_attachment(
             game.trusted_state(),
             lens,
         )
@@ -3053,7 +3053,7 @@ fn equipped_block_pairs_offer_distinct_private_draws_through_restore() {
 #[test]
 #[ignore = "requires the strict V6 Path to Exile pack in NP_NATIVE_GAME_PACK_V6"]
 fn exiled_objects_controller_owns_both_optional_search_grants_through_restore() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         events::journal, scheduler::SchedulerEvent, state::Snapshot,
     };
 
@@ -3284,9 +3284,9 @@ fn exiled_objects_controller_owns_both_optional_search_grants_through_restore() 
 #[test]
 #[ignore = "requires the admitted V6 spell-ledger pack in NP_NATIVE_GAME_PACK_V6"]
 fn current_cast_places_and_announces_targets_before_actual_funding() {
-    use _quorune_rules_native::game::actions::{spell_mana_spent, spell_treasure_mana_spent};
-    use _quorune_rules_native::game::events::{EventScope, event_scope, event_time, final_mana_sources, journal};
-    use _quorune_rules_native::game::scheduler::SchedulerEvent;
+    use _np_rules_native::game::actions::{spell_mana_spent, spell_treasure_mana_spent};
+    use _np_rules_native::game::events::{EventScope, event_scope, event_time, final_mana_sources, journal};
+    use _np_rules_native::game::scheduler::SchedulerEvent;
 
     const UNSUMMON: &str = "837182db-1bf3-4a2c-bd01-1af9d9873561";
     const ISLAND: &str = "b2c6aa39-2d2a-459c-a555-fb48ba993373";
@@ -3483,33 +3483,33 @@ fn current_cast_places_and_announces_targets_before_actual_funding() {
 
 mod v6_actions_tests {
     use super::{A, B, apply, choose, command, pass, source};
-    use _quorune_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
-    use _quorune_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _quorune_rules_native::game::artifacts::activation_requirements::{
+    use _np_rules_native::game::actions::{OfferedCastRoute, offered_cast_route};
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::activation_requirements::{
         ActivationPriceOption, ActivationUseLimit, PriceOptionId, SourceCounterCost,
     };
-    use _quorune_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
-    use _quorune_rules_native::game::artifacts::cast_permissions::CastMethod;
-    use _quorune_rules_native::game::artifacts::entry::IntrinsicCounterType;
-    use _quorune_rules_native::game::artifacts::quantity::AmountExpr;
-    use _quorune_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+    use _np_rules_native::game::artifacts::cast_permissions::CastMethod;
+    use _np_rules_native::game::artifacts::entry::IntrinsicCounterType;
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
         ActivationResult, ActivationSpec, ActivationTiming, CardDefinition, CardProvenance,
         CardType, CastPermission, Catalog, ControllerRelation, CounterKind, EntryRule,
         LibraryInstruction, ManaColor, ManaCost, ManaOutput, ModeDefinition, ModeId,
         ObjectPredicate, Operation, TargetGroup, TargetRequirement,
     };
-    use _quorune_rules_native::game::events::{EventKind, journal};
-    use _quorune_rules_native::game::layers::Modifier;
-    use _quorune_rules_native::game::scheduler::stack;
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::events::{EventKind, journal};
+    use _np_rules_native::game::layers::Modifier;
+    use _np_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::state::{
         Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Viewer,
     };
-    use _quorune_rules_native::game::Game;
+    use _np_rules_native::game::Game;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::fmt::Write as _;
@@ -4383,7 +4383,7 @@ mod v6_actions_tests {
                     modifier: Modifier {
                         power: 0,
                         toughness: 0,
-                        keywords: vec![_quorune_rules_native::game::artifacts::Keyword::Haste],
+                        keywords: vec![_np_rules_native::game::artifacts::Keyword::Haste],
                     },
                 }],
                 costs: None,
@@ -4782,7 +4782,7 @@ mod v6_actions_tests {
 
     #[test]
     fn v6_sweep2_target_group_division_spec_globally_distinct_and_different_from_groups() {
-        use _quorune_rules_native::game::artifacts::action_targets::{
+        use _np_rules_native::game::artifacts::action_targets::{
             TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
             TargetGroupId, TargetRequirement,
         };
@@ -4862,7 +4862,7 @@ mod v6_actions_tests {
 
     #[test]
     fn v6_sweep2_alternate_cast_permissions_evoke_bestow_warp_madness_foretell_plot() {
-        use _quorune_rules_native::game::artifacts::CastPermission;
+        use _np_rules_native::game::artifacts::CastPermission;
 
         let one_u = ManaCost {
             generic: 1,

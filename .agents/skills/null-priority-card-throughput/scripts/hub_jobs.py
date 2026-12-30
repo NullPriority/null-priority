@@ -79,7 +79,7 @@ def verify_child(spec):
     expected = execution_environment(spec, os.environ, sys.executable)
     guard.require(spec["runtime"]["inputs"]["abi"] == sys.implementation.cache_tag and
                   spec["platform"] == sys.platform, "wrong runtime ABI or platform")
-    native = importlib.util.find_spec("_quorune_rules_native")
+    native = importlib.util.find_spec("_np_rules_native")
     guard.require(native and native.origin and Path(native.origin).resolve(strict=True) ==
                   Path(spec["runtime"]["inputs"]["native"]["path"]), "unbound native extension")
     guard.require(all(os.environ.get(k) == expected.get(k) for k in ("MTG_CARD_DB", "QUORUNE_PINNED_CARD_DB")),

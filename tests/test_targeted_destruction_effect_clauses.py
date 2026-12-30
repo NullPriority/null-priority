@@ -571,7 +571,7 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 )
                 self.assertIn("capability:undeclared_runtime_dependency:" + OWNED_TARGET_DESTRUCTION_CAPABILITY,
                               refused["blockers"])
-                with patch("_quorune_rules_native.DestructionShapes.node", return_value=()):
+                with patch("_np_rules_native.DestructionShapes.node", return_value=()):
                     omitted = compile_oracle_card(record, capability_registry=self.registry,
                                                   capability_profile="commander_review")
                     self.assertTrue(omitted.material_residuals)

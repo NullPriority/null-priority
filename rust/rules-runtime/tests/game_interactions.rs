@@ -1,16 +1,16 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::{CapabilityProfile, CardType, Keyword, ManaColor};
-use _quorune_rules_native::game::events::{DamageTarget, Event, EventId, EventKind};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::artifacts::{CapabilityProfile, CardType, Keyword, ManaColor};
+use _np_rules_native::game::events::{DamageTarget, Event, EventId, EventKind};
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, GameFormat, ObjectKind, ObjectRef, SeatId,
     Snapshot, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, ErrorCode, PaymentQuoteRequest, Selection, Target,
     Transition, Viewer,
 };
-use _quorune_rules_native::game::{Catalog, Game, Observation};
+use _np_rules_native::game::{Catalog, Game, Observation};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -1189,35 +1189,35 @@ fn native_v4_goreclaw_pod_prices_current_controller_and_keeps_paid_spell_after_r
 }
 
 mod v6_interaction_witnesses {
-    use _quorune_rules_native::game::artifacts::attachment::AuraEnchant;
-    use _quorune_rules_native::game::artifacts::cast_permissions::CastPermission;
-    use _quorune_rules_native::game::artifacts::entry::EntryRule;
-    use _quorune_rules_native::game::artifacts::trigger::SoulbondRole;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::attachment::AuraEnchant;
+    use _np_rules_native::game::artifacts::cast_permissions::CastPermission;
+    use _np_rules_native::game::artifacts::entry::EntryRule;
+    use _np_rules_native::game::artifacts::trigger::SoulbondRole;
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
         ControllerRelation, Keyword, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation,
         TargetRequirement, TriggerEvent,
     };
-    use _quorune_rules_native::game::combat::declaration_slot_id;
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::combat::declaration_slot_id;
+    use _np_rules_native::game::events::{
         self, Cardinality, DamageKeywords, DamageModifierEffect, DamageProgress, DamageProposal,
         DamageScope, DamageSource, DamageTarget, DestructionCause, DestructionProposal,
         EventKind, InterveningCondition, MadnessRedirect, NewDamageModifier, PreventionAmount,
         SourceColors, SourceRoster, SubjectRelation, Subscription, Timing, ZoneProposal,
         ZoneTiming,
     };
-    use _quorune_rules_native::game::sba::{self, SbaProgress};
-    use _quorune_rules_native::game::scheduler::{self, Step};
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::sba::{self, SbaProgress};
+    use _np_rules_native::game::scheduler::{self, Step};
+    use _np_rules_native::game::state::{
         AttachmentTarget, ExileLink, ExileLinkLifetime, FaceDownForm, Fixture, FixtureCard,
         FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, State, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
     };
-    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
-    use _quorune_rules_native::game::Game;
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _np_rules_native::game::Game;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::sync::Arc;
@@ -1604,7 +1604,7 @@ mod v6_interaction_witnesses {
                 seed: 202,
                 first_player: A,
                 config: GameConfig {
-                    rules_profile: _quorune_rules_native::game::rules_profile::RulesProfile::for_catalog_schema(6),
+                    rules_profile: _np_rules_native::game::rules_profile::RulesProfile::for_catalog_schema(6),
                     ..GameConfig::default()
                 },
                 players: vec![
@@ -1722,7 +1722,7 @@ mod v6_interaction_witnesses {
                 seed: 202,
                 first_player: A,
                 config: GameConfig {
-                    rules_profile: _quorune_rules_native::game::rules_profile::RulesProfile::for_catalog_schema(6),
+                    rules_profile: _np_rules_native::game::rules_profile::RulesProfile::for_catalog_schema(6),
                     ..GameConfig::default()
                 },
                 players: vec![
@@ -2487,11 +2487,11 @@ mod v6_interaction_witnesses {
 
     #[test]
     fn v6_sweep2_linked_return_reanimate_cleanup_and_madness_cast_contracts() {
-        use _quorune_rules_native::game::artifacts::instruction::{
+        use _np_rules_native::game::artifacts::instruction::{
             EntryCounterOperand, LinkedReturnDestination, TokenCleanup,
         };
-        use _quorune_rules_native::game::artifacts::{CardType, CounterKind, ManaCost, Operation};
-        use _quorune_rules_native::game::state::ExileLinkLifetime;
+        use _np_rules_native::game::artifacts::{CardType, CounterKind, ManaCost, Operation};
+        use _np_rules_native::game::state::ExileLinkLifetime;
 
         assert!(LinkedReturnDestination::BattlefieldOwner.is_battlefield());
         assert!(LinkedReturnDestination::BattlefieldOwner.returns_to_owner());

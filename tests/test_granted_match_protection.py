@@ -22,7 +22,7 @@ class GrantedMatchProtectionTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_exact_native_price_and_grant_under_each_supported_profile(self):
-        from _quorune_rules_native import AbilityFragmentModels
+        from _np_rules_native import AbilityFragmentModels
 
         record = self.db.lookup(CARD, fuzzy=False)
         for profile in ("traditional", "commander_duel", "commander_review"):
@@ -35,7 +35,7 @@ class GrantedMatchProtectionTests(InheritedNativeFixture, unittest.TestCase):
                 parent, = [program for program in programs if CAPABILITY in program.capability_dependencies]
                 self.assertEqual("activate", parent.event)
                 self.assertTrue(parent.cost_schema["exile_source"])
-                with patch("_quorune_rules_native.AbilityFragmentModels", wraps=AbilityFragmentModels) as native:
+                with patch("_np_rules_native.AbilityFragmentModels", wraps=AbilityFragmentModels) as native:
                     native.is_exiled_artifact_angel_match_protection.return_value = False
                     self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

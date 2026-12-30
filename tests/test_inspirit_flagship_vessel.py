@@ -87,7 +87,7 @@ class InspiritFlagshipVesselTests(StationSymbolFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_inspirit_requires_the_exact_optional_artifact_and_printed_counter_modes(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

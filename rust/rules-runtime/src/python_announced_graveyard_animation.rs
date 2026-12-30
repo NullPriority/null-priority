@@ -433,7 +433,7 @@ fn prepare_entry<'py>(
     Ok(kwargs.into_any())
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct AnnouncedGraveyardAnimation;
 #[pymethods]
 impl AnnouncedGraveyardAnimation {

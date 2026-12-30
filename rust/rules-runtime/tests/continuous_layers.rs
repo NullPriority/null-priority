@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use _quorune_rules_native::battlefield::Plan;
-use _quorune_rules_native::continuous_layers::{
+use _np_rules_native::battlefield::Plan;
+use _np_rules_native::continuous_layers::{
     ABILITY_LAYER, ADD_ABILITY, ADD_COLORS, ADD_ENCHANTMENT_CREATURE, ADD_FRAGMENT,
     ADD_ORACLE_NAMES, ADD_RULES_TEXT, ADD_TYPES, Base, CLEAR_ABILITIES, CLEAR_COLORS, COPY_VALUES,
     DEFAULT_PT, DELTA_PT, Effect, FACE_DOWN, INSERT_NAME_STICKER, LayerProgram,
@@ -1520,15 +1520,15 @@ fn changeling_grants_all_creature_subtypes_without_affecting_noncreatures() {
 
 #[cfg(feature = "native-game")]
 mod native_game_layers {
-    use _quorune_rules_native::game::artifacts::protection::ProtectionQuality;
-    use _quorune_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
-    use _quorune_rules_native::game::layers::{
+    use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+    use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+    use _np_rules_native::game::layers::{
         FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot, TextTransferMode,
         add_oracle_names, add_rules_text_line, insert_name_sticker, is_defensive_keyword,
         is_defensive_keyword_label, remove_color_protection, remove_defensive_ability_labels,
         remove_defensive_keyword_families, set_captured_text_box, transfer_text,
     };
-    use _quorune_rules_native::game::state::FaceDownForm;
+    use _np_rules_native::game::state::FaceDownForm;
 
     #[test]
     fn unlimited_hand_size_ability_kind_contract_and_serde_roundtrip() {

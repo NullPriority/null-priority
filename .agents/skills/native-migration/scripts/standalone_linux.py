@@ -15,7 +15,7 @@ import re
 import tarfile
 
 
-PACKAGE = "quorune-rules-native"
+PACKAGE = "np-rules-native"
 TARGET = "x86_64-unknown-linux-musl"
 FEATURES = ["native-game"]
 BINARY = "np_native"

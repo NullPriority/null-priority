@@ -60,7 +60,7 @@ class PrivateBottomGameTests(InheritedNativeFixture, unittest.TestCase):
                                        capability_profile=PROFILE)
         original = compile_source(TEXT)
         self.assertEqual('exact', original.status, original.material_residuals)
-        with patch('_quorune_rules_native.native_private_bottom_body', return_value=False) as mutant:
+        with patch('_np_rules_native.native_private_bottom_body', return_value=False) as mutant:
             self.assertNotEqual('exact', compile_source(TEXT).status)
             self.assertTrue(mutant.called)
         for old, new in (('bottom card', 'top card'), ('face down', 'face up'),

@@ -267,7 +267,7 @@ class GraveyardTypeThresholdCastCostTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual(CastReductionMetricKind.PUBLIC_STATE, term.metric.kind)
         self.assertEqual(FixedPublicStateFact.CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES, term.metric.public_state.fact)
         self.assertEqual(4, term.metric.public_state.amount)
-        with patch("_quorune_rules_native.native_graveyard_type_cost_clause", return_value=None):
+        with patch("_np_rules_native.native_graveyard_type_cost_clause", return_value=None):
             self.assertIsNone(self_spell_cost_reduction_handler(quoted))
         for changed in (quoted.replace("four", "three"), quoted.replace("your graveyard", "any graveyard")):
             with self.subTest(changed=changed):

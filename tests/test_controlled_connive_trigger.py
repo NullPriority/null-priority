@@ -1030,6 +1030,6 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
 
 class ControlledConniveScopeTests(unittest.TestCase):
     def test_native_occurrence_type_and_controller(self):
-        from _quorune_rules_native import native_connive_creature_occurrence as matches
+        from _np_rules_native import native_connive_creature_occurrence as matches
         self.assertTrue(matches(True,['artifact','creature']));self.assertFalse(matches(False,['creature']))
         self.assertFalse(matches(True,['artifact']))

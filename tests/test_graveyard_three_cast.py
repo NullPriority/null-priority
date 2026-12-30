@@ -66,7 +66,7 @@ class GraveyardThreeCastTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game,load=True)
 
     def test_native_cost_matching_requires_disjoint_physical_cards(self):
-        from _quorune_rules_native import native_distinct_cost_groups
+        from _np_rules_native import native_distinct_cost_groups
         self.assertTrue(native_distinct_cost_groups([(2,['a','b','c']),(1,['a'])]))
         self.assertFalse(native_distinct_cost_groups([(3,['a','b','c']),(1,['a'])]))
         self.assertFalse(native_distinct_cost_groups([(2,['a','a'])]))

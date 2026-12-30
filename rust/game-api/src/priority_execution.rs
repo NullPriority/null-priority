@@ -3,7 +3,7 @@
 use crate::VerifiedCheckpoint;
 use crate::checkpoint_io::{active, invalid};
 use crate::priority_authority::{player_is_live, read_eliminated_players};
-use _quorune_rules_native::priority::{PriorityPassError, PriorityRound, PriorityTransition};
+use _np_rules_native::priority::{PriorityPassError, PriorityRound, PriorityTransition};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -194,7 +194,7 @@ mod tests {
     use super::*;
     use crate::GameRecordDirectory;
     use crate::checkpoint_io::sha256_hex;
-    use _quorune_rules_native::priority::PriorityFollowup;
+    use _np_rules_native::priority::PriorityFollowup;
     use serde_json::{Value, json};
     use std::fs;
 

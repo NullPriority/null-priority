@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
-use _quorune_rules_native::game::state::SeatId;
+use _np_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
+use _np_rules_native::game::state::SeatId;
 
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 

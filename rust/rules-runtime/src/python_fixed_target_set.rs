@@ -596,7 +596,7 @@ fn revalidated<'py>(
     Ok(revised.into_any())
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct FixedTargetSet;
 #[pymethods]
 impl FixedTargetSet {

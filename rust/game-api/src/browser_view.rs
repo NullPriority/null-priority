@@ -7,7 +7,7 @@ use crate::checkpoint_io::{
 use crate::{
     GameEvent, NativePriorityGame, NativePriorityRules, PriorityGrant, VerifiedCheckpoint,
 };
-use _quorune_rules_native::projection_delta::{self, DiffTree, Shape, Slot, Tree};
+use _np_rules_native::projection_delta::{self, DiffTree, Shape, Slot, Tree};
 use ring::digest::{SHA256, digest};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -511,7 +511,7 @@ pub(crate) mod projection {
         classify_prompt_family, is_copy_object_kind, parse_attack_aim_id, parse_cost_slot_index,
     };
     use crate::decision::is_concede_action;
-    use _quorune_rules_native::game::artifacts::{CardType, Keyword};
+    use _np_rules_native::game::artifacts::{CardType, Keyword};
     use serde_json::{Map, Value, json};
     use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -1413,7 +1413,7 @@ mod tests {
 
     #[test]
     fn sweep2_badges_keywords_and_stack_redaction_protect_hidden_info() {
-        use _quorune_rules_native::game::artifacts::{CardType, Keyword};
+        use _np_rules_native::game::artifacts::{CardType, Keyword};
 
         assert_eq!(
             project_card_type_labels(&[CardType::Kindred, CardType::Battle]),

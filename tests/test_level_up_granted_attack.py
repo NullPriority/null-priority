@@ -55,7 +55,7 @@ class LevelUpGrantedAttackTests(InheritedNativeFixture,unittest.TestCase):
 
 class LevelUpScopeTests(unittest.TestCase):
     def test_native_trigger_and_power_boundary(self):
-        from _quorune_rules_native import native_level_up_granted_attack as parse,native_level_up_power_qualifies as qualifies
+        from _np_rules_native import native_level_up_granted_attack as parse,native_level_up_power_qualifies as qualifies
         text='Whenever this creature attacks, double the number of +1/+1 counters on it. Then if it has power 10 or greater, draw a card.'
         self.assertTrue(parse(text));self.assertFalse(parse(text.replace('10 or greater','9 or greater')))
         self.assertFalse(qualifies(9));self.assertTrue(qualifies(10));self.assertTrue(qualifies(11))

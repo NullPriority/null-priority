@@ -78,14 +78,14 @@ class ObjectDomainTests(TestCase):
         self.assertTrue(object_matches_query(rows[0], raw))
         self.assertFalse(object_matches_query(rows[0], desc))
         self.assertEqual(query_objects(iter(rows), desc), expected)
-        if owner._quorune_rules_native is not None:
+        if owner._np_rules_native is not None:
             from quorune.characteristic_read_frames import characteristic_read_frame
             with characteristic_read_frame(object()):
                 owner._query_objects_native(rows, desc.query)
                 owner._query_objects_native(rows, desc.query)
                 self.assertEqual(owner._query_objects_native(rows, desc.query), expected)
         self.assertEqual(query_objects(rows, desc), expected)
-        with patch.object(owner, "_quorune_rules_native", None):
+        with patch.object(owner, "_np_rules_native", None):
             self.assertEqual(query_objects(rows, desc), expected)
         hand = ObjectDescription(replace(raw, zones=("hand",)))
         self.assertEqual(query_objects(rows, hand), (rows[0],))

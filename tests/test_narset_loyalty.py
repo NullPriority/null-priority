@@ -102,5 +102,5 @@ class NarsetLoyaltyTests(InheritedNativeFixture,unittest.TestCase):
 
 class NarsetLoyaltyScopeTests(unittest.TestCase):
     def test_native_nonland_damage_boundary(self):
-        from _quorune_rules_native import native_narset_discard_damage as amount
+        from _np_rules_native import native_narset_discard_damage as amount
         self.assertEqual(0,amount(True,0));self.assertEqual(3,amount(True,3));self.assertIsNone(amount(False,3));self.assertIsNone(amount(True,-1))

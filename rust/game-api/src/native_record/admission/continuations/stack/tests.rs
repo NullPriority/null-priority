@@ -2,9 +2,9 @@
 
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::artifacts::CastMethod;
-use _quorune_rules_native::game::scheduler::StackKind;
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::artifacts::CastMethod;
+use _np_rules_native::game::scheduler::StackKind;
+use _np_rules_native::game::state::Zone;
 use serde_json::value::RawValue;
 
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};

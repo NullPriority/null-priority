@@ -100,7 +100,7 @@ fn original_condition(value: &Value<'_>) -> PyResult<bool> {
     Ok(false)
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct ColorCastLandCounter;
 
 #[pymethods]

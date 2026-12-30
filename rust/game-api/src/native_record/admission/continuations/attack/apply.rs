@@ -9,11 +9,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::combat::{
     self, AttackAssignment, AttackDeclaration, AttackRecipient, CombatEvent,
 };
-use _quorune_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
+use _np_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
 use serde_json::{Map, Value};
 
 use crate::native_record::admission::read_unique_raw_map;

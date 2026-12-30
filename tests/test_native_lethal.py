@@ -5,7 +5,7 @@ from quorune import state_based_actions as sba
 
 class NativeLethalTests(unittest.TestCase):
     def check_batch(self, rows, graveyard=(), destroy=()):
-        self.assertIsNotNone(sba._quorune_rules_native)
+        self.assertIsNotNone(sba._np_rules_native)
         for order in (rows, rows[::-1]):
             batch = sba._native_state_based_batch(order, ())
             self.assertIsNotNone(batch)

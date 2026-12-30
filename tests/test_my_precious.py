@@ -70,7 +70,7 @@ class MyPreciousTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_precious_uses_the_exact_printed_mixed_equip_price_and_retains_adventure(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(PRECIOUS, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

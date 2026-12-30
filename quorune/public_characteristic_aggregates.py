@@ -12,7 +12,7 @@ from .object_query import (
     object_matches_query, object_query_result,
     query_objects, standard_object_matchers_active,
 )
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .public_characteristic_aggregate_model import (
     CONTROLLED_CREATURES_POWER_QUERY,
     PublicCharacteristicAggregateSpec,
@@ -46,7 +46,7 @@ def controlled_creature_power_totals(
     """Return signed total power and count distinct powers for one owned snapshot."""
     if type(rows) in (tuple, list) and type(query) is ObjectQuerySpec and standard_object_matchers_active():
         if query == CONTROLLED_CREATURES_POWER_QUERY:
-            totals = _quorune_rules_native.public_power_totals(rows, ObjectQueryResult)
+            totals = _np_rules_native.public_power_totals(rows, ObjectQueryResult)
             if totals is not None:
                 return totals
         elif len(rows) >= 8:
@@ -55,7 +55,7 @@ def controlled_creature_power_totals(
                 need_keywords, need_state, need_counters = validated
                 if not need_keywords:
                     try:
-                        totals = _quorune_rules_native.public_power_totals(
+                        totals = _np_rules_native.public_power_totals(
                             rows, ObjectQueryResult, _native_query_plan(query),
                             FrozenMap if (need_state or need_counters) else None,
                         )
@@ -72,7 +72,7 @@ def controlled_creature_power_totals(
 def greatest_power_creatures(rows: Sequence[ObjectQueryResult]) -> tuple[ObjectQueryResult, ...]:
     """Return all tied creatures at the highest signed current battlefield power."""
     if type(rows) in (tuple, list) and standard_object_matchers_active():
-        positions = _quorune_rules_native.greatest_power_positions(rows, ObjectQueryResult)
+        positions = _np_rules_native.greatest_power_positions(rows, ObjectQueryResult)
         if positions is not None:
             return tuple(rows[index] for index in positions)
 
@@ -116,7 +116,7 @@ def current_greatest_artifact_mana_value_control(state, controller: str, public_
     if (len(rows) >= 8 and standard_object_matchers_active()
             and public_mana_value is _STANDARD_PUBLIC_MANA_VALUE):
         try:
-            positions = _quorune_rules_native.greatest_mana_value_positions(
+            positions = _np_rules_native.greatest_mana_value_positions(
                 rows, ObjectQueryResult, _native_query_plan(_BATTLEFIELD_ARTIFACTS),
             )
         except (TypeError, ValueError, UnicodeError, OverflowError):

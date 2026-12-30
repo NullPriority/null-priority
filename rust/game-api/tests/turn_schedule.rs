@@ -286,7 +286,7 @@ fn first_strike_damage_and_inserted_beginning_steps_advance_and_hide_annotations
 
 #[test]
 fn step_skips_turn_order_reversal_and_inactive_seats_advance_cleanly() {
-    use _quorune_rules_native::priority::PriorityFollowup;
+    use _np_rules_native::priority::PriorityFollowup;
     use null_priority_game_api::{
         GameRecordDirectory, PriorityWindow, StepEntryPreparation, prepare_step_entry,
     };

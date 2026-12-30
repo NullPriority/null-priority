@@ -11,11 +11,11 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::priority::window::{
+use _np_rules_native::priority::window::{
     RequestError, WindowError, WindowFacts, WindowPlan, WindowPolicies, plan_window,
     validate_request,
 };
-use _quorune_rules_native::priority::yield_policy::OpenGrant;
+use _np_rules_native::priority::yield_policy::OpenGrant;
 use serde_json::{Value, value::RawValue};
 
 use crate::native_record::admission::schedule::read::{
@@ -180,7 +180,7 @@ pub(crate) fn clear_post_resolution_priority_seat(draft: &mut CheckpointDraft<'_
 /// Validate an incoming request grant against the open priority window grant,
 /// rejecting departed holders/active seats and delegating scope, authority,
 /// revision, decision, and window-clock checks directly to
-/// `_quorune_rules_native::priority::window::validate_request`.
+/// `_np_rules_native::priority::window::validate_request`.
 pub(crate) fn validate_open_priority_grant<S: Copy + Eq + Ord, D: Copy + Eq>(
     current: &OpenGrant<S, D>,
     request: &OpenGrant<S, D>,
@@ -280,7 +280,7 @@ pub(crate) fn resolve_priority_holder_on_restore<'a>(
 }
 
 /// Delegate window arbitration (including stale-grant rejection for pending
-/// boundaries) directly to `_quorune_rules_native::priority::window::plan_window`.
+/// boundaries) directly to `_np_rules_native::priority::window::plan_window`.
 pub(crate) fn plan_restored_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
     facts: &WindowFacts<'_, S, D, O, I, A, T>,
     policies: WindowPolicies<'_, S, D, I, A, T>,

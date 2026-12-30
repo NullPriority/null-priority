@@ -461,7 +461,7 @@ class CombatDealerCharacteristicsTests(InheritedNativeFixture, unittest.TestCase
                 EventDamageSourceInformation.from_dict(invalid)
 
     def _combat_case(self, *, reenter=False, replay=True):
-        from _quorune_rules_native import native_combat_dealer_occurrence
+        from _np_rules_native import native_combat_dealer_occurrence
         from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT, EventDamageSourceInformation
 
         game = self.session(933235 + int(reenter))
@@ -592,7 +592,7 @@ class EquippedAttackerPowerDamageTests(InheritedNativeFixture, unittest.TestCase
         self._assert_closed_compiler()
 
     def test_mutating_the_native_equipped_attack_recognition_is_killed(self):
-        with patch('_quorune_rules_native.native_equipped_attacker_damage_text',return_value=False):
+        with patch('_np_rules_native.native_equipped_attacker_damage_text',return_value=False):
             with self.assertRaises(AssertionError):
                 self._assert_closed_compiler()
 

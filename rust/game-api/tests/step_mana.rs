@@ -526,7 +526,7 @@ fn step_mana_four_player_drain_orders_events_and_clears_undo_for_empty_pools() {
 #[cfg(feature = "native-game")]
 #[test]
 fn native_attached_land_riders_and_mana_self_damage_validation() {
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::{
         ActivationRequirements,
         activation_requirements::AttachmentActivation,
         mana_rider::{ImmediateManaRider, ManaRiderSubject},

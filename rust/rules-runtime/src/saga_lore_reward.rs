@@ -47,7 +47,7 @@ fn native_saga_lore_reward_count(removed: Vec<i64>, exact_source_live: bool) -> 
     })
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub(super) struct SagaLoreReward;
 
 #[pymethods]

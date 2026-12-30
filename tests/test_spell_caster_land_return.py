@@ -240,7 +240,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_omitting_the_caster_land_lowering_restores_the_original_residual(self):
-        with patch("_quorune_rules_native.EventPlayerChoiceCompiler.event_choice", return_value=None):
+        with patch("_np_rules_native.EventPlayerChoiceCompiler.event_choice", return_value=None):
             bound, _ = register_card(self.db, self.registry, MANA_BREACH)
             other, _ = register_card(self.db, self.registry, "Boomerang")
         self.assertFalse(bound["strict_capability_ready"], bound)

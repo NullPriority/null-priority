@@ -7,7 +7,7 @@ from typing import Callable
 
 from .activation_mana_cost import ActivationManaCostOption
 from .mana import MANA_COLORS, ManaMode, ManaModePrice, ManaSource
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .replacement.immutable import FrozenMap
 from .mana_provenance import (
     PlanningManaPool, add_mana, mana_provenance_lots, snow_mana_pool, spend_mana, spendable_mana_pool,
@@ -99,15 +99,15 @@ def available_mode_payments(mode, pool, allows):
     price = mode.price
     available = spendable_mana_pool(pool, restriction_allows=allows, spend_context=price.spend_context)
     if (
-        _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
+        _np_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
         and type(price) is ManaModePrice and price.spending_policy is None
         and type(price.option) is ActivationManaCostOption and price.option.snow_payment == 0
     ):
         requirements = price.option.requirements
-        from_demand = getattr(_quorune_rules_native, "exact_mana_payments_from_demand", None)
+        from_demand = getattr(_np_rules_native, "exact_mana_payments_from_demand", None)
         payments = from_demand(available, requirements, _native_frozen_mana_type()) if from_demand is not None else None
         if payments is None:
-            payments = _quorune_rules_native.exact_mana_payments(
+            payments = _np_rules_native.exact_mana_payments(
                 available, tuple(requirements[color] for color in MANA_COLORS), requirements["GENERIC"],
             )
         if payments is not None:
@@ -179,7 +179,7 @@ def _fixed_mana_fields(groups, *, budgeted=False):
 
 def prepare_fixed_mana_quote(sources):
     """Prepare source costs for repeated unrestricted affordability reads."""
-    native = _quorune_rules_native
+    native = _np_rules_native
     prepare = getattr(native, "prepare_fixed_mana_quote", None)
     if prepare is None or native.MANA_SEARCH_COLORS != MANA_COLORS:
         return None
@@ -193,7 +193,7 @@ def prepare_fixed_mana_quote(sources):
 
 
 def _prepare_ordered_fixed_mana(groups, pool, demand, *, life_budget=None, life_debits=None):
-    native = _quorune_rules_native
+    native = _np_rules_native
     if (native.MANA_SEARCH_COLORS != MANA_COLORS
             or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
         return None

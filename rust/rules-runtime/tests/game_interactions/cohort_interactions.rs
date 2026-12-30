@@ -1,17 +1,17 @@
 //! Source-backed follow-up witnesses for the previously unexercised M2.1 cards.
 
 use super::{A, B, command, observe, snapshot, store, submit};
-use _quorune_rules_native::game::artifacts::Operation;
-use _quorune_rules_native::game::combat::declaration_slot_id;
-use _quorune_rules_native::game::events::{DamageTarget, Event, EventKind};
-use _quorune_rules_native::game::scheduler::SchedulerEvent;
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::artifacts::Operation;
+use _np_rules_native::game::combat::declaration_slot_id;
+use _np_rules_native::game::events::{DamageTarget, Event, EventKind};
+use _np_rules_native::game::scheduler::SchedulerEvent;
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer,
 };
-use _quorune_rules_native::game::{Catalog, Game};
+use _np_rules_native::game::{Catalog, Game};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;

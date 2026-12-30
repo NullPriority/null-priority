@@ -110,7 +110,7 @@ class ControlledLandManaValueSearchTests(InheritedNativeFixture, unittest.TestCa
         self.assertNotEqual("exact", compile_record(replace(
             original, oracle_text=original.oracle_text.replace("lands you control", "lands you own"),
         )).status)
-        with patch("_quorune_rules_native.native_controlled_land_mana_value_search", return_value=False):
+        with patch("_np_rules_native.native_controlled_land_mana_value_search", return_value=False):
             self.assertNotEqual("exact", compile_record(original).status)
         raw = ControlledLandManaValueSearch().effect()
         for mutated in ({**raw, FIELD: True}, {**raw, "destination": "battlefield"}, {**raw, "reveal": False}):

@@ -1,14 +1,14 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::events::{
     self, DamageContinuation, DamageModifierEffect, DamageProgress, DamageProposal, DamageScope,
     DamageSource, DamageTarget, DelayClock, EventId, EventKind, ModifierId, NewDamageModifier,
     PreventionAftermath, PreventionAmount, ReplacementSelection, SourceColors, TriggerId,
     TriggerProgress, TriggerSpec, ZoneContinuation, ZoneProgress, ZoneProposal, ZoneSelection,
 };
-use _quorune_rules_native::game::scheduler::apnap_order;
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::scheduler::apnap_order;
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Snapshot, State, Zone,
 };
 use ring::digest::{SHA256, digest};
@@ -553,13 +553,13 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
         panic!("both options are now bound");
     };
     let power = events::QuantityDemand::SourceStat(
-        _quorune_rules_native::game::artifacts::quantity::EffectiveStat::Power,
+        _np_rules_native::game::artifacts::quantity::EffectiveStat::Power,
     );
     let demand = events::DepartureDemand {
         quantities: vec![power.clone()],
         ..Default::default()
     };
-    let stale = _quorune_rules_native::game::state::ObjectRef {
+    let stale = _np_rules_native::game::state::ObjectRef {
         incarnation: d.incarnation + 1,
         ..d
     };
@@ -717,8 +717,8 @@ fn simultaneous_lifelink_emits_each_source_even_if_its_controller_nets_zero() {
 #[test]
 #[ignore = "requires the externally prepared M2 artifact pack"]
 fn real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell() {
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::game::wire::{Action, Command, Selection, Transition, Viewer};
+    use _np_rules_native::game::Game;
+    use _np_rules_native::game::wire::{Action, Command, Selection, Transition, Viewer};
     use std::sync::Arc;
 
     fn issue(game: &mut Game, choose: impl Fn(&Action) -> bool) -> Transition {
@@ -850,8 +850,8 @@ fn real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell() {
 #[test]
 #[ignore = "requires the audited development artifact pack in NP_NATIVE_DEVELOPMENT_PACK_V2"]
 fn kavu_damage_uses_actual_departure_lifelink_and_live_additive_replacement() {
-    use _quorune_rules_native::game::artifacts::{Keyword, ManaColor, Operation};
-    use _quorune_rules_native::game::layers::{Modifier, add_until_end_of_turn};
+    use _np_rules_native::game::artifacts::{Keyword, ManaColor, Operation};
+    use _np_rules_native::game::layers::{Modifier, add_until_end_of_turn};
 
     let path = std::env::var_os("NP_NATIVE_DEVELOPMENT_PACK_V2")
         .expect("set the approved M2 development artifact pack");
@@ -1014,14 +1014,14 @@ fn kavu_damage_uses_actual_departure_lifelink_and_live_additive_replacement() {
 
 #[cfg(feature = "native-game")]
 mod stateful_receipts {
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::game::artifacts::Catalog;
-    use _quorune_rules_native::game::events::EventKind;
-    use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::Game;
+    use _np_rules_native::game::artifacts::Catalog;
+    use _np_rules_native::game::events::EventKind;
+    use _np_rules_native::game::scheduler::{SchedulerEvent, Step};
+    use _np_rules_native::game::state::{
         Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, Offer, Selection, Target, Transition, Viewer,
     };
     use std::sync::Arc;
@@ -1294,8 +1294,8 @@ mod stateful_receipts {
     #[test]
     #[ignore = "requires actual Disciplined Duelist and Lightning Bolt in the reviewed V6 pack"]
     fn shield_entry_preserves_first_damage_result_and_expires_before_the_second() {
-        use _quorune_rules_native::game::events::{self, DamageTarget};
-        use _quorune_rules_native::game::scheduler::stack;
+        use _np_rules_native::game::events::{self, DamageTarget};
+        use _np_rules_native::game::scheduler::stack;
         use serde_json::json;
 
         let (catalog, mut game) = game_from_pack("NP_NATIVE_GAME_PACK_V6", A, &[
@@ -1472,10 +1472,10 @@ mod stateful_receipts {
 #[test]
 #[ignore = "requires the reviewed actual V6 Commander registrations"]
 fn registered_opening_and_draw_seal_the_actual_event_clock_and_private_owner() {
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
-    use _quorune_rules_native::game::state::{RegisteredMatchSetup, RegisteredSeatSetup};
-    use _quorune_rules_native::game::wire::{Action, Command, Selection, Viewer};
+    use _np_rules_native::game::Game;
+    use _np_rules_native::game::scheduler::{SchedulerEvent, Step};
+    use _np_rules_native::game::state::{RegisteredMatchSetup, RegisteredSeatSetup};
+    use _np_rules_native::game::wire::{Action, Command, Selection, Viewer};
     use std::sync::Arc;
 
     let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("exact V6 reviewed pack");
@@ -1635,28 +1635,28 @@ fn registered_opening_and_draw_seal_the_actual_event_clock_and_private_owner() {
 }
 
 mod v6_event_witnesses {
-    use _quorune_rules_native::game::Game;
-    use _quorune_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::Game;
+    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
         ActivationSpec, ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog,
         ControllerRelation, Keyword, ManaColor, ManaCost, ObjectPredicate, Operation,
         TargetRequirement, TriggerEvent,
     };
-    use _quorune_rules_native::game::combat::declaration_slot_id;
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::combat::declaration_slot_id;
+    use _np_rules_native::game::events::{
         self, Cardinality, DamageModifierEffect, DamageProgress, DamageProposal, DamageScope,
         DamageSource, DamageTarget, EventKind, InterveningCondition, NewDamageModifier,
         PreventionAmount, SelfCombatDamageRecipient, SourceColors, SourceRoster, StepPlayer,
         SubjectRelation, Subscription, Timing, TriggerContext, UsageLimit, ZoneProposal,
         ZoneTiming,
     };
-    use _quorune_rules_native::game::scheduler::{self, SchedulerEvent, Step};
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::scheduler::{self, SchedulerEvent, Step};
+    use _np_rules_native::game::state::{
         AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId,
         Snapshot, State, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
     };
     use ring::digest::{SHA256, digest};
@@ -1962,7 +1962,7 @@ mod v6_event_witnesses {
                             crew_power: None,
                         },
                         result: ActivationResult::Mana(
-                            _quorune_rules_native::game::artifacts::ManaOutput::FixedBundle(bundle),
+                            _np_rules_native::game::artifacts::ManaOutput::FixedBundle(bundle),
                         ),
                         spend_restriction: None,
                         requirements: Default::default(),
@@ -2905,7 +2905,7 @@ mod v6_event_witnesses {
 
     #[test]
     fn v6_sweep2_damage_rule_multiply_prevent_amount_and_prevent_all_evaluation() {
-        use _quorune_rules_native::game::artifacts::damage_rules::{
+        use _np_rules_native::game::artifacts::damage_rules::{
             DamageRecipientPredicate, DamageRule, DamageRuleContext,
         };
 

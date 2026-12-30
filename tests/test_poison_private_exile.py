@@ -82,7 +82,7 @@ class PoisonPrivateExileTests(InheritedNativeFixture, unittest.TestCase):
 
 class PoisonPrivateExileNativeTests(unittest.TestCase):
     def test_each_opponent_independently_meets_exact_three_threshold(self):
-        from _quorune_rules_native import native_poison_private_exile_owners
+        from _np_rules_native import native_poison_private_exile_owners
         self.assertEqual(['B','D'],native_poison_private_exile_owners('A',[('A',9),('B',3),('C',2),('D',4)]))
         self.assertEqual([],native_poison_private_exile_owners('A',[('A',3),('B',2)]))
         with self.assertRaises(ValueError):native_poison_private_exile_owners('A',[('A',0),('B',-1)])

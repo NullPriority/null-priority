@@ -5,7 +5,7 @@ use crate::{
     PreparedPriorityPass, PriorityControl, PriorityDecisions, PriorityFrame,
     PriorityWindowPlanError, WindowOutcome, plan_priority_window,
 };
-use _quorune_rules_native::priority::{PriorityFollowup, PriorityPassError};
+use _np_rules_native::priority::{PriorityFollowup, PriorityPassError};
 use serde_json::{Value, value::RawValue};
 use std::{collections::BTreeMap, io};
 

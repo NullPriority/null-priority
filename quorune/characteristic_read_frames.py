@@ -13,7 +13,7 @@ from inspect import getattr_static
 from types import GetSetDescriptorType, MemberDescriptorType
 from weakref import WeakKeyDictionary
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .native_rules import same_ordered_objects
 from .transaction_snapshot import frozen_snapshot_protocol
 
@@ -172,14 +172,14 @@ def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_bat
         grouping_batch.oracle_group_misses[identity] = misses
         # Small batches use individual scans. Larger ones group the snapshot once.
         if misses >= 8:
-            groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
+            groups = _np_rules_native.prepare_oracle_program_groups(registry._programs)
             if identity is not registry._oracle_lookup_identity:
                 return registry._programs.values()
             grouping_batch.oracle_groups[identity] = groups
             if groups is not None:
                 candidates = groups.get(oracle_id, ())
                 return candidates if candidates is not None else registry._programs.values()
-    prepare_bucket = getattr(_quorune_rules_native, "prepare_oracle_program_bucket", None)
+    prepare_bucket = getattr(_np_rules_native, "prepare_oracle_program_bucket", None)
     candidates = (
         prepare_bucket(registry._programs, oracle_id)
         if prepare_bucket is not None and type(registry._programs) is dict
@@ -189,7 +189,7 @@ def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_bat
     return candidates
 
 
-_STOCK_NATIVE_ORACLE_SELECTOR = getattr(_quorune_rules_native, "select_oracle_programs", None)
+_STOCK_NATIVE_ORACLE_SELECTOR = getattr(_np_rules_native, "select_oracle_programs", None)
 _ORACLE_SCOPE_READERS = (_FRAME, _ORACLE_BATCH, _prepare_oracle_candidate_miss, _STOCK_NATIVE_ORACLE_SELECTOR)
 
 
@@ -290,7 +290,7 @@ def _compiled_descriptor_cache(frame):
     return frame.compiled_descriptors
 
 
-_native_read_compiled_descriptor = getattr(_quorune_rules_native, "read_compiled_descriptor", None)
+_native_read_compiled_descriptor = getattr(_np_rules_native, "read_compiled_descriptor", None)
 
 
 def read_compiled_descriptor(value, decode, *, can_reuse=None):
@@ -417,27 +417,27 @@ def _copy_root_read(value, *, deepcopy_compatible=False):
     if value is None or value is True or value is False or type(value) in (str, int, float, bytes) or (type(value) is tuple and not value):
         return value
     if (not deepcopy_compatible and (protocol := frozen_snapshot_protocol(deepcopy)) is not None
-            and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
+            and _np_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
         return _STOCK_NATIVE_ROOT_COPY(value, deepcopy, frozen_slots=protocol)
-    return _quorune_rules_native.copy_characteristic_snapshot(
+    return _np_rules_native.copy_characteristic_snapshot(
         value, deepcopy, deepcopy_compatible=deepcopy_compatible,
     )
 
 
 _STOCK_ROOT_COPY = _copy_root_read
 _STOCK_ROOT_COPY_CODE = _copy_root_read.__code__
-_STOCK_NATIVE_ROOT_COPY = getattr(_quorune_rules_native, "copy_characteristic_snapshot", None)
+_STOCK_NATIVE_ROOT_COPY = getattr(_np_rules_native, "copy_characteristic_snapshot", None)
 _STOCK_ROOT_MAPPING = dict
-_COPY_MAPPING_ROOT = getattr(_quorune_rules_native, "copy_characteristic_mapping_snapshot", None)
-_COPY_LIBRARY_FIELDS = getattr(_quorune_rules_native, "copy_characteristic_read", None)
-_PROJECT_LIBRARY_FIELDS = getattr(_quorune_rules_native, "project_cached_characteristic_fields", None)
+_COPY_MAPPING_ROOT = getattr(_np_rules_native, "copy_characteristic_mapping_snapshot", None)
+_COPY_LIBRARY_FIELDS = getattr(_np_rules_native, "copy_characteristic_read", None)
+_PROJECT_LIBRARY_FIELDS = getattr(_np_rules_native, "project_cached_characteristic_fields", None)
 
 
 def _uses_stock_root_copy(full_copy):
     return (full_copy is _STOCK_ROOT_COPY and _copy_root_read is _STOCK_ROOT_COPY
             and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
             and _STOCK_NATIVE_ROOT_COPY is not None
-            and getattr(_quorune_rules_native, "copy_characteristic_snapshot", None) is _STOCK_NATIVE_ROOT_COPY)
+            and getattr(_np_rules_native, "copy_characteristic_snapshot", None) is _STOCK_NATIVE_ROOT_COPY)
 
 
 def copy_characteristic_base(value, full_copy, construct):
@@ -474,15 +474,15 @@ def cached_characteristic_selection(host, key, selection, default):
     if snapshot is CHARACTERISTIC_SELECTION_MISS:
         return snapshot
     if type(selection) is tuple:
-        return _quorune_rules_native.project_cached_characteristic_fields(
+        return _np_rules_native.project_cached_characteristic_fields(
             snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
         )
-    return _quorune_rules_native.lookup_cached_characteristic_scalar(
+    return _np_rules_native.lookup_cached_characteristic_scalar(
         snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
     )
 
 
-_PROJECT_OWNED_FIELDS = getattr(_quorune_rules_native, "project_owned_characteristic_fields", None)
+_PROJECT_OWNED_FIELDS = getattr(_np_rules_native, "project_owned_characteristic_fields", None)
 
 
 def select_owned_characteristics(fields, selection, default):
@@ -541,15 +541,15 @@ _STOCK_DEEPCOPY_CODE = deepcopy.__code__
 _STOCK_FROZEN_SNAPSHOT_PROTOCOL = frozen_snapshot_protocol
 _STOCK_FROZEN_SNAPSHOT_PROTOCOL_CODE = frozen_snapshot_protocol.__code__
 _STOCK_FROZEN_PROTOCOL = frozen_snapshot_protocol(_STOCK_DEEPCOPY)
-_NATIVE_READ_IN_FRAME = _quorune_rules_native.read_characteristic_in_frame
-_NATIVE_READ_ACTIVE_FRAME = _quorune_rules_native.read_active_characteristic_frame
+_NATIVE_READ_IN_FRAME = _np_rules_native.read_characteristic_in_frame
+_NATIVE_READ_ACTIVE_FRAME = _np_rules_native.read_active_characteristic_frame
 
 
 def _uses_stock_frame_copy():
     return (
         _copy_root_read is _STOCK_ROOT_COPY
         and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
-        and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY
+        and _np_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY
         and deepcopy is _STOCK_DEEPCOPY
         and deepcopy.__code__ is _STOCK_DEEPCOPY_CODE
         and frozen_snapshot_protocol is _STOCK_FROZEN_SNAPSHOT_PROTOCOL
@@ -585,10 +585,10 @@ def seed_characteristic_snapshot(host, key, snapshot, *, identity=None, selectio
         frame.values[key] = snapshot
     if selection is not None:
         if type(selection) is tuple:
-            return _quorune_rules_native.project_cached_characteristic_fields(
+            return _np_rules_native.project_cached_characteristic_fields(
                 snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
             )
-        return _quorune_rules_native.lookup_cached_characteristic_scalar(
+        return _np_rules_native.lookup_cached_characteristic_scalar(
             snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
         )
     return _copy_root_read(snapshot)

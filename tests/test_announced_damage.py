@@ -700,6 +700,6 @@ class AnnouncedDamageTests(unittest.TestCase):
             record, capability_registry=CapabilityRegistry(without_owner), capability_profile="commander_review",
         )
         self.assertNotEqual("exact", rejected.status)
-        with patch("_quorune_rules_native.committed_allocated_damage_recipients", return_value=([], [])):
+        with patch("_np_rules_native.committed_allocated_damage_recipients", return_value=([], [])):
             with self.assertRaisesRegex(AssertionError, "committed damaged creature"):
                 self.test_allocated_damage_applies_ordered_riders_only_to_actual_recipients()

@@ -506,8 +506,8 @@ pub(crate) fn is_concede_action(action: &str) -> bool {
 pub(crate) mod domains {
     use super::is_concede_action;
     use crate::checkpoint_io::pilot_matches;
-    use _quorune_rules_native::game::artifacts::{CardType, CastMethod, Keyword};
-    use _quorune_rules_native::game::events::ReplacementResumeKind;
+    use _np_rules_native::game::artifacts::{CardType, CastMethod, Keyword};
+    use _np_rules_native::game::events::ReplacementResumeKind;
     use serde::{
         Deserialize,
         de::{self, MapAccess, Visitor},
@@ -1846,8 +1846,8 @@ mod tests {
 
     #[test]
     fn validates_sweep2_types_keywords_alternate_cast_and_prompt_families() {
-        use _quorune_rules_native::game::artifacts::{CardType, CastMethod, Keyword};
-        use _quorune_rules_native::game::events::ReplacementResumeKind;
+        use _np_rules_native::game::artifacts::{CardType, CastMethod, Keyword};
+        use _np_rules_native::game::events::ReplacementResumeKind;
 
         // All 9 card types including Battle and Kindred.
         assert_eq!(ALL_CARD_TYPES.len(), 9);

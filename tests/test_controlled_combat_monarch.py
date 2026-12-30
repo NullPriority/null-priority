@@ -19,7 +19,7 @@ class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_native_exact_whole_spell_under_each_supported_profile(self):
-        from _quorune_rules_native import DamageEventBindings
+        from _np_rules_native import DamageEventBindings
 
         record = self.db.lookup("Forth Eorlingas!", fuzzy=False)
         for profile in ("traditional", "commander_duel", "commander_review"):
@@ -31,7 +31,7 @@ class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(CAPABILITY, spell.capability_dependencies)
                 changed = replace(record, oracle_text=record.oracle_text.replace("this turn", "next turn"))
                 self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-                with patch("_quorune_rules_native.DamageEventBindings", wraps=DamageEventBindings) as native:
+                with patch("_np_rules_native.DamageEventBindings", wraps=DamageEventBindings) as native:
                     native.native_controlled_combat_monarch_spell_text.return_value = False
                     self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 

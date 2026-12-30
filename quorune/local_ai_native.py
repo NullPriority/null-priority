@@ -18,7 +18,7 @@ SYMBOLS = "WUBRGC"
 
 
 def _kernel():
-    import _quorune_rules_native as native
+    import _np_rules_native as native
 
     return getattr(native, "navigator_search", None)
 

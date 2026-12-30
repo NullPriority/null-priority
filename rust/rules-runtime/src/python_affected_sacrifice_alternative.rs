@@ -432,7 +432,7 @@ fn resolved<'py>(
     Ok((spec, tuple(py, &[frozen(&child)?])?))
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct AffectedSacrificeAlternative;
 
 #[pymethods]

@@ -71,7 +71,7 @@ class HoardingOgreTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_hoarding_ogre_exact_row_boundaries_and_incomplete_or_mutated_tables(self):
-        from _quorune_rules_native import OutcomeTemplates
+        from _np_rules_native import OutcomeTemplates
 
         results = (0, 1, 9, 10, 19, 20, 21)
         self.assertEqual((0, 1, 1, 2, 2, 3, 0),

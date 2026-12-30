@@ -1,7 +1,7 @@
 //! Decode requests at the Rust-owned game API boundary.
 
 use crate::checkpoint_io::{is_integer, is_json_object, python_decimal};
-use _quorune_rules_native::command::{ENVELOPE_FIELDS, command_id_is_valid};
+use _np_rules_native::command::{ENVELOPE_FIELDS, command_id_is_valid};
 use serde_json::{Number, value::RawValue};
 use std::collections::BTreeMap;
 use std::fmt;

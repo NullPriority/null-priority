@@ -23,7 +23,7 @@ class SemanticIntentDispatchTests(unittest.TestCase):
             LegacyManaIntent("B", "C", 2, "B", "synthetic"),
             AddManaIntent("A", "C", 3, "A", "synthetic"),
         ), result_shape="by_player")
-        native = executor._quorune_rules_native
+        native = executor._np_rules_native
         with (
             patch.object(native, "dispatch_semantic_intent", wraps=native.dispatch_semantic_intent) as dispatch,
             patch.object(executor, "_synchronize_instruction_observers",
@@ -76,7 +76,7 @@ class SemanticIntentDispatchTests(unittest.TestCase):
 
         sink = object()
         plan = IntentPlan("ascend", "synthetic", (executor.AscendIntent("A", "synthetic"),))
-        native = executor._quorune_rules_native
+        native = executor._np_rules_native
         with (
             patch.object(native, "dispatch_semantic_intent", wraps=native.dispatch_semantic_intent) as dispatch,
             patch.object(executor, "_synchronize_instruction_observers"),

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::state::Zone;
 use serde_json::{Value, json, value::RawValue};
 
 use crate::VerifiedCheckpoint;

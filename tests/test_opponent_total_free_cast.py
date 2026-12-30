@@ -134,7 +134,7 @@ class OpponentTotalManaFreeCastTests(InheritedNativeFixture,unittest.TestCase):
 
 class OpponentTotalManaNativeTests(unittest.TestCase):
     def test_scan_stops_at_each_threshold_without_overscan(self):
-        from _quorune_rules_native import native_opponent_total_scan_complete
+        from _np_rules_native import native_opponent_total_scan_complete
         self.assertFalse(native_opponent_total_scan_complete([0,2],5))
         self.assertTrue(native_opponent_total_scan_complete([0,2,3],5))
         self.assertTrue(native_opponent_total_scan_complete([6],5))

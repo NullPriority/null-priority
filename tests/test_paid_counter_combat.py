@@ -120,6 +120,6 @@ class PaidCounterCombatTests(InheritedNativeFixture, TestCase):
     def test_paid_counter_single_x_mutation(self):
         from test_paid_counter_payment import PaidCounterPaymentTests
 
-        with patch("_quorune_rules_native.native_paid_counter_price", side_effect=lambda x: x):
+        with patch("_np_rules_native.native_paid_counter_price", side_effect=lambda x: x):
             self.assert_mutation_detected(PaidCounterPaymentTests(
                 "test_payment_and_partial_resolution_reach_counter_intent"))

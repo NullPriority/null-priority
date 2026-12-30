@@ -20,16 +20,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::object_predicate::{
+use _np_rules_native::game::artifacts::object_predicate::{
     ControllerRelation, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, SeatRelation,
 };
-use _quorune_rules_native::game::artifacts::quantity::{
+use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _quorune_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
-use _quorune_rules_native::game::events::{InterveningCondition, PreventionAmount, counter_name};
-use _quorune_rules_native::game::layers::Duration;
-use _quorune_rules_native::game::state::Zone;
+use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+use _np_rules_native::game::events::{InterveningCondition, PreventionAmount, counter_name};
+use _np_rules_native::game::layers::Duration;
+use _np_rules_native::game::state::Zone;
 use serde_json::Value;
 use serde_json::value::RawValue;
 

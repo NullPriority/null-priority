@@ -1,15 +1,15 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::events::{DamageTarget, Event, EventKind};
-use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::events::{DamageTarget, Event, EventKind};
+use _np_rules_native::game::scheduler::{SchedulerEvent, Step};
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Decision, ErrorCode, Selection, Target, Transition,
     Viewer,
 };
-use _quorune_rules_native::game::{Catalog, Game, Observation};
+use _np_rules_native::game::{Catalog, Game, Observation};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -256,7 +256,7 @@ fn assert_damage_before_resolution(events: &[Event], target: DamageTarget) {
 
 fn public_row(game: &Game, step: &str) -> Value {
     let view = public(game);
-    let names = |cards: &[_quorune_rules_native::game::view::CardView]| {
+    let names = |cards: &[_np_rules_native::game::view::CardView]| {
         cards
             .iter()
             .filter_map(|row| row.name.clone())
@@ -386,7 +386,7 @@ fn event_sequence_signature(events: &[Event]) -> Vec<Value> {
         .collect()
 }
 
-fn card_view_digest(card: &_quorune_rules_native::game::view::CardView) -> Value {
+fn card_view_digest(card: &_np_rules_native::game::view::CardView) -> Value {
     let mut protection: Vec<String> = card.protection.iter().map(|p| format!("{p:?}")).collect();
     protection.sort();
     json!({
@@ -408,7 +408,7 @@ fn card_view_digest(card: &_quorune_rules_native::game::view::CardView) -> Value
 }
 
 fn player_view_digest(view: &Observation) -> Value {
-    let map_cards = |cards: &[_quorune_rules_native::game::view::CardView]| {
+    let map_cards = |cards: &[_np_rules_native::game::view::CardView]| {
         cards.iter().map(card_view_digest).collect::<Vec<_>>()
     };
     json!({
@@ -937,7 +937,7 @@ fn native_lethal_damage_choice_resumes_once_after_restore() {
 
 #[test]
 fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
         ActivationResult, ActivationSpec, ActivationTiming, CapabilityProfile, CardDefinition,
         CardProvenance, CardType, ManaColor, ManaCost, ManaOutput,
@@ -1159,13 +1159,13 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
 
 #[test]
 fn v6_sweep2_mana_output_and_damage_rule_serde_hash_determinism() {
-    use _quorune_rules_native::game::artifacts::damage_rules::{
+    use _np_rules_native::game::artifacts::damage_rules::{
         DamageRecipientPredicate, DamageRule,
     };
-    use _quorune_rules_native::game::artifacts::quantity::{
+    use _np_rules_native::game::artifacts::quantity::{
         QueryDomain, QueryQuantity, QueryReduction,
     };
-    use _quorune_rules_native::game::artifacts::{CardType, ManaColor, ManaOutput, ObjectPredicate};
+    use _np_rules_native::game::artifacts::{CardType, ManaColor, ManaOutput, ObjectPredicate};
 
     let outputs = vec![
         ManaOutput::ControlledLandSubtypePair {

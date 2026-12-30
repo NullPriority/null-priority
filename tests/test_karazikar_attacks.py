@@ -14,7 +14,7 @@ from scripts.build_test_database import build_fixture_database
 
 class KarazikarAttackTests(InheritedNativeFixture,unittest.TestCase):
     def test_attack_pair_native_choice_keeps_order_after_a_player_leaves(self):
-        from _quorune_rules_native import native_attack_pair_choice
+        from _np_rules_native import native_attack_pair_choice
 
         effect = {
             "op": "attacker_controller_draw_lose_life", "schema_version": 1, "player": "A",

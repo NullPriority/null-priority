@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .native_rules import native as _quorune_rules_native
+from .native_rules import native as _np_rules_native
 from .qualified_hexproof import keyword_is_removed as ordinary_keyword_is_removed, keyword_type_terms
 from .landwalk_vocabulary import LANDWALK_KEYWORDS
 
@@ -460,7 +460,7 @@ def _order_layer_rows(grouped_effects, rows, *, legacy=False):
     if later:
         rows = [(layer, sublayer, defining, 2 * stamp + (key in later), key, edges)
                 for layer, sublayer, defining, stamp, key, edges in rows]
-    native_order = _quorune_rules_native.order_layer_effects
+    native_order = _np_rules_native.order_layer_effects
     try:
         result = native_order(rows, legacy)
     except (OverflowError, UnicodeEncodeError):

@@ -7,7 +7,7 @@
 
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::scheduler::{Direction, Step};
+use _np_rules_native::game::scheduler::{Direction, Step};
 use serde_json::{Value, json};
 
 use crate::VerifiedCheckpoint;

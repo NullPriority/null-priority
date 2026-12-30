@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::state::PlayerCounterName;
+use _np_rules_native::game::state::PlayerCounterName;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

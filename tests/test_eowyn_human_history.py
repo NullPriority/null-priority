@@ -33,7 +33,7 @@ class EowynHumanHistoryTests(InheritedNativeFixture,unittest.TestCase):
         trigger, = (node for node in ir.faces[0].nodes if node.kind == 'triggered_ability')
         self.assertEqual(('create_token', 'apply_if_public_condition'), tuple(effect['op'] for effect in trigger.effects))
         self.assertEqual(6, trigger.effects[1]['condition']['amount'])
-        with patch('_quorune_rules_native.native_eowyn_human_entry_condition',return_value=False):
+        with patch('_np_rules_native.native_eowyn_human_entry_condition',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_committed_other_human_creates_knights_then_checks_live_six(self):
@@ -55,7 +55,7 @@ class EowynHumanHistoryTests(InheritedNativeFixture,unittest.TestCase):
                 self.replay(game,load=True)
 
     def test_nonhuman_and_original_source_do_not_count(self):
-        from _quorune_rules_native import native_other_human_entry_indices
+        from _np_rules_native import native_other_human_entry_indices
         rows=[('A','source@1',['human']),('A','elf@1',['elf']),('B','other@1',['human']),('A','other@1',['human'])]
         self.assertEqual([3],native_other_human_entry_indices('A','source@1',rows))
 

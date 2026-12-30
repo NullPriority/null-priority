@@ -21,7 +21,7 @@ import tempfile
 SCHEMA_VERSION = 1
 MANIFEST = "rust/rules-runtime/Cargo.toml"
 LOCKFILE = "rust/rules-runtime/Cargo.lock"
-PACKAGE = "quorune-rules-native"
+PACKAGE = "np-rules-native"
 BINARY = "np_native"
 PROJECT_BINARY = "np_project"
 STANDALONE_BINARIES = (BINARY, PROJECT_BINARY)

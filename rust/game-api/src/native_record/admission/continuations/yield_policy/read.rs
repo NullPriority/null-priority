@@ -1,6 +1,6 @@
 //! Strict read-side admission codec for the 23 `yield_policy` continuation fields:
 //! `PlayerState.yield_policy` plus the 22 inner fields of
-//! `_quorune_rules_native::priority::yield_policy::YieldPolicy`.
+//! `_np_rules_native::priority::yield_policy::YieldPolicy`.
 //!
 //! Reuses `crate::native_record::admission` helpers,
 //! `crate::native_record_state::malformed`, and existing `rules-runtime`
@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use _quorune_rules_native::priority::yield_policy::{
+use _np_rules_native::priority::yield_policy::{
     Phase, Step, YieldMode, YieldPolicy, YieldStopStep,
 };
 use serde_json::{Map, Value, value::RawValue};

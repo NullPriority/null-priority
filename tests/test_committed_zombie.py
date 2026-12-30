@@ -22,7 +22,7 @@ class CommittedZombieTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_committed_zombie_withdrawal_and_mutation(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         ir = self.assert_requires_capability(OID, CAPABILITY)
         effect, = ir.faces[0].nodes[0].effects

@@ -113,6 +113,6 @@ class FirstCastRevealTests(InheritedNativeFixture,unittest.TestCase):
 
 class FirstCastRevealScopeTests(unittest.TestCase):
     def test_native_strict_comparison_and_exact_source(self):
-        from _quorune_rules_native import native_first_cast_reveal as parse,native_revealed_card_is_less as less
+        from _np_rules_native import native_first_cast_reveal as parse,native_revealed_card_is_less as less
         self.assertTrue(parse(TEXT));self.assertFalse(parse(TEXT.replace('lesser mana value','equal mana value')))
         self.assertTrue(less(2,3,True));self.assertFalse(less(3,3,True));self.assertFalse(less(1,3,False))

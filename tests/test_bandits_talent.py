@@ -94,7 +94,7 @@ class BanditsTalentTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_bandit_requires_the_exact_private_hand_threshold_draw_matcher(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

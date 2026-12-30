@@ -118,7 +118,7 @@ class SecondMainTappedHandEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_card(replace(
             row, oracle_text=row.oracle_text.replace("if Kona is tapped", "if an opponent is tapped"),
         )).status)
-        with patch("_quorune_rules_native.native_survival_hand_entry_body", return_value=False):
+        with patch("_np_rules_native.native_survival_hand_entry_body", return_value=False):
             without_shape = compile_card(row)
             self.assertFalse(any(CAPABILITY in node.capability_dependencies
                                  for face in without_shape.faces for node in face.nodes))

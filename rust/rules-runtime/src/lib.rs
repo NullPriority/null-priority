@@ -606,7 +606,7 @@ fn native_counter_slots(total: u32, shares: Vec<u32>, live: Vec<bool>) -> Option
 
 #[cfg(feature = "python")]
 #[pymodule]
-fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _np_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "native-game")]
     python_game::register(module)?;
 

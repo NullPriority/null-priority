@@ -117,7 +117,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
 
 class DeathToughnessNativeMutationTests(unittest.TestCase):
     def test_strict_less_and_original_object_exclusion(self):
-        from _quorune_rules_native import native_death_toughness_return_matches as match
+        from _np_rules_native import native_death_toughness_return_matches as match
         self.assertTrue(match('different', 'dead', 3, 4))
         self.assertTrue(match('different', 'dead', -3, -2))
         self.assertFalse(match('different', 'dead', 4, 4))

@@ -73,7 +73,7 @@ class EnterTheAvatarStateTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_avatar_four_keyword_descriptor_rejects_the_historical_three_keyword_wire(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(AVATAR, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

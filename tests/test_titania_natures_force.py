@@ -94,7 +94,7 @@ class TitaniaNaturesForceTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_titania_uses_the_distinct_forest_handler_and_exact_native_matcher(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
         record = self.db.lookup(SOURCE, fuzzy=False)

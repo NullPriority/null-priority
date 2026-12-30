@@ -96,5 +96,5 @@ class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
         query = conditional["condition"]["quantity"]["query"]
         self.assertEqual(["planeswalker"], query["types_all"])
         self.assertEqual(["liliana"], query["subtypes_all"])
-        with patch("_quorune_rules_native.native_sacrifice_then_planeswalker_discard_subtype", return_value=None):
+        with patch("_np_rules_native.native_sacrifice_then_planeswalker_discard_subtype", return_value=None):
             self.assertTrue(compile_original().material_residuals)

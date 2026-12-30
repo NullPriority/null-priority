@@ -1131,7 +1131,7 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
         bad = {**effect, ANY_NUMBER_SACRIFICE_FIELD: {**effect[ANY_NUMBER_SACRIFICE_FIELD], "schema_version": 6}}
         with self.assertRaises(ValueError):
             any_number_sacrifice_parts(bad)
-        with patch("_quorune_rules_native.native_grouped_permanent_return_hand_text", return_value=False):
+        with patch("_np_rules_native.native_grouped_permanent_return_hand_text", return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_group_sacrifices_actual_planeswalker_and_returns_different_owned_card_to_hand(self):

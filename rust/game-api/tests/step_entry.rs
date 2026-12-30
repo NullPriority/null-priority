@@ -654,7 +654,7 @@ fn step_entry_cleanup_strips_end_steps_and_beginning_combat_excludes_inactive_se
 #[cfg(feature = "native-game")]
 #[test]
 fn native_step_identities_and_phasing_record_invariants() {
-    use _quorune_rules_native::game::{
+    use _np_rules_native::game::{
         layers::{PhaseReturn, PhasingLifecycle, PhasingRecord},
         rules_profile::MarkerPresence,
         scheduler::Step,

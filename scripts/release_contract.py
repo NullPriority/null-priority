@@ -110,7 +110,7 @@ def verify(root: Path, target: dict, state: dict) -> dict:
             and {"app/" + path: digest for path, digest in files.items()} == sealed,
             "Package inventory differs from reviewed files")
     require(direct(app / ".quorune-build").read_text("ascii").strip() == build
-            and files["_quorune_rules_native.pyd"] == record["native_sha256"]
+            and files["_np_rules_native.pyd"] == record["native_sha256"]
             and {"server/release_runtime.py", ".venv/Scripts/python.exe", "web/dist/index.html"} <= files.keys(),
             "Missing runtime assets")
     require(not any(path.lower().endswith((".pth", ".pyc", ".pyo", ".egg-link")) for path in files),

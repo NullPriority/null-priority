@@ -14,7 +14,7 @@ from scripts.build_test_database import build_fixture_database
 
 class EndlessDetourTests(InheritedNativeFixture,unittest.TestCase):
     def test_detour_native_choice_rejects_aliases_and_boolean_versions(self):
-        from _quorune_rules_native import native_library_choice_answer, native_library_choice_target
+        from _np_rules_native import native_library_choice_answer, native_library_choice_target
 
         effect = {
             "op": "mixed_target_owner_library_position", "schema_version": 1,
@@ -75,7 +75,7 @@ class EndlessDetourTests(InheritedNativeFixture,unittest.TestCase):
                 self.replay(game,load=True)
 
     def test_native_mixed_target_keeps_land_card_but_excludes_land_permanent(self):
-        from _quorune_rules_native import native_owner_library_mixed_target
+        from _np_rules_native import native_owner_library_mixed_target
         self.assertTrue(native_owner_library_mixed_target('graveyard','card',True))
         self.assertTrue(native_owner_library_mixed_target('stack','spell',True))
         self.assertFalse(native_owner_library_mixed_target('battlefield','permanent',True))

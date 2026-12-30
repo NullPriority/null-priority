@@ -1,18 +1,18 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::combat::{
+use _np_rules_native::game::combat::{
     AttackRecipient, CombatEvent, attack_recipient_for_declaration, declaration_slot_id,
     public_damage_step,
 };
-use _quorune_rules_native::game::events::{DamageTarget, EventKind, journal};
-use _quorune_rules_native::game::scheduler::{Step, turn};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::events::{DamageTarget, EventKind, journal};
+use _np_rules_native::game::scheduler::{Step, turn};
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef, SeatId, Snapshot, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Selection, Target,
 };
-use _quorune_rules_native::game::{Catalog, Game, Transition, Viewer};
+use _np_rules_native::game::{Catalog, Game, Transition, Viewer};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -235,7 +235,7 @@ fn block(game: &mut Game, assignments: &[(ObjectRef, ObjectRef)]) {
 
 #[test]
 fn fight_gathers_both_participants_before_damage_and_combines_a_self_fight() {
-    use _quorune_rules_native::game::combat::creature_damage::{
+    use _np_rules_native::game::combat::creature_damage::{
         CreatureDamageMode, prepare_creature_damage,
     };
 
@@ -670,7 +670,7 @@ fn real_goreclaw_and_nighthawk_trample_damage_preserves_offsetting_life_events()
     attack(&mut game, &[(attacker, B)]);
     advance_to_offer(&mut game, &Action::DeclareBlockers);
     let checkpoint = game.snapshot();
-    let facts = _quorune_rules_native::game::layers::current_characteristics(
+    let facts = _np_rules_native::game::layers::current_characteristics(
         checkpoint.state(),
         &catalog,
         attacker,
@@ -681,7 +681,7 @@ fn real_goreclaw_and_nighthawk_trample_damage_preserves_offsetting_life_events()
     assert!(
         facts
             .keywords
-            .contains(&_quorune_rules_native::game::artifacts::Keyword::Trample)
+            .contains(&_np_rules_native::game::artifacts::Keyword::Trample)
     );
     block(&mut game, &[(blocker, attacker)]);
     advance_to_offer(&mut game, &Action::AssignCombatDamage);
@@ -797,7 +797,7 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
     assert_eq!(
         attack_recipient_for_declaration(
             state,
-            _quorune_rules_native::game::events::EventId(0),
+            _np_rules_native::game::events::EventId(0),
             bounced
         )
         .unwrap(),
@@ -860,7 +860,7 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
     let checkpoint: Snapshot = serde_json::from_slice(&snapshot_bytes(&game)).unwrap();
     let mut restored = Game::restore(catalog, checkpoint).unwrap();
     for _ in 0..12 {
-        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+        if _np_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
             break;
         }
         let pass = command(&game, &Action::Pass);
@@ -897,7 +897,7 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
         [stays]
     );
 
-    use _quorune_rules_native::game::combat::{
+    use _np_rules_native::game::combat::{
         blocker_cursor, current_attackers, declared_attacked_players, defenders,
         defending_players, last_declared_attacks,
     };
@@ -1007,7 +1007,7 @@ fn raid_pins_the_attacked_player_when_a_borrowed_attackers_owner_leaves() {
             matches!(
                 row.kind,
                 EventKind::Scheduler(
-                    _quorune_rules_native::game::scheduler::SchedulerEvent::PlayerEliminated {
+                    _np_rules_native::game::scheduler::SchedulerEvent::PlayerEliminated {
                         seat: B,
                     }
                 )
@@ -1038,7 +1038,7 @@ fn raid_pins_the_attacked_player_when_a_borrowed_attackers_owner_leaves() {
     )
     .unwrap();
     for _ in 0..12 {
-        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+        if _np_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
             break;
         }
         let pass = command(&game, &Action::Pass);
@@ -1134,7 +1134,7 @@ fn bite_down_commits_one_sided_noncombat_damage_and_nothing_if_a_member_becomes_
             vec![intended("target_0", dealer), intended("target_1", victim)],
         );
         game.submit(&cast_bite).unwrap();
-        let bite_stack = _quorune_rules_native::game::scheduler::stack(game.snapshot().state())
+        let bite_stack = _np_rules_native::game::scheduler::stack(game.snapshot().state())
             .last()
             .unwrap()
             .id;
@@ -1166,7 +1166,7 @@ fn bite_down_commits_one_sided_noncombat_damage_and_nothing_if_a_member_becomes_
             game.submit(&cast).unwrap();
         }
         for _ in 0..12 {
-            if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+            if _np_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
                 break;
             }
             let offer = command(&game, &Action::Pass);
@@ -1174,12 +1174,12 @@ fn bite_down_commits_one_sided_noncombat_damage_and_nothing_if_a_member_becomes_
         }
         let snapshot = game.snapshot();
         let state = snapshot.state();
-        assert!(_quorune_rules_native::game::scheduler::stack(state).is_empty());
+        assert!(_np_rules_native::game::scheduler::stack(state).is_empty());
         assert!(
             journal(state).iter().any(|event| matches!(
                 event.kind,
                 EventKind::Scheduler(
-                    _quorune_rules_native::game::scheduler::SchedulerEvent::StackResolved { stack }
+                    _np_rules_native::game::scheduler::SchedulerEvent::StackResolved { stack }
                 ) if stack == bite_stack
             )),
             "one remaining legal target keeps the spell resolving"
@@ -1418,7 +1418,7 @@ fn target_choice(slot: &str, object: ObjectRef) -> ChoiceInput {
 
 fn resolve_combat_test_stack(game: &mut Game) {
     for _ in 0..12 {
-        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+        if _np_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
             return;
         }
         let pass = command(game, &Action::Pass);
@@ -1436,9 +1436,9 @@ fn combat_cohort_catalog() -> Arc<Catalog> {
 #[test]
 #[ignore = "requires the reviewed M2.3 Legion Warboss source"]
 fn warboss_beginning_creates_a_required_attacker_and_mentor_targets_lesser_active_power() {
-    use _quorune_rules_native::game::artifacts::Keyword;
-    use _quorune_rules_native::game::layers::current_characteristics;
-    use _quorune_rules_native::game::state::ObjectKind;
+    use _np_rules_native::game::artifacts::Keyword;
+    use _np_rules_native::game::layers::current_characteristics;
+    use _np_rules_native::game::state::ObjectKind;
 
     let catalog = combat_cohort_catalog();
     let warboss = named_definition(&catalog, "Legion Warboss");
@@ -1569,8 +1569,8 @@ fn warboss_beginning_creates_a_required_attacker_and_mentor_targets_lesser_activ
 #[test]
 #[ignore = "requires the reviewed M2.3 Goblin Chirurgeon and destroy sources"]
 fn paid_goblin_regeneration_only_replaces_permitted_destruction() {
-    use _quorune_rules_native::game::events::DestructionCause;
-    use _quorune_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::events::DestructionCause;
+    use _np_rules_native::game::scheduler::stack;
 
     let catalog = combat_cohort_catalog();
     let chirurgeon = named_definition(&catalog, "Goblin Chirurgeon");
@@ -1644,8 +1644,8 @@ fn paid_goblin_regeneration_only_replaces_permitted_destruction() {
         if result == "toughness" {
             // Verify the real paid shield through the shared SBA independently
             // of the current artifact roster's printed toughness effects.
-            use _quorune_rules_native::game::layers::{Modifier, add_until_end_of_turn};
-            use _quorune_rules_native::game::sba::{self, SbaProgress};
+            use _np_rules_native::game::layers::{Modifier, add_until_end_of_turn};
+            use _np_rules_native::game::sba::{self, SbaProgress};
             let mut state = game.snapshot().state().clone();
             add_until_end_of_turn(
                 &mut state,
@@ -1658,7 +1658,7 @@ fn paid_goblin_regeneration_only_replaces_permitted_destruction() {
                 },
             )
             .unwrap();
-            let apnap = _quorune_rules_native::game::scheduler::apnap_order(&state);
+            let apnap = _np_rules_native::game::scheduler::apnap_order(&state);
             let SbaProgress::Ready(draft) = sba::prepare(&catalog, &state, &apnap).unwrap() else {
                 panic!("zero toughness must have a direct state-based result");
             };
@@ -1956,7 +1956,7 @@ fn shortcutter_denies_only_the_chosen_blocker_through_the_normal_combat_grant() 
 #[test]
 #[ignore = "requires the reviewed V5 Sword of the Animist source"]
 fn sword_of_the_animist_keeps_its_attack_trigger_after_the_wearer_leaves() {
-    use _quorune_rules_native::game::attachments::current_object_attachment;
+    use _np_rules_native::game::attachments::current_object_attachment;
 
     let catalog = combat_cohort_catalog();
     let sword = named_definition(&catalog, "Sword of the Animist");
@@ -2329,9 +2329,9 @@ fn regenerating_the_last_blocker_preserves_blocked_status_through_damage() {
 #[test]
 #[ignore = "requires the reviewed V5 Goldvein Pick and Treasure source"]
 fn goldvein_pick_creates_one_spendable_treasure_only_after_combat_damage_to_a_player() {
-    use _quorune_rules_native::game::artifacts::ManaColor;
-    use _quorune_rules_native::game::state::ObjectKind;
-    use _quorune_rules_native::game::wire::ManaModeId;
+    use _np_rules_native::game::artifacts::ManaColor;
+    use _np_rules_native::game::state::ObjectKind;
+    use _np_rules_native::game::wire::ManaModeId;
 
     let catalog = combat_cohort_catalog();
     let pick = named_definition(&catalog, "Goldvein Pick");
@@ -2422,10 +2422,10 @@ fn goldvein_pick_creates_one_spendable_treasure_only_after_combat_damage_to_a_pl
 #[test]
 #[ignore = "requires the reviewed V5 Warboss cards and source-change effects"]
 fn mentor_rechecks_using_immediate_departure_power_after_the_source_leaves() {
-    use _quorune_rules_native::game::artifacts::quantity::EffectiveStat;
-    use _quorune_rules_native::game::events::{QuantityDemand, departure};
-    use _quorune_rules_native::game::scheduler::stack;
-    use _quorune_rules_native::game::state::ObjectKind;
+    use _np_rules_native::game::artifacts::quantity::EffectiveStat;
+    use _np_rules_native::game::events::{QuantityDemand, departure};
+    use _np_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::state::ObjectKind;
 
     let catalog = combat_cohort_catalog();
     let mentor_card = named_definition(&catalog, "Legion Warboss");
@@ -2560,7 +2560,7 @@ fn combat_v6_catalog() -> Arc<Catalog> {
 #[test]
 #[ignore = "requires the reviewed V6 original sources"]
 fn hyena_umbra_and_regeneration_offer_distinct_results_on_one_held_lethal_sba() {
-    use _quorune_rules_native::game::attachments::current_object_attachment;
+    use _np_rules_native::game::attachments::current_object_attachment;
 
     let catalog = combat_v6_catalog();
     let hyena = named_definition(&catalog, "Hyena Umbra");
@@ -3100,14 +3100,14 @@ fn v6_creature(
 
 #[test]
 fn v6_evasion_matrix_covers_flying_reach_menace_shadow_horsemanship_fear_intimidate_skulk_and_landwalk() {
-    use _quorune_rules_native::game::artifacts::protection::ProtectionQuality;
-    use _quorune_rules_native::game::artifacts::{CardType, Keyword, ManaColor, ObjectPredicate};
-    use _quorune_rules_native::game::combat::declaration_rules::{
+    use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+    use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor, ObjectPredicate};
+    use _np_rules_native::game::combat::declaration_rules::{
         BlockPairInput, BlockRejection, DeclarationRestriction, block_evasion_rejection,
         evaluate_block_pair, has_flying, has_horsemanship, has_shadow, menace_satisfied,
     };
-    use _quorune_rules_native::game::layers::CharacteristicFacts;
-    use _quorune_rules_native::game::state::ObjectId;
+    use _np_rules_native::game::layers::CharacteristicFacts;
+    use _np_rules_native::game::state::ObjectId;
 
     let make = |id: u64,
                 controller: u16,
@@ -3220,7 +3220,7 @@ fn v6_evasion_matrix_covers_flying_reach_menace_shadow_horsemanship_fear_intimid
     let qb_predicate = ObjectPredicate {
         zones: vec![Zone::Battlefield],
         types_all: vec![CardType::Creature],
-        power: Some(_quorune_rules_native::game::artifacts::PowerBound::AtMost(2)),
+        power: Some(_np_rules_native::game::artifacts::PowerBound::AtMost(2)),
         ..ObjectPredicate::default()
     };
     let qb_attacker = make(
@@ -3263,10 +3263,10 @@ fn v6_evasion_matrix_covers_flying_reach_menace_shadow_horsemanship_fear_intimid
 
 #[test]
 fn v6_questing_beast_blocker_restriction_and_gingerbrute_haste_exception_gate_live_blocks() {
-    use _quorune_rules_native::game::artifacts::{CardType, Keyword, ObjectPredicate};
-    use _quorune_rules_native::game::combat::{blocker_offers, declare_blockers, BlockAssignment};
-    use _quorune_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-    use _quorune_rules_native::game::layers::add_declaration_restriction_until_end_of_turn;
+    use _np_rules_native::game::artifacts::{CardType, Keyword, ObjectPredicate};
+    use _np_rules_native::game::combat::{blocker_offers, declare_blockers, BlockAssignment};
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use _np_rules_native::game::layers::add_declaration_restriction_until_end_of_turn;
 
     let qb_id = "40000000-0000-4000-8000-000000000101";
     let ginger_id = "40000000-0000-4000-8000-000000000102";
@@ -3401,11 +3401,11 @@ fn v6_questing_beast_blocker_restriction_and_gingerbrute_haste_exception_gate_li
 
 #[test]
 fn v6_dual_role_planeswalker_battle_aims_and_combat_damage_routing() {
-    use _quorune_rules_native::game::combat::{
+    use _np_rules_native::game::combat::{
         AttackedPermanentKind, CombatDamageTraits, DamageRecipientKind, attack_aim_option_id,
         compute_damage_outcome_for_recipient, parse_attack_aim_option_id,
     };
-    use _quorune_rules_native::game::state::ObjectId;
+    use _np_rules_native::game::state::ObjectId;
 
     let hybrid_id = "40000000-0000-4000-8000-000000000201";
     let mut hybrid_card = v6_creature(
@@ -3500,7 +3500,7 @@ fn v6_dual_role_planeswalker_battle_aims_and_combat_damage_routing() {
 
 #[test]
 fn v6_goad_expiry_serde_and_live_game_default_state() {
-    use _quorune_rules_native::game::state::GoadExpiry;
+    use _np_rules_native::game::state::GoadExpiry;
 
     for expiry in [
         GoadExpiry::NextTurn { turns_begun: 2 },
@@ -3663,10 +3663,10 @@ fn v6_trample_deathtouch_against_indestructible_needs_only_one_lethal_damage() {
 
 #[test]
 fn v6_lifelink_infect_wither_toxic_and_commander_combat_damage() {
-    use _quorune_rules_native::game::combat::{
+    use _np_rules_native::game::combat::{
         CombatDamageTraits, DamageOutcomeBreakdown, compute_damage_outcome_breakdown,
     };
-    use _quorune_rules_native::game::state::{CommanderDesignationId, ObjectId, PhysicalCardId};
+    use _np_rules_native::game::state::{CommanderDesignationId, ObjectId, PhysicalCardId};
 
     let designation = CommanderDesignationId(PhysicalCardId(9));
     let traits = CombatDamageTraits {
@@ -3739,15 +3739,15 @@ fn v6_lifelink_infect_wither_toxic_and_commander_combat_damage() {
 
 #[test]
 fn v6_sweep2_attack_tax_scopes_quotes_and_affordability() {
-    use _quorune_rules_native::game::combat::restrictions::{
+    use _np_rules_native::game::combat::restrictions::{
         AttackTaxQuote, AttackTaxScope, AttackTaxSource, attack_tax_per_attacker,
         calculate_attack_tax, can_afford_attack_tax, ghostly_prison_tax, propaganda_tax,
         sphere_of_safety_tax,
     };
-    use _quorune_rules_native::game::combat::{
+    use _np_rules_native::game::combat::{
         AttackAssignment, AttackedObject, AttackedPermanent, AttackedPermanentKind,
     };
-    use _quorune_rules_native::game::state::ObjectId;
+    use _np_rules_native::game::state::ObjectId;
 
     let prison = ghostly_prison_tax(B);
     let prop = propaganda_tax(B);
@@ -3854,10 +3854,10 @@ fn v6_sweep2_attack_tax_scopes_quotes_and_affordability() {
 
 #[test]
 fn v6_sweep2_combat_damage_breakdown_infect_wither_toxic_and_lifelink() {
-    use _quorune_rules_native::game::combat::{
+    use _np_rules_native::game::combat::{
         CombatDamageTraits, DamageRecipientKind, compute_damage_outcome_for_recipient,
     };
-    use _quorune_rules_native::game::state::ObjectId;
+    use _np_rules_native::game::state::ObjectId;
 
     let player = DamageTarget::Player(B);
     let obj = DamageTarget::Object(ObjectRef {

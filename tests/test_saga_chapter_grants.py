@@ -769,7 +769,7 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
         )
 
     def test_exact_lore_reward_recognizes_only_original_attack_and_its_committed_quantity(self):
-        from _quorune_rules_native import native_saga_lore_reward_count
+        from _np_rules_native import native_saga_lore_reward_count
         from quorune.rules.saga_lore_reward import CAPABILITY, saga_lore_reward_choice
 
         card = self.db.lookup(self.ATTACKER, fuzzy=False)

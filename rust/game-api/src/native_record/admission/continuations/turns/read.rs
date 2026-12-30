@@ -3,13 +3,13 @@
 //!
 //! Reuses `crate::native_record::admission` codecs,
 //! `crate::native_record_state::{malformed, unsupported}`, and existing
-//! `_quorune_rules_native::game::scheduler::{Direction, Step}` types without
+//! `_np_rules_native::game::scheduler::{Direction, Step}` types without
 //! introducing a second state model or `serde_json::Value` catch-alls.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::scheduler::{Direction, Step};
+use _np_rules_native::game::scheduler::{Direction, Step};
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;

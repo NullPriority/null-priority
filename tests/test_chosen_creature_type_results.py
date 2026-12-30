@@ -481,7 +481,7 @@ class OtherChosenTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
         ], [commander])
 
     def test_compiled_other_permanents_result_has_separate_version_and_exact_keyword_authority(self):
-        from _quorune_rules_native import native_chosen_creature_type_result
+        from _np_rules_native import native_chosen_creature_type_result
 
         record = self.db.lookup(self.SOURCE, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": PROFILE}
@@ -498,7 +498,7 @@ class OtherChosenTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
         old_envelope[CHOSEN_CREATURE_TYPE_RESULT_FIELD]["schema_version"] = 1
         with self.assertRaisesRegex(ValueError, "closed versioned outcome"):
             ChosenCreatureTypeResult.from_effect(old_envelope)
-        with patch("_quorune_rules_native.native_chosen_creature_type_result", return_value=None):
+        with patch("_np_rules_native.native_chosen_creature_type_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
         self.assertEqual(("boost", 2, True), native_chosen_creature_type_result(
             "creatures of the creature type of your choice get +2/+2 and gain trample until end of turn."))

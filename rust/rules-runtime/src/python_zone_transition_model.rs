@@ -177,7 +177,7 @@ fn resolving_spell_suspend_source(text: &str) -> Option<(&'static str, String)> 
     (!source.is_empty()).then(|| (kind, source.to_owned()))
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct ZoneTransitionModel;
 
 #[pymethods]

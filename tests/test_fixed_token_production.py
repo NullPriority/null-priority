@@ -1567,7 +1567,7 @@ class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"schema_version": 1, "kind": "once_per_turn"}, dict(node.trigger_limit))
         self.assertIn(NAMED_THREE_MANA_TOKEN_CAPABILITY, node.capability_dependencies)
         self.assertEqual(named_three_mana_token(self.TOKEN), node.effects[0])
-        with mock.patch("_quorune_rules_native.native_named_three_mana_token_name", return_value=None):
+        with mock.patch("_np_rules_native.native_named_three_mana_token_name", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
         wrong = replace(record, oracle_text=self.MATERIAL.replace("any one color", "any combination of colors"))
         self.assertNotEqual("exact", compile_oracle_card(wrong, **options).status)

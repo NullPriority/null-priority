@@ -498,7 +498,7 @@ class TargetExileManaValueTokenTests(InheritedNativeFixture, unittest.TestCase):
                       self.MATERIAL.replace("colorless Drone artifact", "red Drone")):
             with self.subTest(wrong=wrong):
                 self.assertNotEqual("exact", compile_oracle_card(replace(record, oracle_text=wrong), **options).status)
-        with patch("_quorune_rules_native.native_target_mana_value_token_grammar", return_value=None):
+        with patch("_np_rules_native.native_target_mana_value_token_grammar", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
     def test_exile_uses_mandatory_original_value_and_replays_only_legal_targets(self):

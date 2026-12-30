@@ -174,7 +174,7 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
         from dataclasses import replace
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from _quorune_rules_native import native_class_payment_profile
+        from _np_rules_native import native_class_payment_profile
         from quorune.rules.class_level_restricted_mana import CONTEXT, class_level_context
         from quorune.semantic_runtime.class_levels import class_level_specs_from_descriptors
 

@@ -49,7 +49,7 @@ class AstarionC10Tests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual(before['C'],game.state.players['C'].life);self.replay(game,load=True)
 
     def test_c284_native_history_reduction_is_player_specific_and_fail_closed(self):
-        from _quorune_rules_native import native_player_turn_life_sum
+        from _np_rules_native import native_player_turn_life_sum
         self.assertEqual(5,native_player_turn_life_sum('B',[('B',2),('C',9),('B',3)]))
         self.assertEqual(0,native_player_turn_life_sum('A',[]))
         self.assertIsNone(native_player_turn_life_sum('B',[('B',-1)]))

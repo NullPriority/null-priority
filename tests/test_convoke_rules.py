@@ -52,7 +52,7 @@ class ConvokeModelTests(unittest.TestCase):
     def test_native_search_preserves_affordability_callback_order(self):
         from quorune import convoke
 
-        native = convoke._quorune_rules_native
+        native = convoke._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         candidates = tuple(

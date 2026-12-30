@@ -542,7 +542,7 @@ fn mass<'py>(py: Python<'py>, source: &str) -> Optional<'py> {
     }
     if truth(&call(
         py,
-        "_quorune_rules_native",
+        "_np_rules_native",
         "native_missing_color_destruction_clause",
         (normalized.replace('’', "'"),),
         None,

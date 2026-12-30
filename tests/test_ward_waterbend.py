@@ -38,7 +38,7 @@ class WardWaterbendTests(InheritedNativeFixture,unittest.TestCase):
         source=self.db.lookup('The Unagi of Kyoshi Island',fuzzy=False)
         opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
         ir=compile_oracle_card(source,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('_quorune_rules_native.native_ward_waterbend_cost',return_value=None):
+        with patch('_np_rules_native.native_ward_waterbend_cost',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(source,**opts).status)
 
     def test_ward_payment_selects_distinct_controlled_artifacts_or_creatures_and_replays(self):
@@ -82,7 +82,7 @@ class WardWaterbendTests(InheritedNativeFixture,unittest.TestCase):
 
 class WardWaterbendScopeTests(unittest.TestCase):
     def test_native_closed_cost_and_candidate_union(self):
-        from _quorune_rules_native import native_ward_waterbend_cost as parse,native_ward_waterbend_can_tap as legal
+        from _np_rules_native import native_ward_waterbend_cost as parse,native_ward_waterbend_can_tap as legal
         self.assertEqual(4,parse('Ward—Waterbend {4}'))
         self.assertIsNone(parse('Ward—Waterbend {X}'));self.assertIsNone(parse('Ward—Waterbend {0}'))
         self.assertTrue(legal(True,True,False,False,True,True))

@@ -64,7 +64,7 @@ class NoxiousGhoulTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_ghoul_requires_the_original_non_zombie_result_and_public_entry_shape(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(GHOUL, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

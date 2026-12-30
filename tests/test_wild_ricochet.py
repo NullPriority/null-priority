@@ -77,7 +77,7 @@ class WildRicochetTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_ricochet_requires_the_same_legal_instant_or_sorcery_across_both_instructions(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(RICOCHET, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

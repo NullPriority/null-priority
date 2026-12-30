@@ -92,7 +92,7 @@ class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_mutation_detected(type(self)("test_bottom_normal_action"))
 
     def test_bottom_native_parity(self):
-        from _quorune_rules_native import owner_bottom_batch
+        from _np_rules_native import owner_bottom_batch
         from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
 
         rows = [("A", "token", True), ("C", "c", False), ("B", "b", False), ("B", "d", False)]

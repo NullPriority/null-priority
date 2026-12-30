@@ -232,7 +232,7 @@ fn caster_choice<'py>(binding: &Value<'py>, body: &Value<'py>) -> PyResult<Value
     Ok(none(py))
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct EventPlayerChoiceCompiler;
 
 #[pymethods]

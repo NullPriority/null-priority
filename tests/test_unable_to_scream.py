@@ -90,7 +90,7 @@ class UnableToScreamTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_unable_requires_the_exact_native_attached_prohibition(self):
-        import _quorune_rules_native as native
+        import _np_rules_native as native
 
         card = self.db.lookup(AURA, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}

@@ -108,7 +108,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         self.replay(s)
 
     def test_oversimplify_native_mutation(self):
-        with patch('_quorune_rules_native.exiled_power_by_controller',
+        with patch('_np_rules_native.exiled_power_by_controller',
                    side_effect=lambda seats, *_: [(seat, 0) for seat in seats]):
             with self.assertRaises(AssertionError):
                 self.test_oversimplify_last_power_per_controller()

@@ -104,7 +104,7 @@ def measure_reference(args):
 
     prepare, _, _ = pinned_priority(args.repo, args.revision)
     if args.pure_python:
-        sys.modules["_quorune_rules_native"] = None
+        sys.modules["_np_rules_native"] = None
     _, archive = capture_archive(args.harness, args.archive, args.provider, args.entropy, 7,
                                  args.output.parent, prepare, measure_pass=measure)
     if {case["revision"] for case in samples} != set(cases):

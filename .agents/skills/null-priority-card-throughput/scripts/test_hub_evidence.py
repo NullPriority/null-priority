@@ -70,7 +70,7 @@ class HubTests(unittest.TestCase):
         import os
 
         spec = self.spec("compact", ["sample.Cases.test_a"])
-        native = self.repo / "_quorune_rules_native.py"
+        native = self.repo / "_np_rules_native.py"
         native.write_text("raise AssertionError('verification must not import the extension')\n")
 
         def bind(path):

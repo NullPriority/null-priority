@@ -50,7 +50,7 @@ class BeckettC10Tests(InheritedNativeFixture,unittest.TestCase):
         self.replay(game,load=True)
 
     def test_c297_repeated_one_source_does_not_count_as_three_pirates(self):
-        from _quorune_rules_native import native_distinct_pirates_damaged_player
+        from _np_rules_native import native_distinct_pirates_damaged_player
         rows=[('B','p1@0',True,True,1),('B','p1@0',True,True,1),('B','p2@0',True,True,1),
               ('B','p3@0',False,True,1),('C','p4@0',True,True,1)]
         self.assertEqual(2,native_distinct_pirates_damaged_player('B',rows))

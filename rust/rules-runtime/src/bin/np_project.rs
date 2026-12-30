@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use _quorune_rules_native::game::{
+use _np_rules_native::game::{
     artifacts::{CapabilityProfile, Keyword},
     lowering::{
         CardStatus,

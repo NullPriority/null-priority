@@ -56,7 +56,7 @@ def _configure_imports(repo: str, native_dir: str) -> Any:
         sys.path.insert(0, rp)
     if nd not in sys.path:
         sys.path.insert(0, nd)
-    import _quorune_rules_native as native_mod  # type: ignore
+    import _np_rules_native as native_mod  # type: ignore
 
     return native_mod
 

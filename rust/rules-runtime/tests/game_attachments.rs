@@ -1,21 +1,21 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::{Catalog, Keyword};
-use _quorune_rules_native::game::attachments::{
+use _np_rules_native::game::artifacts::{Catalog, Keyword};
+use _np_rules_native::game::attachments::{
     AuraEntry, AuraEntryFailure, AuraEntryProgress, AuraPlacement, current_object_attachment,
     prepare_aura_entry, resume_aura_entry,
 };
-use _quorune_rules_native::game::events::{EventKind, ZoneProposal, move_zone_attached};
-use _quorune_rules_native::game::layers::current_characteristics;
-use _quorune_rules_native::game::scheduler::{self, SchedulerEvent};
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::events::{EventKind, ZoneProposal, move_zone_attached};
+use _np_rules_native::game::layers::current_characteristics;
+use _np_rules_native::game::scheduler::{self, SchedulerEvent};
+use _np_rules_native::game::state::{
     AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef,
     SeatId, Snapshot, State, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Decision, Selection, Target,
 };
-use _quorune_rules_native::game::{ErrorCode, Game, Transition, Viewer};
+use _np_rules_native::game::{ErrorCode, Game, Transition, Viewer};
 use std::sync::Arc;
 
 const A: SeatId = SeatId(0);
@@ -169,7 +169,7 @@ fn assert_browser_attachment(
     target: Option<ObjectRef>,
 ) {
     let visible = game.observe(Viewer::Seat(B)).unwrap();
-    let packet = _quorune_rules_native::game::view::browser::capture(&visible).unwrap();
+    let packet = _np_rules_native::game::view::browser::capture(&visible).unwrap();
     let players = &packet["state"]["players"];
     let card_row = |reference, zone: &str| {
         let card = visible.visible_card(reference).unwrap();
@@ -1017,7 +1017,7 @@ fn quick_draw_dagger_flashes_during_combat_and_grants_first_strike_after_source_
             assert_browser_attachment(&game, current_dagger, "bf", Some(host));
             assert_eq!(effective.power, Some(3));
 
-            use _quorune_rules_native::game::combat::{CombatEvent, declaration_slot_id};
+            use _np_rules_native::game::combat::{CombatEvent, declaration_slot_id};
             let ordinary = object(&game, &catalog, "Vampire Nighthawk", A);
             let before_damage = game.snapshot();
             let expected_turn = scheduler::turn(before_damage.state()).number;
@@ -1063,7 +1063,7 @@ fn quick_draw_dagger_flashes_during_combat_and_grants_first_strike_after_source_
             let damage_snapshot = game.snapshot();
             let state = damage_snapshot.state();
             let expected = [(1, true, host, 3), (2, false, ordinary, 2)];
-            let received: Vec<_> = _quorune_rules_native::game::events::journal(state)
+            let received: Vec<_> = _np_rules_native::game::events::journal(state)
                 .iter()
                 .filter_map(|row| match &row.kind {
                     EventKind::Combat(CombatEvent::DamageCommitted {
@@ -1084,10 +1084,10 @@ fn quick_draw_dagger_flashes_during_combat_and_grants_first_strike_after_source_
                     panic!("one actual source in each strike phase");
                 };
                 assert!(matches!(
-                    _quorune_rules_native::game::events::event_at(state, *hit).map(|event| &event.kind),
+                    _np_rules_native::game::events::event_at(state, *hit).map(|event| &event.kind),
                     Some(EventKind::Damage {
                         source: origin,
-                        target: _quorune_rules_native::game::events::DamageTarget::Player(B),
+                        target: _np_rules_native::game::events::DamageTarget::Player(B),
                         combat: true, dealt: amount, ..
                     }) if origin.object == Some(source) && *amount == dealt
                 ));
@@ -1179,7 +1179,7 @@ fn mithril_coat_flash_attaches_only_to_an_announced_controlled_legendary_creatur
 #[test]
 #[ignore = "requires the admitted V6 Nettlecyst source"]
 fn nettlecyst_seals_germ_entry_before_its_attach_and_still_creates_if_the_source_leaves() {
-    use _quorune_rules_native::game::events::journal;
+    use _np_rules_native::game::events::journal;
 
     let catalog = v6_attachments_catalog();
     for remove_source in [false, true] {
@@ -1345,8 +1345,8 @@ fn blackblade_rechecks_both_real_equip_prices_and_typed_legendary_recipient() {
 #[test]
 #[ignore = "requires the admitted V6 Lion Sash source"]
 fn lion_sash_reconfigure_preserves_the_same_card_and_its_counters_through_type_loss() {
-    use _quorune_rules_native::game::artifacts::CardType;
-    use _quorune_rules_native::game::state::AttachmentEffect;
+    use _np_rules_native::game::artifacts::CardType;
+    use _np_rules_native::game::state::AttachmentEffect;
 
     let catalog = v6_attachments_catalog();
     let mut cards = vec![
@@ -1459,35 +1459,35 @@ mod v6_attachments_tests {
         A, B, assert_browser_attachment, bytes, cast, command, current, fixture, pass,
         resolve_top, select_target, tap_mana,
     };
-    use _quorune_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
-    use _quorune_rules_native::game::artifacts::attachment::PlayerEnchant;
-    use _quorune_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _quorune_rules_native::game::artifacts::{
+    use _np_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
+    use _np_rules_native::game::artifacts::attachment::PlayerEnchant;
+    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _np_rules_native::game::artifacts::{
         AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationRequirements,
         ActivationResult, ActivationSpec, ActivationTiming, AuraEnchant, CardDefinition,
         CardProvenance, CardType, Catalog, ContinuousModifier, ControllerRelation, Keyword,
         LibraryInstruction, ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation,
         RecipientBinding, TargetRequirement, TokenDefinition, TriggerEvent,
     };
-    use _quorune_rules_native::game::attachments::{
+    use _np_rules_native::game::attachments::{
         AttachmentPurpose, AuraEntry, AuraEntryProgress, current_object_attachment,
         prepare_aura_entry, prepare_equipment_attachment, prepare_reconfigure_detach,
     };
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         Cardinality, EventKind, SourceRoster, StepPlayer, Subscription, Timing, ZoneProposal,
         change_permanent_control, journal, move_zone_attached,
     };
-    use _quorune_rules_native::game::layers::{Modifier, current_characteristics};
-    use _quorune_rules_native::game::sba::{self, SbaProgress};
-    use _quorune_rules_native::game::scheduler::{self, Step};
-    use _quorune_rules_native::game::state::{
+    use _np_rules_native::game::layers::{Modifier, current_characteristics};
+    use _np_rules_native::game::sba::{self, SbaProgress};
+    use _np_rules_native::game::scheduler::{self, Step};
+    use _np_rules_native::game::state::{
         AttachmentEffect, AttachmentTarget, FixtureCard, ObjectKind, ObjectRef, SeatId, Snapshot,
         State, Zone,
     };
-    use _quorune_rules_native::game::wire::{
+    use _np_rules_native::game::wire::{
         Action, ChoiceInput, ChoiceValue, ErrorCode, Target,
     };
-    use _quorune_rules_native::game::Game;
+    use _np_rules_native::game::Game;
     use ring::digest::{SHA256, digest};
     use serde_json::{Value, json};
     use std::fmt::Write as _;

@@ -19,7 +19,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune import object_query as owner
         from quorune.casting_payment_keywords import AffinitySpec
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         rows = tuple(ObjectQueryResult(
@@ -40,7 +40,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune import object_query as owner
         from quorune.characteristic_read_frames import characteristic_read_frame
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         rows = tuple(ObjectQueryResult(
@@ -67,7 +67,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune.characteristic_read_frames import characteristic_read_frame
         from quorune.object_predicate import CounterAbsenceSpec, PermanentStatePredicateSpec
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         rows = tuple(ObjectQueryResult(
@@ -106,7 +106,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune.characteristic_read_frames import characteristic_read_frame
         from quorune.target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         powers = ((1, 3), (None, 7), (-2, 3), (-1, -2), (5, None), (None, None), (2**63 - 1, 5), (3, 0),
@@ -143,7 +143,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune import object_query as owner
         from quorune.target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         rows = tuple(ObjectQueryResult(
@@ -169,7 +169,7 @@ class ObjectQueryTests(unittest.TestCase):
 
         from quorune import public_characteristic_aggregates as aggregates
 
-        native = aggregates._quorune_rules_native
+        native = aggregates._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         first = ObjectQueryResult("z", "Z", "Synthetic", "A", "A", "battlefield",
@@ -197,7 +197,7 @@ class ObjectQueryTests(unittest.TestCase):
             PublicCharacteristicAggregateSpec,
         )
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         cards = {
@@ -231,7 +231,7 @@ class ObjectQueryTests(unittest.TestCase):
         from unittest.mock import patch
         from quorune import object_query as owner
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         values = (1, 3.5, 2.5, 3, float("nan"), 0, 4, 1.5)
@@ -266,7 +266,7 @@ class ObjectQueryTests(unittest.TestCase):
         from quorune import object_query as owner
         from quorune.characteristic_read_frames import characteristic_read_frame
 
-        native = owner._quorune_rules_native
+        native = owner._np_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
         rows = tuple(ObjectQueryResult(

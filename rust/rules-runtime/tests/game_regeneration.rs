@@ -1,15 +1,15 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::Game;
-use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::events::{
+use _np_rules_native::game::Game;
+use _np_rules_native::game::artifacts::Catalog;
+use _np_rules_native::game::events::{
     self, CommittedTapCause, DepartureCause, DestructionCause, EventId, EventKind,
     PaidDepartureKind,
 };
-use _quorune_rules_native::game::state::{
+use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Zone,
 };
-use _quorune_rules_native::game::wire::{
+use _np_rules_native::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Transition, Viewer,
 };
 use std::sync::Arc;
@@ -601,9 +601,9 @@ fn v6_game(catalog: Arc<Catalog>, cards: &[(&str, SeatId, Zone, bool)]) -> Game 
 }
 
 fn add_counters(
-    state: &mut _quorune_rules_native::game::state::State,
+    state: &mut _np_rules_native::game::state::State,
     object: ObjectRef,
-    counter: _quorune_rules_native::game::artifacts::CounterKind,
+    counter: _np_rules_native::game::artifacts::CounterKind,
     amount: u32,
 ) {
     let prepared = events::prepare_resolved_counters(
@@ -643,9 +643,9 @@ fn qb_prohibit_prevention_ability(id: &str) -> serde_json::Value {
 
 #[test]
 fn v6_shield_counter_prevents_damage_only_when_prevented_gt_zero_and_replaces_destruction() {
-    use _quorune_rules_native::game::artifacts::CounterKind;
-    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::artifacts::CounterKind;
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _np_rules_native::game::events::{
         DamageProgress, DamageProposal, DamageTarget, DestructionProposal,
         commit_damage_with_catalog, commit_destructions, damage_source_for_object,
         prepare_damage_with_catalog, prepare_destructions,
@@ -751,9 +751,9 @@ fn v6_shield_counter_prevents_damage_only_when_prevented_gt_zero_and_replaces_de
 
 #[test]
 fn v6_finality_counter_exiles_destroyed_permanent_instead_of_graveyard() {
-    use _quorune_rules_native::game::artifacts::CounterKind;
-    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::artifacts::CounterKind;
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _np_rules_native::game::events::{
         DestructionProposal, commit_destructions, prepare_destructions,
     };
 
@@ -804,7 +804,7 @@ fn v6_finality_counter_exiles_destroyed_permanent_instead_of_graveyard() {
 
 #[test]
 fn v6_stun_counter_replaces_untap_with_counter_removal_until_depleted() {
-    use _quorune_rules_native::game::artifacts::CounterKind;
+    use _np_rules_native::game::artifacts::CounterKind;
 
     let body_id = "70000000-0000-4000-8000-000000000004";
     let catalog = build_v6_catalog(vec![v6_creature_def(
@@ -855,7 +855,7 @@ fn v6_stun_counter_replaces_untap_with_counter_removal_until_depleted() {
 
 #[test]
 fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature() {
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::events::{
         DamageModifierEffect, DamageProgress, DamageProposal, DamageScope, DamageTarget,
         NewDamageModifier, PreventionAmount, commit_damage_with_catalog, damage_source_for_object,
         prepare_damage_with_catalog, register_damage_modifier,
@@ -968,8 +968,8 @@ fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature()
 
 #[test]
 fn v6_regeneration_taps_clears_damage_and_removes_attacker_from_combat() {
-    use _quorune_rules_native::game::artifacts::recipient::RegenerationPolicy;
-    use _quorune_rules_native::game::events::{
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _np_rules_native::game::events::{
         DamageProgress, DamageProposal, DamageTarget, DestructionProposal,
         commit_damage_with_catalog, commit_destructions, damage_source_for_object,
         prepare_damage_with_catalog, prepare_destructions,
@@ -1110,11 +1110,11 @@ fn v6_regeneration_taps_clears_damage_and_removes_attacker_from_combat() {
 
 #[test]
 fn v6_sweep2_prohibit_prevention_scoped_global_all_combat_self_predicate_matrix() {
-    use _quorune_rules_native::game::artifacts::damage_rules::{
+    use _np_rules_native::game::artifacts::damage_rules::{
         DamageRule, DamageRuleContext, PreventionProhibitionScope,
     };
-    use _quorune_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-    use _quorune_rules_native::game::state::Zone;
+    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
 
     let ctrl_creatures = ObjectPredicate {
         zones: vec![Zone::Battlefield],

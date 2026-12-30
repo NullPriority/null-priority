@@ -55,7 +55,7 @@ class VoharC9Tests(InheritedNativeFixture,unittest.TestCase):
         self.assertTrue(game.act('pilot:A',{'action_id':action['id'],'from':'graveyard','targets':[target.ref],'pay':'auto'}).ok)
         self.assertIsNone(self.resolve(game));self.assertEqual('exile',game.state.cards[spell.object_id].zone);self.replay(game,load=True)
     def test_c280_native_qualifier_requires_committed_instant_or_sorcery(self):
-        from _quorune_rules_native import native_discarded_spell_qualifies
+        from _np_rules_native import native_discarded_spell_qualifies
         self.assertTrue(native_discarded_spell_qualifies(True,['instant']))
         self.assertTrue(native_discarded_spell_qualifies(True,['sorcery']))
         self.assertFalse(native_discarded_spell_qualifies(False,['instant']))

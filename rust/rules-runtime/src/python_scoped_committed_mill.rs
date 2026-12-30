@@ -900,7 +900,7 @@ fn complete_choice<'py>(
     ))
 }
 
-#[pyclass(module = "_quorune_rules_native")]
+#[pyclass(module = "_np_rules_native")]
 pub struct ScopedCommittedMill;
 #[pymethods]
 impl ScopedCommittedMill {
