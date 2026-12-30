@@ -6,6 +6,7 @@ import asyncio
 from base64 import b64decode, b64encode
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import secrets
 import sqlite3
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from time import perf_counter
 from typing import Any, BinaryIO, Protocol
 from uuid import uuid4
 
@@ -23,6 +25,9 @@ from quorune.protocol import PROTOCOL_VERSION, view_hash
 from quorune.runtime import GameActorUnavailable, GameLifecycleConflict
 from quorune.service import CommandEnvelope, CommandReceipt
 
+from .codex_seat_config import LOCAL_AI_MODEL
+from .local_ai import _local_seats
+from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
 from .practice import lesson_for_room
 from .spectator_delay import room_delay_seconds
 from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
@@ -31,13 +36,17 @@ from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, St
 _GAME_PREFIX = "native_"
 _SAVE_NAME = "native-match.json"
 _SAVE_VERSION = 1
+_PILOT_VERSION = "bounded-tactics-v2"
 
 
 class _Match(Protocol):
     def observe(self, seat: int | None = None) -> bytes: ...
     def activity(self, seat: int | None, after: int, limit: int, newest: bool, before: int | None) -> bytes: ...
     def submit(self, seat: int, data: bytes) -> bytes: ...
+    def quote_payment(self, seat: int, data: bytes) -> bytes: ...
     def _snapshot(self) -> bytes: ...
+    def _configure_pilot(self, seat: int, seed: int, version: str) -> None: ...
+    def _pilot_step(self) -> bytes: ...
 
 
 class _Catalog(Protocol):
@@ -56,6 +65,10 @@ class _OwnedMatch:
     status: str
     receipts: dict[str, tuple[str, CommandReceipt]] = field(default_factory=dict)
     pause_reason: str | None = None
+    pause_kind: str = "administrative_stop"
+    local_ai: tuple[str, ...] = ()
+    pilot_version: str = _PILOT_VERSION
+    last_persistence_seconds: float | None = None
     grant: tuple[str, str, int, str] | None = field(default=None, repr=False)
     cursors: dict[str, int] = field(default_factory=dict)
 
@@ -69,14 +82,15 @@ class NativeGames:
 
     def __init__(
         self, pack: Path | None, records: DirectoryGamePersistence, database: CardDatabase,
-        store: ServerStore, notify: Callable[[str], None],
+        store: ServerStore, hub: MatchNotifications,
     ) -> None:
         self._pack = pack
         self._records = records
         self._root = records.root / ".native-games"
         self._database = database
         self._store = store
-        self._notify = notify
+        self._hub = hub
+        self._pilots = NativePilotSchedule(hub, self._advance_local_ai)
         self._catalog: _Catalog | None = None
         self._catalog_lock = Lock()
         self._locks: dict[str, asyncio.Lock] = {}
@@ -104,6 +118,24 @@ class NativeGames:
                 self._catalog = NativeGameCatalog(self._pack.read_bytes())
             return self._catalog
 
+    def _verify_catalog_snapshot(self, catalog: _Catalog) -> None:
+        metadata = self._database.metadata()
+        if catalog.card_snapshot() != (metadata.get("oracle_source_sha256"), metadata.get("rulings_source_sha256")):
+            raise StoreConflict("The pinned native pack requires its original card snapshot")
+
+    async def profile_available(self) -> bool:
+        if self._pack is None or self._closing:
+            return False
+
+        def verify() -> None:
+            self._verify_catalog_snapshot(self._load_catalog())
+
+        try:
+            await asyncio.to_thread(verify)
+        except (ImportError, OSError, RuntimeError, StoreConflict, sqlite3.DatabaseError):
+            return False
+        return True
+
     def _directory(self, game_id: str) -> Path:
         if game_id not in self:
             raise StoreNotFound("Native match not found")
@@ -129,28 +161,40 @@ class NativeGames:
             raise StoreConflict("The native profile requires a single registered commander") from exc
         return {"label": label, "library": library, "commanders": [commander.oracle_id]}
 
-    def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> None:
+    def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> tuple[str, ...]:
         if spec.codex_seats or spec.campaign_id or len(spec.decks) not in {2, 4}:
-            raise StoreConflict("The native profile requires an ordinary human duel or four-player room")
+            raise StoreConflict("The native profile requires an ordinary duel or four-player room")
+        local_ai = tuple(_local_seats(self._store, room_id=room_id))
         with self._store._connection() as connection:
             if room_delay_seconds(connection, room_id) is not None:
                 raise StoreConflict("The native table does not support a delayed spectator room")
-            if connection.execute(
-                "SELECT 1 FROM room_codex_seats WHERE room_id=? LIMIT 1", (room_id,),
-            ).fetchone():
-                raise StoreConflict("Native tables require human seats")
+            assigned = connection.execute(
+                "SELECT seat, model FROM room_codex_seats WHERE room_id=?", (room_id,),
+            )
+            if any(row["model"] != LOCAL_AI_MODEL or row["seat"] not in local_ai for row in assigned):
+                raise StoreConflict("Native tables support human players and assigned Local AI seats")
         if lesson_for_room(self._store, room_id=room_id):
             raise StoreConflict("Guided practice uses the reference runtime")
+        return local_ai
+
+    @staticmethod
+    def _configure_pilots(game_id: str, owner: _OwnedMatch) -> None:
+        if not owner.local_ai:
+            return
+        configure = getattr(owner.match, "_configure_pilot", None)
+        if configure is None:
+            raise StoreConflict("This native build does not have a Local AI policy")
+        seed = int.from_bytes(sha256(game_id.encode("ascii")).digest()[:8], "little")
+        for label in owner.local_ai:
+            configure(owner.seats.index(label), seed, owner.pilot_version)
 
     def _start(
         self, room_id: str, spec: RoomStartSpec, first_player: str, starting_life: int | None,
         token: str,
-    ) -> dict[str, Any]:
-        self._check_compatible_room(room_id, spec)
+    ) -> tuple[dict[str, Any], bool]:
+        local_ai = self._check_compatible_room(room_id, spec)
         catalog = self._load_catalog()
-        metadata = self._database.metadata()
-        if catalog.card_snapshot() != (metadata.get("oracle_source_sha256"), metadata.get("rulings_source_sha256")):
-            raise StoreConflict("The pinned native pack requires its original card snapshot")
+        self._verify_catalog_snapshot(catalog)
         seats = tuple(spec.decks)
         players = [self._setup_seat(seat, spec.decks[seat]) for seat in seats]
         game_id = _GAME_PREFIX + uuid4().hex
@@ -162,23 +206,25 @@ class NativeGames:
         try:
             match = catalog.create(_encode(setup))
         except RuntimeError as exc:
-            raise StoreConflict("The pinned native game pack cannot start this match") from exc
+            raise StoreConflict("The native rules profile cannot start one or more of the submitted decks.") from exc
         directory = self._directory(game_id)
         with self._records.acquire_writer(game_id) as lease:
             capture = self._capture(match)
             lifecycle = capture["lifecycle"]
             revision = int(lifecycle["state_revision"])
-            owner = _OwnedMatch(match, lease, seats, revision, "active")
+            owner = _OwnedMatch(match, lease, seats, revision, "active", local_ai=local_ai)
+            self._configure_pilots(game_id, owner)
 
             def save_start() -> None:
-                self._check_compatible_room(room_id, spec)
+                if self._check_compatible_room(room_id, spec) != local_ai:
+                    raise StoreConflict("The Local AI assignments changed while starting")
                 self._write(game_id, owner, catalog.fingerprint())
 
             self._store.commit_started_game(
                 room_id, game_id, str(directory), revision, expected_roster=spec.roster,
                 save_record=save_start, token=token,
             )
-        return {"game_id": game_id, "room_id": room_id, "profile": spec.profile, "state_revision": revision}
+        return {"game_id": game_id, "room_id": room_id, "profile": spec.profile, "state_revision": revision}, bool(local_ai)
 
     async def start(
         self, room_id: str, spec: RoomStartSpec, first_player: str, starting_life: int | None,
@@ -186,7 +232,14 @@ class NativeGames:
     ) -> dict[str, Any]:
         if self._pack is None or self._closing:
             raise StoreConflict("The experimental native runtime is unavailable")
-        task = asyncio.create_task(asyncio.to_thread(self._start, room_id, spec, first_player, starting_life, token))
+
+        async def run_start() -> dict[str, Any]:
+            result, has_pilot = await asyncio.to_thread(self._start, room_id, spec, first_player, starting_life, token)
+            if has_pilot:
+                self._pilots.ensure(result["game_id"])
+            return result
+
+        task = asyncio.create_task(run_start())
         self._starts.add(task)
         task.add_done_callback(self._starts.discard)
         try:
@@ -202,6 +255,7 @@ class NativeGames:
         record = {
             "version": _SAVE_VERSION, "game_id": game_id, "catalog": fingerprint, "seats": owner.seats,
             "revision": owner.revision, "status": owner.status, "pause_reason": owner.pause_reason,
+            "pause_kind": owner.pause_kind, "local_ai": owner.local_ai, "pilot_version": owner.pilot_version,
             "snapshot": b64encode(owner.match._snapshot()).decode("ascii"),
             "receipts": {key: [digest, receipt.to_dict()] for key, (digest, receipt) in owner.receipts.items()},
         }
@@ -252,7 +306,16 @@ class NativeGames:
                 raise GameActorUnavailable("The native save and control plane describe different states")
             receipts = {key: (digest, CommandReceipt.from_dict(receipt))
                         for key, (digest, receipt) in data["receipts"].items()}
-            owner = _OwnedMatch(match, lease, tuple(data["seats"]), revision, status, receipts, data["pause_reason"])
+            local_ai = tuple(data.get("local_ai", ()))
+            if status in {"active", "paused"} and local_ai != tuple(_local_seats(self._store, game_id)):
+                raise GameActorUnavailable("The native Local AI assignments differ from the saved match")
+            owner = _OwnedMatch(
+                match, lease, tuple(data["seats"]), revision, status, receipts, data["pause_reason"],
+                pause_kind=data.get("pause_kind", "administrative_stop"), local_ai=local_ai,
+                pilot_version=data.get("pilot_version", _PILOT_VERSION),
+            )
+            if status in {"active", "paused"}:
+                self._configure_pilots(game_id, owner)
             self._sync_index(game_id, owner)
             if (row["state_revision"], row["status"]) != (owner.revision, owner.status):
                 self._changed.add(game_id)
@@ -270,9 +333,11 @@ class NativeGames:
             owner.lease.close()
 
     def _commit(self, game_id: str, owner: _OwnedMatch) -> None:
+        started = perf_counter()
         try:
             self._write(game_id, owner, self._load_catalog().fingerprint())
             self._sync_index(game_id, owner)
+            owner.last_persistence_seconds = round(perf_counter() - started, 6)
             self._changed.add(game_id)
         except BaseException:
             # In-memory mutation may already have finished. Reacquire from the
@@ -300,7 +365,19 @@ class NativeGames:
         lifecycle = capture["lifecycle"]
         return {
             **lifecycle, "status": owner.status,
-            "pause_reason": {"kind": "administrative_stop", "label": owner.pause_reason}
+            # The native app owner records one accepted decision per revision.
+            # Native rejected submissions leave revision and journals unchanged.
+            "commands": owner.revision,
+            "decisions": owner.revision,
+            "events": capture["state"]["event"],
+            "persistence": {
+                "pending": False,
+                "pending_seconds": None,
+                "last_total_seconds": owner.last_persistence_seconds,
+                "last_authoritative_seconds": owner.last_persistence_seconds,
+                "last_derived_review_seconds": None,
+            },
+            "pause_reason": {"kind": owner.pause_kind, "label": owner.pause_reason}
             if owner.status == "paused" else None,
         }
 
@@ -347,6 +424,84 @@ class NativeGames:
     ) -> dict[str, Any]:
         return await self._run(game_id, self._activity, game_id, token, guest_id, seat, after, limit, newest, before)
 
+    @staticmethod
+    def _grant_error(owner: _OwnedMatch, seat: str, revision: int, decision: str, capability: str) -> str | None:
+        if revision != owner.revision:
+            return "stale_view"
+        grant = owner.grant
+        if (grant is None or grant[0] != seat
+                or not capability.isascii() or not secrets.compare_digest(grant[3], capability)):
+            return "unauthorized_capability"
+        if (decision, revision) != grant[1:3]:
+            return "stale_decision"
+        return None
+
+    @staticmethod
+    def _offer_index(action_id: str) -> int | None:
+        if not action_id.isascii() or not action_id.isdecimal() or len(action_id) > 10:
+            return None
+        index = int(action_id)
+        return index if action_id == str(index) and index < 1 << 32 else None
+
+    def _quote_payment(
+        self, game_id: str, token: str, guest_id: str, seat: str, revision: int,
+        decision: str, action: str, capability: str, choices: dict[str, Any],
+    ) -> dict[str, Any]:
+        self._membership(game_id, token, guest_id, seat)
+        owner = self._owners.get(game_id) or self._open(game_id)
+        if owner.status != "active":
+            return {"ok": False, "code": "game_inactive"}
+        if (error := self._grant_error(owner, seat, revision, decision, capability)) is not None:
+            return {"ok": False, "code": error}
+        offer = self._offer_index(action)
+        if offer is None:
+            return {"ok": False, "code": "stale_action"}
+        seat_id = self._seat(owner, seat)
+        assert seat_id is not None
+        return json.loads(owner.match.quote_payment(seat_id, _encode({
+            "expected_revision": revision, "decision_id": int(decision), "offer_id": offer, "choices": choices,
+        })))
+
+    async def quote_payment(
+        self, game_id: str, token: str, guest_id: str, seat: str, *,
+        revision: int, decision: str, action: str, capability: str, choices: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await self._run(
+            game_id, self._quote_payment, game_id, token, guest_id, seat, revision, decision, action, capability, choices,
+        )
+
+    def _pilot_step(self, game_id: str) -> PilotProgress:
+        owner = self._owners.get(game_id) or self._open(game_id)
+        if not owner.local_ai or owner.status in {"complete", "aborted"}:
+            return "closed"
+        if owner.status != "active":
+            return "waiting"
+        try:
+            step = json.loads(owner.match._pilot_step())
+            if not step["ok"]:
+                owner.status = "paused"
+                owner.pause_kind = "native_pilot_stop"
+                owner.pause_reason = "Native Local AI paused at a decision it could not complete."
+                owner.grant = None
+                self._commit(game_id, owner)
+                return "waiting"
+            if not step["advanced"]:
+                return "waiting"
+            owner.revision = step["revision"]
+            owner.status = step["status"]
+            owner.grant = None
+            self._commit(game_id, owner)
+        except BaseException:
+            self._evict(game_id)
+            raise
+        return "advanced"
+
+    async def _advance_local_ai(self, game_id: str) -> PilotProgress:
+        try:
+            return await self._run(game_id, self._pilot_step, game_id)
+        except StoreNotFound:
+            return "closed"
+
     def _submit(
         self, game_id: str, token: str, guest_id: str, seat: str, envelope: CommandEnvelope,
     ) -> CommandReceipt:
@@ -371,18 +526,16 @@ class NativeGames:
             return replace(prior[1], replayed=True)
         if owner.status != "active":
             return reject("game_paused" if owner.status == "paused" else "game_inactive", "The match is not active")
-        if envelope.expected_view_revision != owner.revision:
-            return reject("stale_view", "The projected view revision is stale")
-        grant = owner.grant
-        if (grant is None or grant[0] != seat
-                or not envelope.capability.isascii() or not secrets.compare_digest(grant[3], envelope.capability)):
-            return reject("unauthorized_capability", "The capability is unknown, stale or unauthorized")
-        if (envelope.decision_id, envelope.expected_view_revision) != grant[1:3]:
-            return reject("stale_decision", "The decision is no longer current")
-        if not envelope.action_id.isascii() or not envelope.action_id.isdecimal() or len(envelope.action_id) > 10:
-            return reject("stale_action", "The action is not in the current native catalog")
-        offer = int(envelope.action_id)
-        if envelope.action_id != str(offer) or offer >= 1 << 32:
+        if (error := self._grant_error(owner, seat, envelope.expected_view_revision,
+                                      envelope.decision_id, envelope.capability)) is not None:
+            summary = {
+                "stale_view": "The projected view revision is stale",
+                "unauthorized_capability": "The capability is unknown, stale or unauthorized",
+                "stale_decision": "The decision is no longer current",
+            }
+            return reject(error, summary[error])
+        offer = self._offer_index(envelope.action_id)
+        if offer is None:
             return reject("stale_action", "The action is not in the current native catalog")
         assert seat_id is not None
         try:
@@ -430,8 +583,11 @@ class NativeGames:
             return {**self._lifecycle(owner, capture), "changed": False}
         if owner.status not in {"active", "paused"} or (status == "active" and owner.status != "paused"):
             raise GameLifecycleConflict("This native match cannot change to the requested lifecycle")
+        if status == "active" and owner.pause_kind != "administrative_stop":
+            raise GameLifecycleConflict("The native Local AI needs support to resume this decision")
         owner.status = status
         owner.pause_reason = reason
+        owner.pause_kind = "administrative_stop"
         owner.grant = None
         self._commit(game_id, owner)
         return {**self._lifecycle(owner, capture), "changed": True}
@@ -451,7 +607,17 @@ class NativeGames:
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
-            await asyncio.gather(task, return_exceptions=True)
+            # A second transport cancellation still cannot release the owner
+            # while its admitted worker writes the native checkpoint.
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not task.cancelled():
+                task.exception()
             raise
 
     async def _run[T](self, game_id: str, worker: Callable[..., T], *args: Any) -> T:
@@ -464,7 +630,9 @@ class NativeGames:
                 result = await asyncio.to_thread(worker, *args)
                 if game_id in self._changed:
                     self._changed.discard(game_id)
-                    self._notify(game_id)
+                    self._hub.notify(game_id)
+                if (owner := self._owners.get(game_id)) is not None and owner.local_ai and owner.status == "active":
+                    self._pilots.ensure(game_id)
                 return result
 
             task = asyncio.create_task(run())
@@ -480,6 +648,7 @@ class NativeGames:
     async def close(self) -> None:
         self._closing = True
         await asyncio.gather(*self._starts, return_exceptions=True)
+        await self._pilots.close()
         for game_id, lock in self._locks.items():
             async with lock:
                 self._evict(game_id)

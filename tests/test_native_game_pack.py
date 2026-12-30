@@ -3,7 +3,7 @@ import json
 from types import SimpleNamespace
 from unittest import TestCase
 
-from scripts.native_game_pack import _parse_input, _unique_object, canonical_json
+from scripts.native_game_pack import _parse_input, _unique_object, canonical_json, merge_inputs
 from scripts.native_pack.inventory import FORMAT, SCHEMA_VERSION, validate_snapshot
 from scripts.native_pack.lowering import (
     ANY_TARGET, ONE_CREATURE, PackError, _lower_ability, _lower_effect, _targets, lower_card,
@@ -11,6 +11,16 @@ from scripts.native_pack.lowering import (
 
 
 class NativeGamePackTests(TestCase):
+    def test_merge_native_inputs_preserves_deck_order_and_deduplicates_exact_cards(self):
+        entry = {"name": "A", "commander": "Commander A", "main": [{"card": "Plains", "quantity": 99}]}
+        base = {"cards": ["Grizzly Bears"], "decks": [entry]}
+        additional = {"cards": ["Giant Growth", "Grizzly Bears"], "decks": [{**entry, "name": "B"}]}
+        combined = merge_inputs(base, additional)
+        self.assertEqual(["Giant Growth", "Grizzly Bears"], combined["cards"])
+        self.assertEqual(["A", "B"], [deck["name"] for deck in combined["decks"]])
+        with self.assertRaisesRegex(PackError, "duplicate deck name"):
+            merge_inputs(base, additional | {"decks": [entry]})
+
     def test_bundle_digest_encoding_is_canonical_unicode(self):
         self.assertEqual(
             '{"a":{"card":"Tolsimir, Friend to Wolves","qty":1},"z":"créature"}'.encode(),
@@ -38,7 +48,7 @@ class NativeGamePackTests(TestCase):
         effect = {"op": "damage", "source": "$source", "target": "$target.0", "amount": 3}
         self.assertEqual({"op": "damage", "target": 0, "amount": 3}, _lower_effect(effect, _targets(ANY_TARGET)))
         self.assertEqual(["creature"], _targets(ONE_CREATURE))
-        with self.assertRaisesRegex(PackError, "target schema"):
+        with self.assertRaisesRegex(PackError, "one exact declared occurrence"):
             _targets({**ANY_TARGET, "count": 2})
         for changed in ({**effect, "amount": True}, {**effect, "source": "$target.0"},
                         {**effect, "target": "$target.1"}, {**effect, "preventable": False}):
@@ -93,3 +103,75 @@ class NativeGamePackTests(TestCase):
                 "status": "blocked_native", "ability_id": "static:front:n2", "line": 2,
                 "reason": "unsupported continuous characteristic handler envelope",
             }]))
+
+    def test_event_child_lowers_closed_variant_predicates(self):
+        from scripts.native_pack.triggers import lower
+
+        def shell(event, condition):
+            return SimpleNamespace(
+                active_zone="battlefield", handlers=[], cost_schema=None,
+                target_schema=None, trigger_limit=None, destination=None,
+                effects=[{"op": "draw"}],
+                coverage=["current_ability_fragment_required"], event=event,
+                event_condition=condition,
+            )
+
+        controller = {"field": "controller", "op": "eq", "value": "$source.controller"}
+        version = {"field": "attacker_characteristics_version", "op": "eq", "value": 1}
+        attacker = {"field": "attacker_characteristics_types", "op": "contains_any", "value": ["creature"]}
+        subtype = {"field": "subtypes", "op": "contains_any", "value": ["equipment"]}
+        for bound in (-1, 4):
+            with self.subTest(bound=bound):
+                power = {"field": "attacker_characteristics_power", "op": "lte", "value": bound}
+                result = lower(None, shell("creature.attacks", {"all": [power, attacker, controller, version]}))
+                self.assertEqual(
+                    {"zones": ["battlefield"], "controller": "context_controller",
+                     "types_any": ["creature"], "power": {"at_most": bound}},
+                    result["event"]["attacked"]["predicate"],
+                )
+        for condition in (subtype, {"any": [subtype]}):
+            with self.subTest(condition=condition):
+                result = lower(None, shell("spell.cast", {"all": [condition, controller]}))
+                self.assertEqual(
+                    {"zones": ["stack"], "controller": "context_controller", "subtypes_any": ["equipment"]},
+                    result["event"]["spell_cast"]["predicate"],
+                )
+
+    def test_event_child_rejects_ambiguous_boolean_or_controller_conditions(self):
+        from scripts.native_pack.triggers import lower
+
+        controller = {"field": "controller", "op": "eq", "value": "$source.controller"}
+        opponent = {"field": "controller", "op": "ne", "value": "$source.controller"}
+        subtype = {"field": "subtypes", "op": "contains_any", "value": ["equipment"]}
+        spell_type = {"field": "types", "op": "contains_any", "value": ["sorcery"]}
+        for condition in (
+            {"any": [controller, subtype]},
+            {"all": [controller, {"any": [spell_type, subtype]}]},
+            {"all": [controller, opponent, subtype]},
+            {"all": [controller, controller, subtype]},
+            {"all": [controller, {"any": [{**subtype, "field": []}]}]},
+        ):
+            with self.subTest(condition=condition):
+                shape = SimpleNamespace(
+                    active_zone="battlefield", handlers=[], cost_schema=None,
+                    target_schema=None, trigger_limit=None, destination=None,
+                    effects=[{"op": "draw"}],
+                    coverage=["current_ability_fragment_required"], event="spell.cast",
+                    event_condition=condition,
+                )
+                self.assertIsNone(lower(None, shape))
+        for version, threshold in ((True, 4), (1, True), (1, 2**31)):
+            with self.subTest(version=version, threshold=threshold):
+                shape = SimpleNamespace(
+                    active_zone="battlefield", handlers=[], cost_schema=None,
+                    target_schema=None, trigger_limit=None, destination=None,
+                    effects=[{"op": "draw"}],
+                    coverage=["current_ability_fragment_required"], event="creature.attacks",
+                    event_condition={"all": [
+                        controller,
+                        {"field": "attacker_characteristics_version", "op": "eq", "value": version},
+                        {"field": "attacker_characteristics_types", "op": "contains_any", "value": ["creature"]},
+                        {"field": "attacker_characteristics_power", "op": "lte", "value": threshold},
+                    ]},
+                )
+                self.assertIsNone(lower(None, shape))

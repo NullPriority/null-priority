@@ -1,6 +1,9 @@
-use super::triggers::{TriggerSpec, self_entry_ability_ids};
+use super::occurrences::{
+    DamageDeparture, capture_attack_departures, capture_damage_departures, capture_entry,
+    discover_entry,
+};
 use super::{EventError, EventId, EventKind, emit, tail};
-use crate::game::artifacts::{AbilityId, CardId, Catalog};
+use crate::game::artifacts::{CardId, Catalog};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -358,7 +361,7 @@ struct ZonePublication {
     origin: Zone,
     destination: Zone,
     definition: CardId,
-    triggers: Vec<AbilityId>,
+    observes_entry: bool,
 }
 
 impl ZonePublication {
@@ -370,26 +373,27 @@ impl ZonePublication {
         definition: &str,
         observes_entry: bool,
     ) -> Result<Self, EventError> {
-        let triggers = if destination == Zone::Battlefield && observes_entry {
-            let card = catalog.card(definition).ok_or(EventError::Unsupported(
+        if destination == Zone::Battlefield && catalog.card(definition).is_none() {
+            return Err(EventError::Unsupported(
                 "entered card has no native definition",
-            ))?;
-            self_entry_ability_ids(card)
-        } else {
-            Vec::new()
-        };
+            ));
+        }
         Ok(Self {
             from,
             origin,
             destination,
             definition: definition.into(),
-            triggers,
+            observes_entry,
         })
     }
 
-    fn publish(self, state: &mut State, to: ObjectRef) -> Result<EventId, EventError> {
+    fn publish(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        to: ObjectRef,
+    ) -> Result<EventId, EventError> {
         let arrived = state.object(to)?;
-        let controller = arrived.controller;
         if arrived.zone != self.destination
             || arrived.definition != self.definition
             || self.from.is_some_and(|previous| {
@@ -400,6 +404,11 @@ impl ZonePublication {
                 "zone publication lost its committed arrival",
             ));
         }
+        let entry = if self.destination == Zone::Battlefield && self.observes_entry {
+            capture_entry(state, catalog, to)?
+        } else {
+            None
+        };
         let event = emit(
             state,
             EventKind::ZoneChanged {
@@ -411,18 +420,11 @@ impl ZonePublication {
                 origin: self.origin,
                 to: public_object_zone(self.destination).then_some(to),
                 destination: self.destination,
+                entry: entry.clone(),
             },
         )?;
-        for ability in self.triggers {
-            state.events.triggers.enqueue(
-                TriggerSpec {
-                    source: Some(to),
-                    controller,
-                    card: self.definition.clone(),
-                    ability,
-                },
-                event,
-            )?;
+        if let Some(facts) = entry.as_ref() {
+            discover_entry(state, catalog, event, facts)?;
         }
         Ok(event)
     }
@@ -444,13 +446,7 @@ fn reserve_publications(state: &State, publications: &[ZonePublication]) -> Resu
         .0
         .checked_add(count)
         .ok_or(EventError::Invalid("event ID exhausted"))?;
-    let total = publications
-        .iter()
-        .try_fold(0_usize, |count, publication| {
-            count.checked_add(publication.triggers.len())
-        })
-        .ok_or(EventError::Invalid("too many zone triggers"))?;
-    state.events.triggers.reserve_ids(total)
+    Ok(())
 }
 
 /// Commit every final move before publishing the simultaneous batch in its
@@ -461,6 +457,8 @@ pub fn commit_zone_change(
     catalog: &Catalog,
     draft: ZoneDraft,
 ) -> Result<Vec<ZoneArrival>, EventError> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("events.zone_commit");
     if ZoneBasis::capture(state, &draft.proposals)? != draft.basis {
         return Err(EventError::Invalid("zone draft is stale"));
     }
@@ -481,7 +479,14 @@ pub fn commit_zone_change(
         })
         .collect::<Result<Vec<_>, _>>()?;
     reserve_publications(state, &publications)?;
+    let departure_relationships = capture_attack_departures(state, &draft.basis.prior);
+    let mut damage_sources = capture_damage_departures(state, catalog, &draft.basis.prior)?;
     let arrived = state.commit_resolved_zone_moves(&draft.resolved)?;
+    state
+        .events
+        .attack_departures
+        .extend(departure_relationships);
+    crate::game::layers::prune_stale_modifiers(state);
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
     }
@@ -490,7 +495,13 @@ pub fn commit_zone_change(
         arrived.into_iter().zip(draft.basis.prior).zip(publications)
     {
         let destination = publication.destination;
-        let event = publication.publish(state, object)?;
+        let event = publication.publish(state, catalog, object)?;
+        if let Some(source) = damage_sources.remove(&departure.object) {
+            state
+                .events
+                .damage_departures
+                .push(DamageDeparture { source, event });
+        }
         results.push(ZoneArrival {
             previous: departure.object,
             object,
@@ -547,7 +558,7 @@ fn publish_existing_arrival(
         !card.face_down && !card.phased_out,
     )?;
     reserve_publications(state, std::slice::from_ref(&publication))?;
-    publication.publish(state, to)
+    publication.publish(state, catalog, to)
 }
 
 /// Compatibility for a producer with separately committed movement.

@@ -233,7 +233,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   // The lesson's priority and payment choices only apply to guided turns.
   const guidedTurn = lesson.enabled || chapter.active;
   const lessonFinished = guidedTurn && lesson.stage === "complete";
-  const tablePreferences = review ? { ...normalPreferences, autoPass: false } : guidedTurn ? {
+  const nativeRuntime = lifecycle?.runtime === "native";
+  const tablePreferences = nativeRuntime ? {
+    ...withoutPriorityStops(normalPreferences), autoPass: false, autoMana: true,
+  } : review ? { ...normalPreferences, autoPass: false } : guidedTurn ? {
     ...withoutPriorityStops(normalPreferences), autoMana: !lesson.manual && chapter.step?.cue !== "E1", autoPass: false,
   } : normalPreferences;
   const rewindTimeline = review?.resetKey ?? view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
@@ -341,8 +344,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   }
   const busyDeciding = submitting || Boolean(pendingRetry || selectedAction || parkedAction || actionChoices.length || holdForAbility);
   const { loop, priorityAutomation } = useTablePriorityLoop({
-    gameId, view, active: !review && !isSpectator && !departedPilot && lifecycle?.status === "active", online: connection === "LIVE",
-    prioritySession: tabletop ? { stream: acceptedStream, ready: accountTable.ready } : undefined,
+    gameId, view, active: !nativeRuntime && !review && !isSpectator && !departedPilot && lifecycle?.status === "active",
+    online: connection === "LIVE",
+    prioritySession: tabletop && !nativeRuntime ? { stream: acceptedStream, ready: accountTable.ready } : undefined,
     preferences: accountTable.ready ? tablePreferences : { ...tablePreferences, autoPass: false },
     responseQueued: responseQueue.queued,
     busy: opening || chapter.active || busyDeciding || responseQueue.hold || lessonFinished || !accountTable.ready || loopPending || Boolean(loopPlayback),
@@ -769,7 +773,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     || confirmConcession || separateLibraryLook);
   const dockSuspended = tabletop ? Boolean(paletteOpen || activityFullscreen || zoneBrowser || pinnedCardRef || confirmConcession || (rewindSeat && rewindOpen))
     : paletteOpen || paletteBlocked;
-  const priorityTools = !guidedTurn && !isSpectator && lifecycle?.status === "active" && (
+  const priorityTools = !nativeRuntime && !guidedTurn && !isSpectator && lifecycle?.status === "active" && (
     <SessionPriorityTools priorityAutomation={priorityAutomation} personalTurn={turnPresentation.personalTurn}
       priorityPreferences={priorityPreferences} optionalActivations={optionalActivations}
       togglePriorityStop={togglePriorityStop} changeStops={changeStops} setTablePreferences={setTablePreferences}
@@ -933,10 +937,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
           {tabletop ? <MeridianTurnBar value={turnPresentation} toolbar={toolbar}
             preferences={priorityPreferences} seats={orderedPlayers.map(([seat]) => seat)}
             onAdvance={!isTerminal && !guidedTurn && priorityAutomation.canAdvancePhase && !actionDisabled && !hasStack && !holdForAbility ? priorityAutomation.advanceToPhase : undefined}
-            onUpdate={isTerminal || guidedTurn || isSpectator || priorityAutomation.sync.discovering ? undefined : updatePriorityStops}
+            onUpdate={nativeRuntime || isTerminal || guidedTurn || isSpectator || priorityAutomation.sync.discovering ? undefined : updatePriorityStops}
             holding={isTerminal ? undefined : priorityAutomation.held} />
             : isTerminal ? toolbar : <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail}
-            priorityStops={tablePreferences.priorityStops} onPriorityStop={isSpectator ? undefined : togglePriorityStop} holding={priorityAutomation.held}
+            priorityStops={tablePreferences.priorityStops} onPriorityStop={nativeRuntime || isSpectator ? undefined : togglePriorityStop} holding={priorityAutomation.held}
             onAdvanceToFirstMain={!isSpectator && lifecycle?.status === "active" && priorityAutomation.canAdvanceToFirstMain
               ? priorityAutomation.advanceToFirstMain : undefined} toolbar={toolbar} />}
         </header>

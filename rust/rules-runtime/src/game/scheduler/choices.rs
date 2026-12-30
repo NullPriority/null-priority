@@ -1,3 +1,4 @@
+use super::placement;
 use super::types::{PendingDecision, PendingKind};
 use super::{invalid_state, turn};
 use crate::game::actions::{self, PriorityContext};
@@ -6,6 +7,7 @@ use crate::game::combat;
 use crate::game::events::{
     ReplacementChoice, ReplacementSelection, TriggerId, TriggerOrder, ZoneSelection,
 };
+use crate::game::sba::{self, SbaChoice, SbaSelection};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{
     Action, ChoiceSlot, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, Offer, OfferId,
@@ -69,17 +71,31 @@ pub(super) fn decision_for(
         PendingKind::Effect(continuation) => {
             vec![offer(0, Action::Choose, continuation.choice_slots())]
         }
-        PendingKind::CommanderZone { request, .. } => vec![offer(
-            0,
-            Action::CommanderZone {
-                source: request.object,
-            },
-            vec![choice_slot(
-                "commander_zone",
-                1,
-                [option("remain"), option("command")],
+        PendingKind::CommanderZone { request, .. } => vec![commander_offer(request.object)],
+        PendingKind::StateBased { continuation, .. } => match sba::choice(continuation) {
+            SbaChoice::Commander(request) => vec![commander_offer(request.object)],
+            SbaChoice::Legend { candidates, .. } => vec![offer(
+                0,
+                Action::Choose,
+                vec![choice_slot(
+                    "keep_legend",
+                    1,
+                    candidates.iter().copied().map(object_option),
+                )],
             )],
-        )],
+        },
+        PendingKind::TriggerTarget { trigger, .. } => {
+            let slots = placement::target_slots(catalog, state, trigger)?
+                .filter(|slots| !slots.is_empty())
+                .ok_or_else(|| invalid_state("Trigger nomination no longer has legal choices"))?;
+            vec![offer(
+                0,
+                Action::ChooseTriggerTargets {
+                    ability: trigger.ability.clone(),
+                },
+                slots,
+            )]
+        }
         PendingKind::TriggerOrder { request, .. } => {
             let count = slot_count(request.triggers.len())?;
             vec![offer(
@@ -119,7 +135,7 @@ pub(super) fn decision_for(
     })
 }
 
-pub(super) fn priority_context(state: &State, actor: SeatId) -> PriorityContext {
+pub(crate) fn priority_context(state: &State, actor: SeatId) -> PriorityContext {
     let turn = turn(state);
     PriorityContext {
         is_active_player: turn.active == actor,
@@ -140,6 +156,14 @@ pub(super) fn mulligan_penalty(state: &State, seat: SeatId) -> Result<usize, Err
 }
 
 pub(super) fn validate_selection(offer: &Offer, selection: &Selection) -> Result<(), Error> {
+    check_offered_inputs(offer, selection, true)
+}
+
+pub(super) fn validate_prefix(offer: &Offer, selection: &Selection) -> Result<(), Error> {
+    check_offered_inputs(offer, selection, false)
+}
+
+fn check_offered_inputs(offer: &Offer, selection: &Selection, complete: bool) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
     for input in &selection.choices {
         if !seen.insert(input.slot.as_str()) {
@@ -150,7 +174,9 @@ pub(super) fn validate_selection(offer: &Offer, selection: &Selection) -> Result
             .iter()
             .find(|slot| slot.id == input.slot)
             .ok_or_else(|| selection_error("Choice slot was not offered"))?;
-        if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&input.values.len()) {
+        if input.values.len() > usize::from(slot.max)
+            || (complete && input.values.len() < usize::from(slot.min))
+        {
             return Err(selection_error("Invalid number of choices for slot"));
         }
         for (index, selected) in input.values.iter().enumerate() {
@@ -159,10 +185,11 @@ pub(super) fn validate_selection(offer: &Offer, selection: &Selection) -> Result
             }
         }
     }
-    if offer
-        .choices
-        .iter()
-        .any(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
+    if complete
+        && offer
+            .choices
+            .iter()
+            .any(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
     {
         return Err(selection_error("Missing required choice slot"));
     }
@@ -179,6 +206,39 @@ pub(super) fn objects_for(selection: &Selection, id: &str) -> Result<Vec<ObjectR
             _ => Err(selection_error("Expected an object choice")),
         })
         .collect()
+}
+
+fn commander_offer(object: ObjectRef) -> Offer {
+    offer(
+        0,
+        Action::CommanderZone { source: object },
+        vec![choice_slot(
+            "commander_zone",
+            1,
+            [option("remain"), option("command")],
+        )],
+    )
+}
+
+fn object_option(object: ObjectRef) -> ChoiceValue {
+    ChoiceValue::Target {
+        target: Target::Object { object },
+    }
+}
+
+pub(super) fn selected_sba(
+    choice: &SbaChoice,
+    selection: &Selection,
+) -> Result<SbaSelection, Error> {
+    match choice {
+        SbaChoice::Commander(_) => Ok(SbaSelection::CommanderZone {
+            move_to_command: selected_commander_move(selection)?,
+        }),
+        SbaChoice::Legend { .. } => match objects_for(selection, "keep_legend")?.as_slice() {
+            [object] => Ok(SbaSelection::KeepLegend { object: *object }),
+            _ => Err(selection_error("Expected one legendary permanent to keep")),
+        },
+    }
 }
 
 pub(super) fn selected_commander_move(selection: &Selection) -> Result<bool, Error> {
@@ -267,7 +327,7 @@ pub(super) fn selected_trigger_order(
         .collect()
 }
 
-fn trigger_option(id: TriggerId) -> ChoiceValue {
+pub(super) fn trigger_option(id: TriggerId) -> ChoiceValue {
     option(&format!("trigger:{}", id.0))
 }
 

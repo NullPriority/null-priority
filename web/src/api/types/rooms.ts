@@ -141,6 +141,7 @@ export interface RoomStartOptions {
   first_player?: StartingPlayer;
   starting_life?: number;
   use_reviewed_card_data?: boolean;
+  backend?: "reference" | "native";
 }
 
 export interface CodexSeatSpeed {

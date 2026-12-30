@@ -154,6 +154,7 @@ impl State {
             attached_to: None,
             attachments: Default::default(),
             has_left_battlefield: false,
+            legacy_identity: None,
         };
         let reference = card.reference();
         self.index_insert(&card);
@@ -189,7 +190,7 @@ impl State {
         }
     }
 
-    fn index_remove(&mut self, seat: SeatId, zone: Zone, id: ObjectId) {
+    pub(super) fn index_remove(&mut self, seat: SeatId, zone: Zone, id: ObjectId) {
         if let Some(members) = self.players[usize::from(seat.0)].zones.get_mut(&zone) {
             members.retain(|member| *member != id);
         }
@@ -532,7 +533,7 @@ impl State {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        if name != "+1/+1" {
+        if !matches!(name.as_str(), "+1/+1" | "-1/-1") {
             return Err(StateError::Unsupported(
                 "this counter has no native placement owner",
             ));
@@ -551,7 +552,7 @@ impl State {
         Ok(next)
     }
 
-    fn detach_for_departure(&mut self, reference: ObjectRef) {
+    pub(super) fn detach_for_departure(&mut self, reference: ObjectRef) {
         let card = self
             .cards
             .get_mut(&reference.id)
@@ -664,6 +665,7 @@ impl State {
     pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
         self.config.check()?;
         self.rng.validate()?;
+        self.validate_token_tombstones(catalog)?;
         if self.game_id.trim().is_empty() || !(2..=6).contains(&self.players.len()) {
             return Err(StateError::InvalidSnapshot("invalid game id or seat count"));
         }
@@ -751,10 +753,15 @@ impl State {
                     "invalid object identity or membership",
                 ));
             }
-            if card.timestamp == 0
+            let legacy_anchor = card
+                .legacy_identity
+                .as_ref()
+                .filter(|identity| identity.incarnation() == card.incarnation);
+            let alias_clock = legacy_anchor.map_or(card.timestamp, |_| card.id.0);
+            if (legacy_anchor.is_none() && card.timestamp == 0)
                 || card.timestamp > self.timestamp
                 || !aliases.insert(&card.public_ref)
-                || self.rng.reference_alias(&self.game_id, card.timestamp) != card.public_ref
+                || self.rng.reference_alias(&self.game_id, alias_clock) != card.public_ref
             {
                 return Err(StateError::InvalidSnapshot(
                     "invalid object timestamp or reference alias",
@@ -797,19 +804,22 @@ impl State {
                     "invalid private zone controller",
                 ));
             }
-            if card.face_down
-                || card.phased_out
-                || card.attached_to.is_some()
-                || !card.attachments.is_empty()
-            {
+            if card.face_down || card.phased_out {
                 return Err(StateError::Unsupported(
-                    "face-down, phasing and attached state require a native rules owner",
+                    "face-down and phasing state require a native rules owner",
                 ));
             }
+            self.validate_object_links(
+                card,
+                definition
+                    .subtypes
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case("equipment")),
+            )?;
             if card
                 .counters
                 .iter()
-                .any(|(name, value)| name != "+1/+1" || *value == 0)
+                .any(|(name, value)| !matches!(name.as_str(), "+1/+1" | "-1/-1") || *value == 0)
             {
                 return Err(StateError::Unsupported(
                     "this counter has no native state owner",
@@ -833,8 +843,13 @@ impl State {
                     "permanent state outside battlefield",
                 ));
             }
-            if self.visibility(card.zone, card.owner)
-                != (card.known_to.clone(), card.revealed_to.clone())
+            let owner_memory = card.legacy_identity.is_some()
+                && card.zone == Zone::Library
+                && card.known_to.iter().copied().eq([card.owner])
+                && card.revealed_to.is_empty();
+            if !owner_memory
+                && self.visibility(card.zone, card.owner)
+                    != (card.known_to.clone(), card.revealed_to.clone())
             {
                 return Err(StateError::Unsupported(
                     "explicit hidden-information grants require a native rules owner",

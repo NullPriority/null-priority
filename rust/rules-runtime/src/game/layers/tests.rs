@@ -1,10 +1,15 @@
 use super::*;
 use crate::game::Game;
+use crate::game::artifacts::continuous::RecipientBinding;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardProvenance, ManaColor, ManaCost, Operation,
-    TargetRequirement, fixture_catalog,
+    AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
+    ActivationTiming, CardProvenance, CardType, ContinuousModifier, ControllerRelation, ManaColor,
+    ManaCost, ManaOutput, ObjectPredicate, Operation, PowerBound, TargetRequirement,
+    fixture_catalog,
 };
-use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Snapshot};
+use crate::game::state::{
+    Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Snapshot, State, Zone,
+};
 use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer};
 use std::sync::Arc;
 
@@ -14,6 +19,9 @@ const BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
 const DRAKE: &str = "d6ffdaf0-ac08-4de9-bbce-2eab2f86bcca";
 const GROWTH: &str = "5748ebf1-24e3-499d-ab7c-c2cebd462a24";
 const FOREST: &str = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6";
+const COURSER: &str = "e876d1fc-3acd-41a3-a34b-2bfa83204393";
+const BALOTH: &str = "3191c6ca-4d25-4ba3-bfe1-4aeab1295573";
+const BONESPLITTER: &str = "452e3f5f-ce17-4682-966b-5cc100210aee";
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
 
@@ -38,7 +46,16 @@ fn card(
         power: None,
         toughness: None,
         keywords: Vec::new(),
-        color_identity: vec![color],
+        colors: if card_type == CardType::Land || color == ManaColor::Colorless {
+            Vec::new()
+        } else {
+            vec![color]
+        },
+        color_identity: if color == ManaColor::Colorless {
+            Vec::new()
+        } else {
+            vec![color]
+        },
         mana_cost: Some(ManaCost {
             generic,
             colored: cost,
@@ -49,7 +66,6 @@ fn card(
             targets: Vec::new(),
             instructions: Vec::new(),
         }],
-        static_modifiers: Vec::new(),
         source: CardProvenance {
             oracle_source_hash: "a".repeat(64),
             rulings_source_hash: "b".repeat(64),
@@ -59,7 +75,7 @@ fn card(
     }
 }
 
-fn witness_catalog() -> Catalog {
+fn witness_cards() -> Vec<CardDefinition> {
     let mut anthem = card(
         ANTHEM,
         "Glorious Anthem",
@@ -70,17 +86,19 @@ fn witness_catalog() -> Catalog {
     );
     anthem.abilities.push(AbilityDefinition {
         id: format!("{ANTHEM}:fixture:static"),
-        kind: AbilityKind::Static,
+        kind: AbilityKind::Continuous {
+            modifier: StaticModifier {
+                selector: RecipientSelector::ControlledCreatures,
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    keywords: Vec::new(),
+                },
+            }
+            .into(),
+        },
         targets: Vec::new(),
         instructions: Vec::new(),
-    });
-    anthem.static_modifiers.push(StaticModifier {
-        selector: RecipientSelector::ControlledCreatures,
-        modifier: Modifier {
-            power: 1,
-            toughness: 1,
-            keywords: Vec::new(),
-        },
     });
     let mut bears = card(
         BEARS,
@@ -90,7 +108,7 @@ fn witness_catalog() -> Catalog {
         1,
         1,
     );
-    bears.subtypes = vec!["Bear".into()];
+    bears.subtypes = vec!["bear".into()];
     bears.power = Some(2);
     bears.toughness = Some(2);
     let mut drake = card(
@@ -101,7 +119,7 @@ fn witness_catalog() -> Catalog {
         2,
         1,
     );
-    drake.subtypes = vec!["Drake".into()];
+    drake.subtypes = vec!["drake".into()];
     drake.power = Some(2);
     drake.toughness = Some(2);
     drake.keywords = vec![Keyword::Flying];
@@ -115,25 +133,32 @@ fn witness_catalog() -> Catalog {
     );
     let growth_spell = &mut growth.abilities[0];
     growth_spell.targets = vec![TargetRequirement::Creature];
-    growth_spell.instructions = vec![Operation::TargetedTemporaryModifier {
+    growth_spell.instructions = vec![Operation::ModifyTarget {
         target: 0,
-        power: 3,
-        toughness: 3,
-        keywords: Vec::new(),
+        modifier: Modifier {
+            power: 3,
+            toughness: 3,
+            keywords: Vec::new(),
+        },
+        condition: None,
     }];
     let mut forest = card(FOREST, "Forest", CardType::Land, ManaColor::Green, 0, 0);
     forest.basic = true;
-    forest.subtypes = vec!["Forest".into()];
+    forest.subtypes = vec!["forest".into()];
     forest.mana_cost = None;
     forest.abilities[0] = AbilityDefinition {
         id: format!("{FOREST}:fixture:mana"),
-        kind: AbilityKind::Mana {
-            output: ManaColor::Green,
+        kind: AbilityKind::Activated {
+            activation: ActivationSpec::from_v1(ManaColor::Green),
         },
         targets: Vec::new(),
         instructions: Vec::new(),
     };
-    fixture_catalog(vec![anthem, bears, drake, growth, forest]).unwrap()
+    vec![anthem, bears, drake, growth, forest]
+}
+
+fn witness_catalog() -> Catalog {
+    fixture_catalog(witness_cards()).unwrap()
 }
 
 fn fixture() -> Fixture {
@@ -191,20 +216,12 @@ fn stats(state: &State, catalog: &Catalog, target: ObjectRef) -> (i32, i32) {
 
 fn growth(catalog: &Catalog) -> Modifier {
     let definition = catalog.card(GROWTH).unwrap();
-    let Operation::TargetedTemporaryModifier {
-        power,
-        toughness,
-        keywords,
-        ..
-    } = &definition.spell_ability().unwrap().instructions[0]
+    let Operation::ModifyTarget { modifier, .. } =
+        &definition.spell_ability().unwrap().instructions[0]
     else {
         panic!("Giant Growth witness has the wrong operation")
     };
-    Modifier {
-        power: *power,
-        toughness: *toughness,
-        keywords: keywords.clone(),
-    }
+    modifier.clone()
 }
 
 #[test]
@@ -326,6 +343,280 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     );
 }
 
+fn set_fixture() -> (Catalog, State) {
+    let mut cards = witness_cards();
+    let mut courser = card(
+        COURSER,
+        "Nessian Courser",
+        CardType::Creature,
+        ManaColor::Green,
+        2,
+        1,
+    );
+    courser.subtypes = vec!["centaur".into(), "warrior".into()];
+    courser.power = Some(3);
+    courser.toughness = Some(3);
+    let mut baloth = card(
+        BALOTH,
+        "Rumbling Baloth",
+        CardType::Creature,
+        ManaColor::Green,
+        2,
+        2,
+    );
+    baloth.subtypes = vec!["beast".into()];
+    baloth.power = Some(4);
+    baloth.toughness = Some(4);
+    let mut blade = card(
+        BONESPLITTER,
+        "Bonesplitter",
+        CardType::Artifact,
+        ManaColor::Colorless,
+        1,
+        0,
+    );
+    blade.subtypes = vec!["equipment".into()];
+    let creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    blade.abilities.extend([
+        AbilityDefinition {
+            id: format!("{BONESPLITTER}:fixture:static"),
+            kind: AbilityKind::Continuous {
+                modifier: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: creature.clone(),
+                    },
+                    modifier: Modifier {
+                        power: 2,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                    },
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+        },
+        AbilityDefinition {
+            id: format!("{BONESPLITTER}:fixture:equip"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    timing: ActivationTiming::Sorcery,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 1,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                    },
+                    result: ActivationResult::Stack,
+                },
+            },
+            targets: vec![TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    ..creature
+                },
+            }],
+            instructions: vec![Operation::AttachSource { target: 0 }],
+        },
+    ]);
+    cards.extend([courser, baloth, blade]);
+    let catalog = fixture_catalog(cards).unwrap();
+    let mut fixture = fixture();
+    fixture.cards.extend(
+        [
+            (COURSER, Zone::Hand),
+            (BALOTH, Zone::Hand),
+            (BONESPLITTER, Zone::Battlefield),
+        ]
+        .map(|(definition, zone)| FixtureCard {
+            definition: definition.into(),
+            owner: A,
+            controller: A,
+            zone,
+            tapped: false,
+            commander: false,
+        }),
+    );
+    let state = State::from_fixture(&catalog, fixture).unwrap();
+    (catalog, state)
+}
+
+#[test]
+fn prospective_spell_and_locked_recipients_read_their_own_stage() {
+    let (catalog, mut state) = set_fixture();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let blade = permanent(&state, BONESPLITTER);
+    let context = MatchContext {
+        controller: A,
+        source: Some(bears),
+    };
+    let threshold = ObjectPredicate {
+        zones: vec![Zone::Stack],
+        types_all: vec![CardType::Creature],
+        controller: ControllerRelation::ContextController,
+        power: Some(PowerBound::AtLeast(4)),
+        ..ObjectPredicate::default()
+    };
+    let hand_ref = |def: &str| {
+        state
+            .cards()
+            .find(|card| card.definition == def)
+            .unwrap()
+            .reference()
+    };
+    let courser = hand_ref(COURSER);
+    let baloth = hand_ref(BALOTH);
+    for (source, expected) in [(courser, false), (baloth, true)] {
+        let facts = casting_characteristics(
+            &state,
+            &catalog,
+            CastingSubject {
+                source,
+                actor: A,
+                origin: Zone::Hand,
+            },
+        )
+        .unwrap();
+        assert_eq!(matches(&facts, &threshold, context), expected);
+        assert_eq!(state.object(source).unwrap().zone, Zone::Hand);
+    }
+
+    state.attach_to_object(blade, bears).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (5, 3));
+    let recipients = select_battlefield(
+        &state,
+        &catalog,
+        &ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..threshold
+        },
+        context,
+    )
+    .unwrap();
+    assert_eq!(recipients, vec![bears]);
+    add_until_end_of_turn_set(
+        &mut state,
+        &catalog,
+        &recipients,
+        Modifier {
+            power: 1,
+            toughness: 1,
+            keywords: vec![Keyword::Trample],
+        },
+    )
+    .unwrap();
+    state.change_control(drake, A).unwrap();
+    state.attach_to_object(blade, drake).unwrap();
+    let new_courser = state
+        .move_object(courser, Zone::Battlefield, Some(A))
+        .unwrap();
+
+    let original = effective_creature(&state, &catalog, bears)
+        .unwrap()
+        .unwrap();
+    assert_eq!((original.power, original.toughness), (4, 4));
+    assert!(original.has_keyword(Keyword::Trample));
+    assert_eq!(stats(&state, &catalog, drake), (5, 3));
+    assert_eq!(stats(&state, &catalog, new_courser), (4, 4));
+    for target in [drake, new_courser] {
+        assert!(
+            !effective_creature(&state, &catalog, target)
+                .unwrap()
+                .unwrap()
+                .has_keyword(Keyword::Trample)
+        );
+    }
+
+    let exiled = state.move_object(bears, Zone::Exile, None).unwrap();
+    assert_eq!(prune_stale_modifiers(&mut state), 1);
+    let returned = state
+        .move_object(exiled, Zone::Battlefield, Some(A))
+        .unwrap();
+    assert_eq!(stats(&state, &catalog, returned), (3, 3));
+}
+
+#[test]
+fn noncreature_keyword_grants_match_without_claiming_colors_or_stats() {
+    let (catalog, mut state) = setup();
+    let land = permanent(&state, FOREST);
+    let bears = permanent(&state, BEARS);
+    let before = state.continuous_effects.len();
+    assert_eq!(
+        add_until_end_of_turn_set(&mut state, &catalog, &[bears, land], growth(&catalog))
+            .unwrap_err()
+            .code,
+        ErrorCode::IllegalAction
+    );
+    assert_eq!(state.continuous_effects.len(), before);
+
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        land,
+        Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![Keyword::Hexproof, Keyword::Indestructible],
+        },
+    )
+    .unwrap();
+    let land_facts = current_characteristics(&state, &catalog, land)
+        .unwrap()
+        .unwrap();
+    assert!(land_facts.has_keyword(Keyword::Hexproof));
+    assert!(land_facts.has_keyword(Keyword::Indestructible));
+    assert_eq!((land_facts.power, land_facts.toughness), (None, None));
+    assert!(!matches(
+        &land_facts,
+        &ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            colors_all: vec![ManaColor::Green],
+            ..ObjectPredicate::default()
+        },
+        MatchContext {
+            controller: A,
+            source: None
+        }
+    ));
+    expire_end_of_turn(&mut state);
+    assert!(
+        current_characteristics(&state, &catalog, land)
+            .unwrap()
+            .unwrap()
+            .keywords
+            .is_empty()
+    );
+}
+
+#[test]
+fn static_additive_recipient_cannot_read_its_own_power_stage() {
+    let modifier = ContinuousModifier {
+        recipients: RecipientBinding::Battlefield {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                power: Some(PowerBound::AtLeast(4)),
+                ..ObjectPredicate::default()
+            },
+        },
+        modifier: Modifier {
+            power: 1,
+            toughness: 1,
+            keywords: Vec::new(),
+        },
+    };
+    assert_eq!(
+        modifier.validate().unwrap_err().code,
+        ErrorCode::UnsupportedCapability
+    );
+}
+
 fn submit_offer(game: &mut Game, action: Action, selection: Selection) {
     let pilot = game.decision_owner().unwrap();
     let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
@@ -344,23 +635,60 @@ fn submit_offer(game: &mut Game, action: Action, selection: Selection) {
     .unwrap();
 }
 
-fn play_growth_and_cleanup(catalog: Catalog) {
-    let mana_ability = catalog
-        .card(FOREST)
+fn mana_ability(catalog: &Catalog, source: &str, color: ManaColor) -> String {
+    catalog
+        .card(source)
         .unwrap()
         .abilities
         .iter()
         .find(|ability| {
-            matches!(
-                ability.kind,
-                AbilityKind::Mana {
-                    output: ManaColor::Green
-                }
-            )
+            matches!(&ability.kind, AbilityKind::Activated { activation } if
+                matches!(&activation.result, ActivationResult::Mana(ManaOutput::FixedBundle(bundle))
+                    if bundle[color.index()] == 1))
         })
         .unwrap()
         .id
-        .clone();
+        .clone()
+}
+
+fn cast_at_object(game: &mut Game, source: ObjectRef, ability: String, object: ObjectRef) {
+    submit_offer(
+        game,
+        Action::Cast { source, ability },
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object },
+                }],
+            }],
+        },
+    );
+}
+
+fn advance_to_next_turn(game: &mut Game, first_turn: u64) {
+    for _ in 0..32 {
+        if game.snapshot().state().turn_sequence() != first_turn {
+            break;
+        }
+        let pilot = game.decision_owner().unwrap();
+        let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
+        let action = if decision
+            .offers
+            .iter()
+            .any(|offer| offer.action == Action::Pass)
+        {
+            Action::Pass
+        } else {
+            Action::DeclareAttackers
+        };
+        submit_offer(game, action, Selection::default());
+    }
+    assert_eq!(game.snapshot().state().turn_sequence(), first_turn + 1);
+}
+
+fn play_growth_and_cleanup(catalog: Catalog) {
+    let mana_ability = mana_ability(&catalog, FOREST, ManaColor::Green);
     let growth_ability = catalog
         .card(GROWTH)
         .unwrap()
@@ -394,21 +722,7 @@ fn play_growth_and_cleanup(catalog: Catalog) {
         },
         Selection::default(),
     );
-    submit_offer(
-        &mut game,
-        Action::Cast {
-            source: spell,
-            ability: growth_ability,
-        },
-        Selection {
-            choices: vec![ChoiceInput {
-                slot: "target_0".into(),
-                values: vec![ChoiceValue::Target {
-                    target: Target::Object { object: bears },
-                }],
-            }],
-        },
-    );
+    cast_at_object(&mut game, spell, growth_ability, bears);
     assert_eq!(observed_bears(&game), (Some(3), Some(3)));
     submit_offer(&mut game, Action::Pass, Selection::default());
     assert_eq!(game.decision_owner(), Some(B));
@@ -420,25 +734,7 @@ fn play_growth_and_cleanup(catalog: Catalog) {
         Zone::Graveyard
     );
 
-    let first_turn = start.state().turn_sequence();
-    for _ in 0..32 {
-        if game.snapshot().state().turn_sequence() != first_turn {
-            break;
-        }
-        let pilot = game.decision_owner().unwrap();
-        let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
-        let action = if decision
-            .offers
-            .iter()
-            .any(|offer| offer.action == Action::Pass)
-        {
-            Action::Pass
-        } else {
-            Action::DeclareAttackers
-        };
-        submit_offer(&mut game, action, Selection::default());
-    }
-    assert_eq!(game.snapshot().state().turn_sequence(), first_turn + 1);
+    advance_to_next_turn(&mut game, start.state().turn_sequence());
     assert_eq!(observed_bears(&game), (Some(3), Some(3)));
 }
 
@@ -454,4 +750,141 @@ fn native_real_anthem_and_giant_growth_resolve_and_cleanup() {
         .expect("set NP_NATIVE_CERT_PACK to the frozen M1 bundle");
     let bytes = std::fs::read(path).expect("read the frozen M1 bundle");
     play_growth_and_cleanup(Catalog::from_json(&bytes).expect("load the frozen M1 bundle"));
+}
+
+#[test]
+#[ignore = "requires the frozen real M2 card artifact in NP_NATIVE_GAME_PACK_V2"]
+fn native_real_skill_protects_an_artifact_creature_from_a_prior_bolt() {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V2")
+        .expect("set NP_NATIVE_GAME_PACK_V2 to the frozen M2 bundle");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let id = |name: &str| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (skill, bolt, body, plains, mountain) = (
+        id("Blacksmith's Skill"),
+        id("Lightning Bolt"),
+        id("Ornithopter"),
+        id("Plains"),
+        id("Mountain"),
+    );
+    let mut start_fixture = fixture();
+    start_fixture.cards = [
+        (&body, A, Zone::Battlefield),
+        (&plains, A, Zone::Battlefield),
+        (&plains, A, Zone::Battlefield),
+        (&skill, A, Zone::Hand),
+        (&skill, A, Zone::Hand),
+        (&mountain, B, Zone::Battlefield),
+        (&bolt, B, Zone::Hand),
+        (&mountain, B, Zone::Library),
+    ]
+    .map(|(definition, owner, zone)| FixtureCard {
+        definition: definition.clone(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    })
+    .into_iter()
+    .collect();
+    let mut game = Game::from_checked_fixture(catalog.clone(), start_fixture).unwrap();
+    let start = game.snapshot();
+    let refs = |definition: &str, zone| {
+        start
+            .state()
+            .cards()
+            .filter(|card| card.definition == definition && card.zone == zone)
+            .map(Card::reference)
+            .collect::<Vec<_>>()
+    };
+    let [body_ref] = refs(&body, Zone::Battlefield)[..] else {
+        panic!("expected one Ornithopter")
+    };
+    let [first_skill, other_skill] = refs(&skill, Zone::Hand)[..] else {
+        panic!("expected two Skill copies")
+    };
+    let bolt_ref = refs(&bolt, Zone::Hand)[0];
+    let white_source = refs(&plains, Zone::Battlefield)[0];
+    let red_source = refs(&mountain, Zone::Battlefield)[0];
+    let spell = |definition: &str| {
+        catalog
+            .card(definition)
+            .unwrap()
+            .spell_ability()
+            .unwrap()
+            .id
+            .clone()
+    };
+
+    assert_eq!(game.decision_owner(), Some(A));
+    submit_offer(&mut game, Action::Pass, Selection::default());
+    assert_eq!(game.decision_owner(), Some(B));
+    submit_offer(
+        &mut game,
+        Action::Activate {
+            source: red_source,
+            ability: mana_ability(&catalog, &mountain, ManaColor::Red),
+        },
+        Selection::default(),
+    );
+    cast_at_object(&mut game, bolt_ref, spell(&bolt), body_ref);
+    submit_offer(&mut game, Action::Pass, Selection::default());
+    assert_eq!(game.decision_owner(), Some(A));
+    submit_offer(
+        &mut game,
+        Action::Activate {
+            source: white_source,
+            ability: mana_ability(&catalog, &plains, ManaColor::White),
+        },
+        Selection::default(),
+    );
+    cast_at_object(&mut game, first_skill, spell(&skill), body_ref);
+    assert_eq!(stats(game.snapshot().state(), &catalog, body_ref), (0, 2));
+    submit_offer(&mut game, Action::Pass, Selection::default());
+    submit_offer(&mut game, Action::Pass, Selection::default());
+
+    let protected = effective_creature(game.snapshot().state(), &catalog, body_ref)
+        .unwrap()
+        .unwrap();
+    assert_eq!((protected.power, protected.toughness), (2, 4));
+    assert!(protected.has_keyword(Keyword::Hexproof));
+    assert!(protected.has_keyword(Keyword::Indestructible));
+    let choice = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let recast = choice
+        .offers
+        .iter()
+        .find(|offer| {
+            matches!(offer.action,
+        Action::Cast { source, .. } if source == other_skill)
+        })
+        .unwrap();
+    assert!(recast.choices.iter().any(|slot| slot.id == "target_0"
+        && slot.options.contains(&ChoiceValue::Target {
+            target: Target::Object { object: body_ref }
+        })));
+
+    submit_offer(&mut game, Action::Pass, Selection::default());
+    submit_offer(&mut game, Action::Pass, Selection::default());
+    let after_bolt = game.snapshot();
+    assert_eq!(
+        after_bolt.state().card(bolt_ref.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    assert_eq!(
+        after_bolt.state().object(body_ref).unwrap().marked_damage,
+        0
+    );
+    advance_to_next_turn(&mut game, start.state().turn_sequence());
+    let cleared = effective_creature(game.snapshot().state(), &catalog, body_ref)
+        .unwrap()
+        .unwrap();
+    assert_eq!((cleared.power, cleared.toughness), (0, 2));
+    assert_eq!(cleared.keywords, vec![Keyword::Flying]);
 }

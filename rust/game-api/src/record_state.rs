@@ -63,6 +63,16 @@ impl VerifiedCheckpoint {
         &self.state_hash
     }
 
+    /// Names present in the verified state, including an external opportunity journal.
+    pub fn state_member_names(&self) -> impl Iterator<Item = &str> {
+        self.members.keys().map(String::as_str).chain(
+            self.opportunities
+                .as_ref()
+                .filter(|_| !self.members.contains_key(OPPORTUNITIES))
+                .map(|_| OPPORTUNITIES),
+        )
+    }
+
     pub fn state_member(&self, name: &str) -> Option<&RawValue> {
         if name == OPPORTUNITIES
             && let Some(history) = &self.opportunities

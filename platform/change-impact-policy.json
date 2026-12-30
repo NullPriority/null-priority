@@ -43019,13 +43019,25 @@
     {
       "id": "native-gameplay",
       "patterns": [
+        ".agents/skills/native-migration/assets/development-decks.json",
         ".agents/skills/native-migration/assets/interaction-roster.json",
+        ".agents/skills/native-migration/assets/mechanic-roster.json",
+        ".agents/skills/native-migration/scripts/benchmark_native.py",
+        ".agents/skills/native-migration/scripts/legacy_fixture.py",
+        ".agents/skills/native-migration/scripts/profile_native.py",
+        ".agents/skills/native-migration/scripts/run_paired.ps1",
+        "rust/game-api/Cargo.lock",
+        "rust/game-api/Cargo.toml",
+        "rust/game-api/src/native_record*.rs",
+        "rust/game-api/src/record_state.rs",
+        "rust/game-api/tests/native_record.rs",
         "rust/rules-runtime/Cargo.toml",
         "rust/rules-runtime/Cargo.lock",
         "rust/rules-runtime/src/game/**",
         "rust/rules-runtime/src/bin/np_native.rs",
         "rust/rules-runtime/src/python_game.rs",
         "rust/rules-runtime/tests/game_*.rs",
+        "rust/migration/state_compatibility.py",
         "rust/migration/state_contract.json",
         "rust/migration/state_schema.py",
         "rust/migration/verify_native_game.py",
@@ -43038,6 +43050,7 @@
       "test_modules": [
         "test_native_game_app",
         "test_native_game_certification",
+        "test_native_game_interactions",
         "test_native_game_pack"
       ]
     },
@@ -43187,6 +43200,8 @@
     {
       "id": "authoritative-state-and-protocol-sources",
       "patterns": [
+        "rust/game-api/src/native_record*.rs",
+        "rust/game-api/src/record_state.rs",
         "rust/rules-runtime/src/game/**",
         "rust/rules-runtime/src/bin/np_native.rs",
         "rust/rules-runtime/src/python_game.rs",

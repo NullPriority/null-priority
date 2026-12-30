@@ -1,0 +1,293 @@
+//! Exact object relationships and retained source facts.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    AttachmentTarget, Card, CardId, Catalog, CommanderDesignationId, ObjectKind, ObjectRef,
+    PhysicalCardId, SeatId, State, StateError, Zone,
+};
+use crate::game::artifacts::ManaColor;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectLki {
+    pub reference: ObjectRef,
+    pub physical: Option<PhysicalCardId>,
+    pub definition: CardId,
+    pub kind: ObjectKind,
+    pub owner: SeatId,
+    pub controller: SeatId,
+    pub zone: Zone,
+    pub timestamp: u64,
+    pub commander: Option<CommanderDesignationId>,
+    pub counters: BTreeMap<String, u32>,
+    pub tapped: bool,
+    pub face_down: bool,
+    pub phased_out: bool,
+}
+
+impl From<&Card> for ObjectLki {
+    fn from(card: &Card) -> Self {
+        Self {
+            reference: card.reference(),
+            physical: card.physical,
+            definition: card.definition.clone(),
+            kind: card.kind,
+            owner: card.owner,
+            controller: card.controller,
+            zone: card.zone,
+            timestamp: card.timestamp,
+            commander: card.commander,
+            counters: card.counters.clone(),
+            tapped: card.tapped,
+            face_down: card.face_down,
+            phased_out: card.phased_out,
+        }
+    }
+}
+
+impl State {
+    /// A row can be historical even when it no longer participates in the game.
+    pub fn recognized_incarnation(&self, reference: ObjectRef) -> bool {
+        self.card(reference.id)
+            .is_some_and(|card| card.incarnation >= reference.incarnation)
+            || self
+                .tombstones
+                .get(&reference.id)
+                .is_some_and(|last| last.reference.incarnation >= reference.incarnation)
+    }
+
+    /// Freeze a current object or recover the exact final incarnation of a
+    /// ceased synthetic object. Zone-transition callers freeze facts before
+    /// movement; a prior live incarnation must never read its successor.
+    pub fn object_lki(&self, reference: ObjectRef) -> Result<ObjectLki, StateError> {
+        match self.object(reference) {
+            Ok(card) => Ok(ObjectLki::from(card)),
+            Err(error) => self
+                .tombstones
+                .get(&reference.id)
+                .filter(|last| last.reference == reference)
+                .cloned()
+                .ok_or(error),
+        }
+    }
+
+    /// CR 704.5d: a nonbattlefield token ceases to exist without moving zones.
+    pub(crate) fn cease_object(&mut self, reference: ObjectRef) -> Result<ObjectLki, StateError> {
+        let card = self.object(reference)?;
+        if card.kind != ObjectKind::Token
+            || card.physical.is_some()
+            || card.zone == Zone::Battlefield
+        {
+            return Err(StateError::InvalidMutation(
+                "only a nonbattlefield synthetic token can cease",
+            ));
+        }
+        let last = ObjectLki::from(card);
+        let index = card.index_seat();
+        if card.zone.is_indexed() && !self.objects_in(index, card.zone).contains(&reference.id) {
+            return Err(StateError::InvalidSnapshot(
+                "ceasing token has no current membership",
+            ));
+        }
+        self.detach_for_departure(reference);
+        self.index_remove(index, last.zone, reference.id);
+        self.cards.remove(&reference.id);
+        self.tombstones.insert(reference.id, last.clone());
+        Ok(last)
+    }
+
+    /// Change an attachment edge after the mechanic owner has established
+    /// legality. Both edges change together and use exact incarnations.
+    pub(crate) fn attach_to_object(
+        &mut self,
+        source: ObjectRef,
+        target: ObjectRef,
+    ) -> Result<(), StateError> {
+        for reference in [source, target] {
+            let card = self.object(reference)?;
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Err(StateError::InvalidMutation(
+                    "attachment requires live battlefield objects",
+                ));
+            }
+        }
+        self.validate_attachment_chain(source, target)?;
+        let already_attached =
+            self.object(source)?.attached_to == Some(AttachmentTarget::Object(target));
+        let reciprocal = self.object(target)?.attachments.contains(&source);
+        if already_attached != reciprocal {
+            return Err(StateError::InvalidSnapshot(
+                "non-reciprocal attachment destination",
+            ));
+        }
+        if !already_attached {
+            self.detach(source)?;
+            self.object_mut(source)?.attached_to = Some(AttachmentTarget::Object(target));
+            self.object_mut(target)?.attachments.insert(source);
+        }
+        Ok(())
+    }
+
+    fn validate_attachment_chain(
+        &self,
+        source: ObjectRef,
+        mut cursor: ObjectRef,
+    ) -> Result<(), StateError> {
+        let mut seen = std::collections::BTreeSet::new();
+        loop {
+            if cursor == source || !seen.insert(cursor) {
+                return Err(StateError::InvalidMutation(
+                    "attachment relationship has a cycle",
+                ));
+            }
+            match self.object(cursor)?.attached_to {
+                Some(AttachmentTarget::Object(next)) => cursor = next,
+                _ => return Ok(()),
+            }
+        }
+    }
+
+    pub(super) fn validate_object_links(
+        &self,
+        card: &Card,
+        equipment: bool,
+    ) -> Result<(), StateError> {
+        let reference = card.reference();
+        if let Some(target) = card.attached_to {
+            let AttachmentTarget::Object(target) = target else {
+                return Err(StateError::Unsupported("attachment to a player"));
+            };
+            let receiver = self.object(target)?;
+            if !equipment
+                || card.zone != Zone::Battlefield
+                || receiver.zone != Zone::Battlefield
+                || !receiver.attachments.contains(&reference)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid or non-reciprocal equipment attachment",
+                ));
+            }
+            self.validate_attachment_chain(reference, target)?;
+        }
+        for source in &card.attachments {
+            if self.object(*source)?.attached_to != Some(AttachmentTarget::Object(reference))
+                || card.zone != Zone::Battlefield
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "non-reciprocal attached object",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// CR 303.4: detach one exact attachment, preserving other relationships.
+    pub(crate) fn detach(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<Option<AttachmentTarget>, StateError> {
+        let target = self.object(reference)?.attached_to;
+        match target {
+            Some(AttachmentTarget::Object(target)) => {
+                if !self.object(target)?.attachments.contains(&reference) {
+                    return Err(StateError::InvalidSnapshot(
+                        "non-reciprocal object attachment",
+                    ));
+                }
+                self.object_mut(target)?.attachments.remove(&reference);
+            }
+            Some(AttachmentTarget::Player(seat)) => {
+                if !self.player(seat)?.attachments.contains(&reference) {
+                    return Err(StateError::InvalidSnapshot(
+                        "non-reciprocal player attachment",
+                    ));
+                }
+                self.player_mut(seat)?.attachments.remove(&reference);
+            }
+            None => return Ok(None),
+        }
+        self.object_mut(reference)?.attached_to = None;
+        Ok(target)
+    }
+
+    /// CR 704.5q: equal +1/+1 and -1/-1 counters are removed as one SBA.
+    pub(crate) fn cancel_opposed_counters(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<u32, StateError> {
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield {
+            return Err(StateError::WrongZone(card.zone));
+        }
+        let added = card.counters.get("+1/+1").copied().unwrap_or(0);
+        let subtracted = card.counters.get("-1/-1").copied().unwrap_or(0);
+        let paired = added.min(subtracted);
+        if paired == 0 {
+            return Ok(0);
+        }
+        for (kind, remaining) in [("+1/+1", added - paired), ("-1/-1", subtracted - paired)] {
+            if remaining == 0 {
+                card.counters.remove(kind);
+            } else {
+                card.counters.insert(kind.into(), remaining);
+            }
+        }
+        Ok(paired)
+    }
+
+    /// Commander color identity is registered to its physical owner's deck.
+    /// It is independent of zone, visibility, control, and copiable color.
+    pub fn commander_colors(
+        &self,
+        catalog: &Catalog,
+        seat: SeatId,
+    ) -> Result<Vec<ManaColor>, StateError> {
+        self.player(seat)?;
+        let mut mask = [false; 6];
+        for card in self
+            .cards
+            .values()
+            .filter(|card| card.owner == seat && card.commander.is_some())
+        {
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
+            for color in &definition.color_identity {
+                if *color != ManaColor::Colorless {
+                    mask[color.index()] = true;
+                }
+            }
+        }
+        Ok(ManaColor::ALL
+            .into_iter()
+            .filter(|color| mask[color.index()])
+            .collect())
+    }
+
+    pub(super) fn validate_token_tombstones(&self, catalog: &Catalog) -> Result<(), StateError> {
+        for (id, last) in &self.tombstones {
+            self.player(last.owner)?;
+            self.player(last.controller)?;
+            if *id != last.reference.id
+                || id.0 == 0
+                || id.0 > self.next_object
+                || self.cards.contains_key(id)
+                || last.kind != ObjectKind::Token
+                || last.physical.is_some()
+                || last.commander.is_some()
+                || last.zone == Zone::Battlefield
+                || !catalog
+                    .card(&last.definition)
+                    .is_some_and(|card| card.token)
+                || last.timestamp == 0
+                || last.timestamp > self.timestamp
+            {
+                return Err(StateError::InvalidSnapshot("invalid ceased-token identity"));
+            }
+        }
+        Ok(())
+    }
+}

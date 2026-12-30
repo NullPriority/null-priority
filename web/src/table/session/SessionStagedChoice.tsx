@@ -1,16 +1,69 @@
-import type { FormEventHandler, RefObject } from "react";
+import { useEffect, useState, type FormEventHandler, type RefObject } from "react";
 import type { DecisionPresentation } from "../../AdaptiveDecisionSurface";
 import { AbilitySummary } from "../../tabletop/AbilitySummary";
 import { isFacePayment } from "../../tabletop/compactPayment";
 import { cardName } from "../../CardSurface";
 import { choiceRules, ChoiceFormView } from "../../ChoiceForm";
-import { castsWithNoTargets, type ChoiceValues } from "../../choices";
-import type { JsonValue, LegalAction } from "../../generated/protocol";
+import { castsWithNoTargets, executableChoices, type ChoiceValues } from "../../choices";
+import { api } from "../../api";
+import type { ChoiceForm, JsonValue, LegalAction, ManaPreviewResponse } from "../../generated/protocol";
 import { ManaText } from "../../ManaText";
 import type { ProjectedView } from "../../protocol";
 import { SeatLabel } from "../../SeatLabel";
 import { activationCostLabel, cardActionCost, choiceSubmitLabel, manaCostOptionLabels } from "../../tablePresentation";
 import { dismissInlineChoiceOnEscape } from "../../useStagedChoiceFocus";
+
+function useNativePayment(action: LegalAction, view: ProjectedView, values: ChoiceValues) {
+  const [checked, setChecked] = useState<{ key: string; result?: ManaPreviewResponse }>();
+  const currentGame = view.state.game;
+  const game = currentGame && typeof currentGame === "object" && !Array.isArray(currentGame) ? currentGame.id : undefined;
+  const decision = view.decision?.id;
+  const capability = view.decision?.cap;
+  const revision = view.viewRevision;
+  const prefix = JSON.stringify(action.form ? executableChoices(action.form, values) : values);
+  const enabled = action.native_payment_quote === true && typeof game === "string" && Boolean(decision && capability);
+  const key = JSON.stringify([game, view.principal, decision, capability, revision, action.id, prefix]);
+  useEffect(() => {
+    if (!enabled || typeof game !== "string" || !decision || !capability) return;
+    let current = true;
+    api.manaPreview(game, {
+      protocol_version: "3.0", game_id: game, decision_id: decision, action_id: action.id,
+      capability, expected_view_revision: revision, choices: JSON.parse(prefix) as ChoiceValues,
+    }).then(result => {
+      if (current) setChecked({ key, result });
+    }).catch(() => {
+      if (current) setChecked({ key });
+    });
+    return () => { current = false; };
+  }, [enabled, key, game, decision, capability, revision, action.id, prefix]);
+  if (!enabled) return undefined;
+  const matching = checked?.key === key ? checked : undefined;
+  return {
+    fields: matching?.result?.native_quote?.fields,
+    canFinish: matching?.result?.native_quote?.can_finish === true,
+    problem: matching && !matching.result?.ok
+      ? matching.result?.reason ?? "The current payment could not be checked." : "",
+    pending: !matching,
+  };
+}
+
+function nativePaymentForm(form: ChoiceForm, quoted: ChoiceForm["fields"], values: ChoiceValues): ChoiceForm {
+  return { ...form, fields: form.fields.map(field => {
+    if (field.native_payment_role !== "extension") return field;
+    const next = quoted.find(candidate => candidate.name === field.name);
+    if (field.control !== "refs" || !Array.isArray(field.options)) return next ?? field;
+    const chosen = typeof field.name === "string" ? values[field.name] : undefined;
+    const allowed = new Set(
+      Array.isArray(next?.options) ? next.options.flatMap(option =>
+        option && typeof option === "object" && !Array.isArray(option) ? [option.value] : [],
+      ) : [],
+    );
+    const valuesInUse = Array.isArray(chosen) ? chosen : [];
+    const options = field.options.filter(option => option && typeof option === "object" && !Array.isArray(option)
+      && (allowed.has(option.value) || valuesInUse.includes(option.value)));
+    return { ...field, ...next, options };
+  }) };
+}
 
 export function SessionStagedChoice({
   compactPayment, presentation, formRef, seat, sourceCard, heading, detail, action, view, values, errors, labelFor,
@@ -41,6 +94,21 @@ export function SessionStagedChoice({
   onManualPayment: () => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
 }) {
+  const nativePayment = useNativePayment(action, view, values);
+  const renderedForm = action.form && nativePayment?.fields
+    ? nativePaymentForm(action.form, nativePayment.fields, values) : action.form;
+  const changeValues = (next: ChoiceValues) => {
+    const mode = action.form?.fields.find(field => field.native_payment_role === "mode")?.name;
+    if (typeof mode === "string" && JSON.stringify(next[mode]) !== JSON.stringify(values[mode])) {
+      const reset = { ...next };
+      for (const field of action.form?.fields ?? []) {
+        if (field.native_payment_role === "extension" && typeof field.name === "string") delete reset[field.name];
+      }
+      onChange(reset);
+    } else {
+      onChange(next);
+    }
+  };
   const ability = presentation?.docked && action.action === "activate" && !minimizedOnDismiss;
   const cancel = <button type="button" className="secondary-button" data-keyboard-choice={ability && !action.form || undefined} data-testid="cancel-choice" onClick={onDismiss}>
     {minimizedOnDismiss ? "Minimize choice" : "Cancel"}
@@ -49,7 +117,10 @@ export function SessionStagedChoice({
     className={presentation ? "choice-dialog adaptive-staged-choice" : "choice-dialog"}
     data-seat={seat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
     aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
-    data-testid="choice-dialog" onSubmit={onSubmit}
+    data-testid="choice-dialog" onSubmit={event => {
+      if (nativePayment && !nativePayment.canFinish) event.preventDefault();
+      else onSubmit(event);
+    }}
     onKeyDown={presentation?.expanded === false ? event => dismissInlineChoiceOnEscape(event, onDismiss) : undefined}>
     {ability ? <div className="ability-overview">
       <AbilitySummary action={action} source={sourceCard} view={view} headingId="choice-dialog-title"
@@ -75,9 +146,11 @@ export function SessionStagedChoice({
       {!compactPayment && cancel}
     </header>}
     <div className="adaptive-choice-body">
-      {action.form && action.action !== "concede" && <ChoiceFormView form={action.form} modeText={choiceRules(sourceCard, view, action)}
-        values={values} onChange={onChange} labelFor={labelFor} view={view} onInspect={onInspect}
+      {renderedForm && action.action !== "concede" && <ChoiceFormView form={renderedForm} modeText={choiceRules(sourceCard, view, action)}
+        values={values} onChange={changeValues} labelFor={labelFor} view={view} onInspect={onInspect}
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}
+      {nativePayment?.problem && <p role="alert">{nativePayment.problem}</p>}
+      {nativePayment?.pending && <p role="status">Checking payment…</p>}
       {errors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">
         {errors.map(error => <li key={error}>{error}</li>)}
       </ul>}
@@ -86,11 +159,13 @@ export function SessionStagedChoice({
       {presentation && !presentation.docked && <button type="button" className="secondary-button expand-decision" onClick={presentation.toggle}>
         {presentation.expanded ? "Return to table" : "Expand choice"}
       </button>}
-      {action.action === "cast" && !manualMana && <button type="button" className="secondary-button" onClick={onManualPayment}>Use manual mana</button>}
+      {action.action === "cast" && !manualMana && action.native_action !== true && <button type="button" className="secondary-button" onClick={onManualPayment}>Use manual mana</button>}
       {(compactPayment || ability) && cancel}
-      <button type="submit" data-testid="submit-choice" disabled={submitDisabled}>
-        {ability && !submitting ? "Activate" : compactPayment && !submitting ? "Cast spell" : !submitting && action.action === "cast" && action.form && castsWithNoTargets(action.form, values)
-          ? "Cast with no targets" : choiceSubmitLabel(action, manualMana, submitting, values.mana_pool_payment)}
+      <button type="submit" data-testid="submit-choice" disabled={submitDisabled || Boolean(nativePayment && !nativePayment.canFinish)}>
+        {!submitting && action.native_action === true ? action.form?.submit_label ?? "Submit"
+          : ability && !submitting ? "Activate" : compactPayment && !submitting ? "Cast spell"
+            : !submitting && action.action === "cast" && action.form && castsWithNoTargets(action.form, values)
+              ? "Cast with no targets" : choiceSubmitLabel(action, manualMana, submitting, values.mana_pool_payment)}
       </button>
     </div>
   </form>;

@@ -195,15 +195,46 @@ jobs:
           proof="$RUNNER_TEMP/native-game-proof"
           mkdir -p "$proof/receipts"
           python -B scripts/native_game_pack.py \
+            --pack-version 1 \
             --db data/cloud-pinned.sqlite3 \
             --input .agents/skills/native-migration/assets/interaction-roster.json \
-            --output "$proof/pack.json" \
-            --receipt "$proof/pack-receipt.json"
-          NP_NATIVE_GAME_PACK="$proof/pack.json" \
-          NP_NATIVE_CERT_PACK="$proof/pack.json" \
+            --output "$proof/pack-v1.json" \
+            --receipt "$proof/pack-v1-receipt.json"
+          python -B scripts/native_game_pack.py \
+            --pack-version 2 \
+            --db data/cloud-pinned.sqlite3 \
+            --input .agents/skills/native-migration/assets/interaction-roster.json \
+            --include-input .agents/skills/native-migration/assets/mechanic-roster.json \
+            --output "$proof/pack-v2.json" \
+            --receipt "$proof/pack-v2-receipt.json"
+          python -B scripts/native_game_pack.py \
+            --pack-version 2 \
+            --db data/cloud-pinned.sqlite3 \
+            --input .agents/skills/native-migration/assets/development-decks.json \
+            --output "$proof/development-v2.json" \
+            --receipt "$proof/development-v2-receipt.json"
+          NP_NATIVE_GAME_PACK="$proof/pack-v1.json" \
+          NP_NATIVE_CERT_PACK="$proof/pack-v1.json" \
+          NP_NATIVE_GAME_PACK_V2="$proof/pack-v2.json" \
+          NP_NATIVE_DEVELOPMENT_PACK_V2="$proof/development-v2.json" \
           NP_NATIVE_CERT_RECEIPT_DIR="$proof/receipts" \
             cargo test --locked --manifest-path rust/rules-runtime/Cargo.toml \
               --no-default-features --features native-game -- --include-ignored
+          development_fingerprint=$(python -c 'import json, sys; from pathlib import Path; print(json.loads(Path(sys.argv[1]).read_bytes())["fingerprint"])' "$proof/development-v2.json")
+          python -B .agents/skills/native-migration/scripts/benchmark_native.py \
+            --binary "$CARGO_TARGET_DIR/debug/np_native" --artifact "$proof/development-v2.json" \
+            --expect-fingerprint "$development_fingerprint" --suite admission \
+            --output "$proof/development-admission.json"
+          : "${QUORUNE_CI_NATIVE_SHA256:?Verified stock extension checksum is required}"
+          stock_binary=$(python -c 'import sysconfig; print("_quorune_rules_native" + sysconfig.get_config_var("EXT_SUFFIX"))')
+          python -B .agents/skills/native-migration/scripts/legacy_fixture.py \
+            --repo . --pack "$proof/pack-v1.json" --db data/cloud-pinned.sqlite3 \
+            --output "$proof/legacy" --stock-extension "$PWD/$stock_binary" \
+            --stock-extension-sha256 "$QUORUNE_CI_NATIVE_SHA256"
+          NP_NATIVE_CERT_PACK="$proof/pack-v1.json" \
+          NP_NATIVE_LEGACY_RECORD_FIXTURE="$proof/legacy/reference-fixture.json" \
+            cargo test --locked --manifest-path rust/game-api/Cargo.toml \
+              --features native-game --test native_record -- --include-ignored
       - name: Upload card-program fingerprint audit
         if: always() && hashFiles('local/card-program-fingerprints.json') != ''
         uses: actions/upload-artifact@v4

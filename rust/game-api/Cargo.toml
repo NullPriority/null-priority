@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.90"
 publish = false
 
+[features]
+native-game = ["quorune-rules-native/native-game"]
+
 [dependencies]
 base64 = "=0.22.1"
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }

@@ -1,0 +1,141 @@
+//! Closed battlefield activation costs and mana production.
+
+use serde::{Deserialize, Serialize};
+
+use super::{ManaColor, ManaCost};
+
+pub type ManaBundle = [u32; 6];
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationSpec {
+    pub timing: ActivationTiming,
+    pub cost: ActivationCost,
+    pub result: ActivationResult,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationTiming {
+    Priority,
+    Sorcery,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationCost {
+    pub mana: ManaCost,
+    pub tap_source: bool,
+    pub sacrifice_source: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    rename_all = "snake_case",
+    tag = "kind",
+    content = "value",
+    deny_unknown_fields
+)]
+pub enum ActivationResult {
+    Mana(ManaOutput),
+    Stack,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    rename_all = "snake_case",
+    tag = "kind",
+    content = "value",
+    deny_unknown_fields
+)]
+pub enum ManaOutput {
+    FixedBundle(ManaBundle),
+    OneFrom(ManaColorDomain),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    rename_all = "snake_case",
+    tag = "kind",
+    content = "value",
+    deny_unknown_fields
+)]
+pub enum ManaColorDomain {
+    FixedColors(Vec<ManaColor>),
+    CommanderIdentity,
+}
+
+impl ActivationCost {
+    pub fn reserves_source(self) -> bool {
+        self.tap_source || self.sacrifice_source
+    }
+
+    pub fn costs_mana(self) -> bool {
+        self.mana.generic > 0 || self.mana.colored.iter().any(|&amount| amount != 0)
+    }
+}
+
+impl ActivationSpec {
+    pub(crate) fn from_v1(output: ManaColor) -> Self {
+        let mut bundle = [0; 6];
+        bundle[output.index()] = 1;
+        Self {
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0; 6],
+                },
+                tap_source: true,
+                sacrifice_source: false,
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match &self.result {
+            ActivationResult::Stack if self.cost.costs_mana() || self.cost.reserves_source() => {
+                Ok(())
+            }
+            ActivationResult::Stack => Err("unsupported activation with no payable cost"),
+            ActivationResult::Mana(output)
+                if self.timing == ActivationTiming::Priority
+                    && self.cost.tap_source
+                    && !self.cost.sacrifice_source
+                    && !self.cost.costs_mana() =>
+            {
+                output.validate()
+            }
+            ActivationResult::Mana(_) => Err("unsupported mana activation cost"),
+        }
+    }
+}
+
+impl ManaOutput {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::FixedBundle(bundle) if bundle.iter().any(|&amount| amount > 0) => Ok(()),
+            Self::OneFrom(ManaColorDomain::FixedColors(colors))
+                if colors.len() >= 2 && colors.windows(2).all(|pair| pair[0] < pair[1]) =>
+            {
+                Ok(())
+            }
+            Self::OneFrom(ManaColorDomain::CommanderIdentity) => Ok(()),
+            _ => Err("invalid fixed mana output or color domain"),
+        }
+    }
+
+    pub(crate) fn unit_alternatives(&self) -> bool {
+        match self {
+            Self::FixedBundle(bundle) => {
+                bundle
+                    .iter()
+                    .map(|&quantity| u64::from(quantity))
+                    .sum::<u64>()
+                    == 1
+            }
+            Self::OneFrom(_) => true,
+        }
+    }
+}

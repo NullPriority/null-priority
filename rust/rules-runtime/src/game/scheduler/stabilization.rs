@@ -1,0 +1,142 @@
+use super::execution::Work;
+use super::turn::directed_from;
+use super::types::{AfterChecks, PendingKind};
+use super::{
+    SchedulerEvent, StackKind, active_player, apnap_order, invalid_state, live, record, stack,
+};
+use crate::game::artifacts::Catalog;
+use crate::game::combat;
+use crate::game::sba::{self, SbaCommit, SbaProgress};
+use crate::game::state::{GameResult, SeatId, State, Zone};
+use crate::game::wire::Error;
+
+pub(super) fn check_priority(anchor: SeatId) -> Work {
+    Work::Check(AfterChecks::Priority { anchor })
+}
+
+pub(super) fn settle(
+    catalog: &Catalog,
+    state: &mut State,
+    resume: AfterChecks,
+) -> Result<Work, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("scheduler.settle");
+    combat::reconcile_after_departure(catalog, state)?;
+    let progress = sba::prepare(catalog, state, &apnap_order(state))?;
+    continue_sba(catalog, state, resume, progress)
+}
+
+pub(super) fn continue_sba(
+    catalog: &Catalog,
+    state: &mut State,
+    resume: AfterChecks,
+    progress: SbaProgress,
+) -> Result<Work, Error> {
+    match progress {
+        SbaProgress::Stable => Ok(Work::PlaceWaiting {
+            resume,
+            recheck: false,
+        }),
+        SbaProgress::Awaiting(continuation) => {
+            let actor = sba::choice(&continuation).actor();
+            Ok(Work::Issue(
+                actor,
+                PendingKind::StateBased {
+                    continuation,
+                    resume,
+                },
+            ))
+        }
+        SbaProgress::Ready(plan) => {
+            let committed = sba::commit(catalog, state, plan)?;
+            after_commit(catalog, state, resume, committed)
+        }
+    }
+}
+
+pub(super) fn after_commit(
+    catalog: &Catalog,
+    state: &mut State,
+    mut resume: AfterChecks,
+    committed: SbaCommit,
+) -> Result<Work, Error> {
+    // A commander owner may decline. Merely waiting for the answer or
+    // retiring its eligibility marker isn't a performed state-based action.
+    if committed.performed || !committed.defeated.is_empty() {
+        require_cleanup_priority(&mut resume);
+    }
+    if !committed.defeated.is_empty() && eliminate(catalog, state, &committed.defeated)? {
+        return Ok(Work::Done);
+    }
+    if committed.state_changed || committed.performed || !committed.defeated.is_empty() {
+        Ok(Work::Check(resume))
+    } else {
+        Ok(Work::PlaceWaiting {
+            resume,
+            recheck: false,
+        })
+    }
+}
+
+pub(super) fn require_cleanup_priority(resume: &mut AfterChecks) {
+    if let AfterChecks::Cleanup { force_priority } = resume {
+        *force_priority = true;
+    }
+}
+
+pub(super) fn finish_checks(state: &mut State, resume: AfterChecks) -> Result<Work, Error> {
+    let anchor = match resume {
+        AfterChecks::Priority { anchor } => anchor,
+        AfterChecks::Cleanup {
+            force_priority: false,
+        } if stack(state).is_empty() => {
+            return Ok(Work::BeginTurn { fixture: false });
+        }
+        AfterChecks::Cleanup { .. } => active_player(state),
+    };
+    let holder = directed_from(state, anchor, true)
+        .into_iter()
+        .next()
+        .ok_or_else(|| invalid_state("No live pilot can receive priority"))?;
+    state.scheduler.turn.priority = Some(holder);
+    Ok(Work::Issue(holder, PendingKind::Priority))
+}
+
+pub(super) fn retire_priority(state: &mut State) {
+    state.scheduler.turn.priority = None;
+    state.scheduler.passes.clear();
+}
+
+pub(super) fn eliminate(
+    catalog: &Catalog,
+    state: &mut State,
+    seats: &[SeatId],
+) -> Result<bool, Error> {
+    state.eliminate_many(seats).map_err(invalid_state)?;
+    combat::reconcile_after_departure(catalog, state)?;
+    let mut prior_stack = std::mem::take(&mut state.scheduler.stack);
+    // Rule abilities can retain a departed source while their controller lives.
+    // A spell on the stack also needs its physical object to remain.
+    prior_stack.retain(|entry| {
+        live(state, entry.object.controller)
+            && (entry.object.kind != StackKind::Spell
+                || entry.object.source.is_some_and(|source| {
+                    state
+                        .object(source)
+                        .is_ok_and(|card| card.zone == Zone::Stack)
+                }))
+    });
+    state.scheduler.stack = prior_stack;
+    retire_priority(state);
+    for seat in seats {
+        record(state, SchedulerEvent::PlayerEliminated { seat: *seat })?;
+    }
+    let result = match apnap_order(state).as_slice() {
+        [] => GameResult::Draw,
+        [winner] => GameResult::Winner(*winner),
+        _ => return Ok(false),
+    };
+    state.set_result(result);
+    record(state, SchedulerEvent::GameEnded { result })?;
+    Ok(true)
+}

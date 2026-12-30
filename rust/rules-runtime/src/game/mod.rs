@@ -7,6 +7,9 @@ pub mod effects;
 pub mod events;
 pub mod layers;
 pub mod policy;
+#[cfg(feature = "native-profile")]
+pub mod profile;
+pub mod sba;
 pub mod scheduler;
 pub mod state;
 pub mod view;
@@ -17,7 +20,7 @@ use std::sync::Arc;
 pub use artifacts::Catalog;
 use state::{DeckSetup, Fixture, SeatId, Snapshot, State, StateError};
 pub use view::Observation;
-pub use wire::{Command, Error, ErrorCode, Transition, Viewer};
+pub use wire::{Command, Error, ErrorCode, PaymentQuoteRequest, Transition, Viewer};
 
 pub struct Game {
     catalog: Arc<Catalog>,
@@ -41,6 +44,11 @@ impl Game {
         self.state.snapshot(self.catalog.fingerprint())
     }
 
+    /// Retires a game into its trusted checkpoint without copying its state.
+    pub fn into_snapshot(self) -> Snapshot {
+        self.state.into_snapshot(self.catalog.fingerprint())
+    }
+
     pub fn restore(catalog: Arc<Catalog>, snapshot: Snapshot) -> Result<Self, Error> {
         let state = snapshot.restore(&catalog).map_err(state_error)?;
         scheduler::validate_restored(&catalog, &state)?;
@@ -57,6 +65,8 @@ impl Game {
     }
 
     pub fn observe(&self, viewer: Viewer) -> Result<Observation, Error> {
+        #[cfg(feature = "native-profile")]
+        let _profile = profile::scope("game.observe");
         let decision = match viewer {
             Viewer::Seat(seat) if self.decision_owner() == Some(seat) => {
                 let decision = scheduler::decision(&self.catalog, &self.state)?;
@@ -76,6 +86,23 @@ impl Game {
         view::observe(&self.catalog, &self.state, viewer, decision)
     }
 
+    /// Returns possible extensions to a partial payment for the current actor.
+    pub fn quote_payment(
+        &self,
+        viewer: Viewer,
+        request: &PaymentQuoteRequest,
+    ) -> Result<actions::PaymentQuote, Error> {
+        #[cfg(feature = "native-profile")]
+        let _profile = profile::scope("game.quote_payment");
+        let Viewer::Seat(seat) = viewer else {
+            return Err(Error::new(
+                ErrorCode::ForeignPilot,
+                "A player seat is required to quote payment",
+            ));
+        };
+        scheduler::quote_payment(&self.catalog, &self.state, seat, request)
+    }
+
     pub fn event_page(
         &self,
         viewer: Viewer,
@@ -88,10 +115,16 @@ impl Game {
     }
 
     pub fn submit(&mut self, command: &Command) -> Result<Transition, Error> {
+        #[cfg(feature = "native-profile")]
+        let _profile = profile::scope("game.submit");
         scheduler::validate_command_header(&self.state, command)?;
         // Stage the complete state once so an error drops prospective RNG,
         // events and continuations together. The immutable catalog is shared.
-        let mut staged = self.state.clone();
+        let mut staged = {
+            #[cfg(feature = "native-profile")]
+            let _profile = profile::scope("game.stage_state");
+            self.state.clone()
+        };
         let transition = scheduler::submit(&self.catalog, &mut staged, command)?;
         if transition.revision != staged.revision() {
             return Err(Error::new(
@@ -101,6 +134,40 @@ impl Game {
         }
         self.state = staged;
         Ok(transition)
+    }
+
+    /// Routes one trusted policy step through the same command and view owners.
+    pub fn submit_pilot(
+        &mut self,
+        seat: SeatId,
+        policy: &mut policy::Policy,
+    ) -> Result<Option<Transition>, policy::PilotError> {
+        use policy::PilotError;
+
+        #[cfg(feature = "native-profile")]
+        let _profile = profile::scope("game.pilot");
+        if policy.seat() != seat {
+            return Err(PilotError::Authority(Error::new(
+                ErrorCode::ForeignPilot,
+                "Policy seat differs from the routed seat",
+            )));
+        }
+        if self.decision_owner() != Some(seat) {
+            return Ok(None);
+        }
+        let mut observation = self
+            .observe(Viewer::Seat(seat))
+            .map_err(PilotError::Observation)?;
+        if policy.needs_action_advice() {
+            view::populate_policy_advice(&self.catalog, &self.state, &mut observation)
+                .map_err(PilotError::Observation)?;
+        }
+        let Some(pick) = policy.propose(&observation).map_err(PilotError::Policy)? else {
+            return Ok(None);
+        };
+        let transition = self.submit(&pick.command).map_err(PilotError::Authority)?;
+        policy.record(pick);
+        Ok(Some(transition))
     }
 }
 

@@ -1,6 +1,6 @@
 //! Typed values crossing the authoritative game boundary.
 
-use super::artifacts::AbilityId;
+use super::artifacts::{AbilityId, ManaColor};
 use super::events::Event;
 use super::state::{ObjectRef, SeatId, StackId};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,15 @@ pub struct Command {
     pub selection: Selection,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentQuoteRequest {
+    pub expected_revision: u64,
+    pub decision_id: DecisionId,
+    pub offer_id: OfferId,
+    pub prefix: Selection,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -42,6 +51,19 @@ pub struct Selection {
 pub struct ChoiceInput {
     pub slot: String,
     pub values: Vec<ChoiceValue>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "snake_case",
+    tag = "kind",
+    content = "color"
+)]
+pub enum ManaModeId {
+    Fixed,
+    Color(ManaColor),
+    Zero,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -65,6 +87,14 @@ pub enum ChoiceValue {
     ManaSource {
         source: ObjectRef,
         ability: AbilityId,
+    },
+    ManaSourceMode {
+        source: ObjectRef,
+        ability: AbilityId,
+        mode: ManaModeId,
+    },
+    ManaOutput {
+        mode: ManaModeId,
     },
 }
 
@@ -99,6 +129,9 @@ pub enum Action {
     AssignCombatDamage,
     CommanderZone {
         source: ObjectRef,
+    },
+    ChooseTriggerTargets {
+        ability: AbilityId,
     },
     Choose,
 }
@@ -259,5 +292,26 @@ mod tests {
             "selection":{"choices":[]}, "assume_legal":true
         }"#;
         assert!(serde_json::from_str::<Command>(command).is_err());
+    }
+
+    #[test]
+    fn payment_quote_admits_legacy_and_mode_bearing_funding_without_a_pilot_field() {
+        let source = serde_json::json!({"id": 17, "incarnation": 2});
+        let old_choice = serde_json::json!({
+            "kind": "mana_source", "source": source, "ability": "source:mana",
+        });
+        let new_choice = serde_json::json!({
+            "kind": "mana_source_mode", "source": source, "ability": "source:mana",
+            "mode": {"kind": "color", "color": "red"},
+        });
+        let mut wire = serde_json::json!({
+            "expected_revision": 3, "decision_id": 4, "offer_id": 1,
+            "prefix": {"choices": [{"slot": "mana_sources", "values": [old_choice, new_choice]}]},
+        });
+
+        let quote: PaymentQuoteRequest = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(quote).unwrap(), wire);
+        wire["pilot"] = serde_json::json!(0);
+        assert!(serde_json::from_value::<PaymentQuoteRequest>(wire).is_err());
     }
 }

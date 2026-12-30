@@ -1,0 +1,275 @@
+"""Lower source-bound ordinary priority activations and fixed casting reductions."""
+
+from quorune.characteristic_evaluation import type_parts
+from quorune.object_predicate import ObjectQuerySpec
+
+from .context import COLORS, PackError
+from .predicates import lower_object_predicate
+from . import targets
+ZERO = dict.fromkeys(("GENERIC", *COLORS), 0)
+CATALOG = "activation.catalog.pinned.v1"
+FIXED = "ability.activated.mana.fixed-output.v1"
+IDENTITY = "ability.activated.mana.commander-identity.v1"
+EQUIP = "attachment.equip.fixed_mana"
+REDUCTION = "modification.cast-cost.fixed-query.v1"
+
+COMMON_COST = {
+    "complex_symbols": [],
+    "discard_source": False,
+    "exile_source": False,
+    "untap_source": False,
+    "life_payment": 0,
+    "energy_payment": 0,
+    "loyalty_delta": None,
+    "choices": [],
+    "uncompiled_costs": [],
+}
+
+CATALOG_DEFAULTS = {
+    **COMMON_COST,
+    "activation_conditions": [],
+    "activation_limit": None,
+    "crew_threshold": None,
+    "dynamic_mana_output": None,
+    "generic_reduction_per_legendary_creature": 0,
+    "library_search_types": [],
+    "mana_spend_restriction": None,
+    "schema_version": 1,
+    "zones": ["battlefield"],
+}
+
+SOURCE_FIELDS = ("ability_id", "line_index", "oracle_line", "cost_text", "effect_text")
+
+EQUIP_TARGET = {"categories": ["permanent"], "controller": "you", "count": 1,
+                "creature": True, "zones": ["battlefield"]}
+
+
+def _vector(raw, symbols, maximum):
+    if not isinstance(raw, dict) or set(raw) != set(symbols):
+        raise PackError("Expected a complete typed mana vector")
+    if any(type(quantity) is not int or not 0 <= quantity <= maximum for quantity in raw.values()):
+        raise PackError("Mana vector contains an invalid quantity")
+    return raw
+
+
+def _activated(cost, result, *, timing="priority"):
+    return {"kind": "activated", "activation": {"timing": timing, "cost": cost, "result": result}}
+
+
+def _cost(mana, *, tap_source, sacrifice_source):
+    return {"mana": {"generic": mana["GENERIC"], "colored": [mana[color] for color in COLORS]},
+            "tap_source": tap_source, "sacrifice_source": sacrifice_source}
+
+
+def _mana(output):
+    return {"kind": "mana", "value": output}
+
+
+def fixed_one(color):
+    if color not in COLORS:
+        raise PackError("Intrinsic mana output has an unknown color")
+    bundle = [int(symbol == color) for symbol in COLORS]
+    return _activated(_cost(ZERO, tap_source=True, sacrifice_source=False),
+                      _mana({"kind": "fixed_bundle", "value": bundle}))
+
+
+def _metadata(ability, raw):
+    meta = {field: raw.get(field) for field in SOURCE_FIELDS}
+    suffix = meta["ability_id"]
+    identity = ability.ability_id == f"ability:{suffix}" or (
+        raw.get("builtin_semantic_key") == "builtin:equip"
+        and ability.ability_id == f"ability:catalog:front:{suffix}"
+    )
+    if (type(meta["ability_id"]) is not str or not meta["ability_id"]
+            or not identity
+            or type(meta["line_index"]) is not int or meta["line_index"] < 0
+            or any(type(meta[field]) is not str for field in ("oracle_line", "cost_text", "effect_text"))):
+        raise PackError("Activation catalog does not name the bound source ability")
+    return meta
+
+
+def _fixed_modes(modes):
+    if type(modes) is not list or not modes:
+        raise PackError("Fixed mana provider has no declared output modes")
+    bundles = []
+    for mode in modes:
+        if not isinstance(mode, dict) or set(mode) != {"bundle"}:
+            raise PackError("A mana mode carries an unported restriction or result")
+        raw = _vector(mode["bundle"], COLORS, 2**32 - 1)
+        bundle = [raw[color] for color in COLORS]
+        if not any(bundle) or bundle in bundles:
+            raise PackError("Fixed mana modes must be positive and distinct")
+        bundles.append(bundle)
+    if len(bundles) == 1:
+        return {"kind": "fixed_bundle", "value": bundles[0]}
+    if any(sum(bundle) != 1 for bundle in bundles):
+        raise PackError("Alternative multi-unit bundles require a different funding closure")
+    colors = [name for index, name in enumerate(COLORS.values()) if any(bundle[index] for bundle in bundles)]
+    return {"kind": "one_from", "value": {"kind": "fixed_colors", "value": colors}}
+
+
+def _mana_result(ability, descriptor, raw, meta, mana):
+    authority = set(ability.capability_dependencies)
+    tag = descriptor.get("handler_id")
+    expected = {"handler_id": tag, "schema_version": 1, "event": "activate"}
+    body = {**meta, "mana_cost": mana, "tap_source": True, "sacrifice_source": False, "life_payment": 0}
+    if tag == FIXED:
+        raw_modes = raw.get("fixed_mana_outputs")
+        output = _fixed_modes(raw_modes)
+        expected["ability"] = {**body, "modes": raw_modes}
+        if (descriptor != expected or raw.get("color_set_mana_output") is not None
+                       or "mana.activated.fixed_output" not in authority):
+            raise PackError("Fixed output and activation catalog must agree")
+        return _mana(output)
+    if tag == IDENTITY:
+        expected["ability"] = {**body, "relation": "commander_identity", "selection": "choose_one", "query": None}
+        if (descriptor != expected or raw.get("color_set_mana_output") != expected["ability"]
+                or raw.get("fixed_mana_outputs") != []
+                or not {"mana.activated.color_set", "mana.activated.commander_identity"} <= authority):
+            raise PackError("Commander identity and activation catalog must agree")
+        return _mana({"kind": "one_from", "value": {"kind": "commander_identity"}})
+    raise PackError("The mana source has no admitted native output authority")
+
+
+def _canonical_equip(context, ability, descriptor, expected, raw, mana):
+    if raw["builtin_semantic_key"] != "builtin:equip":
+        return False
+    types, subtypes, _ = type_parts(context.record.type_line)
+    authorization = [
+        sibling for sibling in context.program.abilities
+        if sibling is not ability and sibling.trust_level == "trusted"
+        and sibling.active_zone == "battlefield"
+        and sibling.provenance.get("face_id") == ability.provenance.get("face_id")
+        and (sibling.provenance.get("source_span") or {}).get("line") == raw["line_index"] + 1
+        and sibling.provenance.get("template_id") == "printed-keyword-list-v1"
+        and EQUIP in sibling.capability_dependencies
+        and set(sibling.coverage) == {"generated_oracle_ir", "activated_ability", "equip"}
+        and not sibling.handlers and not sibling.effects
+        and sibling.target_schema is None and sibling.cost_schema is None
+    ]
+    return (
+        "artifact" in types and "equipment" in subtypes and len(authorization) == 1
+        and
+        descriptor == {"handler_id": CATALOG, "schema_version": 1, "event": "activate", "ability": expected}
+        and raw["builtin_semantic_key"] == "builtin:equip"
+        and raw["target_schema"] == EQUIP_TARGET
+        and raw["sorcery_speed"] is True
+        and not raw["tap_source"] and not raw["sacrifice_source"]
+        and any(mana.values())
+        and ability.cost_schema is None and ability.target_schema is None and not ability.effects
+    )
+
+
+def lower(context, ability):
+    """Return the kind of a checked activation. Common lowering owns its effect order."""
+    if ability.event != "activate":
+        return None
+    if (ability.active_zone != "battlefield" or ability.destination is not None
+            or ability.trigger_limit is not None or ability.event_condition is not None):
+        raise PackError("Activation requires the ordinary battlefield window")
+    catalogs = [handler for handler in ability.handlers if handler.get("handler_id") == CATALOG]
+    if len(catalogs) != 1:
+        raise PackError("Activation must have a unique pinned catalog entry")
+    catalog = catalogs[0]
+    raw = catalog.get("ability")
+    if not isinstance(raw, dict):
+        raise PackError("Malformed activation catalog operands")
+    meta = _metadata(ability, raw)
+    mana = _vector(raw.get("mana"), ZERO, 2**16 - 1)
+    names = ("tap_source", "sacrifice_source", "mana_ability", "sorcery_speed")
+    if any(type(raw.get(name)) is not bool for name in names):
+        raise PackError("Activation catalog flags must be booleans")
+    expected = {**CATALOG_DEFAULTS, **meta, "mana": mana,
+                "target_schema": raw.get("target_schema"), "builtin_semantic_key": raw.get("builtin_semantic_key"),
+                "fixed_mana_outputs": raw.get("fixed_mana_outputs"),
+                "color_set_mana_output": raw.get("color_set_mana_output"),
+                **{name: raw[name] for name in names}}
+    expected_handler = {"handler_id": CATALOG, "schema_version": 1, "event": "activate", "ability": expected}
+    if catalog != expected_handler:
+        raise PackError("Activation catalog retains an unported condition, payment or handler field")
+    cost = _cost(mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"])
+
+    if _canonical_equip(context, ability, catalog, expected, raw, mana):
+        if len(ability.handlers) != 1:
+            raise PackError("Equip source carries an unported activation handler")
+        return _activated(cost, {"kind": "stack"}, timing="sorcery")
+
+    expected_cost = {**COMMON_COST, "mana": mana, "tap_source": raw["tap_source"],
+                     "sacrifice_source": raw["sacrifice_source"], "text": meta["cost_text"],
+                     "source_counter_removal_cost": None}
+    if (raw.get("builtin_semantic_key") != ability.key or ability.cost_schema != expected_cost
+            or ability.target_schema != raw["target_schema"] or raw["sorcery_speed"]):
+        raise PackError("Activation price, targets or timing differ from source declarations")
+    if raw["mana_ability"]:
+        authorities = [handler for handler in ability.handlers if handler is not catalog]
+        if (len(authorities) != 1 or not raw["tap_source"] or raw["sacrifice_source"]
+                or any(mana.values()) or ability.effects or ability.target_schema is not None):
+            raise PackError("The admitted mana source must have a tap-only price and no result rider")
+        return _activated(cost, _mana_result(ability, authorities[0], raw, meta, mana))
+    if (len(ability.handlers) != 1 or raw["fixed_mana_outputs"] != [] or raw["color_set_mana_output"] is not None
+            or (not raw["tap_source"] and not raw["sacrifice_source"] and not any(mana.values()))
+            or not ability.effects):
+        raise PackError("Ordinary activation requires an admitted paid price and ordered result")
+    return _activated(cost, {"kind": "stack"})
+
+
+def lower_v1(context, ability):
+    """Emit the legacy fixed tap-for-one carrier after the shared exact binding."""
+    kind = lower(context, ability)
+    if kind is None:
+        return None
+    result = kind["activation"]["result"]
+    if result["kind"] == "mana" and result["value"]["kind"] == "fixed_bundle":
+        bundle = result["value"]["value"]
+        if sum(bundle) == 1:
+            index = bundle.index(1)
+            return {"kind": "mana", "output": list(COLORS.values())[index]}
+    raise PackError("Legacy native packs require a single fixed tap-for-one output")
+
+
+def equip_payload(context, ability):
+    """Only canonical Equip has its full target and effect sealed in the pinned catalog."""
+    if len(ability.handlers) != 1:
+        return None
+    raw = ability.handlers[0].get("ability", {})
+    if raw.get("builtin_semantic_key") != "builtin:equip":
+        return None
+    kind = lower(context, ability)
+    if kind["activation"]["timing"] != "sorcery":
+        raise PackError("Unsupported Equip activation carrier")
+    return targets.lower(context, EQUIP_TARGET), [{"op": "attach_source", "target": 0}]
+
+
+def lower_cast_cost(context, ability):
+    if ability.event != "cast.cost.modify" or not any(
+        handler.get("handler_id") == REDUCTION for handler in ability.handlers
+    ):
+        return None
+    if (len(ability.handlers) != 1 or ability.active_zone != "battlefield" or ability.effects
+            or ability.target_schema is not None or ability.cost_schema is not None
+            or ability.event_condition is not None or ability.trigger_limit is not None
+            or ability.destination is not None):
+        raise PackError("Cast-cost reduction must have its exact static source scope")
+    descriptor = ability.handlers[0]
+    raw = descriptor.get("modifier") or {}
+    if (type(raw.get("mana_adjustment")) is not dict or set(raw["mana_adjustment"]) != {"GENERIC"}):
+        raise PackError("Only fixed generic reductions are admitted")
+    generic = raw["mana_adjustment"]["GENERIC"]
+    power = raw.get("minimum_spell_power")
+    expected = {
+        "affected_controller": "source_controller", "cast_origin_zones": [], "excluded_cast_origin_zones": [],
+        "mana_adjustment": {"GENERIC": generic}, "maximum_mana_value": None, "minimum_mana_value": None,
+        "minimum_spell_power": power, "multiplier": None, "ordinal": "any",
+        "predicates_any": [ObjectQuerySpec(types_all=("creature",)).to_dict()],
+        "schema_version": 4, "turn_relation": "any",
+    }
+    if (type(generic) is not int or not -65535 <= generic < 0
+            or type(power) is not int or not 0 <= power < 2**31
+            or descriptor != {"event": "cast.cost.modify", "handler_id": REDUCTION, "schema_version": 3, "modifier": expected}
+            or not {"casting.cost.modifier.fixed_query", "casting.cost.modifier.minimum_spell_power"}
+            <= set(ability.capability_dependencies)):
+        raise PackError("Unsupported fixed power-based cast reduction operands")
+    return {"kind": "cast_cost", "modifier": {
+        "predicate": lower_object_predicate(expected["predicates_any"][0], zones=["stack"], power={"at_least": power}),
+        "generic_reduction": -generic,
+    }}

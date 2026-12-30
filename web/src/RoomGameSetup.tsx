@@ -69,7 +69,7 @@ export function RoomCoverage({ room }: { room: Room }) {
   </div>;
 }
 
-export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap }: {
+export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap, nativeMatches }: {
   room: Room;
   meridian: boolean;
   busy: boolean;
@@ -77,11 +77,13 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   readyCount: number;
   startBusy: boolean;
   startHold: string;
-  onStart: (seat: StartingPlayer, life?: number, useReviewedCardData?: boolean) => Promise<void>;
+  onStart: (seat: StartingPlayer, life?: number, useReviewedCardData?: boolean, useNative?: boolean) => Promise<void>;
   selectTableMap: (value: string) => Promise<void>;
+  nativeMatches?: boolean;
 }) {
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
   const [startingLifeInput, setStartingLifeInput] = useState("");
+  const [nativeSelected, setNativeSelected] = useState(false);
   const minimumPlayers = room.seat_count === 2 ? 2 : 3;
   const enoughPlayers = occupiedSeats.length >= minimumPlayers;
   const requiredDeckCount = Math.max(minimumPlayers, occupiedSeats.length);
@@ -90,6 +92,8 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const startingSeat = occupiedSeats.some((seat) => seat.seat === firstPlayer) ? firstPlayer : "random";
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
+  const canSelectNative = nativeMatches && (occupiedSeats.length === 2 || occupiedSeats.length === 4);
+  const useNative = Boolean(canSelectNative && nativeSelected);
   const tableMap = meridian && room.status === "open" &&
     <TableMapPicker roomId={room.room_id} value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
   return (
@@ -113,9 +117,19 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
           </select>
         </label>
         <span title={startHold || undefined} tabIndex={startHold ? 0 : undefined} aria-label={startHold || undefined}>
-          <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void onStart(startingSeat, startingLife)}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+          <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void onStart(startingSeat, startingLife, false, useNative)}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
         </span>
       </div>
+      {nativeMatches && <div className="advanced-start-settings">
+        <label>
+          <input type="checkbox" checked={useNative} disabled={startBusy || !canSelectNative}
+            aria-describedby="native-match-profile" onChange={event => setNativeSelected(event.target.checked)} />
+          Experimental native rules
+        </label>
+        <small id="native-match-profile">
+          Two or four players, manual priority, and decks covered by the native card pack. Local AI uses the native strategy.
+        </small>
+      </div>}
       <details className="advanced-start-settings">
         <summary>Advanced settings</summary>
         <label>Starting life per player

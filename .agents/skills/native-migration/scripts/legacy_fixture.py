@@ -1,0 +1,99 @@
+"""Generate a private paired stock Game Record v3 replay fixture.
+
+Run from an existing stock Python environment, supplying its verified native
+extension path and build hash. Only the receipt path is printed.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+import unittest
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def build_reference(
+    *,
+    repo: Path,
+    pack: Path,
+    db: Path,
+    output: Path,
+    extension: Path,
+    extension_sha256: str,
+) -> Path:
+    repo = repo.resolve(strict=True)
+    pack = pack.resolve(strict=True)
+    db = db.resolve(strict=True)
+    extension = extension.resolve(strict=True)
+    output = output.resolve()
+    trusted_digest = extension_sha256.lower()
+    if digest(extension) != trusted_digest:
+        raise ValueError("stock extension hash differs from the verified build receipt")
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise ValueError("fixture output must be a new or empty private directory")
+
+    # Load the verified stock file even when another native extension is
+    # installed beside the worktree. Reference test helpers come from repo.
+    sys.path[:0] = [str(extension.parent), str(repo), str(repo / "tests")]
+    from test_native_game_certification import PythonReferenceWitness, reference_deck
+    from quorune.carddb import CardDatabase
+    from quorune.native_rules import native
+
+    if Path(native.__file__).resolve(strict=True) != extension or digest(extension) != trusted_digest:
+        raise ValueError("the reference engine loaded a different stock extension")
+
+    output.mkdir(parents=True, exist_ok=True)
+    reference_pack = json.loads(pack.read_bytes())
+    with CardDatabase(str(db)) as database:
+        game = PythonReferenceWitness(
+            unittest.TestCase(),
+            database,
+            reference_deck(reference_pack),
+            2,
+        )
+        identity = game.session.state.game_id
+        before = output / "before" / identity
+        stock_after = output / "stock-after" / identity
+        game.session.save(before, include_review=False)
+        game.play(0, "pass")
+        game.session.save(stock_after, include_review=False)
+
+    receipt = output / "reference-fixture.json"
+    result = {
+        "id": identity,
+        "before": before.as_posix(),
+        "stock_after": stock_after.as_posix(),
+        "stock_extension": trusted_digest,
+        "source_pack_sha256": digest(pack),
+        "before_checkpoint_sha256": digest(before / "checkpoint.json"),
+        "after_checkpoint_sha256": digest(stock_after / "checkpoint.json"),
+    }
+    receipt.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return receipt
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("repo", "pack", "db", "output", "stock-extension"):
+        parser.add_argument(f"--{option}", required=True, type=Path)
+    parser.add_argument("--stock-extension-sha256", required=True)
+    args = parser.parse_args()
+    receipt = build_reference(
+        repo=args.repo,
+        pack=args.pack,
+        db=args.db,
+        output=args.output,
+        extension=args.stock_extension,
+        extension_sha256=args.stock_extension_sha256,
+    )
+    print(receipt)
+
+
+if __name__ == "__main__":
+    main()

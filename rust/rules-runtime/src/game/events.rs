@@ -1,4 +1,5 @@
 use super::artifacts::{AbilityId, Catalog, ManaColor};
+use super::layers::CharacteristicFacts;
 use super::scheduler::SchedulerEvent;
 use super::state::{ObjectRef, SeatId, State, StateError, Zone};
 use super::wire::Target;
@@ -6,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 
 mod damage;
+mod life;
+mod modifiers;
+mod occurrences;
 mod triggers;
 mod zone;
 
@@ -13,8 +17,16 @@ pub use damage::{
     DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
     DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
     NewDamageModifier, PreventionAftermath, PreventionAmount, ReplacementChoice, ReplacementOption,
-    ReplacementSelection, commit_damage, expire_damage_modifiers, prepare_damage,
-    register_damage_modifier, resume_damage, validate_damage_continuation,
+    ReplacementSelection, SourceColors, commit_damage_with_catalog,
+    commit_damage_with_catalog_cause, expire_damage_modifiers, prepare_damage_with_catalog,
+    register_damage_modifier, resume_damage_with_catalog,
+    validate_damage_continuation_with_catalog,
+};
+pub use life::apply_life_gain;
+pub use occurrences::{
+    TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, damage_source_for_object,
+    damage_source_for_resolution, has_waiting_triggers, publish_action_event,
+    publish_attack_declaration, validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
@@ -33,6 +45,7 @@ pub enum EventError {
     Invalid(&'static str),
     Unsupported(&'static str),
     State(StateError),
+    Dependency(String),
 }
 
 impl Display for EventError {
@@ -43,6 +56,7 @@ impl Display for EventError {
                 write!(formatter, "unsupported event capability: {message}")
             }
             Self::State(error) => write!(formatter, "{error}"),
+            Self::Dependency(error) => write!(formatter, "event dependency: {error}"),
         }
     }
 }
@@ -72,6 +86,10 @@ pub struct Event {
 pub enum EventKind {
     Scheduler(SchedulerEvent),
     Combat(super::combat::CombatEvent),
+    StateBased(super::sba::SbaEvent),
+    TriggerDiscovered {
+        occurrence: Trigger,
+    },
     LandPlayed {
         seat: SeatId,
         land: ObjectRef,
@@ -83,6 +101,19 @@ pub enum EventKind {
         color: ManaColor,
         amount: u32,
     },
+    ManaProduced {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        bundle: [u32; 6],
+    },
+    AbilityActivated {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        targets: Vec<Target>,
+        spent: [u32; 6],
+    },
     SpellCast {
         seat: SeatId,
         source: ObjectRef,
@@ -90,12 +121,16 @@ pub enum EventKind {
         ability: AbilityId,
         targets: Vec<Target>,
         spent: [u32; 6],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<CharacteristicFacts>,
     },
     ZoneChanged {
         from: Option<ObjectRef>,
         origin: Zone,
         to: Option<ObjectRef>,
         destination: Zone,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entry: Option<CharacteristicFacts>,
     },
     CardDrawn {
         seat: SeatId,
@@ -103,6 +138,21 @@ pub enum EventKind {
     LifeChanged {
         seat: SeatId,
         delta: i32,
+    },
+    LifeGained {
+        seat: SeatId,
+        amount: u32,
+        source: Option<DamageSource>,
+    },
+    LifeLost {
+        seat: SeatId,
+        amount: u32,
+        source: DamageSource,
+    },
+    AttachmentChanged {
+        source: ObjectRef,
+        target: ObjectRef,
+        previous: Option<ObjectRef>,
     },
     CounterPlaced {
         subject: ObjectRef,
@@ -115,6 +165,8 @@ pub enum EventKind {
         attempted: u32,
         dealt: u32,
         combat: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        affected: Option<SeatId>,
     },
     DamageReplaced {
         modifier: ModifierId,
@@ -140,6 +192,10 @@ pub struct EventState {
     journal: Vec<Event>,
     damage: damage::ModifierState,
     triggers: triggers::TriggerState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attack_departures: Vec<occurrences::AttackDeparture>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    damage_departures: Vec<occurrences::DamageDeparture>,
 }
 
 impl EventState {
@@ -155,6 +211,8 @@ impl EventState {
             }
         }
         self.damage.validate()?;
+        occurrences::validate_attack_history(self)?;
+        occurrences::validate_damage_departure_history(self)?;
         self.triggers.validate(self.last_event())
     }
 

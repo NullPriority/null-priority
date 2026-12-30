@@ -1,5 +1,6 @@
 //! Combat declarations and assignment state. The scheduler owns turn timing.
 
+mod attack_events;
 mod damage;
 mod declarations;
 mod stabilization;
@@ -13,6 +14,11 @@ use super::wire::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use super::sba::CommanderZoneDecision;
+pub use attack_events::{
+    AttackDeclaration, AttackRecipient, DeclaredAttack, attack_recipient,
+    attack_recipient_for_declaration, declaration_id,
+};
 pub use damage::{
     DamageAssignment, DamageAssignmentOption, assign_damage, automatic_damage, begin_damage_step,
     damage_actors, damage_offers, damage_proposals, finish_damage_step, has_second_damage_step,
@@ -21,10 +27,7 @@ pub use damage::{
 pub use declarations::{
     AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers,
 };
-pub use stabilization::{
-    CommanderZoneDecision, Stabilization, complete_commander_zone, reconcile_after_departure,
-    stabilize,
-};
+pub use stabilization::reconcile_after_departure;
 
 pub type CombatError = Error;
 
@@ -68,6 +71,8 @@ struct Block {
 #[serde(deny_unknown_fields)]
 pub struct CombatState {
     attacking_player: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    declaration: Option<events::EventId>,
     attackers_declared: bool,
     had_attackers: bool,
     blockers_declared: BTreeSet<SeatId>,
@@ -93,6 +98,8 @@ pub enum CombatEvent {
     AttackersDeclared {
         player: SeatId,
         attackers: Vec<AttackAssignment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        declaration: Option<AttackDeclaration>,
     },
     BlockersDeclared {
         player: SeatId,
@@ -185,6 +192,7 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
             return Err(invalid_state("Invalid restored blocker or counterpart"));
         }
     }
+    attack_events::validate_declaration(state)?;
     damage::validate_checkpoint(catalog, state)
 }
 
@@ -213,6 +221,8 @@ pub fn offer(
     actor: SeatId,
     prompt: CombatPrompt,
 ) -> Result<Offer, CombatError> {
+    #[cfg(feature = "native-profile")]
+    let _profile = super::profile::scope("combat.offer");
     let (action, choices) = match prompt {
         CombatPrompt::Attackers => (
             Action::DeclareAttackers,

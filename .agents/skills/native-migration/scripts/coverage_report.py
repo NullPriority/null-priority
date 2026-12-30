@@ -122,17 +122,38 @@ def starter_summary(inv, source, known):
             "distinct_cards": len(seen)}
 
 
-def summarize(args):
-    state, credits, inv = (load(path) for path in (args.state, args.reconciliation, args.inventory))
-    require(state["baseline_commit"] == credits["baseline_source"]["commit"], "Mismatched baseline")
-    require(inv["provenance"]["source_revision"] == credits["source"]["commit"], "Wrong candidate source")
-    from rust.migration.state_schema import M0, declarations
+def validate_storage(args, state, baseline_commit):
+    from rust.migration.state_schema import M0, declarations, m2_storage_report, verify_independent_roots
 
     contract = load(ROOT / "rust/migration/state_contract.json")
-    require(state["baseline_commit"] == M0 == contract["commit"] and
-            state["fields"] == list(declarations(ROOT, contract["models"])) and
-            state["supplements"] == contract["supplemental_state_roots"] and
-            state["open_carriers"] == contract["open_carrier_contracts"], "State manifest drift")
+    verify_independent_roots(contract)
+    expected = list(declarations(ROOT, contract["models"]))
+    require(state["baseline_commit"] == M0 == baseline_commit == contract["commit"],
+            "Mismatched state baseline")
+    if state["version"] == 2:
+        require(args.source_receipt and args.verification_log and args.suite_receipt,
+                "Version 2 requires --source-receipt, --verification-log and --suite-receipt")
+        metadata = m2_storage_report(
+            ROOT, expected, args.source_receipt, args.verification_log, args.suite_receipt,
+        )
+        require(all(state.get(k) == v for k, v in metadata.items()), "Stale storage proof")
+    else:
+        require(state["version"] == 1 and not any((args.source_receipt, args.verification_log, args.suite_receipt)),
+                "Unknown or mixed storage contract")
+    require(state["fields"] == expected and state["supplements"] == contract["supplemental_state_roots"]
+            and state["open_carriers"] == contract["open_carrier_contracts"], "State manifest drift")
+
+
+def summarize(args):
+    state, credits, inv = (load(path) for path in (args.state, args.reconciliation, args.inventory))
+    validate_storage(args, state, credits["baseline_source"]["commit"])
+    require(inv["provenance"]["source_revision"] == credits["source"]["commit"], "Wrong candidate source")
+    storage = state.get("storage_source")
+    if storage:
+        source = credits["source"]
+        require(source["tree"] == storage["candidate_tree"]
+                or (source["commit"], source["tree"]) == (storage["base_commit"], storage["base_tree"]),
+                "Storage was captured on a different source")
     remaining = set(credits["uncertified_ids"])
     require(len(credits["certified"]) == credits["certified_count"]
             and remaining.isdisjoint(credits["certified"])
@@ -161,6 +182,7 @@ def summarize(args):
         "commander_programs": frontier["card_program_status_counts"],
         "incomplete_programs_with_exact_nodes": incomplete, "exact_nodes_on_incomplete_programs": exact,
         "census": pins, "frontier_fingerprint": frontier["fingerprint"],
+        "storage_source": storage, "storage_version": state["version"],
         "state_declarations": Counter(row["native_status"] for row in state["fields"]),
         "supplemental_roots": len(state["supplements"]), "open_carriers": len(state["open_carriers"]),
         "capabilities": {"independently_certified": credits["certified_count"],
@@ -178,6 +200,9 @@ def main():
     report = sub.add_parser("report")
     for name in ("census", "inventory", "state", "reconciliation", "roster", "output"):
         report.add_argument("--" + name, type=Path, required=True)
+    report.add_argument("--source-receipt", type=Path)
+    report.add_argument("--verification-log", type=Path)
+    report.add_argument("--suite-receipt", type=Path)
     args = cli.parse_args()
     result = roster() if args.mode == "starters" else summarize(args)
     with args.output.open("x", encoding="utf8") as stream:

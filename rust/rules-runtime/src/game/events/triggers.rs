@@ -1,7 +1,5 @@
-use super::{EventError, EventId, EventKind, emit_caused, tail};
-use crate::game::artifacts::{
-    AbilityId, AbilityKind, CardDefinition, CardId, Catalog, TriggerEvent,
-};
+use super::{DamageSource, EventError, EventId, EventKind, TriggerContext, emit_caused, tail};
+use crate::game::artifacts::{AbilityId, AbilityKind, CardId, Catalog};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{ObjectRef, SeatId, State};
 use serde::{Deserialize, Serialize};
@@ -33,6 +31,12 @@ pub struct Trigger {
     pub card: CardId,
     pub ability: AbilityId,
     pub cause: EventId,
+    #[serde(default, skip_serializing_if = "TriggerContext::is_none")]
+    pub context: TriggerContext,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_damage: Option<DamageSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery: Option<EventId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -97,6 +101,25 @@ pub(super) struct TriggerState {
 }
 
 impl TriggerState {
+    pub(super) fn waiting(&self) -> impl Iterator<Item = &Trigger> {
+        self.pending.iter().flat_map(|batch| batch.triggers.iter())
+    }
+
+    pub(super) fn last_id(&self) -> u64 {
+        self.last_trigger
+    }
+
+    pub(super) fn enqueue_bound(
+        &mut self,
+        spec: TriggerSpec,
+        cause: EventId,
+        context: TriggerContext,
+        source_damage: Option<DamageSource>,
+        discovery: EventId,
+    ) -> Result<Trigger, EventError> {
+        self.enqueue_inner(spec, cause, context, source_damage, Some(discovery))
+    }
+
     pub(super) fn reserve_ids(&self, count: usize) -> Result<(), EventError> {
         self.last_trigger
             .checked_add(
@@ -107,6 +130,18 @@ impl TriggerState {
     }
 
     pub(super) fn enqueue(&mut self, spec: TriggerSpec, cause: EventId) -> Result<(), EventError> {
+        self.enqueue_inner(spec, cause, TriggerContext::None, None, None)
+            .map(|_| ())
+    }
+
+    fn enqueue_inner(
+        &mut self,
+        spec: TriggerSpec,
+        cause: EventId,
+        context: TriggerContext,
+        source_damage: Option<DamageSource>,
+        discovery: Option<EventId>,
+    ) -> Result<Trigger, EventError> {
         self.reserve_ids(1)?;
         self.last_trigger += 1;
         let trigger = Trigger {
@@ -116,15 +151,18 @@ impl TriggerState {
             card: spec.card,
             ability: spec.ability,
             cause,
+            context,
+            source_damage,
+            discovery,
         };
         match self.pending.back_mut() {
-            Some(batch) if !batch.started => batch.triggers.push(trigger),
+            Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
             _ => self.pending.push_back(TriggerBatch {
                 started: false,
-                triggers: vec![trigger],
+                triggers: vec![trigger.clone()],
             }),
         }
-        Ok(())
+        Ok(trigger)
     }
 
     pub(super) fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
@@ -151,6 +189,9 @@ impl TriggerState {
                     || trigger.ability.is_empty()
                     || trigger.cause.0 == 0
                     || trigger.cause > last_event
+                    || trigger.discovery.is_some_and(|discovery| {
+                        discovery <= trigger.cause || discovery > last_event
+                    })
                 {
                     return Err(EventError::Invalid("invalid waiting trigger receipt"));
                 }
@@ -172,22 +213,6 @@ impl TriggerState {
         }
         Ok(())
     }
-}
-
-pub(super) fn self_entry_ability_ids(definition: &CardDefinition) -> Vec<AbilityId> {
-    definition
-        .abilities
-        .iter()
-        .filter(|ability| {
-            matches!(
-                ability.kind,
-                AbilityKind::Triggered {
-                    event: TriggerEvent::SelfEnteredBattlefield
-                }
-            )
-        })
-        .map(|ability| ability.id.clone())
-        .collect()
 }
 
 /// Return the next APNAP controller group from the first pending batch.
@@ -304,13 +329,9 @@ fn validate_program(catalog: &Catalog, card: &str, ability: &str) -> Result<(), 
         ));
     };
     if !definition.abilities.iter().any(|candidate| {
-        candidate.id == ability
-            && matches!(candidate.kind, AbilityKind::Triggered { .. })
-            && candidate.targets.is_empty()
+        candidate.id == ability && matches!(candidate.kind, AbilityKind::Triggered { .. })
     }) {
-        return Err(EventError::Unsupported(
-            "trigger lacks an untargeted native ability",
-        ));
+        return Err(EventError::Unsupported("trigger lacks its native ability"));
     }
     Ok(())
 }

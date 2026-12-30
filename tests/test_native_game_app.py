@@ -177,8 +177,19 @@ class NativeApplicationTests(unittest.TestCase):
             foreign = self.submit(client, game, b, command)
             self.assertEqual("unauthorized_capability", foreign["code"])
             cookie = COOKIE_NAME + "=" + a["Authorization"].removeprefix("Bearer ")
+            before_http = client.get(f"/api/v1/games/{game}/state", headers=a).json()["game"]
+            persistence_keys = {
+                "pending", "pending_seconds", "last_total_seconds",
+                "last_authoritative_seconds", "last_derived_review_seconds",
+            }
+            self.assertEqual(persistence_keys, set(before_http["persistence"]))
             with client.websocket_connect(f"/api/v1/games/{game}/stream", headers={"cookie": cookie}) as stream:
-                opening = stream.receive_json()["packet"]
+                opened = stream.receive_json()
+                opening = opened["packet"]
+                self.assertEqual(
+                    {key: before_http[key] for key in ("commands", "decisions", "events", "persistence")},
+                    {key: opened["game"][key] for key in ("commands", "decisions", "events", "persistence")},
+                )
                 self.assertEqual(("full", "pilot:A", 1), (
                     opening["mode"], opening["principal"], opening["pkt"],
                 ))
@@ -219,6 +230,19 @@ class NativeApplicationTests(unittest.TestCase):
             ):
                 packet = self.observe(client, game, a)
                 envelope = self.action(packet, game, kind, name, prefix=caption, choices=choice)
+                if kind == "cast":
+                    preview = {key: value for key, value in envelope.items() if key != "command_id"}
+                    quote_route = f"/api/v1/games/{game}/mana-preview"
+                    foreign = client.post(quote_route, headers=b, json=preview)
+                    self.assertEqual(403, foreign.status_code, foreign.text)
+                    stale = client.post(quote_route, headers=a, json={
+                        **preview, "expected_view_revision": max(0, preview["expected_view_revision"] - 1),
+                    })
+                    self.assertEqual("stale_revision", stale.json()["code"])
+                    quote = client.post(quote_route, headers=a, json=preview)
+                    self.assertEqual(200, quote.status_code, quote.text)
+                    self.assertTrue(quote.json()["native_quote"]["can_finish"], quote.text)
+                    self.assertEqual(packet["state"], self.observe(client, game, a)["state"])
                 result = self.submit(client, game, a, envelope)
                 self.assertTrue(result["ok"], (name, packet))
             cast_events = set(result["event_ids"])

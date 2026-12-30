@@ -12,6 +12,10 @@ mod decision;
 mod envelope;
 mod fingerprint;
 mod http;
+#[cfg(feature = "native-game")]
+pub mod native_record;
+#[cfg(feature = "native-game")]
+mod native_record_state;
 mod prepared_pass;
 mod prepared_rules;
 mod priority_authority;

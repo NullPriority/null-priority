@@ -1,0 +1,69 @@
+//! One closed predicate over typed object facts, with no gameplay reads in the wire model.
+
+use super::{CardType, ManaColor};
+use crate::game::state::Zone;
+use crate::game::wire::{Error, ErrorCode};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControllerRelation {
+    #[default]
+    Any,
+    ContextController,
+    Opponent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerBound {
+    AtLeast(i32),
+    AtMost(i32),
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ObjectPredicate {
+    pub zones: Vec<Zone>,
+    pub controller: ControllerRelation,
+    pub types_all: Vec<CardType>,
+    pub types_any: Vec<CardType>,
+    pub subtypes_any: Vec<String>,
+    pub colors_all: Vec<ManaColor>,
+    pub legendary: Option<bool>,
+    pub power: Option<PowerBound>,
+    pub exclude_source: bool,
+}
+
+impl ObjectPredicate {
+    pub fn validate(&self) -> Result<(), Error> {
+        let repeated_zone = self
+            .zones
+            .iter()
+            .enumerate()
+            .any(|(index, zone)| self.zones[..index].contains(zone));
+        if self.zones.is_empty()
+            || repeated_zone
+            || !unique(&self.types_all)
+            || !unique(&self.types_any)
+            || !unique(&self.subtypes_any)
+            || !unique(&self.colors_all)
+            || self.colors_all.contains(&ManaColor::Colorless)
+            || self
+                .subtypes_any
+                .iter()
+                .any(|name| name.is_empty() || name.trim() != name || name.to_lowercase() != *name)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Invalid zones, type, subtype or color in object predicate",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn unique<T: Ord>(values: &[T]) -> bool {
+    values.iter().collect::<BTreeSet<_>>().len() == values.len()
+}

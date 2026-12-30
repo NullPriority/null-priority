@@ -1,4 +1,4 @@
-"""Generate the exact M0 declared-field census embedded by the native archive.
+"""Account for pinned M0 declarations and evidenced native storage.
 
 Reads pinned Git objects, never imports or executes the Python rules engine.
 The adjacent declarative contract is the pinned M0 semantic partition.
@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import Counter
+import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -144,6 +147,211 @@ NATIVE_PATH = {
 }
 
 
+
+# Rows here describe the native representation; v3 admission is maintained
+# independently in state_compatibility.py. Evidence must come from the tested
+# source candidate and exact passing selectors, not declarations alone.
+M2_PROOFS = {
+    "equipment": {
+        "anchors": [
+            ("game/state/links.rs", "attach_to_object"),
+            ("game/state/objects.rs", "validate_object_links"),
+            ("game/effects/modifiers.rs", "attach_to_object"),
+        ],
+        "tests": [
+            "game::state::tests::reattachment_and_departure_keep_exact_reciprocal_edges",
+            "game::actions::tests::equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment",
+        ],
+    },
+    "layer_keyword": {
+        "anchors": [("game/layers/modifiers.rs", "TimedModifier"), ("game/state.rs", "continuous_effects")],
+        "tests": [
+            "game::layers::tests::temporary_keywords_and_invalid_journal_shapes_are_checked",
+            "game::layers::tests::native_real_skill_protects_an_artifact_creature_from_a_prior_bolt",
+        ],
+    },
+    "stack_context": {
+        "anchors": [
+            ("game/scheduler/types.rs", "trigger_context"),
+            ("game/scheduler/continuation.rs", "validate_stack_entry"),
+            ("game/events/occurrences.rs", "TriggerReceiptId"),
+        ],
+        "tests": [
+            "real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell",
+            "native_v2_held_cast_entry_token_and_live_damage_interaction",
+            "triggered_targets_are_nominated_from_the_live_offer_and_rechecked_on_resolution",
+        ],
+    },
+    "opening_clock": {
+        "anchors": [
+            ("game/scheduler/types.rs", "TurnState"),
+            ("game/scheduler/execution.rs", "begin_turn"),
+            ("game/view/browser.rs", "step_name"),
+        ],
+        "tests": ["initial_commander_turn_draw_uses_starting_roster"],
+    },
+    "decision_stamp": {
+        "anchors": [("game/scheduler/types.rs", "issued_revision"), ("game/scheduler.rs", "validate_pending_header")],
+        "tests": ["final_pass_on_a_spell_resumes_once_after_declining_commander_move"],
+    },
+    "history": {
+        "anchors": [
+            ("game/events.rs", "attack_departures"),
+            ("game/events/occurrences.rs", "validate_attack_history"),
+        ],
+        "tests": [
+            "equivalent_raid_order_is_a_private_suggestion_and_keeps_six_stack_items",
+            "native_v2_held_cast_entry_token_and_live_damage_interaction",
+        ],
+    },
+    "combat": {
+        "anchors": [
+            ("game/combat.rs", "ordinary_second_damage"),
+            ("game/combat/declarations.rs", "had_attackers"),
+            ("game/combat/damage.rs", "ordinary_second_damage"),
+        ],
+        "tests": [
+            "first_strike_commander_choice_resumes_then_ordinary_damage_replays_once",
+            "ordinary_combat_damage_is_simultaneous_and_grants_priority_after_both_deaths",
+            "equivalent_raid_order_is_a_private_suggestion_and_keeps_six_stack_items",
+        ],
+    },
+    "delayed": {
+        "anchors": [
+            ("game/events/triggers.rs", "struct DelayedTrigger"),
+            ("game/events/triggers.rs", "enum DelayClock"),
+        ],
+        "tests": ["delayed_work_places_apnap_and_keeps_a_started_batch_closed"],
+    },
+    "terminal": {
+        "anchors": [("game/state.rs", "pub enum GameResult"), ("game/scheduler/types.rs", "PlayerEliminated")],
+        "tests": [
+            "unblocked_lethal_damage_closes_the_duel_through_normal_priority",
+            "four_player_commander_damage_eliminates_by_physical_designation",
+        ],
+    },
+    "object_discriminants": {
+        "anchors": [("game/state.rs", "pub enum ObjectKind"), ("game/state.rs", "pub commander:")],
+        "tests": [
+            "game::state::tests::cessation_removes_token_membership_without_movement_or_rng",
+            "game::state::tests::commander_choices_are_incarnation_local_and_control_is_not_a_zone_change",
+        ],
+    },
+    "event_tail": {
+        "anchors": [("game/events.rs", "fn last_event"), ("game/events.rs", "pub fn tail")],
+        "tests": ["native_v2_held_cast_entry_token_and_live_damage_interaction"],
+    },
+}
+
+# status, actual location, proof, first supported wave or prior-accounting
+# correction, and the remaining boundary for the legacy declaration.
+M2_DELTA = {
+    ("CardInstance", "attached_to"): (
+        "native_subset", "card.attached_to", "equipment", "M2",
+        "Exact reciprocal Equipment to phased-in battlefield object; broader Aura, player and historical variant links remain gated.",
+    ),
+    ("CardInstance", "attachments"): (
+        "native_subset", "card.attachments", "equipment", "M2",
+        "Exact reciprocal incoming Equipment links and departure detach; this does not admit player attachments.",
+    ),
+    ("CardInstance", "temporary_keywords"): (
+        "native_subset", "state.continuous_effects[*].modifier", "layer_keyword", "M1 correction; M2 expanded",
+        "Owned resolution-created keyword/duration journal scoped by current incarnation; legacy annotation and arbitrary durations stay gated.",
+    ),
+    ("StackItem", "context"): (
+        "native_subset", "state.scheduler.stack[*].{trigger_context,trigger_occurrence,trigger_source_damage,public_announcement}", "stack_context", "M2",
+        "Typed cast, entry, attack, damage and life trigger context and causal source receipts; legacy open payloads are not admitted by this row.",
+    ),
+    ("GameState", "turn_history"): (
+        "native_subset", "state.events.{journal,attack_departures}", "history", "M2",
+        "Native frozen occurrence facts and bounded exact attack departure history; full historical turn ledger is not mapped.",
+    ),
+    ("GameState", "current_turn"): (
+        "native_subset", "state.scheduler.turn", "opening_clock", "M1 correction",
+        "Ordinary active seat/turn/stage. Extra-turn legacy TurnEntry source and skip families are not implied.",
+    ),
+    ("GameState", "phase"): (
+        "native_derived", "scheduler.turn.step via view.browser.step_name", "opening_clock", "M1 correction",
+        "Phase derives from typed stage for admitted native turns; no second phase scalar.",
+    ),
+    ("GameState", "started"): (
+        "native_derived", "state.scheduler.turn.number > 0", "opening_clock", "M1 correction",
+        "Ordinary started transition derives from a real first turn, not initialization of the opening decision.",
+    ),
+    ("GameState", "event_sequence"): (
+        "native_derived", "state.events.journal.last().id via events.tail", "event_tail", "M1 correction",
+        "Native event ID tail only; exact v3 trace gaps and historic offset remain separate codec obligations.",
+    ),
+    ("GameState", "eliminated_players"): (
+        "native_derived", "state.players[*].in_game and SchedulerEvent::PlayerEliminated in native journal order", "terminal", "M1 correction",
+        "Derived native inactive cohort and emitted departure order; unconverted legacy chronology is not admitted.",
+    ),
+    ("GameState", "game_over"): (
+        "native_derived", "state.result.is_some()", "terminal", "M1 accounting correction",
+        "Presence of authoritative native GameResult is the terminal signal; no second mutable flag.",
+    ),
+    ("GameState", "winner"): (
+        "native_derived", "state.result == GameResult::Winner(seat)", "terminal", "M1 accounting correction",
+        "Ordinary terminal winner seat projects from the single result enum.",
+    ),
+    ("GameState", "draw"): (
+        "native_derived", "state.result == GameResult::Draw", "terminal", "M1 accounting correction",
+        "The draw flag is a projection of the same result enum, not separate storage. The witness observes the stock false flag on a terminal win.",
+    ),
+    ("CardInstance", "is_commander"): (
+        "native_derived", "card.commander.is_some()", "object_discriminants", "M1 accounting correction",
+        "Presence of a physical designation; no separate mutable boolean.",
+    ),
+    ("CardInstance", "is_token"): (
+        "native_derived", "card.kind == ObjectKind::Token", "object_discriminants", "M1 accounting correction",
+        "The token flag derives from the runtime object kind; exact cessation is separately witnessed.",
+    ),
+    ("CombatState", "had_attacking_creature"): (
+        "native_subset", "state.combat.had_attackers", "combat", "M1 correction",
+        "Declaration occurrence survives immediate combat relationship changes for admitted attack forms.",
+    ),
+    ("CombatState", "ordinary_second_damage_combatants"): (
+        "native_subset", "state.combat.ordinary_second_damage", "combat", "M1 correction",
+        "Exact identities for native regular step after first strike; legacy alternate forms remain gated.",
+    ),
+    ("CombatState", "attack_target_context"): (
+        "native_subset", "state.combat.attacks and EventKind::AttackersDeclared frozen recipient facts", "combat", "M2",
+        "Typed native public declaration recipient/ordinary defending-seat relation; active M2 receipt uses player recipients.",
+    ),
+    ("DecisionGroup", "created_revision"): (
+        "native", "state.scheduler.pending.issued_revision", "decision_stamp", "M1.1 correction",
+        "Every new decision binds its actual native revision; old native snapshot absence resolves through its compatibility rule.",
+    ),
+    ("DelayedTrigger", "trigger_id"): (
+        "native_subset", "state.events.triggers.delayed[*].id", "delayed", "M1 correction",
+        "First-class retained numeric delayed-work identity; expiration and prior v3 IDs remain separate.",
+    ),
+    ("DelayedTrigger", "controller"): (
+        "native_subset", "state.events.triggers.delayed[*].spec.controller", "delayed", "M1 correction",
+        "Delayed transition preserves controller through checked clock and APNAP placement.",
+    ),
+    ("DelayedTrigger", "source_object_id"): (
+        "native_subset", "state.events.triggers.delayed[*].spec.source.id", "delayed", "M1 correction",
+        "Typed optional exact delay source; a new physical incarnation cannot replace it.",
+    ),
+    ("DelayedTrigger", "source_logical_object_id"): (
+        "native_subset", "state.events.triggers.delayed[*].spec.source.incarnation", "delayed", "M1 correction",
+        "Generation-stamped delay source reference; legacy encoded composite name not a live field.",
+    ),
+    ("DelayedTrigger", "event_kind"): (
+        "native_subset", "state.events.triggers.delayed[*].clock boundary discriminator", "delayed", "M1 correction",
+        "Only typed EndStep/Upkeep delay clocks are supported.",
+    ),
+    ("DelayedTrigger", "condition"): (
+        "native_subset", "state.events.triggers.delayed[*].clock", "delayed", "M1 correction",
+        "Typed turn-and-seat clock predicate; arbitrary old event dictionaries are not supported.",
+    ),
+    ("DelayedTrigger", "stack_template"): (
+        "native_subset", "state.events.triggers.delayed[*].spec.{source,controller,card,ability}", "delayed", "M1 correction",
+        "Bound pinned ability creates actual ordered stack work; no live arbitrary old stack-template dictionary.",
+    ),
+}
+
 def git_source(repo: Path, path: str) -> str:
     return subprocess.check_output(
         ["git", "show", f"{M0}:{path}"], cwd=repo, encoding="utf-8",
@@ -199,16 +407,155 @@ def declarations(repo: Path, model_map: dict):
             }
 
 
+
+def verify_independent_roots(contract: dict) -> None:
+    for key, item_key, count in (
+        ("supplemental_state_roots", "root", 8),
+        ("open_carrier_contracts", "field", 7),
+    ):
+        rows = contract[key]
+        if len(rows) != count or len({row[item_key] for row in rows}) != count:
+            raise ValueError(f"expected {count} distinct {key}")
+
+
+def m2_storage_report(
+    repo: Path, rows: list[dict], source_receipt: Path, verification_log: Path,
+    suite_receipt: Path,
+) -> dict:
+    source_bytes = source_receipt.read_bytes()
+    packaged = json.loads(source_bytes)
+    tree = packaged["source"]["candidate_tree"]
+    if not re.fullmatch(r"[a-f0-9]{40}", tree):
+        raise ValueError("expected an exact packaged source tree")
+    suite_bytes = suite_receipt.read_bytes()
+    suite = json.loads(suite_bytes)
+    source_hash = hashlib.sha256(source_bytes).hexdigest()
+    verification_bytes = verification_log.read_bytes()
+    verification_hash = hashlib.sha256(verification_bytes).hexdigest()
+    if (
+        suite.get("schema_version") != 1
+        or suite.get("kind") != "native-game-full-strict-verification"
+        or suite.get("result") != "pass"
+        or suite.get("candidate_tree") != tree
+        or suite.get("source_receipt_sha256") != source_hash
+    ):
+        raise ValueError("full strict-suite receipt does not bind the packaged source tree")
+    verification = "\n".join(verification_bytes.decode("utf-8-sig").splitlines())
+    summaries = re.findall(
+        r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; "
+        r"(\d+) measured; (\d+) filtered out",
+        verification,
+        flags=re.M,
+    )
+    targets = re.findall(
+        r"^\s*(?:Running (?:unittests )?([^\s(]+\.rs)(?= )|Doc-tests ([^\s]+))",
+        verification,
+        flags=re.M,
+    )
+    passed_rows = re.findall(r"^test (\S+) \.\.\. ok$", verification, flags=re.M)
+    passed = set(passed_rows)
+    passing_count = sum(int(count) for _, count, *_ in summaries)
+    if (
+        not summaries
+        or not passed_rows
+        or len(targets) != len(summaries)
+        or any(status != "ok" or any(map(int, other)) for status, _, *other in summaries)
+        or len(passed_rows) != passing_count
+        or re.search(r"^error(?:\[|:)", verification, flags=re.M)
+    ):
+        raise ValueError("M2 evidence requires a complete passing unfiltered strict suite")
+    if suite.get("strict_log_sha256") != verification_hash:
+        raise ValueError("strict-suite log differs from the verified suite receipt")
+
+    path_blobs = {}
+    proof_manifest = {}
+    for name, proof in M2_PROOFS.items():
+        missing = set(proof["tests"]) - passed
+        if missing:
+            raise ValueError(f"missing passing {name} fixtures: {sorted(missing)}")
+        anchors = []
+        for file, symbol in proof["anchors"]:
+            path = "rust/rules-runtime/src/" + file
+            if path not in path_blobs:
+                path_blobs[path] = subprocess.check_output(
+                    ["git", "show", f"{tree}:{path}"], cwd=repo,
+                )
+            blob = path_blobs[path]
+            raw_hash = hashlib.sha256(blob).hexdigest()
+            lf_blob = blob.replace(b"\r\n", b"\n")
+            translated_hashes = {
+                raw_hash,
+                hashlib.sha256(lf_blob).hexdigest(),
+                hashlib.sha256(lf_blob.replace(b"\n", b"\r\n")).hexdigest(),
+            }
+            packaged_hash = packaged["rust_input_sha256"].get(path)
+            if packaged_hash not in translated_hashes:
+                raise ValueError(f"packaged Rust input digest differs from M2 Git blob: {path}")
+            lines = blob.decode("utf-8-sig").splitlines()
+            line = next((index for index, text in enumerate(lines, start=1) if symbol in text), None)
+            if line is None:
+                raise ValueError(f"source tree does not contain {symbol} in {path}")
+            anchors.append({
+                "file": path,
+                "line": line,
+                "anchor": symbol,
+                "git_blob_sha256": raw_hash,
+                "compiled_input_sha256": packaged_hash,
+                "source_match": "exact" if packaged_hash == raw_hash else "line_endings_only",
+            })
+        proof_manifest[name] = {"source": anchors, "passing_tests": proof["tests"]}
+
+    changed = set()
+    before = Counter(row["native_status"] for row in rows)
+    for row in rows:
+        identity = row["model"], row["field"]
+        delta = M2_DELTA.get(identity)
+        if delta is None:
+            continue
+        status, location, proof, provenance, scope = delta
+        if status == row["native_status"] and location == row["native_location"]:
+            raise ValueError(f"redundant storage delta for {identity}")
+        row["m1_native_status"] = row["native_status"]
+        row["m1_native_location"] = row["native_location"]
+        row["native_status"] = status
+        row["native_location"] = location
+        row["native_storage_evidence"] = {
+            "proof": proof,
+            "provenance": provenance,
+            "scope": scope,
+        }
+        changed.add(identity)
+    if changed != set(M2_DELTA):
+        raise ValueError(f"unknown state declarations in delta: {sorted(set(M2_DELTA) - changed)}")
+    return {
+        "storage_contract": "m2",
+        "storage_source": packaged["source"],
+        "storage_source_receipt_sha256": source_hash,
+        "strict_suite_receipt_sha256": hashlib.sha256(suite_bytes).hexdigest(),
+        "verification_log_sha256": verification_hash,
+        "strict_suite_summaries": len(summaries),
+        "strict_suite_passed_tests": passing_count,
+        "m1_native_counts": dict(sorted(before.items())),
+        "m2_native_counts": dict(sorted(Counter(row["native_status"] for row in rows).items())),
+        "changed_declarations": len(changed),
+        "storage_proofs": proof_manifest,
+    }
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--contract", default=Path(__file__).with_name("state_contract.json"), type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--storage-contract", choices=("m1", "m2"), default="m1")
+    parser.add_argument("--source-receipt", type=Path)
+    parser.add_argument("--verification-log", type=Path)
+    parser.add_argument("--suite-receipt", type=Path)
     args = parser.parse_args()
     contract = json.loads(args.contract.read_text(encoding="utf-8-sig"))
     if contract["commit"] != M0:
         raise ValueError("incorrectly pinned State contract")
+    verify_independent_roots(contract)
     rows = list(declarations(args.repo, contract["models"]))
     if len(rows) != 370:
         raise ValueError(f"expected all 370 declared State fields, found {len(rows)}")
@@ -220,13 +567,25 @@ def main():
         "supplements": contract["supplemental_state_roots"],
         "open_carriers": contract["open_carrier_contracts"],
     }
+    if args.storage_contract == "m2":
+        if not all((args.source_receipt, args.verification_log, args.suite_receipt)):
+            parser.error("M2 storage reporting requires --source-receipt, --verification-log and --suite-receipt")
+        data["version"] = 2
+        data["notice"] = (
+            "Storage is independent from historical v3 import. Native-derived rows reuse "
+            "existing authoritative values, not separate slots. A native subset names its "
+            "supported boundary. Unchanged rows retain the M1.1 census classification."
+        )
+        data.update(m2_storage_report(
+            args.repo, rows, args.source_receipt, args.verification_log, args.suite_receipt,
+        ))
     result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     if args.check:
         if args.output.read_text(encoding="utf-8-sig") != result:
             raise ValueError("stale generated State schema")
     else:
         args.output.write_text(result, encoding="utf-8")
-    print(f"State schema v{SCHEMA_VERSION}: {len(rows)} declarations from {M0}")
+    print(f"State schema v{data['version']}: {len(rows)} declarations from {M0}")
 
 
 if __name__ == "__main__":

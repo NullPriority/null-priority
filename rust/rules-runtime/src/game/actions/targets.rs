@@ -1,0 +1,198 @@
+//! Authoritative target domains shared by announcement, placement and resolution.
+
+use super::choice_values;
+use crate::game::artifacts::{AbilityDefinition, CardType, Catalog, Keyword, TargetRequirement};
+use crate::game::layers::{MatchContext, current_characteristics, matches};
+use crate::game::scheduler::{StackKind, stack};
+use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
+
+#[derive(Clone, Copy, Debug)]
+pub struct TargetContext {
+    pub actor: SeatId,
+    pub source: Option<ObjectRef>,
+    pub source_stack: Option<StackId>,
+}
+
+impl TargetContext {
+    pub(super) fn announcing(actor: SeatId, source: ObjectRef) -> Self {
+        Self {
+            actor,
+            source: Some(source),
+            source_stack: None,
+        }
+    }
+}
+
+pub fn target_is_legal(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    requirement: &TargetRequirement,
+    target: &Target,
+) -> Result<bool, Error> {
+    match target {
+        Target::Player { seat } => Ok(matches!(
+            requirement,
+            TargetRequirement::AnyTarget | TargetRequirement::Player
+        ) && state.player(*seat).is_ok_and(|player| player.in_game)),
+        Target::Object { object } => {
+            if matches!(
+                requirement,
+                TargetRequirement::Player | TargetRequirement::StackSpell { .. }
+            ) {
+                return Ok(false);
+            }
+            let Ok(card) = state.object(*object) else {
+                return Ok(false);
+            };
+            // No private zone becomes inspectable through a target offer.
+            if !matches!(card.zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
+                || card.phased_out
+                || card.face_down
+            {
+                return Ok(false);
+            }
+            let Some(facts) = current_characteristics(state, catalog, *object)? else {
+                return Ok(false);
+            };
+            if card.zone == Zone::Battlefield
+                && context.actor != card.controller
+                && facts.has_keyword(Keyword::Hexproof)
+            {
+                return Ok(false);
+            }
+            Ok(match requirement {
+                TargetRequirement::AnyTarget => {
+                    card.zone == Zone::Battlefield
+                        && [CardType::Creature, CardType::Planeswalker, CardType::Battle]
+                            .into_iter()
+                            .any(|kind| facts.has_type(kind))
+                }
+                TargetRequirement::Creature => {
+                    card.zone == Zone::Battlefield && facts.has_type(CardType::Creature)
+                }
+                TargetRequirement::Object { predicate } => matches(
+                    &facts,
+                    predicate,
+                    MatchContext {
+                        controller: context.actor,
+                        source: context.source,
+                    },
+                ),
+                _ => false,
+            })
+        }
+        Target::Stack { stack: id } => {
+            let TargetRequirement::StackSpell { exclude_self } = requirement else {
+                return Ok(false);
+            };
+            if context.source_stack == Some(*id) {
+                return Ok(false);
+            }
+            Ok(stack(state).iter().any(|entry| {
+                entry.id == *id
+                    && entry.object.kind == StackKind::Spell
+                    && (!*exclude_self
+                        || context.source.is_none()
+                        || entry.object.source != context.source)
+            }))
+        }
+    }
+}
+
+fn target_slot_id(index: usize) -> String {
+    format!("target_{index}")
+}
+
+/// Map an issued target slot to its index in the same visible ability.
+pub fn target_index(slot_id: &str) -> Option<usize> {
+    let idx = slot_id.strip_prefix("target_")?.parse().ok()?;
+    (target_slot_id(idx) == slot_id).then_some(idx)
+}
+
+fn candidates<'a>(
+    state: &'a State,
+    requirement: &'a TargetRequirement,
+) -> Box<dyn Iterator<Item = Target> + 'a> {
+    let players = || state.live_seats().map(|seat| Target::Player { seat });
+    let battlefield = || {
+        state.battlefield().map(|card| Target::Object {
+            object: card.reference(),
+        })
+    };
+    match requirement {
+        TargetRequirement::Player => Box::new(players()),
+        TargetRequirement::Creature => Box::new(battlefield()),
+        TargetRequirement::AnyTarget => Box::new(players().chain(battlefield())),
+        TargetRequirement::Object { predicate } => Box::new(
+            state
+                .cards()
+                .filter(|card| predicate.zones.contains(&card.zone))
+                .map(|card| Target::Object {
+                    object: card.reference(),
+                }),
+        ),
+        TargetRequirement::StackSpell { .. } => Box::new(
+            stack(state)
+                .iter()
+                .map(|entry| Target::Stack { stack: entry.id }),
+        ),
+    }
+}
+
+pub(crate) fn target_slots(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("actions.targets");
+    let mut slots = Vec::with_capacity(ability.targets.len());
+    for (index, requirement) in ability.targets.iter().enumerate() {
+        let mut options = Vec::new();
+        for target in candidates(state, requirement) {
+            if target_is_legal(state, catalog, context, requirement, &target)? {
+                options.push(ChoiceValue::Target { target });
+            }
+        }
+        if options.is_empty() {
+            return Ok(None);
+        }
+        slots.push(ChoiceSlot {
+            id: target_slot_id(index),
+            min: 1,
+            max: 1,
+            options,
+        });
+    }
+    Ok(Some(slots))
+}
+
+pub(crate) fn announced_targets(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+    selection: &Selection,
+) -> Result<Vec<Target>, Error> {
+    let mut targets = Vec::with_capacity(ability.targets.len());
+    for (index, requirement) in ability.targets.iter().enumerate() {
+        let [ChoiceValue::Target { target }] = choice_values(selection, &target_slot_id(index))
+        else {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Each announced target slot requires one target",
+            ));
+        };
+        if !target_is_legal(state, catalog, context, requirement, target)? {
+            return Err(Error::new(
+                ErrorCode::IllegalAction,
+                "An announced target is no longer legal",
+            ));
+        }
+        targets.push(*target);
+    }
+    Ok(targets)
+}

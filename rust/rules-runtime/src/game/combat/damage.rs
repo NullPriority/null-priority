@@ -2,8 +2,8 @@ use super::{
     CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state, state_error,
 };
 use crate::game::artifacts::{Catalog, Keyword};
-use crate::game::events::{DamageKeywords, DamageProposal, DamageSource, DamageTarget};
-use crate::game::layers::{EffectiveCreature, effective_creature};
+use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
+use crate::game::layers::{EffectiveCreature, current_characteristics, effective_creature};
 use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
 use serde::{Deserialize, Serialize};
@@ -82,6 +82,8 @@ fn has_first_strike(creature: &EffectiveCreature) -> bool {
 }
 
 pub fn begin_damage_step(catalog: &Catalog, state: &mut State) -> Result<(), CombatError> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("combat.damage_step");
     let creatures = current_combatants(catalog, state)?;
     let step = match &state.combat.damage {
         None if creatures.values().any(has_first_strike) => {
@@ -512,20 +514,13 @@ pub fn damage_proposals(
         .iter()
         .map(|row| {
             let card = state.object(row.source).map_err(state_error)?;
-            let creature = effective_creature(state, catalog, row.source)?
+            let facts = current_characteristics(state, catalog, row.source)?
+                .filter(|facts| {
+                    facts.zone == crate::game::state::Zone::Battlefield && facts.power.is_some()
+                })
                 .ok_or_else(|| invalid_state("A combat damage source is no longer present"))?;
             Ok(DamageProposal {
-                source: DamageSource {
-                    object: Some(row.source),
-                    controller: card.controller,
-                    keywords: DamageKeywords {
-                        lifelink: creature.has_keyword(Keyword::Lifelink),
-                        deathtouch: creature.has_keyword(Keyword::Deathtouch),
-                        infect: false,
-                        wither: false,
-                        commander: card.commander,
-                    },
-                },
+                source: DamageSource::from_facts(&facts, card.commander),
                 target: row.target,
                 amount: row.amount,
                 combat: true,

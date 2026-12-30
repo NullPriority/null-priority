@@ -1871,6 +1871,7 @@
       "test_multiplayer_rules",
       "test_native_game_app",
       "test_native_game_certification",
+      "test_native_game_interactions",
       "test_native_game_pack",
       "test_neutral_face_handler_registry",
       "test_neyith_c10",

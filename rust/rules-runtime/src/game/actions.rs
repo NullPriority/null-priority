@@ -1,20 +1,27 @@
-//! Priority legality and payment for the admitted native action families.
+//! Native priority legality and commitment for casting, land plays and activations.
 
+mod activation;
+mod cast_costs;
+mod funding;
 mod payment;
+mod targets;
+
+pub(crate) use activation::creature_can_attack_or_use_tap;
+pub use payment::PaymentQuote;
+pub use targets::{TargetContext, target_index, target_is_legal};
+pub(crate) use targets::{announced_targets, target_slots};
 
 use super::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, TargetRequirement,
+    AbilityKind, ActivationResult, CardDefinition, CardType, Catalog, TargetRequirement,
 };
-use super::events::{EventError, EventKind, publish_zone_change};
-use super::layers::{EffectiveCreature, effective_creature};
+use super::events::{EventError, EventKind, ZoneProposal, move_zone};
 use super::scheduler::{ProgramRef, StackKind, StackObject};
-use super::state::{
-    Card, CommanderDesignationId, ManaPool, ObjectRef, Player, SeatId, State, Zone,
-};
+use super::state::{Card, ManaPool, ObjectRef, Player, SeatId, State, Zone};
 use super::wire::{
     Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, OfferId, Selection, Target,
 };
-use payment::{FundingSource, Price};
+use cast_costs::cast_quote;
+use payment::{PaymentWindow, Price};
 
 #[derive(Clone, Copy, Debug)]
 pub struct PriorityContext {
@@ -76,7 +83,7 @@ fn can_play_land(
     player: &Player,
     context: PriorityContext,
     card: &Card,
-    definition: &CardDefinition,
+    printed: &CardDefinition,
 ) -> bool {
     context.sorcery_timing()
         && player.land_plays_remaining > 0
@@ -84,206 +91,7 @@ fn can_play_land(
         && card.owner == player.id
         && card.physical.is_some()
         && !card.face_down
-        && definition.has_type(CardType::Land)
-}
-
-struct CastQuote<'a> {
-    ability: &'a AbilityDefinition,
-    price: Price,
-    commander: Option<CommanderDesignationId>,
-}
-
-fn cast_quote<'a>(
-    player: &Player,
-    context: PriorityContext,
-    card: &Card,
-    definition: &'a CardDefinition,
-) -> Result<Option<CastQuote<'a>>, Error> {
-    if card.owner != player.id
-        || card.physical.is_none()
-        || card.face_down
-        || definition.has_type(CardType::Land)
-        || (!definition.has_type(CardType::Instant) && !context.sorcery_timing())
-    {
-        return Ok(None);
-    }
-    let commander = match card.zone {
-        Zone::Hand => None,
-        Zone::Command if card.commander.is_some() => card.commander,
-        _ => return Ok(None),
-    };
-    let prior_casts = commander
-        .and_then(|id| player.commander_casts.get(&id))
-        .copied()
-        .unwrap_or_default();
-    if prior_casts == u32::MAX {
-        return Err(Error::new(
-            ErrorCode::InvalidState,
-            "Commander cast count overflow",
-        ));
-    }
-    let ability = definition
-        .spell_ability()
-        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
-    let cost = definition
-        .mana_cost
-        .as_ref()
-        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell price"))?;
-    Ok(Some(CastQuote {
-        ability,
-        price: Price::new(cost, prior_casts),
-        commander,
-    }))
-}
-
-/// The control-duration test shared by attack declarations and tap-symbol costs.
-pub(crate) fn creature_can_attack_or_use_tap(
-    state: &State,
-    actor: SeatId,
-    card: &Card,
-    creature: &EffectiveCreature,
-) -> Result<bool, Error> {
-    let player = live_player(state, actor)?;
-    Ok(card.controller == actor
-        && (card.control_timestamp < player.last_turn_started_at
-            || creature.has_keyword(Keyword::Haste)))
-}
-
-fn mana_source(
-    state: &State,
-    catalog: &Catalog,
-    player: &Player,
-    card: &Card,
-) -> Result<Option<FundingSource>, Error> {
-    if card.zone != Zone::Battlefield
-        || card.controller != player.id
-        || card.tapped
-        || card.phased_out
-        || card.face_down
-    {
-        return Ok(None);
-    }
-    let definition = definition(catalog, card)?;
-    let mut modes = definition
-        .abilities
-        .iter()
-        .filter_map(|ability| match ability.kind {
-            AbilityKind::Mana { output } => Some((&ability.id, output)),
-            _ => None,
-        });
-    let Some((ability, color)) = modes.next() else {
-        return Ok(None);
-    };
-    if modes.next().is_some() {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "A source with more than one mana ability requires grouped funding choices",
-        ));
-    }
-    if player.mana[color.index()] == u32::MAX {
-        return Ok(None);
-    }
-    if definition.has_type(CardType::Creature) {
-        let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
-            Error::new(ErrorCode::InvalidState, "Missing creature characteristics")
-        })?;
-        if !creature_can_attack_or_use_tap(state, player.id, card, &creature)? {
-            return Ok(None);
-        }
-    }
-    Ok(Some(FundingSource {
-        object: card.reference(),
-        ability: ability.clone(),
-        color,
-    }))
-}
-
-fn funding_sources(
-    state: &State,
-    catalog: &Catalog,
-    player: &Player,
-) -> Result<Vec<FundingSource>, Error> {
-    let mut sources = Vec::new();
-    for &id in state.objects_in(player.id, Zone::Battlefield) {
-        let card = state
-            .card(id)
-            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Battlefield object is missing"))?;
-        if let Some(source) = mana_source(state, catalog, player, card)? {
-            sources.push(source);
-        }
-    }
-    Ok(sources)
-}
-
-/// Test the current identity and legality of an announced recipient.
-pub fn is_legal_target(
-    state: &State,
-    catalog: &Catalog,
-    actor: SeatId,
-    requirement: &TargetRequirement,
-    target: &Target,
-) -> Result<bool, Error> {
-    match target {
-        Target::Player { seat } => Ok(matches!(
-            requirement,
-            TargetRequirement::AnyTarget | TargetRequirement::Player
-        ) && state.player(*seat).is_ok_and(|player| player.in_game)),
-        Target::Object { object } => {
-            if matches!(requirement, TargetRequirement::Player) {
-                return Ok(false);
-            }
-            let Some(card) = state.card(object.id).filter(|card| {
-                card.reference() == *object && card.zone == Zone::Battlefield && !card.phased_out
-            }) else {
-                return Ok(false);
-            };
-            if let Some(creature) = effective_creature(state, catalog, *object)? {
-                return Ok(card.controller == actor || !creature.has_keyword(Keyword::Hexproof));
-            }
-            let definition = definition(catalog, card)?;
-            Ok(matches!(requirement, TargetRequirement::AnyTarget)
-                && (definition.has_type(CardType::Planeswalker)
-                    || definition.has_type(CardType::Battle)))
-        }
-        Target::Stack { .. } => Ok(false),
-    }
-}
-
-fn target_slot_id(index: usize) -> String {
-    format!("target_{index}")
-}
-
-fn target_slots(
-    state: &State,
-    catalog: &Catalog,
-    actor: SeatId,
-    ability: &AbilityDefinition,
-) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    let mut slots = Vec::with_capacity(ability.targets.len());
-    for (index, requirement) in ability.targets.iter().enumerate() {
-        let candidates = state
-            .live_seats()
-            .map(|seat| Target::Player { seat })
-            .chain(state.battlefield().map(|card| Target::Object {
-                object: card.reference(),
-            }));
-        let mut options = Vec::new();
-        for target in candidates {
-            if is_legal_target(state, catalog, actor, requirement, &target)? {
-                options.push(ChoiceValue::Target { target });
-            }
-        }
-        if options.is_empty() {
-            return Ok(None);
-        }
-        slots.push(ChoiceSlot {
-            id: target_slot_id(index),
-            min: 1,
-            max: 1,
-            options,
-        });
-    }
-    Ok(Some(slots))
+        && printed.has_type(CardType::Land)
 }
 
 fn add_offer(
@@ -303,6 +111,21 @@ fn add_offer(
     Ok(())
 }
 
+fn spell_payment<'a>(
+    player: &Player,
+    catalog: &Catalog,
+    price: Price,
+    sources: &'a [funding::FundingGroup],
+) -> Result<PaymentWindow<'a>, Error> {
+    PaymentWindow::new(
+        player.mana,
+        price,
+        sources,
+        None,
+        catalog.schema_version() == 1,
+    )
+}
+
 /// Build complete legal offers for the current priority actor.
 pub(crate) fn priority_offers(
     state: &State,
@@ -310,31 +133,39 @@ pub(crate) fn priority_offers(
     actor: &SeatId,
     context: PriorityContext,
 ) -> Result<Vec<Offer>, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("actions.offers");
     let player = live_player(state, *actor)?;
-    let funding = funding_sources(state, catalog, player)?;
-    let potential = payment::potential_pool(player.mana, &funding);
+    let funding = funding::discover(state, catalog, player)?;
     let mut offers = Vec::new();
     for zone in [Zone::Hand, Zone::Command] {
         for &id in state.objects_in(*actor, zone) {
             let card = state.card(id).ok_or_else(|| {
                 Error::new(ErrorCode::InvalidState, "Casting-zone object is missing")
             })?;
-            let definition = definition(catalog, card)?;
+            let printed = definition(catalog, card)?;
             let source = card.reference();
-            if can_play_land(player, context, card, definition) {
+            if can_play_land(player, context, card, printed) {
                 add_offer(&mut offers, Action::PlayLand { source }, Vec::new())?;
                 continue;
             }
-            let Some(quote) = cast_quote(player, context, card, definition)? else {
+            let Some(quote) = cast_quote(state, catalog, player, context, card, printed)? else {
                 continue;
             };
-            if !payment::payable(potential, quote.price) {
+            let payment = spell_payment(player, catalog, quote.price, &funding)?;
+            if !payment.payable() {
                 continue;
             }
-            let Some(mut choices) = target_slots(state, catalog, *actor, quote.ability)? else {
+            let Some(mut choices) = target_slots(
+                state,
+                catalog,
+                TargetContext::announcing(*actor, source),
+                quote.ability,
+            )?
+            else {
                 continue;
             };
-            choices.extend(payment::payment_slots(quote.price, potential, &funding)?);
+            choices.extend(payment.slots()?);
             add_offer(
                 &mut offers,
                 Action::Cast {
@@ -345,15 +176,24 @@ pub(crate) fn priority_offers(
             )?;
         }
     }
-    for source in funding {
-        add_offer(
-            &mut offers,
-            Action::Activate {
-                source: source.object,
-                ability: source.ability,
-            },
-            Vec::new(),
-        )?;
+    for &id in state.objects_in(*actor, Zone::Battlefield) {
+        let card = state
+            .card(id)
+            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Battlefield object is missing"))?;
+        for ability in &definition(catalog, card)?.abilities {
+            if let Some(choices) =
+                activation::offer_choices(state, catalog, player, context, card, ability, &funding)?
+            {
+                add_offer(
+                    &mut offers,
+                    Action::Activate {
+                        source: card.reference(),
+                        ability: ability.id.clone(),
+                    },
+                    choices,
+                )?;
+            }
+        }
     }
     Ok(offers)
 }
@@ -366,45 +206,25 @@ fn choice_values<'a>(selection: &'a Selection, slot: &str) -> &'a [ChoiceValue] 
         .map_or(&[], |entry| entry.values.as_slice())
 }
 
-fn announced_targets(
+/// Compatibility entry point for existing non-stack target callers.
+pub fn is_legal_target(
     state: &State,
     catalog: &Catalog,
     actor: SeatId,
-    ability: &AbilityDefinition,
-    selection: &Selection,
-) -> Result<Vec<Target>, Error> {
-    let mut targets = Vec::with_capacity(ability.targets.len());
-    for (index, requirement) in ability.targets.iter().enumerate() {
-        let [ChoiceValue::Target { target }] = choice_values(selection, &target_slot_id(index))
-        else {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "Each announced target slot requires one target",
-            ));
-        };
-        if !is_legal_target(state, catalog, actor, requirement, target)? {
-            return Err(reject("An announced target is no longer legal"));
-        }
-        targets.push(*target);
-    }
-    Ok(targets)
-}
-
-fn tap_for_mana(
-    state: &mut State,
-    actor: SeatId,
-    source: FundingSource,
-) -> Result<EventKind, Error> {
-    state
-        .set_tapped(source.object, true)
-        .map_err(super::state_error)?;
-    Ok(EventKind::ManaAdded {
-        seat: actor,
-        source: source.object,
-        ability: source.ability,
-        color: source.color,
-        amount: 1,
-    })
+    requirement: &TargetRequirement,
+    target: &Target,
+) -> Result<bool, Error> {
+    target_is_legal(
+        state,
+        catalog,
+        TargetContext {
+            actor,
+            source: None,
+            source_stack: None,
+        },
+        requirement,
+        target,
+    )
 }
 
 fn play_land(
@@ -421,36 +241,16 @@ fn play_land(
     if !can_play_land(player, context, card, definition(catalog, card)?) {
         return Err(reject("The selected land cannot be played in this window"));
     }
+    let proposal = ZoneProposal::for_object(state, source, Zone::Battlefield, Some(actor))
+        .map_err(event_error)?;
     state.spend_land_play(actor).map_err(super::state_error)?;
-    let land = state
-        .move_object(source, Zone::Battlefield, Some(actor))
-        .map_err(super::state_error)?;
-    publish_zone_change(state, catalog, source, Zone::Hand, land).map_err(event_error)?;
+    let land = move_zone(state, catalog, proposal)
+        .map_err(event_error)?
+        .object;
     Ok(ActionOutcome::complete(EventKind::LandPlayed {
         seat: actor,
         land,
     }))
-}
-
-fn activate_mana(
-    state: &mut State,
-    catalog: &Catalog,
-    actor: SeatId,
-    source: ObjectRef,
-    ability: &str,
-) -> Result<ActionOutcome, Error> {
-    let player = live_player(state, actor)?;
-    let card = state
-        .object(source)
-        .map_err(|_| reject("Mana source is stale"))?;
-    let source = mana_source(state, catalog, player, card)?
-        .filter(|source| source.ability == ability)
-        .ok_or_else(|| reject("The selected mana ability is no longer usable"))?;
-    let mut pool: ManaPool = player.mana;
-    pool[source.color.index()] += 1;
-    let event = tap_for_mana(state, actor, source)?;
-    state.set_mana(actor, pool).map_err(super::state_error)?;
-    Ok(ActionOutcome::complete(event))
 }
 
 fn cast(
@@ -468,37 +268,30 @@ fn cast(
         .map_err(|_| reject("Spell source is stale"))?;
     let origin = card.zone;
     let definition = definition(catalog, card)?;
-    let quote = cast_quote(player, context, card, definition)?
+    let quote = cast_quote(state, catalog, player, context, card, definition)?
         .filter(|quote| quote.ability.id == ability)
         .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?;
-    let targets = announced_targets(state, catalog, actor, quote.ability, selection)?;
-    let funding = funding_sources(state, catalog, player)?;
-    let plan = payment::plan(player.mana, quote.price, &funding, selection)?;
+    let targets = announced_targets(
+        state,
+        catalog,
+        TargetContext::announcing(actor, source),
+        quote.ability,
+        selection,
+    )?;
+    let fuel = funding::discover(state, catalog, player)?;
+    let plan = spell_payment(player, catalog, quote.price, &fuel)?.plan(selection)?;
 
-    let spell = state
-        .move_object(source, Zone::Stack, Some(actor))
-        .map_err(super::state_error)?;
-    publish_zone_change(state, catalog, source, origin, spell).map_err(event_error)?;
-    let mut events = Vec::with_capacity(plan.sources.len() + 1);
-    for funding_source in plan.sources {
-        events.push(tap_for_mana(state, actor, funding_source)?);
-    }
-    state
-        .set_mana(actor, plan.remaining)
-        .map_err(super::state_error)?;
+    let movement =
+        ZoneProposal::for_object(state, source, Zone::Stack, Some(actor)).map_err(event_error)?;
+    let spell = move_zone(state, catalog, movement)
+        .map_err(event_error)?
+        .object;
+    let spent = activation::commit_payment(state, catalog, actor, plan)?;
     if let Some(commander) = quote.commander {
         state
             .record_commander_cast(actor, commander)
             .map_err(super::state_error)?;
     }
-    events.push(EventKind::SpellCast {
-        seat: actor,
-        source: spell,
-        origin,
-        ability: quote.ability.id.clone(),
-        targets: targets.clone(),
-        spent: plan.spent,
-    });
     Ok(ActionOutcome {
         stack: Some(StackObject {
             controller: actor,
@@ -508,13 +301,21 @@ fn cast(
                 card: definition.id.clone(),
                 ability: Some(quote.ability.id.clone()),
             },
-            targets,
+            targets: targets.clone(),
         }),
-        events,
+        events: vec![EventKind::SpellCast {
+            seat: actor,
+            source: spell,
+            origin,
+            ability: quote.ability.id.clone(),
+            targets,
+            spent,
+            facts: None,
+        }],
     })
 }
 
-/// Consume an offer selected and shape-checked by the scheduler in its transaction.
+/// Consume the scheduler's current, shape-checked offer under the Game transaction.
 pub(crate) fn apply_priority_offer(
     state: &mut State,
     catalog: &Catalog,
@@ -526,7 +327,7 @@ pub(crate) fn apply_priority_offer(
     match &offer.action {
         Action::PlayLand { source } => play_land(state, catalog, *actor, context, *source),
         Action::Activate { source, ability } => {
-            activate_mana(state, catalog, *actor, *source, ability)
+            activation::activate(state, catalog, *actor, context, *source, ability, selection)
         }
         Action::Cast { source, ability } => {
             cast(state, catalog, *actor, context, *source, ability, selection)
@@ -534,6 +335,135 @@ pub(crate) fn apply_priority_offer(
         _ => Err(reject(
             "The selected offer is not a native casting, land or activation action",
         )),
+    }
+}
+
+/// Offers and their independent target/output choices are already authorized by the scheduler.
+pub(crate) fn quote_payment(
+    state: &State,
+    catalog: &Catalog,
+    actor: &SeatId,
+    context: PriorityContext,
+    offer: &Offer,
+    prefix: &Selection,
+) -> Result<PaymentQuote, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("actions.quote");
+    let player = live_player(state, *actor)?;
+    let required: Vec<_> = offer
+        .choices
+        .iter()
+        .filter(|slot| {
+            (target_index(&slot.id).is_some() || slot.id == activation::OUTPUT_SLOT)
+                && choice_values(prefix, &slot.id).len() < usize::from(slot.min)
+        })
+        .cloned()
+        .collect();
+    let complete = required.is_empty();
+    match &offer.action {
+        Action::Cast { source, ability } => {
+            let card = state
+                .object(*source)
+                .map_err(|_| reject("Spell source is stale"))?;
+            let quote = cast_quote(
+                state,
+                catalog,
+                player,
+                context,
+                card,
+                definition(catalog, card)?,
+            )?
+            .filter(|quote| quote.ability.id == *ability)
+            .ok_or_else(|| reject("Spell is no longer available"))?;
+            let fuel = funding::discover(state, catalog, player)?;
+            spell_payment(player, catalog, quote.price, &fuel)?.quote(
+                prefix,
+                &offer.choices,
+                required,
+                complete,
+            )
+        }
+        Action::Activate { source, ability } => {
+            let card = state
+                .object(*source)
+                .map_err(|_| reject("Activation source is stale"))?;
+            let spec = definition(catalog, card)?
+                .abilities
+                .iter()
+                .find(|entry| entry.id == *ability)
+                .and_then(|entry| match &entry.kind {
+                    AbilityKind::Activated { activation } => Some(activation),
+                    _ => None,
+                })
+                .ok_or_else(|| reject("Ability is no longer available"))?;
+            if !activation::available(state, catalog, player, card, spec, Some(context))? {
+                return Err(reject("Ability is no longer usable"));
+            }
+            if matches!(spec.result, ActivationResult::Mana(_)) {
+                return Ok(PaymentQuote {
+                    next: required,
+                    can_finish: complete,
+                });
+            }
+            let fuel = funding::discover(state, catalog, player)?;
+            activation::window(player, catalog, card, spec, &fuel)?.quote(
+                prefix,
+                &offer.choices,
+                required,
+                complete,
+            )
+        }
+        _ => Err(reject("This action has no payment quote")),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ActionAdvice {
+    pub is_mana: bool,
+    pub mana_cost: Option<(ManaPool, u64)>,
+}
+
+/// Only computed for an already-issued offer and its actor.
+pub(crate) fn offer_advice(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    context: PriorityContext,
+    offer: &Offer,
+) -> Result<Option<ActionAdvice>, Error> {
+    let player = live_player(state, actor)?;
+    match &offer.action {
+        Action::Cast { source, ability } => {
+            let card = state.object(*source).map_err(super::state_error)?;
+            Ok(cast_quote(
+                state,
+                catalog,
+                player,
+                context,
+                card,
+                definition(catalog, card)?,
+            )?
+            .filter(|quote| quote.ability.id == *ability)
+            .map(|quote| ActionAdvice {
+                is_mana: false,
+                mana_cost: Some(quote.price.advice()),
+            }))
+        }
+        Action::Activate { source, ability } => {
+            let card = state.object(*source).map_err(super::state_error)?;
+            Ok(definition(catalog, card)?
+                .abilities
+                .iter()
+                .find(|entry| entry.id == *ability)
+                .and_then(|entry| match &entry.kind {
+                    AbilityKind::Activated { activation } => Some(ActionAdvice {
+                        is_mana: matches!(activation.result, ActivationResult::Mana(_)),
+                        mana_cost: Some(Price::new(&activation.cost.mana, 0).advice()),
+                    }),
+                    _ => None,
+                }))
+        }
+        _ => Ok(None),
     }
 }
 

@@ -4,8 +4,8 @@ use _quorune_rules_native::game::artifacts::Catalog;
 use _quorune_rules_native::game::events::{
     self, DamageContinuation, DamageModifierEffect, DamageProgress, DamageProposal, DamageScope,
     DamageSource, DamageTarget, DelayClock, EventKind, ModifierId, NewDamageModifier,
-    PreventionAftermath, PreventionAmount, ReplacementSelection, TriggerId, TriggerProgress,
-    TriggerSpec, ZoneContinuation, ZoneProgress, ZoneProposal, ZoneSelection,
+    PreventionAftermath, PreventionAmount, ReplacementSelection, SourceColors, TriggerId,
+    TriggerProgress, TriggerSpec, ZoneContinuation, ZoneProgress, ZoneProposal, ZoneSelection,
 };
 use _quorune_rules_native::game::scheduler::apnap_order;
 use _quorune_rules_native::game::state::{
@@ -120,6 +120,7 @@ fn source(controller: SeatId) -> DamageSource {
         object: None,
         controller,
         keywords: Default::default(),
+        colors: SourceColors::default(),
     }
 }
 
@@ -167,11 +168,11 @@ fn choose(continuation: &DamageContinuation, modifier: ModifierId) -> Replacemen
         .selection
 }
 
-fn commit(state: &mut State, result: DamageProgress) {
+fn commit(state: &mut State, catalog: &Catalog, result: DamageProgress) {
     let DamageProgress::Complete(draft) = result else {
         panic!("expected a complete damage draft");
     };
-    events::commit_damage(state, draft).unwrap();
+    events::commit_damage_with_catalog(state, catalog, draft).unwrap();
 }
 
 #[test]
@@ -196,18 +197,23 @@ fn affected_controller_orders_half_prevention_and_doubling() {
         "Double the damage",
     );
     let original = state.clone();
-    let continuation =
-        awaiting(events::prepare_damage(&state, vec![damage(B, target, 3)]).unwrap());
+    let continuation = awaiting(
+        events::prepare_damage_with_catalog(&state, &catalog, vec![damage(B, target, 3)]).unwrap(),
+    );
     assert_eq!(continuation.choice().actor, A);
     assert_eq!(state.object(recipient).unwrap().owner, D);
     assert_eq!(state.object(recipient).unwrap().marked_damage, 0);
     assert!(events::journal(&state).is_empty());
     for (first, expected) in [(half, 2), (double, 3)] {
         let mut state = original.clone();
-        let result =
-            events::resume_damage(&state, continuation.clone(), choose(&continuation, first))
-                .unwrap();
-        commit(&mut state, result);
+        let result = events::resume_damage_with_catalog(
+            &state,
+            &catalog,
+            continuation.clone(),
+            choose(&continuation, first),
+        )
+        .unwrap();
+        commit(&mut state, &catalog, result);
         assert_eq!(state.object(recipient).unwrap().marked_damage, expected);
         let events = events::journal(&state);
         assert_eq!(events.len(), 3);
@@ -231,7 +237,8 @@ fn next_instance_shield_requires_selecting_the_simultaneous_event() {
         "Prevent the next instance",
     );
     let proposals = vec![damage(B, target, 1), damage(C, target, 4)];
-    let continuation = awaiting(events::prepare_damage(&state, proposals.clone()).unwrap());
+    let continuation =
+        awaiting(events::prepare_damage_with_catalog(&state, &catalog, proposals.clone()).unwrap());
     let choices = &continuation.choice().alternatives;
     assert_eq!(choices.len(), 2);
     assert!(
@@ -241,11 +248,13 @@ fn next_instance_shield_requires_selecting_the_simultaneous_event() {
     );
     assert_ne!(choices[0].selection.event, choices[1].selection.event);
     let selected = choices[1].selection;
-    let result = events::resume_damage(&state, continuation, selected).unwrap();
-    commit(&mut state, result);
+    let result =
+        events::resume_damage_with_catalog(&state, &catalog, continuation, selected).unwrap();
+    commit(&mut state, &catalog, result);
     assert_eq!(state.player(A).unwrap().life, 39);
-    let result = events::prepare_damage(&state, vec![damage(B, target, 2)]).unwrap();
-    commit(&mut state, result);
+    let result =
+        events::prepare_damage_with_catalog(&state, &catalog, vec![damage(B, target, 2)]).unwrap();
+    commit(&mut state, &catalog, result);
     assert_eq!(state.player(A).unwrap().life, 37);
 }
 
@@ -287,8 +296,9 @@ fn nested_reflection_resumes_before_any_original_result_commits() {
 
     let checkpoint = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
     let continuation = awaiting(
-        events::prepare_damage(
+        events::prepare_damage_with_catalog(
             &state,
+            &catalog,
             [A, B, D]
                 .map(|seat| damage(C, DamageTarget::Player(seat), 2))
                 .to_vec(),
@@ -308,25 +318,33 @@ fn nested_reflection_resumes_before_any_original_result_commits() {
         .restore(&catalog)
         .unwrap();
     let continuation: DamageContinuation = serde_json::from_slice(&saved).unwrap();
-    events::validate_damage_continuation(&restored, &continuation).unwrap();
+    events::validate_damage_continuation_with_catalog(&restored, &catalog, &continuation).unwrap();
     let rejected = ReplacementSelection {
         event: choose(&continuation, first_reflection_shield).event,
         modifier: reflection,
     };
-    assert!(events::resume_damage(&restored, continuation.clone(), rejected).is_err());
+    assert!(
+        events::resume_damage_with_catalog(&restored, &catalog, continuation.clone(), rejected)
+            .is_err()
+    );
     assert_eq!(
         serde_json::to_vec(&restored.snapshot(catalog.fingerprint())).unwrap(),
         checkpoint
     );
 
     let accepted = choose(&continuation, first_reflection_shield);
-    let result = events::resume_damage(&restored, continuation.clone(), accepted).unwrap();
+    let result =
+        events::resume_damage_with_catalog(&restored, &catalog, continuation.clone(), accepted)
+            .unwrap();
     let DamageProgress::Complete(draft) = result else {
         panic!("reflection must be complete");
     };
-    events::commit_damage(&mut restored, draft.clone()).unwrap();
-    assert!(events::commit_damage(&mut restored, draft).is_err());
-    assert!(events::validate_damage_continuation(&restored, &continuation).is_err());
+    events::commit_damage_with_catalog(&mut restored, &catalog, draft.clone()).unwrap();
+    assert!(events::commit_damage_with_catalog(&mut restored, &catalog, draft).is_err());
+    assert!(
+        events::validate_damage_continuation_with_catalog(&restored, &catalog, &continuation)
+            .is_err()
+    );
     assert_eq!(
         [A, B, C, D].map(|seat| restored.player(seat).unwrap().life),
         [42, 40, 40, 38]
@@ -514,4 +532,393 @@ fn commander_library_batch_waits_for_all_owners_then_commits_only_actual_arrival
     ));
     assert!(events::commit_zone_change(&mut state, &catalog, draft).is_err());
     assert_eq!(events::journal(&state).len(), 2);
+}
+
+#[test]
+fn simultaneous_lifelink_emits_each_source_even_if_its_controller_nets_zero() {
+    let catalog = catalog();
+    let mut state = fixture_with(
+        &catalog,
+        vec![
+            fixture_permanent(A, A, false),
+            fixture_permanent(A, A, false),
+        ],
+    );
+    let (first, second) = {
+        let mut cards = state.cards().map(|card| card.reference());
+        (cards.next().unwrap(), cards.next().unwrap())
+    };
+    let lifelink = |object| DamageSource {
+        object: Some(object),
+        keywords: events::DamageKeywords {
+            lifelink: true,
+            ..Default::default()
+        },
+        ..source(A)
+    };
+    let proposals = vec![
+        DamageProposal {
+            source: lifelink(first),
+            target: DamageTarget::Player(B),
+            amount: 2,
+            combat: true,
+        },
+        DamageProposal {
+            source: lifelink(first),
+            target: DamageTarget::Object(second),
+            amount: 1,
+            combat: true,
+        },
+        DamageProposal {
+            source: lifelink(second),
+            target: DamageTarget::Player(B),
+            amount: 2,
+            combat: true,
+        },
+        DamageProposal {
+            source: source(B),
+            target: DamageTarget::Player(A),
+            amount: 5,
+            combat: true,
+        },
+    ];
+    let DamageProgress::Complete(draft) =
+        events::prepare_damage_with_catalog(&state, &catalog, proposals).unwrap()
+    else {
+        panic!("no competing damage replacements");
+    };
+    events::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+    assert_eq!(state.player(A).unwrap().life, 40);
+    assert_eq!(state.player(B).unwrap().life, 36);
+    let journal = events::journal(&state);
+    let gains: Vec<_> = journal
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::LifeGained {
+                seat: A,
+                amount,
+                source: Some(source),
+            } => Some((source.object.unwrap(), amount, event.cause)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        gains
+            .iter()
+            .map(|(source, amount, _)| (*source, *amount))
+            .collect::<Vec<_>>(),
+        [(first, 3), (second, 2)]
+    );
+    for (source, _, cause) in gains {
+        assert!(journal.iter().any(|event| Some(event.id) == cause && matches!(
+            event.kind,
+            EventKind::Damage { source: DamageSource { object: Some(object), .. }, dealt: 2, .. } if object == source
+        )));
+    }
+    assert!(journal.iter().any(|event| matches!(
+        event.kind,
+        EventKind::LifeLost {
+            seat: A,
+            amount: 5,
+            ..
+        }
+    )));
+}
+
+#[test]
+#[ignore = "requires the externally prepared M2 artifact pack"]
+fn real_sram_binds_to_equipment_cast_but_not_an_unqualified_artifact_spell() {
+    use _quorune_rules_native::game::Game;
+    use _quorune_rules_native::game::wire::{Action, Command, Selection, Transition, Viewer};
+    use std::sync::Arc;
+
+    fn issue(game: &mut Game, choose: impl Fn(&Action) -> bool) -> Transition {
+        let actor = game.decision_owner().expect("current pilot");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| choose(&offer.action))
+            .unwrap_or_else(|| panic!("expected legal action among {:?}", decision.offers));
+        game.submit(&Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: Selection::default(),
+        })
+        .unwrap()
+    }
+
+    fn finish_stack(game: &mut Game) {
+        for _ in 0..16 {
+            if game.observe(Viewer::Spectator).unwrap().stack.is_empty() {
+                return;
+            }
+            issue(game, |action| matches!(action, Action::Pass));
+        }
+        panic!("queue did not settle within the witness pass cycle");
+    }
+
+    let path =
+        std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("set the approved M2 artifact pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let card = |name: &str, zone: Zone| FixtureCard {
+        definition: catalog
+            .cards()
+            .find(|definition| definition.name == name)
+            .unwrap_or_else(|| panic!("M2 pack has no {name}"))
+            .id
+            .clone(),
+        owner: A,
+        controller: A,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let fixture = Fixture {
+        game_id: "m2-sram-cast-witness".into(),
+        seed: 29,
+        first_player: A,
+        config: GameConfig::default(),
+        players: ["A", "B"]
+            .into_iter()
+            .map(|label| FixturePlayer {
+                label: label.into(),
+                life: 40,
+            })
+            .collect(),
+        cards: vec![
+            card("Sram, Senior Edificer", Zone::Battlefield),
+            card("Sol Ring", Zone::Hand),
+            card("Bonesplitter", Zone::Hand),
+            card("Mountain", Zone::Battlefield),
+            card("Mountain", Zone::Battlefield),
+            card("Mountain", Zone::Library),
+        ],
+    };
+    let mut game = Game::from_checked_fixture(catalog.clone(), fixture).unwrap();
+    let view = game.observe(Viewer::Seat(A)).unwrap();
+    let hand = &view.player(A).unwrap().hand;
+    let sol_ring = hand
+        .iter()
+        .find(|card| card.name.as_deref() == Some("Sol Ring"))
+        .unwrap()
+        .reference;
+    let equipment = hand
+        .iter()
+        .find(|card| card.name.as_deref() == Some("Bonesplitter"))
+        .unwrap()
+        .reference;
+
+    let negative = issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == sol_ring),
+    );
+    assert!(
+        negative
+            .events
+            .iter()
+            .all(|event| !matches!(event.kind, EventKind::TriggerDiscovered { .. }))
+    );
+    finish_stack(&mut game);
+
+    let positive = issue(
+        &mut game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == equipment),
+    );
+    let cast = positive.events.iter().find(|event| matches!(&event.kind,
+        EventKind::SpellCast { facts: Some(facts), .. } if facts.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
+    )).expect("committed equipment cast");
+    let trigger = positive
+        .events
+        .iter()
+        .find(|event| {
+            matches!(&event.kind,
+                EventKind::TriggerDiscovered { occurrence } if matches!(
+                    occurrence.context, events::TriggerContext::Cast { caster: A, .. }
+                )
+            )
+        })
+        .expect("Sram's typed cast occurrence");
+    assert_eq!(trigger.cause, Some(cast.id));
+    assert_eq!(game.observe(Viewer::Spectator).unwrap().stack.len(), 2);
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+    finish_stack(&mut restored);
+    assert!(
+        restored
+            .observe(Viewer::Seat(A))
+            .unwrap()
+            .player(A)
+            .unwrap()
+            .hand
+            .iter()
+            .any(|card| card.name.as_deref() == Some("Mountain"))
+    );
+}
+
+#[test]
+#[ignore = "requires the audited development artifact pack in NP_NATIVE_DEVELOPMENT_PACK_V2"]
+fn kavu_damage_uses_actual_departure_lifelink_and_live_additive_replacement() {
+    use _quorune_rules_native::game::artifacts::{Keyword, ManaColor, Operation};
+    use _quorune_rules_native::game::layers::{Modifier, add_until_end_of_turn};
+
+    let path = std::env::var_os("NP_NATIVE_DEVELOPMENT_PACK_V2")
+        .expect("set the approved M2 development artifact pack");
+    let catalog = Catalog::from_json(&std::fs::read(path).unwrap()).unwrap();
+    let by_name = |name: &str| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap_or_else(|| panic!("development pack has no {name}"))
+            .id
+            .clone()
+    };
+    let kavu_id = by_name("Flametongue Kavu");
+    let torbran_id = by_name("Torbran, Thane of Red Fell");
+    let bears_id = by_name("Grizzly Bears");
+    let cards = [
+        (kavu_id.as_str(), D, Zone::Hand),
+        (torbran_id.as_str(), A, Zone::Battlefield),
+        (bears_id.as_str(), B, Zone::Battlefield),
+    ]
+    .map(|(definition, owner, zone)| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    });
+    let mut state = fixture_with(&catalog, cards.to_vec());
+    let reference = |state: &State, id: &str| {
+        state
+            .cards()
+            .find(|card| card.definition == id)
+            .unwrap()
+            .reference()
+    };
+    let old_hand = reference(&state, &kavu_id);
+    let target = reference(&state, &bears_id);
+    let torbran = reference(&state, &torbran_id);
+
+    // A gains control on entry of a permanent card owned by D. The newly
+    // discovered ability and later damage source must follow that control.
+    let entry = ZoneProposal::for_object(&state, old_hand, Zone::Battlefield, Some(A)).unwrap();
+    let kavu = events::move_zone(&mut state, &catalog, entry)
+        .unwrap()
+        .object;
+    let trigger = events::journal(&state)
+        .iter()
+        .find_map(|event| match &event.kind {
+            EventKind::TriggerDiscovered { occurrence } if occurrence.source == Some(kavu) => {
+                Some(occurrence.clone())
+            }
+            _ => None,
+        })
+        .expect("real entry trigger");
+    let occurrence_seal = trigger.source_damage.expect("sealed original source");
+    assert_eq!(trigger.controller, A);
+    assert_eq!(occurrence_seal.controller, A);
+    assert!(occurrence_seal.colors.contains(ManaColor::Red));
+    assert!(!occurrence_seal.keywords.lifelink);
+    assert!(
+        events::damage_source_for_resolution(
+            &state,
+            &catalog,
+            kavu,
+            Some(DamageSource {
+                object: Some(target),
+                ..occurrence_seal
+            })
+        )
+        .is_err()
+    );
+
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        kavu,
+        Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![Keyword::Lifelink],
+        },
+    )
+    .unwrap();
+    let live = events::damage_source_for_resolution(&state, &catalog, kavu, Some(occurrence_seal))
+        .unwrap()
+        .unwrap();
+    assert!(live.keywords.lifelink);
+
+    assert_eq!(state.object(kavu).unwrap().owner, D);
+    let printed = catalog.ability(&trigger.ability).unwrap();
+    let [Operation::Damage { amount, .. }] = printed.instructions.as_slice() else {
+        panic!("expected printed Kavu damage instruction");
+    };
+    assert_eq!(*amount, 4);
+
+    // The ability still waits in the normal trigger queue. A canonical
+    // return-to-hand commits its current lifelink facts before clearing them.
+    let bounce = ZoneProposal::for_object(&state, kavu, Zone::Hand, None).unwrap();
+    let bounced = events::move_zone(&mut state, &catalog, bounce).unwrap();
+    assert_eq!(state.object(bounced.object).unwrap().controller, D);
+    assert!(state.object(kavu).is_err());
+
+    let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    for (provider_survives, expected) in [(true, 6), (false, 4)] {
+        let mut restored = serde_json::from_slice::<Snapshot>(&saved)
+            .unwrap()
+            .restore(&catalog)
+            .unwrap();
+        events::validate_trigger_receipt(&restored, &catalog, &trigger).unwrap();
+        if !provider_survives {
+            let remove_provider =
+                ZoneProposal::for_object(&restored, torbran, Zone::Hand, None).unwrap();
+            events::move_zone(&mut restored, &catalog, remove_provider).unwrap();
+        }
+        let source =
+            events::damage_source_for_resolution(&restored, &catalog, kavu, Some(occurrence_seal))
+                .unwrap()
+                .unwrap();
+        assert_eq!(source, live);
+        assert_eq!(source.controller, A);
+        assert!(source.keywords.lifelink);
+        let DamageProgress::Complete(draft) = events::prepare_damage_with_catalog(
+            &restored,
+            &catalog,
+            vec![DamageProposal {
+                source,
+                target: DamageTarget::Object(target),
+                amount: *amount,
+                combat: false,
+            }],
+        )
+        .unwrap() else {
+            panic!("one static addition creates no replacement choice");
+        };
+        events::commit_damage_with_catalog_cause(&mut restored, &catalog, draft, trigger.discovery)
+            .unwrap();
+        assert_eq!(restored.object(target).unwrap().marked_damage, expected);
+        assert_eq!(restored.player(A).unwrap().life, 40 + expected as i32);
+        assert_eq!(restored.player(D).unwrap().life, 40);
+        let receipt = events::journal(&restored)
+            .iter()
+            .find(|event| {
+                matches!(
+                    event.kind, EventKind::Damage { source: actual, dealt, combat: false, .. }
+                        if actual == source && dealt == expected
+                )
+            })
+            .expect("positive actual source damage");
+        assert_eq!(receipt.cause, trigger.discovery);
+        assert!(events::journal(&restored).iter().any(|event| {
+            event.cause == Some(receipt.id)
+                && matches!(
+                    event.kind, EventKind::LifeGained { seat: A, amount, source: Some(actual) }
+                        if amount == expected && actual == source
+                )
+        }));
+    }
 }

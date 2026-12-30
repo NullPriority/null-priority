@@ -511,7 +511,7 @@ class ServerRuntime:
             settings.resident_priority_preparations,
         )
         self.native_games = NativeGames(
-            settings.native_game_pack, self.records, self.card_db, self.store, self.hub.notify,
+            settings.native_game_pack, self.records, self.card_db, self.store, self.hub,
         )
         self.turn_clocks = TurnClockRegistry()
         self.spectator_delay = SpectatorDelay(self.store, self.hub, extras=self._delayed_readouts)

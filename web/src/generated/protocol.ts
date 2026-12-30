@@ -140,6 +140,7 @@ export interface ManaPreviewResponse {
   plans: ManaPreviewPlan[];
   available_optional_costs: ManaPreviewOptionalCost[];
   reason?: string;
+  native_quote?: { can_finish: boolean; fields: ChoiceForm["fields"] };
 }
 
 export interface LegalAction {

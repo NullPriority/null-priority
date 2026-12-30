@@ -1,12 +1,13 @@
 //! Protocol 3.0 presentation built only from a scoped native observation.
 
+use super::decision::project_decision;
+use super::forms::{quote_fields, selection};
 use super::{CardView, Observation, PlayerView};
 use crate::game::Game;
 use crate::game::scheduler::{StackKind, Step};
-use crate::game::state::{GameResult, ObjectRef, SeatId, StackId};
+use crate::game::state::{GameResult, SeatId, StackId};
 use crate::game::wire::{
-    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, DecisionId, DecisionKind,
-    Error, ErrorCode, Offer, OfferId, Selection, Target, Viewer,
+    Command, DecisionId, Error, ErrorCode, OfferId, PaymentQuoteRequest, Selection, Target, Viewer,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -37,7 +38,8 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         .as_ref()
         .map(|decision| project_decision(observation, decision))
         .transpose()?;
-    let stack = observation.stack.iter().map(|item| json!({
+    let stack = observation.stack.iter().map(|item| {
+        let mut row = json!({
         "id": stack_ref(item.id),
         "kind": match item.kind {
             StackKind::Spell => "spell",
@@ -45,10 +47,18 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
             StackKind::TriggeredAbility => "trigger",
         },
         "ctl": label(observation, item.controller),
-        "n": item.name.as_deref().unwrap_or("Stack item"),
-        "source": item.source.and_then(|object| observation.visible_card(object)).map(|card| &card.public_ref),
+        "label": item.name.as_deref().unwrap_or("Stack item"),
         "targets": item.targets.iter().filter_map(|target| target_ref(observation, target)).collect::<Vec<_>>(),
-    })).collect::<Vec<_>>();
+        });
+        if let (Some(definition), Some(name)) = (&item.definition, &item.name) {
+            row["n"] = json!(name);
+            row["cid"] = json!(definition.chars().take(8).collect::<String>());
+        }
+        if let Some(card) = item.source.and_then(|object| observation.visible_card(object)) {
+            row["source"] = json!(card.public_ref);
+        }
+        row
+    }).collect::<Vec<_>>();
     let players = observation
         .players
         .iter()
@@ -93,6 +103,8 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         "step": step,
         "active_seats": observation.players.iter().filter(|player| !player.eliminated)
             .map(|player| &player.label).collect::<Vec<_>>(),
+        "pending_principals": observation.decision_owner.and_then(|actor| label(observation, actor))
+            .map(|seat| vec![format!("pilot:{seat}")]).unwrap_or_default(),
         "game_over": over,
         "winner": winner,
         "draw": draw,
@@ -115,49 +127,6 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         "decision": decision,
         "lifecycle": lifecycle,
     }))
-}
-
-/// Decode current *advertised* presentation aliases into the same typed selection
-/// consumed by the direct native engine. Coupled legality stays in the scheduler.
-fn selection(
-    observation: &Observation,
-    offer: &Offer,
-    raw: Map<String, Value>,
-) -> Result<Selection, Error> {
-    let mut selected = Vec::with_capacity(raw.len());
-    for (key, input) in raw {
-        let (_, slot) = offer
-            .choices
-            .iter()
-            .enumerate()
-            .find(|(index, _)| key == slot_ref(*index))
-            .ok_or_else(invalid_selection)?;
-        let values = if let [ChoiceValue::NumberRange { .. }] = slot.options.as_slice() {
-            let value = input
-                .as_u64()
-                .and_then(|value| u32::try_from(value).ok())
-                .ok_or_else(invalid_selection)?;
-            vec![ChoiceValue::Number { value }]
-        } else {
-            let parsed = input.as_array().ok_or_else(invalid_selection)?;
-            let options = options(observation, slot)?;
-            parsed
-                .iter()
-                .map(|token| {
-                    options
-                        .iter()
-                        .find(|(wire, _, _)| token.as_str() == Some(wire.as_str()))
-                        .map(|(_, _, value)| (*value).clone())
-                        .ok_or_else(invalid_selection)
-                })
-                .collect::<Result<_, _>>()?
-        };
-        selected.push(ChoiceInput {
-            slot: slot.id.clone(),
-            values,
-        });
-    }
-    Ok(Selection { choices: selected })
 }
 
 fn project_player(observation: &Observation, player: &PlayerView, viewer: Option<SeatId>) -> Value {
@@ -230,178 +199,6 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     value
 }
 
-fn project_decision(observation: &Observation, decision: &Decision) -> Result<Value, Error> {
-    let mut actions = Vec::with_capacity(decision.offers.len());
-    let mut allow = Vec::new();
-    for offer in &decision.offers {
-        let (action, caption, source) = presentation(&offer.action);
-        if !allow.contains(&action) {
-            allow.push(action);
-        }
-        let mut row = json!({"id": offer.id.0.to_string(), "action": action, "label": caption});
-        if let Some(reference) = source {
-            let card = observation.visible_card(reference).ok_or_else(|| {
-                Error::new(
-                    ErrorCode::InvalidState,
-                    "An issued offer's source is outside the scoped view",
-                )
-            })?;
-            row["source"] = json!(card.public_ref);
-            if let Some(name) = &card.name {
-                row["label"] = json!(format!("{caption} {name}"));
-            }
-        }
-        if !offer.choices.is_empty() {
-            let fields = offer
-                .choices
-                .iter()
-                .enumerate()
-                .map(|(index, slot)| choice_field(observation, slot, index))
-                .collect::<Result<Vec<Value>, Error>>()?;
-            row["form"] = json!({"v": 1, "submit_label": caption, "fields": fields});
-        }
-        actions.push(row);
-    }
-    let kind = if decision.kind == DecisionKind::Priority {
-        "priority"
-    } else if observation.turn.step == Step::Opening && allow.contains(&"keep") {
-        "mulligan.declare"
-    } else {
-        "native.choice"
-    };
-    Ok(json!({
-        "id": decision.id.0.to_string(), "kind": kind, "actor": label(observation, decision.actor),
-        "allow": allow, "legal_actions": actions, "sim": 0, "ctx": {},
-    }))
-}
-
-fn presentation(action: &Action) -> (&'static str, &'static str, Option<ObjectRef>) {
-    match action {
-        Action::Pass => ("pass", "Pass priority", None),
-        Action::Keep => ("keep", "Keep hand", None),
-        Action::Mulligan => ("mulligan", "Mulligan", None),
-        Action::Concede => ("concede", "Concede", None),
-        Action::PlayLand { source } => ("play_land", "Play", Some(*source)),
-        Action::Cast { source, .. } => ("cast", "Cast", Some(*source)),
-        Action::Activate { source, .. } => ("activate", "Activate", Some(*source)),
-        Action::DeclareAttackers => ("attack", "Declare attackers", None),
-        Action::DeclareBlockers => ("block", "Declare blockers", None),
-        Action::AssignCombatDamage => ("assign_damage", "Assign combat damage", None),
-        Action::CommanderZone { source } => ("choose", "Choose destination for", Some(*source)),
-        Action::Choose => ("choose", "Choose", None),
-    }
-}
-
-fn options<'a>(
-    observation: &Observation,
-    slot: &'a ChoiceSlot,
-) -> Result<Vec<(String, String, &'a ChoiceValue)>, Error> {
-    let mut rows = Vec::with_capacity(slot.options.len());
-    for (index, value) in slot.options.iter().enumerate() {
-        let (key, caption) = match value {
-            ChoiceValue::Target { target } => {
-                let value = target_ref(observation, target).ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::InvalidState,
-                        "An issued target is outside the scoped view",
-                    )
-                })?;
-                let caption = match target {
-                    Target::Player { seat } => {
-                        label(observation, *seat).map(|seat| format!("Seat {seat}"))
-                    }
-                    Target::Object { object } => observation
-                        .visible_card(*object)
-                        .and_then(|card| card.name.clone()),
-                    Target::Stack { stack } => observation
-                        .stack
-                        .iter()
-                        .find(|row| row.id == *stack)
-                        .and_then(|row| row.name.clone()),
-                };
-                (value.clone(), caption.unwrap_or(value))
-            }
-            ChoiceValue::Number { value } => (value.to_string(), value.to_string()),
-            ChoiceValue::Option { id } => {
-                let caption = match id.as_str() {
-                    "command" => "Move to command zone".into(),
-                    "remain" => "Leave in this zone".into(),
-                    "decline" => "Decline".into(),
-                    "accept" => "Accept".into(),
-                    "normal" => "Use the normal destination".into(),
-                    "confirm" => "Confirm concession".into(),
-                    "auto" => "Automatic payment".into(),
-                    "manual" => "Manual payment".into(),
-                    _ => format!("Option {}", index + 1),
-                };
-                (format!("option-{}", index + 1), caption)
-            }
-            ChoiceValue::NumberRange { .. } => return Err(invalid_selection()),
-            ChoiceValue::ManaSource { source, .. } => {
-                let card = observation.visible_card(*source).ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::InvalidState,
-                        "An issued mana source is outside the scoped view",
-                    )
-                })?;
-                (
-                    format!("{}-{}", card.public_ref, index + 1),
-                    card.name.clone().unwrap_or_else(|| "Mana source".into()),
-                )
-            }
-        };
-        rows.push((key, caption, value));
-    }
-    Ok(rows)
-}
-
-fn slot_ref(index: usize) -> String {
-    format!("slot-{}", index + 1)
-}
-
-fn choice_field(
-    observation: &Observation,
-    slot: &ChoiceSlot,
-    index: usize,
-) -> Result<Value, Error> {
-    let name = slot_ref(index);
-    let label = observation
-        .players
-        .iter()
-        .flat_map(|player| &player.battlefield)
-        .find(|card| {
-            let address = crate::game::combat::declaration_slot_id(card.reference);
-            slot.id == address
-                || slot
-                    .id
-                    .strip_prefix(&address)
-                    .is_some_and(|suffix| suffix.starts_with(':'))
-        })
-        .and_then(|card| card.name.clone())
-        .unwrap_or_else(|| format!("Choice {}", index + 1));
-    if let [
-        ChoiceValue::NumberRange {
-            minimum,
-            maximum,
-            suggested,
-        },
-    ] = slot.options.as_slice()
-    {
-        return Ok(json!({
-            "name": name, "label": label, "control": "integer", "required": slot.min > 0,
-            "min": minimum, "max": maximum, "default": suggested,
-        }));
-    }
-    let options = options(observation, slot)?
-        .into_iter()
-        .map(|(value, label, _)| json!({"value": value, "label": label}))
-        .collect::<Vec<_>>();
-    Ok(json!({
-        "name": name, "label": label, "control": "refs", "required": slot.min > 0,
-        "minimum": slot.min, "maximum": slot.max, "options": options,
-    }))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserResponse {
@@ -409,6 +206,51 @@ struct BrowserResponse {
     decision_id: u64,
     offer_id: u32,
     choices: Map<String, Value>,
+}
+
+pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, Error> {
+    let input: BrowserResponse = serde_json::from_slice(data).map_err(|_| {
+        Error::new(
+            ErrorCode::InvalidSelection,
+            "Invalid payment quote encoding",
+        )
+    })?;
+    let viewer = Viewer::Seat(pilot);
+    let observation = game.observe(viewer)?;
+    if input.expected_revision != observation.revision {
+        return Err(Error::new(
+            ErrorCode::StaleRevision,
+            "The view revision changed",
+        ));
+    }
+    let decision = observation
+        .decision
+        .as_ref()
+        .ok_or_else(|| Error::new(ErrorCode::ForeignPilot, "This pilot has no current offer"))?;
+    if decision.id != DecisionId(input.decision_id) {
+        return Err(Error::new(ErrorCode::StaleDecision, "The decision changed"));
+    }
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| offer.id == OfferId(input.offer_id))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::UnknownOffer,
+                "The action is outside the active catalog",
+            )
+        })?;
+    let request = PaymentQuoteRequest {
+        expected_revision: input.expected_revision,
+        decision_id: decision.id,
+        offer_id: offer.id,
+        prefix: selection(&observation, offer, input.choices)?,
+    };
+    let quote = game.quote_payment(viewer, &request)?;
+    Ok(json!({
+        "ok": true, "can_finish": quote.can_finish,
+        "fields": quote_fields(&observation, offer, &quote.next)?,
+    }))
 }
 
 /// Apply one scoped external response through the same scheduler as a typed native command.
@@ -448,7 +290,7 @@ pub fn submit(game: &mut Game, pilot: SeatId, data: &[u8]) -> Result<Value, Erro
     }))
 }
 
-fn target_ref(observation: &Observation, target: &Target) -> Option<String> {
+pub(super) fn target_ref(observation: &Observation, target: &Target) -> Option<String> {
     match target {
         Target::Player { seat } => label(observation, *seat).map(str::to_owned),
         Target::Object { object } => observation
@@ -462,19 +304,12 @@ fn target_ref(observation: &Observation, target: &Target) -> Option<String> {
     }
 }
 
-fn label(observation: &Observation, seat: SeatId) -> Option<&str> {
+pub(super) fn label(observation: &Observation, seat: SeatId) -> Option<&str> {
     observation.player(seat).map(|player| player.label.as_str())
 }
 
 fn stack_ref(stack: StackId) -> String {
     format!("S{}", stack.0)
-}
-
-fn invalid_selection() -> Error {
-    Error::new(
-        ErrorCode::InvalidSelection,
-        "A choice does not match the issued form",
-    )
 }
 
 pub(crate) fn step_name(step: Step) -> (&'static str, &'static str) {

@@ -2,18 +2,23 @@
 
 use super::actions;
 use super::artifacts::{
-    AbilityDefinition, AbilityId, AbilityKind, CardId, Catalog, CounterKind, Keyword, Operation,
-    TargetRequirement,
+    AbilityDefinition, AbilityId, AbilityKind, ActivationResult, ActivationTiming, CardId,
+    CardType, Catalog, ControllerRelation, CounterKind, Keyword, ObjectPredicate, Operation,
+    RecipientRef, TargetRequirement, TriggerEvent,
 };
 use super::events::{
-    self, DamageContinuation, DamageKeywords, DamageProgress, DamageProposal, DamageSource,
-    DamageTarget, EventKind, ZoneContinuation, ZoneProgress, ZoneProposal,
+    self, DamageContinuation, DamageProgress, DamageProposal, DamageTarget, EventKind,
+    ZoneContinuation, ZoneProgress, ZoneProposal,
 };
-use super::layers::{self, Modifier};
-use super::scheduler::{self, StackEntry, StackKind};
-use super::state::{ObjectRef, SeatId, StackId, State, Zone};
+use super::layers;
+use super::scheduler::{self, StackEntry, StackKind, TriggerReceiptId};
+use super::state::{ObjectRef, SeatId, StackId, State, StateError, Zone};
 use super::wire::{ChoiceSlot, Error, ErrorCode, Selection, Target};
 use serde::{Deserialize, Serialize};
+
+mod bindings;
+mod modifiers;
+mod tokens;
 
 #[cfg(test)]
 mod tests;
@@ -54,6 +59,8 @@ struct InstructionFrame {
     source: Option<ObjectRef>,
     instruction: usize,
     targets: Vec<Target>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    occurrence: Option<TriggerReceiptId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -73,6 +80,7 @@ impl From<&StackEntry> for InstructionFrame {
             source: entry.object.source,
             instruction: entry.instruction,
             targets: entry.object.targets.clone(),
+            occurrence: entry.trigger_occurrence,
         }
     }
 }
@@ -86,6 +94,7 @@ impl InstructionFrame {
             && self.source == entry.object.source
             && self.instruction == entry.instruction
             && self.targets == entry.object.targets
+            && self.occurrence == entry.trigger_occurrence
     }
 }
 
@@ -131,16 +140,70 @@ fn event_error(entry: &StackEntry, capability: &str, error: events::EventError) 
     }
 }
 
-fn target_slot(operation: &Operation) -> Option<usize> {
+fn stack_activation(kind: &AbilityKind) -> bool {
+    matches!(kind, AbilityKind::Activated { activation } if activation.result == ActivationResult::Stack)
+}
+
+fn battlefield_creature(predicate: &ObjectPredicate) -> bool {
+    predicate.zones == [Zone::Battlefield]
+        && (predicate.types_all.contains(&CardType::Creature)
+            || predicate.types_any == [CardType::Creature])
+}
+
+fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequirement) -> bool {
+    let creature = matches!(requirement, TargetRequirement::Creature)
+        || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
     match operation {
-        Operation::Damage { target, .. }
-        | Operation::ReturnToHand { target }
-        | Operation::Destroy { target }
-        | Operation::Exile { target }
-        | Operation::AddCounters { target, .. }
-        | Operation::TargetedTemporaryModifier { target, .. } => Some(usize::from(*target)),
-        Operation::Draw { .. } | Operation::GainLife { .. } | Operation::CreateToken { .. } => None,
+        Operation::Damage { .. } => {
+            creature
+                || matches!(
+                    requirement,
+                    TargetRequirement::Player | TargetRequirement::AnyTarget
+                )
+        }
+        Operation::CounterStackTarget { .. } => matches!(
+            requirement,
+            TargetRequirement::StackSpell { exclude_self: true }
+        ),
+        Operation::AttachSource { .. } => {
+            matches!(requirement, TargetRequirement::Object { predicate }
+            if battlefield_creature(predicate) && predicate.controller == ControllerRelation::ContextController)
+        }
+        Operation::ModifyTarget {
+            modifier,
+            condition,
+            ..
+        } => {
+            let permanent = creature
+                || matches!(requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Battlefield]);
+            let keyword_only = modifier.power == 0 && modifier.toughness == 0;
+            permanent
+                && (keyword_only
+                    || creature
+                    || condition.as_ref().is_some_and(battlefield_creature))
+        }
+        _ => creature,
     }
+}
+
+pub fn uses_trigger_context(ability: &AbilityDefinition) -> bool {
+    ability.instructions.iter().any(|instruction| {
+        matches!(instruction, Operation::DamageTo { .. })
+            || matches!(ability.kind, AbilityKind::Triggered { .. })
+                && matches!(instruction, Operation::Damage { .. })
+    })
+}
+
+fn has_targeted_damage_frame(catalog: &Catalog, kind: &AbilityKind) -> bool {
+    matches!(kind, AbilityKind::Spell)
+        || catalog.schema_version() >= 2
+            && matches!(
+                kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SelfEnteredBattlefield
+                }
+            )
 }
 
 /// Check the executable operand shape after catalog indexes have been built.
@@ -157,7 +220,8 @@ pub fn validate_ability_operations(
     if !matches!(
         ability.kind,
         AbilityKind::Spell | AbilityKind::Triggered { .. }
-    ) && (!ability.instructions.is_empty() || !ability.targets.is_empty())
+    ) && !stack_activation(&ability.kind)
+        && (!ability.instructions.is_empty() || !ability.targets.is_empty())
     {
         return Err(invalid_artifact(format!(
             "ability {} has instructions on a nonresolving ability",
@@ -166,7 +230,7 @@ pub fn validate_ability_operations(
     }
     let mut uses_target = false;
     for operation in &ability.instructions {
-        if let Some(slot) = target_slot(operation) {
+        if let Some(slot) = operation.target_slot() {
             let requirement = ability.targets.get(slot).ok_or_else(|| {
                 invalid_artifact(format!(
                     "ability {} refers to missing target slot {slot}",
@@ -174,22 +238,51 @@ pub fn validate_ability_operations(
                 ))
             })?;
             uses_target = true;
-            if !matches!(operation, Operation::Damage { .. })
-                && !matches!(requirement, TargetRequirement::Creature)
-            {
+            if !operation_target_is_supported(operation, requirement) {
                 return Err(invalid_artifact(format!(
-                    "ability {} requires a creature target for {operation:?}",
+                    "ability {} has an incompatible target for {operation:?}",
                     ability.id
                 )));
             }
         }
         match operation {
-            Operation::Damage { .. } if !matches!(ability.kind, AbilityKind::Spell) => {
+            Operation::Damage { .. } if !has_targeted_damage_frame(catalog, &ability.kind) => {
                 return Err(Error::unsupported(
                     "damage.nonspell_source",
                     ability.id.as_str(),
-                    "damage requires a supported spell source frame",
+                    "targeted damage requires a spell or a sealed self-entry trigger",
                 ));
+            }
+            Operation::DamageTo {
+                recipient: RecipientRef::DeclaredAttack,
+                ..
+            } if !matches!(
+                ability.kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::Attacked { .. } | TriggerEvent::SelfAttacked
+                }
+            ) =>
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks an attack occurrence binding",
+                    ability.id
+                )));
+            }
+            Operation::CounterStackTarget { .. } if !matches!(ability.kind, AbilityKind::Spell) => {
+                return Err(invalid_artifact(format!(
+                    "ability {} is outside the supported spell counter form",
+                    ability.id
+                )));
+            }
+            Operation::AttachSource { .. }
+                if !matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.result == ActivationResult::Stack && activation.timing == ActivationTiming::Sorcery
+                       && !activation.cost.tap_source && !activation.cost.sacrifice_source) =>
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} does not have a supported equip payment",
+                    ability.id
+                )));
             }
             Operation::GainLife { amount } if i32::try_from(*amount).is_err() => {
                 return Err(invalid_artifact(format!(
@@ -198,32 +291,39 @@ pub fn validate_ability_operations(
                 )));
             }
             Operation::CreateToken { token, .. } => {
-                if !catalog
-                    .card(token)
-                    .is_some_and(|definition| definition.token)
-                {
+                if catalog.token(token).is_none() {
                     return Err(invalid_artifact(format!(
                         "ability {} has no token definition for {token}",
                         ability.id
                     )));
                 }
             }
-            Operation::TargetedTemporaryModifier {
-                power,
-                toughness,
-                keywords,
+            Operation::ModifyTarget {
+                modifier,
+                condition,
                 ..
             } => {
-                let modifier = Modifier {
-                    power: *power,
-                    toughness: *toughness,
-                    keywords: keywords.clone(),
-                };
+                if let Some(predicate) = condition {
+                    predicate.validate()?;
+                    if predicate.zones != [Zone::Battlefield] {
+                        return Err(invalid_artifact(
+                            "target modifier condition is outside the battlefield",
+                        ));
+                    }
+                }
                 if !modifier.is_valid() {
-                    return Err(invalid_artifact(format!(
-                        "ability {} has an invalid temporary modifier",
-                        ability.id
-                    )));
+                    return Err(invalid_artifact("invalid temporary target modifier"));
+                }
+            }
+            Operation::ModifySelection {
+                predicate,
+                modifier,
+            } => {
+                predicate.validate()?;
+                if !battlefield_creature(predicate) || !modifier.is_valid() {
+                    return Err(invalid_artifact(
+                        "invalid fixed creature selection modifier",
+                    ));
                 }
             }
             _ => {}
@@ -269,7 +369,8 @@ fn resolution_ability<'a>(
         (&entry.object.kind, &ability.kind),
         (StackKind::Spell, AbilityKind::Spell)
             | (StackKind::TriggeredAbility, AbilityKind::Triggered { .. })
-    ) {
+    ) && !(entry.object.kind == StackKind::ActivatedAbility && stack_activation(&ability.kind))
+    {
         return Err(invalid_state(format!(
             "stack entry cannot resolve ability {ability_id} of this kind"
         )));
@@ -302,7 +403,13 @@ pub fn validate_resolution_targets(
         return Ok(true);
     }
     for (requirement, target) in requirements.iter().zip(&entry.object.targets) {
-        if actions::is_legal_target(state, catalog, entry.object.controller, requirement, target)? {
+        if actions::target_is_legal(
+            state,
+            catalog,
+            bindings::target_context(entry),
+            requirement,
+            target,
+        )? {
             return Ok(true);
         }
     }
@@ -312,83 +419,79 @@ pub fn validate_resolution_targets(
 fn next_operation<'a>(
     catalog: &'a Catalog,
     entry: &StackEntry,
-) -> Result<(Option<&'a Operation>, &'a [TargetRequirement]), Error> {
+) -> Result<Option<&'a Operation>, Error> {
     let ability = resolution_ability(catalog, entry)?;
-    let requirements = target_bindings(ability, entry)?;
+    target_bindings(ability, entry)?;
     let operations = ability.map_or(&[][..], |ability| ability.instructions.as_slice());
     if entry.instruction > operations.len() {
         return Err(invalid_state(
             "resolving instruction cursor is out of bounds",
         ));
     }
-    Ok((operations.get(entry.instruction), requirements))
+    Ok(operations.get(entry.instruction))
 }
 
-fn bound_target(
-    state: &State,
-    catalog: &Catalog,
-    entry: &StackEntry,
-    requirements: &[TargetRequirement],
-    slot: usize,
-) -> Result<Option<Target>, Error> {
-    let requirement = requirements
-        .get(slot)
-        .ok_or_else(|| invalid_state("missing operation target requirement"))?;
-    let target = &entry.object.targets[slot];
-    if actions::is_legal_target(state, catalog, entry.object.controller, requirement, target)? {
-        return Ok(Some(*target));
-    }
-    Ok(None)
-}
-
-fn creature_operand(target: Option<Target>) -> Result<ObjectRef, Error> {
+fn object_operand(target: Option<Target>) -> Result<ObjectRef, Error> {
     match target {
         Some(Target::Object { object }) => Ok(object),
         _ => Err(invalid_state(
-            "operation needs an announced creature incarnation",
+            "operation needs an announced object incarnation",
         )),
     }
 }
 
 fn damage_proposal(
+    state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
-    target: Target,
-    amount: u32,
-) -> Result<DamageProposal, Error> {
-    if !matches!(entry.object.kind, StackKind::Spell) {
-        return Err(invalid_state(
-            "resolved damage requires an admitted spell source",
-        ));
-    }
-    let target = match target {
-        Target::Player { seat } => DamageTarget::Player(seat),
-        Target::Object { object } => DamageTarget::Object(object),
-        Target::Stack { .. } => return Err(invalid_state("damage cannot target a stack entry")),
+    operation: &Operation,
+    target: Option<Target>,
+) -> Result<Option<DamageProposal>, Error> {
+    let (amount, recipient) = match operation {
+        Operation::Damage { amount, .. } => {
+            bindings::validate_targeted_damage_source(entry)?;
+            let recipient = match target {
+                Some(Target::Player { seat }) => DamageTarget::Player(seat),
+                Some(Target::Object { object }) => DamageTarget::Object(object),
+                _ => return Err(invalid_state("damage needs an announced legal recipient")),
+            };
+            (*amount, Some(recipient))
+        }
+        Operation::DamageTo {
+            amount,
+            recipient: RecipientRef::DeclaredAttack,
+        } => (*amount, bindings::declared_attack_recipient(state, entry)?),
+        _ => {
+            return Err(invalid_state(
+                "damage continuation does not match the active operation",
+            ));
+        }
     };
-    let source = entry
-        .object
-        .source
-        .ok_or_else(|| invalid_state("spell damage lost its source object"))?;
-    Ok(DamageProposal {
-        source: DamageSource {
-            object: Some(source),
-            controller: entry.object.controller,
-            keywords: DamageKeywords::default(),
-        },
+    let Some(target) = recipient.filter(|_| amount != 0) else {
+        return Ok(None);
+    };
+    let source = bindings::source_facts(state, catalog, entry)?
+        .ok_or_else(|| invalid_state("damage lost its current or sealed source characteristics"))?;
+    Ok(Some(DamageProposal {
+        source,
         target,
         amount,
         combat: false,
-    })
+    }))
 }
 
 fn finish_damage(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     progress: DamageProgress,
 ) -> Result<EffectProgress, Error> {
     match progress {
         DamageProgress::Complete(draft) => {
-            events::commit_damage(state, draft)
+            let cause = entry
+                .trigger_occurrence
+                .map(|receipt| receipt.discovery.unwrap_or(receipt.cause));
+            events::commit_damage_with_catalog_cause(state, catalog, draft, cause)
                 .map_err(|error| event_error(entry, "damage.event", error))?;
             Ok(EffectProgress::Complete(InstructionOutcome::Applied))
         }
@@ -410,9 +513,23 @@ fn pending_effect(entry: &StackEntry, pending: PendingInstruction) -> EffectProg
     })
 }
 
-fn publish_draws(state: &mut State, actor: SeatId, amount: u32) -> Result<(), Error> {
+fn publish_draws(state: &mut State, entry: &StackEntry, amount: u32) -> Result<(), Error> {
     let count = usize::try_from(amount).map_err(invalid_state)?;
-    for _ in state.draw(actor, count).map_err(invalid_state)? {
+    let actor = entry.object.controller;
+    let drawn = state.draw(actor, count).map_err(|error| match error {
+        StateError::Unsupported(detail) => Error::unsupported(
+            "zone.draw.library_to_hand",
+            entry
+                .object
+                .program
+                .ability
+                .as_deref()
+                .unwrap_or(&entry.object.program.card),
+            detail,
+        ),
+        other => invalid_state(other),
+    })?;
+    for _ in drawn {
         events::emit(state, EventKind::CardDrawn { seat: actor }).map_err(invalid_state)?;
     }
     Ok(())
@@ -444,8 +561,8 @@ fn start_zone_change(
     target: ObjectRef,
 ) -> Result<EffectProgress, Error> {
     if matches!(operation, Operation::Destroy { .. })
-        && layers::effective_creature(state, catalog, target)?
-            .is_some_and(|creature| creature.has_keyword(Keyword::Indestructible))
+        && layers::current_characteristics(state, catalog, target)?
+            .is_some_and(|facts| facts.has_keyword(Keyword::Indestructible))
     {
         return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
     }
@@ -474,26 +591,12 @@ fn finish_zone_change(
     }
 }
 
-fn create_tokens(
-    state: &mut State,
-    catalog: &Catalog,
-    actor: SeatId,
-    definition: &CardId,
-    count: u32,
-) -> Result<(), Error> {
-    let mut created = Vec::new();
-    for _ in 0..count {
-        created.push(
-            state
-                .create_token(definition.clone(), actor)
-                .map_err(invalid_state)?,
-        );
-    }
-    // Present the committed group to entry observers in creation order.
-    for token in created {
-        events::publish_token_entry(state, catalog, token).map_err(invalid_state)?;
-    }
-    Ok(())
+fn completed(applied: bool) -> EffectProgress {
+    EffectProgress::Complete(if applied {
+        InstructionOutcome::Applied
+    } else {
+        InstructionOutcome::Skipped
+    })
 }
 
 /// Execute an instruction with no outstanding decision. A suspended instruction
@@ -503,16 +606,17 @@ pub fn resolve_next_instruction(
     catalog: &Catalog,
     entry: &StackEntry,
 ) -> Result<EffectProgress, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("effects.execute");
     if !entry.targets_checked {
         return Err(invalid_state("resolution target preflight is required"));
     }
-    let (operation, requirements) = next_operation(catalog, entry)?;
-    let Some(operation) = operation else {
+    let Some(operation) = next_operation(catalog, entry)? else {
         return Ok(EffectProgress::Complete(InstructionOutcome::Exhausted));
     };
-    let target = if let Some(slot) = target_slot(operation) {
-        let Some(target) = bound_target(state, catalog, entry, requirements, slot)? else {
-            return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
+    let target = if let Some(slot) = operation.target_slot() {
+        let Some(target) = bindings::current_bound_target(state, entry, slot)? else {
+            return Ok(completed(false));
         };
         Some(target)
     } else {
@@ -520,27 +624,22 @@ pub fn resolve_next_instruction(
     };
     let actor = entry.object.controller;
     match operation {
-        Operation::Damage { amount, .. } => {
-            let target = target.ok_or_else(|| invalid_state("damage needs an announced target"))?;
-            if *amount == 0 {
-                return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
-            }
-            let proposal = damage_proposal(entry, target, *amount)?;
-            let progress = events::prepare_damage(state, vec![proposal])
+        Operation::Damage { .. } | Operation::DamageTo { .. } => {
+            let Some(proposal) = damage_proposal(state, catalog, entry, operation, target)? else {
+                return Ok(completed(false));
+            };
+            let progress = events::prepare_damage_with_catalog(state, catalog, vec![proposal])
                 .map_err(|error| event_error(entry, "damage.event", error))?;
-            return finish_damage(state, entry, progress);
+            return finish_damage(state, catalog, entry, progress);
         }
-        Operation::Draw { amount } => publish_draws(state, actor, *amount)?,
+        Operation::Draw { amount } => publish_draws(state, entry, *amount)?,
         Operation::GainLife { amount } => {
-            let delta = i32::try_from(*amount).map_err(invalid_state)?;
-            if delta != 0 {
-                state.add_life(actor, delta).map_err(invalid_state)?;
-                events::emit(state, EventKind::LifeChanged { seat: actor, delta })
-                    .map_err(invalid_state)?;
-            }
+            let source = bindings::source_facts(state, catalog, entry)?;
+            events::apply_life_gain(state, catalog, actor, *amount, source)
+                .map_err(|error| event_error(entry, "life.change.effect", error))?;
         }
         Operation::ReturnToHand { .. } | Operation::Destroy { .. } | Operation::Exile { .. } => {
-            return start_zone_change(state, catalog, entry, operation, creature_operand(target)?);
+            return start_zone_change(state, catalog, entry, operation, object_operand(target)?);
         }
         Operation::AddCounters {
             kind: CounterKind::PlusOnePlusOne,
@@ -548,7 +647,7 @@ pub fn resolve_next_instruction(
             ..
         } => {
             if *count != 0 {
-                let subject = creature_operand(target)?;
+                let subject = object_operand(target)?;
                 state
                     .add_counters(subject, "+1/+1", *count)
                     .map_err(invalid_state)?;
@@ -564,23 +663,48 @@ pub fn resolve_next_instruction(
             }
         }
         Operation::CreateToken { token, count } => {
-            create_tokens(state, catalog, actor, token, *count)?
+            tokens::create(state, catalog, entry, token, *count)?;
         }
-        Operation::TargetedTemporaryModifier {
-            power,
-            toughness,
-            keywords,
+        Operation::CounterStackTarget { .. } => {
+            let Some(Target::Stack { stack }) = target else {
+                return Err(invalid_state("counter operation requires a stack target"));
+            };
+            return Ok(completed(scheduler::counter_stack(
+                catalog, state, entry, stack,
+            )?));
+        }
+        Operation::AttachSource { .. } => {
+            return Ok(completed(modifiers::attach_source(
+                state,
+                catalog,
+                entry,
+                object_operand(target)?,
+            )?));
+        }
+        Operation::ModifyTarget {
+            modifier,
+            condition,
             ..
         } => {
-            let modifier = Modifier {
-                power: *power,
-                toughness: *toughness,
-                keywords: keywords.clone(),
-            };
-            layers::add_until_end_of_turn(state, catalog, creature_operand(target)?, modifier)?;
+            return Ok(completed(modifiers::modify_target(
+                state,
+                catalog,
+                entry,
+                object_operand(target)?,
+                modifier,
+                condition.as_ref(),
+            )?));
+        }
+        Operation::ModifySelection {
+            predicate,
+            modifier,
+        } => {
+            return Ok(completed(modifiers::modify_selection(
+                state, catalog, entry, predicate, modifier,
+            )?));
         }
     }
-    Ok(EffectProgress::Complete(InstructionOutcome::Applied))
+    Ok(completed(true))
 }
 
 /// Validate a restored decision against its exact active stack frame and event draft.
@@ -593,7 +717,7 @@ pub fn validate_continuation(
     validate_continuation_binding(state, catalog, entry, effect)?;
     match &effect.pending {
         PendingInstruction::Damage { continuation } => {
-            events::validate_damage_continuation(state, continuation)
+            events::validate_damage_continuation_with_catalog(state, catalog, continuation)
                 .map_err(|error| event_error(entry, "damage.event", error))
         }
         PendingInstruction::Zone { continuation } => {
@@ -614,15 +738,23 @@ fn validate_continuation_binding(
             "effect continuation no longer belongs to the active instruction",
         ));
     }
-    let (operation, requirements) = next_operation(catalog, entry)?;
-    let operation = operation.ok_or_else(|| invalid_state("suspended operation is missing"))?;
-    let slot = target_slot(operation)
-        .ok_or_else(|| invalid_state("suspended operation lost its target slot"))?;
-    let target = bound_target(state, catalog, entry, requirements, slot)?
-        .ok_or_else(|| invalid_state("suspended operation lost its announced target"))?;
+    let operation = next_operation(catalog, entry)?
+        .ok_or_else(|| invalid_state("suspended operation is missing"))?;
+    let target = if let Some(slot) = operation.target_slot() {
+        Some(
+            bindings::current_bound_target(state, entry, slot)?
+                .ok_or_else(|| invalid_state("suspended operation lost its announced target"))?,
+        )
+    } else {
+        None
+    };
     match (&effect.pending, operation) {
-        (PendingInstruction::Damage { continuation }, Operation::Damage { amount, .. }) => {
-            let expected = damage_proposal(entry, target, *amount)?;
+        (
+            PendingInstruction::Damage { continuation },
+            Operation::Damage { .. } | Operation::DamageTo { .. },
+        ) => {
+            let expected = damage_proposal(state, catalog, entry, operation, target)?
+                .ok_or_else(|| invalid_state("suspended damage lost its recipient"))?;
             if continuation.proposals() != std::slice::from_ref(&expected) {
                 return Err(invalid_state(
                     "damage continuation changed the original proposal",
@@ -630,7 +762,7 @@ fn validate_continuation_binding(
             }
         }
         (PendingInstruction::Zone { continuation }, operation) => {
-            let expected = zone_proposal(state, operation, creature_operand(Some(target))?)?;
+            let expected = zone_proposal(state, operation, object_operand(target)?)?;
             if continuation.proposals() != std::slice::from_ref(&expected) {
                 return Err(invalid_state(
                     "zone continuation changed the original proposal",
@@ -653,13 +785,16 @@ pub fn resume_instruction(
     effect: EffectContinuation,
     selection: &Selection,
 ) -> Result<EffectProgress, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("effects.resume");
     validate_continuation_binding(state, catalog, entry, &effect)?;
     match effect.pending {
         PendingInstruction::Damage { continuation } => {
             let selected = scheduler::decode_damage_replacement(continuation.choice(), selection)?;
-            let progress = events::resume_damage(state, continuation, selected)
-                .map_err(|error| event_error(entry, "damage.event", error))?;
-            finish_damage(state, entry, progress)
+            let progress =
+                events::resume_damage_with_catalog(state, catalog, continuation, selected)
+                    .map_err(|error| event_error(entry, "damage.event", error))?;
+            finish_damage(state, catalog, entry, progress)
         }
         PendingInstruction::Zone { continuation } => {
             let selected = scheduler::decode_zone_replacement(selection)?;

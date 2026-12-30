@@ -1,14 +1,36 @@
 //! Immutable, source-pinned gameplay input emitted by the offline CardProgram exporter.
 
+pub mod action_targets;
+pub mod activation;
+pub mod continuous;
+pub mod damage_rules;
+pub mod instruction;
+mod legacy;
+pub mod object_predicate;
+mod program;
+pub mod token;
+pub mod trigger;
 mod validation;
 
-use super::layers::StaticModifier;
 use super::wire::{Error, ErrorCode};
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
-pub const PACK_SCHEMA_VERSION: u16 = 1;
+pub use action_targets::{CastCostModifier, TargetRequirement};
+pub use activation::{
+    ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaBundle,
+    ManaColorDomain, ManaOutput,
+};
+pub use continuous::{ContinuousModifier, RecipientBinding};
+pub use damage_rules::DamageRule;
+pub use instruction::{CounterKind, Operation, RecipientRef};
+pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
+pub use program::{AbilityDefinition, AbilityKind};
+pub use token::TokenDefinition;
+pub use trigger::TriggerEvent;
+
+pub const PACK_SCHEMA_VERSION: u16 = 2;
 pub type CardId = String;
 pub type AbilityId = String;
 
@@ -76,83 +98,6 @@ pub struct ManaCost {
     pub colored: [u16; 6],
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TargetRequirement {
-    AnyTarget,
-    Creature,
-    Player,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TriggerEvent {
-    SelfEnteredBattlefield,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AbilityKind {
-    Spell,
-    Mana { output: ManaColor },
-    Triggered { event: TriggerEvent },
-    Static,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CounterKind {
-    PlusOnePlusOne,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Operation {
-    Damage {
-        amount: u32,
-        target: u8,
-    },
-    Draw {
-        amount: u32,
-    },
-    GainLife {
-        amount: u32,
-    },
-    ReturnToHand {
-        target: u8,
-    },
-    Destroy {
-        target: u8,
-    },
-    Exile {
-        target: u8,
-    },
-    AddCounters {
-        target: u8,
-        kind: CounterKind,
-        count: u32,
-    },
-    CreateToken {
-        token: CardId,
-        count: u32,
-    },
-    TargetedTemporaryModifier {
-        target: u8,
-        power: i32,
-        toughness: i32,
-        keywords: Vec<Keyword>,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AbilityDefinition {
-    pub id: AbilityId,
-    pub kind: AbilityKind,
-    pub targets: Vec<TargetRequirement>,
-    pub instructions: Vec<Operation>,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardDefinition {
@@ -166,10 +111,10 @@ pub struct CardDefinition {
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
+    pub colors: Vec<ManaColor>,
     pub color_identity: Vec<ManaColor>,
     pub mana_cost: Option<ManaCost>,
     pub abilities: Vec<AbilityDefinition>,
-    pub static_modifiers: Vec<StaticModifier>,
     pub source: CardProvenance,
 }
 
@@ -182,6 +127,33 @@ impl CardDefinition {
         self.abilities
             .iter()
             .find(|ability| ability.kind == AbilityKind::Spell)
+    }
+
+    pub fn continuous_modifiers(&self) -> impl Iterator<Item = &ContinuousModifier> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::Continuous { modifier } => Some(modifier),
+                _ => None,
+            })
+    }
+
+    pub fn cast_cost_modifiers(&self) -> impl Iterator<Item = &CastCostModifier> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::CastCost { modifier } => Some(modifier),
+                _ => None,
+            })
+    }
+
+    pub fn damage_rules(&self) -> impl Iterator<Item = &DamageRule> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::DamageRule { rule } => Some(rule),
+                _ => None,
+            })
     }
 }
 
@@ -221,6 +193,10 @@ pub struct PackProvenance {
     pub rulings_source_sha256: String,
     pub capability_registry_fingerprint: String,
     pub capability_evidence_fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authoring_inputs_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub producer_extension_sha256: Option<String>,
 }
 
 #[derive(Debug)]
@@ -240,6 +216,36 @@ impl fmt::Display for ArtifactError {
 
 impl std::error::Error for ArtifactError {}
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdmissionStage {
+    CardDefinition,
+    Ability,
+    Deck,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ArtifactIssue {
+    pub stage: AdmissionStage,
+    pub card: Option<CardId>,
+    pub ability: Option<AbilityId>,
+    pub deck: Option<String>,
+    pub code: ErrorCode,
+    pub capability: Option<String>,
+    pub detail: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ArtifactAdmissionReport {
+    pub fingerprint: String,
+    pub schema_version: u16,
+    pub cards_checked: usize,
+    pub derivatives_checked: usize,
+    pub abilities_checked: usize,
+    pub decks_checked: usize,
+    pub issues: Vec<ArtifactIssue>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Pack {
@@ -248,10 +254,12 @@ struct Pack {
     provenance: PackProvenance,
     cards: Vec<CardDefinition>,
     decks: Vec<DeckDefinition>,
+    token_definitions: Vec<TokenDefinition>,
 }
 
 #[derive(Debug)]
 pub struct Catalog {
+    schema_version: u16,
     pack_fingerprint: String,
     provenance: PackProvenance,
     cards: Vec<CardDefinition>,
@@ -262,28 +270,75 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn from_json(bytes: &[u8]) -> Result<Self, ArtifactError> {
-        let pack: Pack = serde_json::from_slice(bytes)
-            .map_err(|error| ArtifactError::new(format!("Invalid native card pack: {error}")))?;
-        if pack.schema_version != PACK_SCHEMA_VERSION {
-            return Err(ArtifactError::new(format!(
-                "Unsupported native card pack schema {}",
-                pack.schema_version
-            )));
+        let catalog = Self::decode_verified(bytes)?;
+        validation::visit_issues(&catalog, |issue| Err(ArtifactError::new(issue.detail)))?;
+        Ok(catalog)
+    }
+
+    /// Inspect all independently validated cards and abilities in one verified pack.
+    /// Digest, source, index or derivative-closure failures stop before the walk.
+    /// This API never returns a catalog that could start a match.
+    pub fn diagnose_json(bytes: &[u8]) -> Result<ArtifactAdmissionReport, ArtifactError> {
+        let catalog = Self::decode_verified(bytes)?;
+        let mut issues = Vec::new();
+        validation::visit_issues(&catalog, |issue| {
+            issues.push(issue);
+            Ok(())
+        })?;
+        let derivatives_checked = catalog.cards().filter(|card| card.token).count();
+        Ok(ArtifactAdmissionReport {
+            fingerprint: catalog.pack_fingerprint,
+            schema_version: catalog.schema_version,
+            cards_checked: catalog.cards.len() - derivatives_checked,
+            derivatives_checked,
+            abilities_checked: catalog.ability_index.len(),
+            decks_checked: catalog.decks.len(),
+            issues,
+        })
+    }
+
+    fn decode_verified(bytes: &[u8]) -> Result<Self, ArtifactError> {
+        #[derive(Deserialize)]
+        struct Header {
+            schema_version: u16,
         }
-        let computed_fingerprint = pack_fingerprint(&pack)?;
-        if pack.fingerprint != computed_fingerprint {
-            return Err(ArtifactError::new("Native card pack fingerprint mismatch"));
-        }
-        validation::validate_provenance(&pack.provenance)?;
+        let header: Header = serde_json::from_slice(bytes).map_err(|error| {
+            ArtifactError::new(format!("Invalid native card pack header: {error}"))
+        })?;
+        let mut pack = match header.schema_version {
+            1 => legacy::load_v1(bytes)?,
+            PACK_SCHEMA_VERSION => {
+                let pack: Pack = serde_json::from_slice(bytes).map_err(|error| {
+                    ArtifactError::new(format!("Invalid native card pack: {error}"))
+                })?;
+                let wire: serde_json::Value = serde_json::from_slice(bytes).map_err(|error| {
+                    ArtifactError::new(format!("Invalid native card pack wire: {error}"))
+                })?;
+                verify_fingerprint(&wire, &pack.fingerprint)?;
+                pack
+            }
+            version => {
+                return Err(ArtifactError::new(format!(
+                    "Unsupported native card pack schema {version}"
+                )));
+            }
+        };
+        validation::validate_provenance(&pack.provenance, pack.schema_version)?;
         if pack.cards.is_empty() {
             return Err(ArtifactError::new(
                 "Native card pack has no card definitions",
             ));
         }
+        let token_rows = validation::materialize_tokens(&pack.cards, &pack.token_definitions)?;
+        if pack.cards.iter().any(|card| card.token) {
+            return Err(ArtifactError::new(
+                "Token definitions must use the derivative inventory",
+            ));
+        }
+        pack.cards.extend(token_rows);
         let mut card_index = BTreeMap::new();
         let mut ability_index = BTreeMap::new();
         for (card_index_value, card) in pack.cards.iter().enumerate() {
-            validation::validate_card(card)?;
             if card_index
                 .insert(card.id.clone(), card_index_value)
                 .is_some()
@@ -304,16 +359,15 @@ impl Catalog {
                 }
             }
         }
-        let catalog = Self {
+        Ok(Self {
+            schema_version: pack.schema_version,
             pack_fingerprint: pack.fingerprint,
             provenance: pack.provenance,
             cards: pack.cards,
             card_index,
             ability_index,
             decks: pack.decks,
-        };
-        validation::validate_links_and_decks(&catalog)?;
-        Ok(catalog)
+        })
     }
 
     pub fn card(&self, id: &str) -> Option<&CardDefinition> {
@@ -324,6 +378,14 @@ impl Catalog {
         self.ability_index
             .get(id)
             .map(|&(card, ability)| &self.cards[card].abilities[ability])
+    }
+
+    pub fn token(&self, id: &str) -> Option<&CardDefinition> {
+        self.card(id).filter(|definition| definition.token)
+    }
+
+    pub fn schema_version(&self) -> u16 {
+        self.schema_version
     }
 
     pub fn cards(&self) -> impl ExactSizeIterator<Item = &CardDefinition> {
@@ -358,14 +420,14 @@ impl Catalog {
     }
 }
 
-fn pack_fingerprint(pack: &Pack) -> Result<String, ArtifactError> {
-    let mut payload = serde_json::to_value(pack).map_err(|error| {
+fn fingerprint(value: &impl Serialize, omitted_field: &str) -> Result<String, ArtifactError> {
+    let mut payload = serde_json::to_value(value).map_err(|error| {
         ArtifactError::new(format!("Cannot canonicalize native card pack: {error}"))
     })?;
     payload
         .as_object_mut()
         .expect("a serialized pack is an object")
-        .remove("fingerprint");
+        .remove(omitted_field);
     let mut canonical = Vec::new();
     validation::write_canonical(&payload, &mut canonical).map_err(|error| {
         ArtifactError::new(format!("Cannot canonicalize native card pack: {error}"))
@@ -373,8 +435,28 @@ fn pack_fingerprint(pack: &Pack) -> Result<String, ArtifactError> {
     Ok(sha256_hex(&canonical))
 }
 
+fn verify_fingerprint(value: &impl Serialize, expected: &str) -> Result<(), ArtifactError> {
+    if fingerprint(value, "fingerprint")? != expected {
+        return Err(ArtifactError::new("Native card pack fingerprint mismatch"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub(super) fn fixture_catalog(cards: Vec<CardDefinition>) -> Result<Catalog, ArtifactError> {
+    fixture_catalog_with_tokens(cards, Vec::new())
+}
+
+#[cfg(test)]
+pub(super) fn fixture_catalog_with_tokens(
+    cards: Vec<CardDefinition>,
+    mut token_definitions: Vec<TokenDefinition>,
+) -> Result<Catalog, ArtifactError> {
+    for definition in &mut token_definitions {
+        if definition.definition_sha256.is_empty() {
+            definition.definition_sha256 = fingerprint(definition, "definition_sha256")?;
+        }
+    }
     let mut pack = Pack {
         schema_version: PACK_SCHEMA_VERSION,
         fingerprint: String::new(),
@@ -388,11 +470,14 @@ pub(super) fn fixture_catalog(cards: Vec<CardDefinition>) -> Result<Catalog, Art
             rulings_source_sha256: "0".repeat(64),
             capability_registry_fingerprint: "0".repeat(64),
             capability_evidence_fingerprint: "0".repeat(64),
+            authoring_inputs_sha256: Some("0".repeat(64)),
+            producer_extension_sha256: Some("0".repeat(64)),
         },
         cards,
         decks: Vec::new(),
+        token_definitions,
     };
-    pack.fingerprint = pack_fingerprint(&pack)?;
+    pack.fingerprint = fingerprint(&pack, "fingerprint")?;
     let bytes = serde_json::to_vec(&pack)
         .map_err(|error| ArtifactError::new(format!("Cannot serialize native fixture: {error}")))?;
     Catalog::from_json(&bytes)

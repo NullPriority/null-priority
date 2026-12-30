@@ -1,7 +1,11 @@
 //! Authoritative owned state for a native game.
 
 pub mod archive;
+pub mod legacy;
+mod links;
 mod objects;
+
+pub use links::ObjectLki;
 mod rng;
 #[cfg(test)]
 mod tests;
@@ -126,6 +130,8 @@ pub struct Card {
     pub attached_to: Option<AttachmentTarget>,
     pub attachments: BTreeSet<ObjectRef>,
     pub has_left_battlefield: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_identity: Option<legacy::LegacyObjectIdentity>,
 }
 
 impl Card {
@@ -347,6 +353,8 @@ pub struct State {
     config: GameConfig,
     players: Vec<Player>,
     cards: BTreeMap<ObjectId, Card>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tombstones: BTreeMap<ObjectId, ObjectLki>,
     revision: u64,
     timestamp: u64,
     next_object: u64,
@@ -496,6 +504,7 @@ impl State {
             config,
             players,
             cards: BTreeMap::new(),
+            tombstones: BTreeMap::new(),
             revision: 0,
             timestamp: 0,
             next_object: 0,
@@ -510,10 +519,14 @@ impl State {
     }
 
     pub fn snapshot(&self, catalog_fingerprint: &str) -> Snapshot {
+        self.clone().into_snapshot(catalog_fingerprint)
+    }
+
+    pub(crate) fn into_snapshot(self, catalog_fingerprint: &str) -> Snapshot {
         Snapshot {
             version: NATIVE_STATE_VERSION,
             catalog_fingerprint: catalog_fingerprint.to_owned(),
-            state: self.clone(),
+            state: self,
         }
     }
 
@@ -690,6 +703,22 @@ impl State {
     pub(crate) fn set_mana(&mut self, seat: SeatId, mana: ManaPool) -> Result<(), StateError> {
         self.player_mut(seat)?.mana = mana;
         Ok(())
+    }
+
+    pub(crate) fn add_mana(
+        &mut self,
+        seat: SeatId,
+        bundle: ManaPool,
+    ) -> Result<ManaPool, StateError> {
+        let player = self.player_mut(seat)?;
+        let mut next = player.mana;
+        for (slot, amount) in next.iter_mut().zip(bundle) {
+            *slot = slot
+                .checked_add(amount)
+                .ok_or(StateError::Limit("mana pool"))?;
+        }
+        player.mana = next;
+        Ok(next)
     }
 
     pub(crate) fn spend_land_play(&mut self, seat: SeatId) -> Result<(), StateError> {

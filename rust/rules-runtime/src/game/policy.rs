@@ -1,5 +1,8 @@
 //! Deterministic headless decisions over the same seat-limited view as a client.
 
+mod choices;
+mod priority;
+
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -8,17 +11,19 @@ use super::combat::declaration_slot_id;
 use super::state::{ObjectRef, SeatId};
 use super::view::{CardView, Observation};
 use super::wire::{
-    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, Offer, Selection, Target,
-    Viewer,
+    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, Error, Offer, Selection,
+    Target, Viewer,
 };
 
 const MAX_OPTIONS: usize = 65_536;
+const MAX_OPTIONAL_ACTIVATIONS_PER_TURN: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PolicyVersion {
     V1,
     #[default]
     V1_1,
+    V2,
 }
 
 impl PolicyVersion {
@@ -26,11 +31,12 @@ impl PolicyVersion {
         match self {
             Self::V1 => "bounded-aggro-v1",
             Self::V1_1 => "bounded-aggro-v1.1",
+            Self::V2 => "bounded-tactics-v2",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::V1, Self::V1_1]
+        [Self::V1, Self::V1_1, Self::V2]
             .into_iter()
             .find(|version| version.id() == id)
     }
@@ -53,12 +59,44 @@ impl fmt::Display for PolicyStop {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum PilotError {
+    Authority(Error),
+    Observation(Error),
+    Policy(PolicyStop),
+}
+
+impl fmt::Display for PilotError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Authority(error) | Self::Observation(error) => error.fmt(formatter),
+            Self::Policy(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for PilotError {}
+
+pub(crate) struct PolicyPick {
+    pub(crate) command: Command,
+    mulligan: bool,
+    activation: Option<(u64, ActivationUse)>,
+}
+
+struct ActivationUse {
+    source: ObjectRef,
+    ability: String,
+    produces_mana: bool,
+}
+
 /// Mutable strategy memory is local to one seat and never contains a game or catalog.
 pub struct Policy {
     seat: SeatId,
     version: PolicyVersion,
     tie_state: u64,
     mulligans: u8,
+    activation_turn: u64,
+    activations: Vec<ActivationUse>,
 }
 
 impl Policy {
@@ -72,10 +110,27 @@ impl Policy {
             version,
             tie_state: mix(game_seed ^ u64::from(seat.0) ^ 0xa6d1_399e_78d3_b4c7),
             mulligans: 0,
+            activation_turn: 0,
+            activations: Vec::new(),
         }
     }
 
+    pub fn seat(&self) -> SeatId {
+        self.seat
+    }
+
+    pub fn needs_action_advice(&self) -> bool {
+        self.version == PolicyVersion::V2
+    }
+
     pub fn choose(&mut self, view: &Observation) -> Result<Option<Command>, PolicyStop> {
+        Ok(self.propose(view)?.map(|pick| self.record(pick)))
+    }
+
+    pub(crate) fn propose(&self, view: &Observation) -> Result<Option<PolicyPick>, PolicyStop> {
+        #[cfg(feature = "native-profile")]
+        let _profile = crate::game::profile::scope("policy.choose");
+
         if view.viewer != Viewer::Seat(self.seat) {
             return Err(PolicyStop::WrongViewer);
         }
@@ -97,25 +152,52 @@ impl Policy {
         offers.sort_by_key(|(score, tie, _)| std::cmp::Reverse((*score, *tie)));
         for (_, _, offer) in offers {
             if let Some(selection) = self.selection(view, offer) {
-                self.tie_state = mix(self.tie_state);
-                if matches!(offer.action, Action::Mulligan) {
-                    self.mulligans += 1;
-                }
-                return Ok(Some(Command {
-                    pilot: self.seat,
-                    expected_revision: decision.revision,
-                    decision_id: decision.id,
-                    offer_id: offer.id,
-                    selection,
+                let activation = match &offer.action {
+                    Action::Activate { source, ability } => Some((
+                        view.turn.number,
+                        ActivationUse {
+                            source: *source,
+                            ability: ability.clone(),
+                            produces_mana: choices::has_mana_output(offer),
+                        },
+                    )),
+                    _ => None,
+                };
+                return Ok(Some(PolicyPick {
+                    command: Command {
+                        pilot: self.seat,
+                        expected_revision: decision.revision,
+                        decision_id: decision.id,
+                        offer_id: offer.id,
+                        selection,
+                    },
+                    mulligan: matches!(offer.action, Action::Mulligan),
+                    activation,
                 }));
             }
         }
         Err(PolicyStop::UnsupportedDecision)
     }
 
+    pub(crate) fn record(&mut self, pick: PolicyPick) -> Command {
+        self.tie_state = mix(self.tie_state);
+        if pick.mulligan {
+            self.mulligans = self.mulligans.saturating_add(1);
+        }
+        if let Some((turn, activation)) = pick.activation {
+            if self.activation_turn != turn {
+                self.activation_turn = turn;
+                self.activations.clear();
+            }
+            self.activations.push(activation);
+        }
+        pick.command
+    }
+
     fn public_tie(&self, view: &Observation, action: &Action) -> u64 {
         let source = match action {
             Action::PlayLand { source } | Action::Cast { source, .. } => Some(*source),
+            Action::Activate { source, .. } if self.version == PolicyVersion::V2 => Some(*source),
             _ => None,
         };
         let definition = source
@@ -144,15 +226,42 @@ impl Policy {
                 (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
             }
             Action::PlayLand { .. } => Some(90),
+            Action::Cast { .. } if self.version == PolicyVersion::V2 => {
+                priority::cast_score(view, self.seat, offer)
+            }
             Action::Cast { .. } => Some(if view.stack.is_empty() { 70 } else { -10 }),
             Action::DeclareAttackers | Action::DeclareBlockers | Action::AssignCombatDamage => {
                 Some(100)
             }
             Action::CommanderZone { .. } | Action::Choose => Some(100),
+            Action::ChooseTriggerTargets { .. } if self.version == PolicyVersion::V2 => Some(100),
             Action::Pass => Some(0),
+            Action::Activate {
+                source,
+                ref ability,
+            } if self.version == PolicyVersion::V2 => {
+                let used = if view.turn.number == self.activation_turn {
+                    self.activations.as_slice()
+                } else {
+                    &[]
+                };
+                if used.len() >= MAX_OPTIONAL_ACTIVATIONS_PER_TURN
+                    || used
+                        .iter()
+                        .any(|row| row.source == source && row.ability == *ability)
+                {
+                    return None;
+                }
+                priority::activation_score(
+                    view,
+                    self.seat,
+                    offer,
+                    used.iter().any(|row| row.produces_mana),
+                )
+            }
             // Price formation already accounts for ordinary mana sources. The
             // baseline does not float mana, choose arbitrary activations, or concede.
-            Action::Activate { .. } | Action::Concede => None,
+            Action::Activate { .. } | Action::Concede | Action::ChooseTriggerTargets { .. } => None,
         }
     }
 
@@ -168,10 +277,24 @@ impl Policy {
                     .or_else(|| forced_value(slot))
                     .into_iter()
                     .collect(),
-                Action::Choose
-                    if self.version == PolicyVersion::V1_1 && slot.id == "replacement" =>
-                {
+                Action::Choose if self.version != PolicyVersion::V1 && slot.id == "replacement" => {
                     vec![replacement_choice(slot)?]
+                }
+                _ if self.version == PolicyVersion::V2
+                    && choices::is_target_slot(&offer.action, slot) =>
+                {
+                    choices::targets(view, self.seat, offer, slot)?
+                }
+                _ if self.version == PolicyVersion::V2 && choices::is_mana_output(slot) => {
+                    choices::mana_output(view, self.seat, slot)
+                }
+                Action::Choose if self.version == PolicyVersion::V2 && slot.id == "keep_legend" => {
+                    choices::keep_legend(view, self.seat, slot)
+                }
+                Action::Choose
+                    if self.version == PolicyVersion::V2 && slot.id == "trigger_order" =>
+                {
+                    choices::trigger_order(slot)?
                 }
                 Action::Cast { .. } if slot.id.starts_with("target_") => slot
                     .options
@@ -181,7 +304,7 @@ impl Policy {
                     .map(|(_, value)| value.clone())
                     .into_iter()
                     .collect(),
-                Action::Cast { .. } if slot.id == "payment" => {
+                Action::Cast { .. } | Action::Activate { .. } if slot.id == "payment" => {
                     if slot.min == 0 {
                         Vec::new()
                     } else {
@@ -406,7 +529,8 @@ mod tests {
     use crate::game::{
         Game,
         artifacts::{
-            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor,
+            AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
+            ActivationTiming, CardDefinition, CardProvenance, ManaColor, ManaCost, ManaOutput,
             fixture_catalog,
         },
         state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone},
@@ -516,22 +640,40 @@ mod tests {
             browser::capture(&before).unwrap(),
             browser::capture(&after).unwrap()
         );
-        let selected = Policy::new(seat, 17).choose(&before).unwrap().unwrap();
-        assert_eq!(
-            Policy::new(seat, 17).choose(&after).unwrap(),
-            Some(selected.clone())
-        );
+        for version in [PolicyVersion::V1_1, PolicyVersion::V2] {
+            let selected = Policy::with_version(seat, 17, version)
+                .choose(&before)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                Policy::with_version(seat, 17, version)
+                    .choose(&after)
+                    .unwrap(),
+                Some(selected.clone())
+            );
+            assert!(
+                before
+                    .decision
+                    .as_ref()
+                    .unwrap()
+                    .offers
+                    .iter()
+                    .any(|offer| {
+                        offer.id == selected.offer_id
+                            && matches!(offer.action, Action::PlayLand { .. })
+                    })
+            );
+        }
         assert_eq!(
             Policy::new(opponent, 17).choose(&before),
             Err(PolicyStop::WrongViewer)
         );
-        assert!(before.decision.unwrap().offers.iter().any(|offer| {
-            offer.id == selected.offer_id && matches!(offer.action, Action::PlayLand { .. })
-        }));
     }
 
     fn fixture_land(index: usize, name: &str, color: ManaColor) -> CardDefinition {
         let id = format!("50000000-0000-0000-0000-{index:012}");
+        let mut output = [0; 6];
+        output[color.index()] = 1;
         CardDefinition {
             id: id.clone(),
             name: name.into(),
@@ -543,15 +685,28 @@ mod tests {
             power: None,
             toughness: None,
             keywords: vec![],
+            colors: vec![],
             color_identity: vec![color],
             mana_cost: None,
             abilities: vec![AbilityDefinition {
                 id: format!("{id}:mana"),
-                kind: AbilityKind::Mana { output: color },
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(output)),
+                    },
+                },
                 targets: vec![],
                 instructions: vec![],
             }],
-            static_modifiers: vec![],
             source: CardProvenance {
                 oracle_source_hash: "0".repeat(64),
                 rulings_source_hash: "0".repeat(64),

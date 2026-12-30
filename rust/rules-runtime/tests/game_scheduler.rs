@@ -1,16 +1,16 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::combat::{CombatEvent, declaration_slot_id};
+use _quorune_rules_native::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};
 use _quorune_rules_native::game::events::{
     DamageModifierEffect, DamageScope, DamageTarget, EventKind, NewDamageModifier,
-    PreventionAmount, register_damage_modifier,
+    PreventionAmount, TriggerContext, register_damage_modifier,
 };
 use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
 use _quorune_rules_native::game::state::{
     DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, PlayerSetup, SeatId, Snapshot, Zone,
 };
 use _quorune_rules_native::game::wire::{
-    Action, ChoiceInput, ChoiceValue, Decision, Selection, Target,
+    Action, ChoiceInput, ChoiceValue, Decision, PaymentQuoteRequest, Selection, Target,
 };
 use _quorune_rules_native::game::{Catalog, Command, ErrorCode, Game, Transition, Viewer};
 use ring::digest::{SHA256, digest};
@@ -518,4 +518,728 @@ fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
     assert_eq!(40, after.player(d).unwrap().life);
     assert_eq!(1, after.player(b).unwrap().graveyard.len());
     assert_eq!(1, after.player(d).unwrap().graveyard.len());
+}
+
+#[test]
+fn cleanup_priority_depends_on_a_performed_commander_move() {
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let catalog = catalog();
+    // A commander can already be in hand because its owner previously
+    // selected the normal destination for a return-to-hand spell.
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "cleanup-commander-priority".into(),
+            seed: 5143,
+            first_player: a,
+            config: GameConfig {
+                max_hand_size: 0,
+                ..GameConfig::default()
+            },
+            players: ["A", "B"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards: vec![FixtureCard {
+                definition: ISAMARU.into(),
+                owner: a,
+                controller: a,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: true,
+            }],
+        },
+    )
+    .unwrap();
+    for _ in 0..12 {
+        if step(&game) == Step::Cleanup {
+            break;
+        }
+        pass_round(&mut game, [a, b]);
+    }
+    assert_eq!(Step::Cleanup, step(&game));
+    let original = game
+        .observe(Viewer::Seat(a))
+        .unwrap()
+        .player(a)
+        .unwrap()
+        .hand[0]
+        .reference;
+    let discard = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "discard".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object: original },
+            }],
+        }],
+    );
+    game.submit(&discard).unwrap();
+    let waiting = serde_json::to_vec(&game.snapshot()).unwrap();
+
+    for (answer, moves) in [("remain", false), ("command", true)] {
+        let mut fork =
+            Game::restore(catalog.clone(), serde_json::from_slice(&waiting).unwrap()).unwrap();
+        let decide = command(
+            &fork,
+            |action| matches!(action, Action::CommanderZone { .. }),
+            vec![ChoiceInput {
+                slot: "commander_zone".into(),
+                values: vec![ChoiceValue::Option { id: answer.into() }],
+            }],
+        );
+        fork.submit(&decide).unwrap();
+        let view = fork.observe(Viewer::Spectator).unwrap();
+        if moves {
+            assert_eq!(Step::Cleanup, view.turn.step);
+            assert_eq!(1, view.turn.number);
+            assert_eq!(Some(a), fork.decision_owner());
+            assert_eq!(1, view.player(a).unwrap().command.len());
+            let repeat = pass_round(&mut fork, [a, b]);
+            assert!(repeat.events.iter().any(|event| matches!(
+                event.kind,
+                EventKind::Scheduler(SchedulerEvent::StepBegan {
+                    step: Step::Cleanup,
+                    ..
+                })
+            )));
+            assert_eq!(Step::Upkeep, step(&fork));
+            assert_eq!(Some(b), fork.decision_owner());
+        } else {
+            assert_eq!(Step::Upkeep, view.turn.step);
+            assert_eq!(2, view.turn.number);
+            assert_eq!(Some(b), fork.decision_owner());
+            assert_eq!(1, view.player(a).unwrap().graveyard.len());
+        }
+    }
+}
+
+fn mechanic_game(
+    game_id: &str,
+    cards: &[(&str, SeatId, Zone)],
+    seats: u16,
+    first: SeatId,
+) -> (Arc<Catalog>, Game) {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("set the pinned M2 mechanic pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let fixture = Fixture {
+        game_id: game_id.into(),
+        seed: 137,
+        first_player: first,
+        config: GameConfig::default(),
+        players: (0..seats)
+            .map(|seat| FixturePlayer {
+                label: format!("Seat {seat}"),
+                life: 40,
+            })
+            .collect(),
+        cards: cards
+            .iter()
+            .map(|(name, owner, zone)| FixtureCard {
+                definition: catalog
+                    .cards()
+                    .find(|card| card.name == *name)
+                    .unwrap_or_else(|| panic!("missing {name} in pinned M2 pack"))
+                    .id
+                    .clone(),
+                owner: *owner,
+                controller: *owner,
+                zone: *zone,
+                tapped: false,
+                commander: false,
+            })
+            .collect(),
+    };
+    let game = Game::from_checked_fixture(catalog.clone(), fixture).unwrap();
+    (catalog, game)
+}
+
+fn cast_named(game: &mut Game, pilot: SeatId, name: &str, target: Option<Target>) {
+    let view = game.observe(Viewer::Seat(pilot)).unwrap();
+    let card = view
+        .player(pilot)
+        .unwrap()
+        .hand
+        .iter()
+        .find(|card| card.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{name} absent from pilot hand"))
+        .reference;
+    let choices = target
+        .into_iter()
+        .map(|target| ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target { target }],
+        })
+        .collect();
+    let cast = command(
+        game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == card),
+        choices,
+    );
+    game.submit(&cast).unwrap();
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn tatyova_triggers_from_a_committed_land_play_and_resolves_in_order() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (_, mut game) = mechanic_game(
+        "tatyova-live-priority",
+        &[
+            ("Tatyova, Benthic Druid", a, Zone::Battlefield),
+            ("Island", a, Zone::Hand),
+            ("Mountain", a, Zone::Library),
+        ],
+        2,
+        a,
+    );
+    let played = run(&mut game, |action| {
+        matches!(action, Action::PlayLand { .. })
+    });
+    assert!(
+        played
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::LandPlayed { seat, .. } if seat == a))
+    );
+    let observed = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(Some(a), game.decision_owner());
+    assert_eq!(1, observed.stack.len());
+    assert_eq!(
+        Some("Tatyova, Benthic Druid"),
+        observed.stack[0].name.as_deref()
+    );
+    assert_eq!(40, observed.player(a).unwrap().life);
+    let resolved = pass_round(&mut game, [a, b]);
+    let life = resolved
+        .events
+        .iter()
+        .position(|event| matches!(event.kind, EventKind::LifeGained { .. }))
+        .unwrap();
+    let draw = resolved
+        .events
+        .iter()
+        .position(|event| matches!(event.kind, EventKind::CardDrawn { seat } if seat == a))
+        .unwrap();
+    assert!(life < draw);
+    let observed = game.observe(Viewer::Seat(a)).unwrap();
+    assert!(observed.stack.is_empty());
+    assert_eq!(41, observed.player(a).unwrap().life);
+    assert_eq!(
+        Some("Mountain"),
+        observed.player(a).unwrap().hand[0].name.as_deref()
+    );
+    assert_eq!(Some(a), game.decision_owner());
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn counterspell_uses_the_live_lower_spell_binding_in_the_response_window() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (_, mut game) = mechanic_game(
+        "counterspell-live-response",
+        &[
+            ("Shock", a, Zone::Hand),
+            ("Mountain", a, Zone::Battlefield),
+            ("Counterspell", b, Zone::Hand),
+            ("Island", b, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+        ],
+        2,
+        a,
+    );
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    cast_named(&mut game, a, "Shock", Some(Target::Player { seat: b }));
+    let lower = game.observe(Viewer::Spectator).unwrap().stack[0].id;
+    run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    for _ in 0..2 {
+        run(&mut game, |action| {
+            matches!(action, Action::Activate { .. })
+        });
+    }
+    let issued = decision(&game);
+    let counter = issued
+        .offers
+        .iter()
+        .find(|offer| matches!(offer.action, Action::Cast { .. }))
+        .unwrap();
+    let before_quote = serde_json::to_vec(&game.snapshot()).unwrap();
+    let unauthorized = PaymentQuoteRequest {
+        expected_revision: issued.revision,
+        decision_id: issued.id,
+        offer_id: counter.id,
+        prefix: Selection {
+            choices: vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: a },
+                }],
+            }],
+        },
+    };
+    assert_eq!(
+        ErrorCode::InvalidSelection,
+        game.quote_payment(Viewer::Seat(b), &unauthorized)
+            .unwrap_err()
+            .code
+    );
+    assert_eq!(before_quote, serde_json::to_vec(&game.snapshot()).unwrap());
+    cast_named(
+        &mut game,
+        b,
+        "Counterspell",
+        Some(Target::Stack { stack: lower }),
+    );
+    let top = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .stack
+        .last()
+        .unwrap()
+        .id;
+    assert_ne!(lower, top);
+    let resolved = pass_round(&mut game, [b, a]);
+    assert!(resolved.events.iter().any(|event| matches!(event.kind,
+        EventKind::Scheduler(SchedulerEvent::StackCountered { stack, by }) if stack == lower && by == top
+    )));
+    assert!(
+        !resolved
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+    );
+    let after = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(40, after.player(b).unwrap().life);
+    assert!(after.stack.is_empty());
+    assert_eq!(
+        Some("Shock"),
+        after.player(a).unwrap().graveyard[0].name.as_deref()
+    );
+    assert_eq!(
+        Some("Counterspell"),
+        after.player(b).unwrap().graveyard[0].name.as_deref()
+    );
+    assert_eq!(Some(a), game.decision_owner());
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn raid_bombardment_preserves_two_distinct_recipients_through_a_response() {
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let order = [b, c, d, a];
+    let (catalog, mut game) = mechanic_game(
+        "raid-declared-recipients",
+        &[
+            ("Raid Bombardment", b, Zone::Battlefield),
+            ("Runeclaw Bear", b, Zone::Battlefield),
+            ("Runeclaw Bear", b, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+            ("Unsummon", b, Zone::Hand),
+        ],
+        4,
+        b,
+    );
+    let board = game.observe(Viewer::Spectator).unwrap();
+    let bears = board
+        .player(b)
+        .unwrap()
+        .battlefield
+        .iter()
+        .filter(|card| card.name.as_deref() == Some("Runeclaw Bear"))
+        .map(|card| card.reference)
+        .collect::<Vec<_>>();
+    pass_round(&mut game, order);
+    pass_round(&mut game, order);
+    let attack = command(
+        &game,
+        |action| *action == Action::DeclareAttackers,
+        vec![
+            ChoiceInput {
+                slot: declaration_slot_id(bears[0]),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: c },
+                }],
+            },
+            ChoiceInput {
+                slot: declaration_slot_id(bears[1]),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: d },
+                }],
+            },
+        ],
+    );
+    let declaration = game.submit(&attack).unwrap();
+    assert!(
+        !declaration
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+    );
+    assert!(game.observe(Viewer::Seat(c)).unwrap().decision.is_none());
+    assert!(
+        game.observe(Viewer::Seat(b))
+            .unwrap()
+            .equivalent_trigger_order()
+            .is_none()
+    );
+    let waiting = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut game = Game::restore(catalog, serde_json::from_slice(&waiting).unwrap()).unwrap();
+    let prompt = decision(&game);
+    let [offer] = prompt.offers.as_slice() else {
+        panic!("expected one trigger-order offer")
+    };
+    let [slot] = offer.choices.as_slice() else {
+        panic!("expected a trigger-order slot")
+    };
+    assert_eq!("trigger_order", slot.id);
+    assert_eq!(2, slot.min);
+    assert_eq!(2, slot.options.len());
+    let mut values = slot.options.clone();
+    values.reverse();
+    let ChoiceValue::Option { id: expected_top } = &values[1] else {
+        panic!("expected a trigger option")
+    };
+    let expected_top = expected_top.clone();
+    let reorder = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "trigger_order".into(),
+            values,
+        }],
+    );
+    game.submit(&reorder).unwrap();
+    let snapshot = game.snapshot();
+    let entries = _quorune_rules_native::game::scheduler::stack(snapshot.state());
+    assert_eq!(2, entries.len());
+    let top = entries.last().unwrap();
+    assert_eq!(
+        expected_top,
+        format!("trigger:{}", top.trigger_occurrence.unwrap().id.0)
+    );
+    let TriggerContext::Attack {
+        attacker,
+        recipient: AttackRecipient::Player(first_recipient),
+        ..
+    } = top.trigger_context
+    else {
+        panic!("Raid lost the exact declared attack context")
+    };
+    let TriggerContext::Attack {
+        recipient: AttackRecipient::Player(second_recipient),
+        ..
+    } = entries[0].trigger_context
+    else {
+        panic!("Raid lost the other declared attack context")
+    };
+    assert_ne!(first_recipient, second_recipient);
+
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    cast_named(
+        &mut game,
+        b,
+        "Unsummon",
+        Some(Target::Object { object: attacker }),
+    );
+    let response = pass_round(&mut game, order);
+    assert!(
+        !response
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+    );
+    assert!(game.snapshot().state().object(attacker).is_err());
+    let first = pass_round(&mut game, order);
+    assert!(first.events.iter().any(|event| matches!(event.kind,
+        EventKind::Damage { target: DamageTarget::Player(seat), dealt: 1, combat: false, .. } if seat == first_recipient
+    )));
+    let second = pass_round(&mut game, order);
+    assert!(second.events.iter().any(|event| matches!(event.kind,
+        EventKind::Damage { target: DamageTarget::Player(seat), dealt: 1, combat: false, .. } if seat == second_recipient
+    )));
+    let view = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(39, view.player(c).unwrap().life);
+    assert_eq!(39, view.player(d).unwrap().life);
+    assert!(view.stack.is_empty());
+    assert_eq!(Some(b), game.decision_owner());
+    assert_eq!(Step::DeclareAttackers, view.turn.step);
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn triggered_targets_are_nominated_from_the_live_offer_and_rechecked_on_resolution() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = mechanic_game(
+        "targeted-entry-nomination",
+        &[
+            ("Man-o'-War", a, Zone::Hand),
+            ("Island", a, Zone::Battlefield),
+            ("Island", a, Zone::Battlefield),
+            ("Island", a, Zone::Battlefield),
+            ("Runeclaw Bear", b, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+            ("Unsummon", b, Zone::Hand),
+        ],
+        2,
+        a,
+    );
+    let chosen = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .player(b)
+        .unwrap()
+        .battlefield
+        .iter()
+        .find(|item| item.name.as_deref() == Some("Runeclaw Bear"))
+        .unwrap()
+        .reference;
+    for _ in 0..3 {
+        run(&mut game, |action| {
+            matches!(action, Action::Activate { .. })
+        });
+    }
+    cast_named(&mut game, a, "Man-o'-War", None);
+    pass_round(&mut game, [a, b]);
+    assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+    assert!(game.observe(Viewer::Spectator).unwrap().stack.is_empty());
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut game = Game::restore(catalog, serde_json::from_slice(&held).unwrap()).unwrap();
+    let target = |object| {
+        vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object },
+            }],
+        }]
+    };
+    let mut stale = chosen;
+    stale.incarnation += 1;
+    let denied = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        target(stale),
+    );
+    assert_eq!(
+        ErrorCode::InvalidSelection,
+        game.submit(&denied).unwrap_err().code
+    );
+    assert_eq!(held, serde_json::to_vec(&game.snapshot()).unwrap());
+    let authorized = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        target(chosen),
+    );
+    game.submit(&authorized).unwrap();
+    let entered = game.observe(Viewer::Spectator).unwrap();
+    let nominated = entered.stack[0].id;
+    assert_eq!(
+        vec![Target::Object { object: chosen }],
+        entered.stack[0].targets
+    );
+    run(&mut game, |action| *action == Action::Pass);
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    cast_named(
+        &mut game,
+        b,
+        "Unsummon",
+        Some(Target::Object { object: chosen }),
+    );
+    pass_round(&mut game, [b, a]);
+    let finished = pass_round(&mut game, [a, b]);
+    assert!(finished.events.iter().any(|event| matches!(event.kind,
+        EventKind::Scheduler(SchedulerEvent::StackFizzled { stack }) if stack == nominated
+    )));
+    let after = game.observe(Viewer::Seat(b)).unwrap();
+    assert_eq!(1, after.player(b).unwrap().hand_count);
+    assert_eq!(
+        Some("Runeclaw Bear"),
+        after.player(b).unwrap().hand[0].name.as_deref()
+    );
+    assert!(after.stack.is_empty());
+    assert_eq!(Some(a), game.decision_owner());
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn paid_mind_stone_activation_keeps_its_original_source_after_sacrifice() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = mechanic_game(
+        "mind-stone-activation-response",
+        &[
+            ("Mind Stone", a, Zone::Battlefield),
+            ("Mountain", a, Zone::Battlefield),
+            ("Shock", a, Zone::Library),
+            ("Counterspell", b, Zone::Hand),
+            ("Island", b, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+        ],
+        2,
+        a,
+    );
+    let observed = game.observe(Viewer::Spectator).unwrap();
+    let permanent = |name| {
+        observed
+            .player(a)
+            .unwrap()
+            .battlefield
+            .iter()
+            .find(|card| card.name.as_deref() == Some(name))
+            .unwrap()
+            .reference
+    };
+    let stone = permanent("Mind Stone");
+    let land = permanent("Mountain");
+    run(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == land),
+    );
+    run(&mut game, |action| {
+        let Action::Activate { source, ability } = action else {
+            return false;
+        };
+        *source == stone
+            && catalog.ability(ability).is_some_and(|definition| {
+                definition.instructions.iter().any(|operation| {
+                    matches!(
+                        operation,
+                        _quorune_rules_native::game::artifacts::Operation::Draw { amount: 1 }
+                    )
+                })
+            })
+    });
+    let snapshot = game.snapshot();
+    let [entry] = _quorune_rules_native::game::scheduler::stack(snapshot.state()) else {
+        panic!("paid non-mana activation must use the stack")
+    };
+    assert_eq!(
+        _quorune_rules_native::game::scheduler::StackKind::ActivatedAbility,
+        entry.object.kind
+    );
+    assert_eq!(Some(stone), entry.object.source);
+    assert!(snapshot.state().object(stone).is_err());
+    assert_eq!(
+        0,
+        game.observe(Viewer::Seat(a))
+            .unwrap()
+            .player(a)
+            .unwrap()
+            .hand_count
+    );
+    let mut game = Game::restore(
+        catalog,
+        serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap(),
+    )
+    .expect("paid activation restores with the old source incarnation");
+    run(&mut game, |action| *action == Action::Pass);
+    let offered = decision(&game);
+    assert_eq!(b, offered.actor);
+    assert!(
+        !offered
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Cast { .. }))
+    );
+    run(&mut game, |action| *action == Action::Pass);
+    let after = game.observe(Viewer::Seat(a)).unwrap();
+    assert_eq!(
+        Some("Shock"),
+        after.player(a).unwrap().hand[0].name.as_deref()
+    );
+    assert_eq!(
+        Some("Mind Stone"),
+        after.player(a).unwrap().graveyard[0].name.as_deref()
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    assert!(after.stack.is_empty());
+}
+
+#[test]
+#[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
+fn equivalent_raid_order_is_a_private_suggestion_and_keeps_six_stack_items() {
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let mut cards = vec![("Raid Bombardment", a, Zone::Battlefield)];
+    cards.extend(std::iter::repeat_n(
+        ("Runeclaw Bear", a, Zone::Battlefield),
+        6,
+    ));
+    let (_, mut game) = mechanic_game("raid-equivalent-order", &cards, 2, a);
+    let creatures = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .player(a)
+        .unwrap()
+        .battlefield
+        .iter()
+        .filter(|card| card.name.as_deref() == Some("Runeclaw Bear"))
+        .map(|card| card.reference)
+        .collect::<Vec<_>>();
+    pass_round(&mut game, [a, b]);
+    pass_round(&mut game, [a, b]);
+    let declare = command(
+        &game,
+        |action| *action == Action::DeclareAttackers,
+        creatures
+            .into_iter()
+            .map(|source| ChoiceInput {
+                slot: declaration_slot_id(source),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: b },
+                }],
+            })
+            .collect(),
+    );
+    game.submit(&declare).unwrap();
+    let owner = game.observe(Viewer::Seat(a)).unwrap();
+    let opponent = game.observe(Viewer::Seat(b)).unwrap();
+    let spectator = game.observe(Viewer::Spectator).unwrap();
+    assert!(opponent.equivalent_trigger_order().is_none());
+    assert!(spectator.equivalent_trigger_order().is_none());
+    let owner_prompt = owner.decision.as_ref().unwrap();
+    let [slot] = owner_prompt.offers[0].choices.as_slice() else {
+        panic!("expected trigger-order slot")
+    };
+    let suggestion = owner
+        .equivalent_trigger_order()
+        .expect("same-recipient declarative damage has a suggested order")
+        .to_vec();
+    assert_eq!(6, suggestion.len());
+    assert_eq!(slot.options, suggestion);
+    assert!(owner.stack.is_empty());
+    let apply = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "trigger_order".into(),
+            values: suggestion,
+        }],
+    );
+    game.submit(&apply).unwrap();
+    let public = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(6, public.stack.len());
+    assert_eq!(
+        6,
+        public
+            .stack
+            .iter()
+            .map(|entry| entry.id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    );
+    pass_round(&mut game, [a, b]);
+    let after_one = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(5, after_one.stack.len());
+    assert_eq!(39, after_one.player(b).unwrap().life);
+    assert_eq!(Some(a), game.decision_owner());
 }

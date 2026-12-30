@@ -1,13 +1,16 @@
 use crate::game::Game;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, Catalog, CounterKind,
-    Keyword, ManaColor, ManaCost, Operation, PackProvenance, TargetRequirement,
+    AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
+    ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog, CounterKind, Keyword,
+    ManaColor, ManaCost, ManaOutput, ObjectPredicate, Operation, TargetRequirement,
+    TokenDefinition, fixture_catalog_with_tokens,
 };
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
 use crate::game::events::{
     self, DamageModifierEffect, DamageScope, DamageTarget, EventKind, NewDamageModifier,
     PreventionAmount,
 };
+use crate::game::layers::{self, Modifier};
 use crate::game::scheduler::{
     self, ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject,
 };
@@ -17,8 +20,6 @@ use crate::game::state::{
 use crate::game::wire::{
     Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Transition, Viewer,
 };
-use ring::digest::{SHA256, digest};
-use serde_json::json;
 use std::sync::Arc;
 
 const CASTER: SeatId = SeatId(0);
@@ -57,6 +58,7 @@ fn fixture_definition(
         power: is_creature.then_some(2),
         toughness: is_creature.then_some(2),
         keywords: vec![],
+        colors: vec![ManaColor::Red],
         color_identity: vec![ManaColor::Red],
         mana_cost: Some(ManaCost {
             generic: 0,
@@ -68,7 +70,6 @@ fn fixture_definition(
             targets,
             instructions,
         }],
-        static_modifiers: vec![],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
             rulings_source_hash: pin.clone(),
@@ -79,32 +80,7 @@ fn fixture_definition(
 }
 
 fn load_catalog(spell: CardDefinition, creature: CardDefinition) -> Result<Catalog, String> {
-    let pin = "2".repeat(64);
-    let provenance = PackProvenance {
-        source_revision: "3".repeat(40),
-        compiler_version: "oracle-ir-v54".into(),
-        card_program_schema_version: 2,
-        profile: "commander_review".into(),
-        rules_source_sha256: pin.clone(),
-        oracle_source_sha256: pin.clone(),
-        rulings_source_sha256: pin.clone(),
-        capability_registry_fingerprint: pin.clone(),
-        capability_evidence_fingerprint: pin,
-    };
-    let mut bundle = json!({
-        "schema_version": 1,
-        "provenance": provenance,
-        "cards": [spell, creature],
-        "decks": [],
-    });
-    let payload = serde_json::to_vec(&bundle).unwrap();
-    let fingerprint: String = digest(&SHA256, &payload)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    bundle["fingerprint"] = fingerprint.into();
-    Catalog::from_json(&serde_json::to_vec(&bundle).unwrap()).map_err(|error| error.to_string())
+    fixture_catalog_with_tokens(vec![spell, creature], vec![]).map_err(|error| error.to_string())
 }
 
 fn fixture_card(definition: &str, owner: SeatId, controller: SeatId, zone: Zone) -> FixtureCard {
@@ -150,6 +126,10 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         .unwrap();
     StackEntry {
         id: StackId(1),
+        public_announcement: None,
+        trigger_context: Default::default(),
+        trigger_source_damage: None,
+        trigger_occurrence: None,
         object: StackObject {
             controller: CASTER,
             kind: StackKind::Spell,
@@ -347,11 +327,14 @@ fn malformed_effect_operands_fail_catalog_admission() {
         SPELL,
         CardType::Instant,
         vec![TargetRequirement::Creature],
-        vec![Operation::TargetedTemporaryModifier {
+        vec![Operation::ModifyTarget {
             target: 0,
-            power: 0,
-            toughness: 0,
-            keywords: vec![],
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![],
+            },
+            condition: None,
         }],
     );
     let non_token_definition = fixture_definition(
@@ -378,12 +361,12 @@ fn malformed_effect_operands_fail_catalog_admission() {
     assert!(
         load_catalog(empty_modifier, creature.clone())
             .unwrap_err()
-            .contains("invalid temporary modifier")
+            .contains("invalid temporary target modifier")
     );
     assert!(
         load_catalog(non_token_definition, creature)
             .unwrap_err()
-            .contains("has no token definition")
+            .contains("exact derivative closure missing")
     );
 }
 
@@ -434,8 +417,21 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
     mountain.basic = true;
     mountain.subtypes = vec!["Mountain".into()];
     mountain.mana_cost = None;
-    mountain.abilities[0].kind = AbilityKind::Mana {
-        output: ManaColor::Red,
+    mountain.colors.clear();
+    mountain.subtypes = vec!["mountain".into()];
+    mountain.abilities[0].kind = AbilityKind::Activated {
+        activation: ActivationSpec {
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0; 6],
+                },
+                tap_source: true,
+                sacrifice_source: false,
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
+        },
     };
 
     let catalog = Arc::new(load_catalog(bolt, mountain).unwrap());
@@ -762,6 +758,7 @@ fn real_unsummon_commander_replacement_round_trips_both_destinations() {
                     origin,
                     to,
                     destination: actual,
+                    ..
                 } if from == target => Some((index, origin, to, actual)),
                 _ => None,
             })
@@ -821,4 +818,576 @@ fn real_unsummon_commander_replacement_round_trips_both_destinations() {
     let retained = killed.state.card(target.id).unwrap();
     assert_eq!(retained.zone, Zone::Graveyard);
     assert!(!retained.commander_zone_pending);
+}
+
+#[test]
+fn one_resolution_keeps_its_target_after_granting_opposing_hexproof() {
+    let battlefield = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        ..ObjectPredicate::default()
+    };
+    let qualifying = ObjectPredicate {
+        types_all: vec![CardType::Creature, CardType::Artifact],
+        ..battlefield.clone()
+    };
+    let keyword = |keyword| Operation::ModifyTarget {
+        target: 0,
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![keyword],
+        },
+        condition: None,
+    };
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Instant,
+        vec![TargetRequirement::Object {
+            predicate: battlefield,
+        }],
+        vec![
+            keyword(Keyword::Hexproof),
+            keyword(Keyword::Indestructible),
+            Operation::ModifyTarget {
+                target: 0,
+                modifier: Modifier {
+                    power: 2,
+                    toughness: 2,
+                    keywords: vec![],
+                },
+                condition: Some(qualifying),
+            },
+        ],
+    );
+    for artifact in [false, true] {
+        let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        if artifact {
+            creature.card_types.push(CardType::Artifact);
+        }
+        let catalog = load_catalog(spell.clone(), creature).unwrap();
+        let mut state = fixture_state(
+            &catalog,
+            vec![
+                fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+                fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+            ],
+        );
+        let receiver = state
+            .card(state.objects_in(OPPONENT, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        state.add_counters(receiver, "+1/+1", 1).unwrap();
+        let mut entry =
+            begin_fixture_resolution(&mut state, vec![Target::Object { object: receiver }]);
+        assert!(effects::validate_resolution_targets(&state, &catalog, &entry).unwrap());
+
+        assert!(matches!(
+            effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        // A new resolution preflight would refuse this target, but the current
+        // instruction sequence already checked legality at its start.
+        assert!(!effects::validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        entry.instruction += 1;
+        assert!(matches!(
+            effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        entry.instruction += 1;
+        let expected = if artifact {
+            InstructionOutcome::Applied
+        } else {
+            InstructionOutcome::Skipped
+        };
+        assert!(
+            matches!(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(outcome) if outcome == expected)
+        );
+        let facts = layers::current_characteristics(&state, &catalog, receiver)
+            .unwrap()
+            .unwrap();
+        assert!(facts.has_keyword(Keyword::Hexproof));
+        assert!(facts.has_keyword(Keyword::Indestructible));
+        let expected_power = if artifact { 5 } else { 3 };
+        assert_eq!(
+            (facts.power, facts.toughness),
+            (Some(expected_power), Some(expected_power))
+        );
+    }
+}
+
+#[test]
+fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
+    let parent_ability = format!("{SPELL}{ABILITY_SUFFIX}");
+    let token_id = format!("token:{parent_ability}:0");
+    let spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        vec![],
+        vec![Operation::CreateToken {
+            token: token_id.clone(),
+            count: 2,
+        }],
+    );
+    let token = TokenDefinition {
+        id: token_id.clone(),
+        parent_card: SPELL.into(),
+        parent_ability,
+        definition_sha256: String::new(),
+        name: "Drake Token".into(),
+        card_types: vec![CardType::Creature],
+        subtypes: vec!["drake".into()],
+        colors: vec![ManaColor::Blue],
+        power: 2,
+        toughness: 2,
+        keywords: vec![Keyword::Flying],
+        abilities: vec![],
+    };
+    let catalog = fixture_catalog_with_tokens(vec![spell], vec![token]).unwrap();
+    let physical = fixture(vec![fixture_card(&token_id, CASTER, CASTER, Zone::Hand)]);
+    assert!(State::from_fixture(&catalog, physical).is_err());
+    let mut state = fixture_state(
+        &catalog,
+        vec![fixture_card(SPELL, CASTER, CASTER, Zone::Hand)],
+    );
+    let entry = begin_fixture_resolution(&mut state, vec![]);
+    assert!(matches!(
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)
+    ));
+    let [left, right] = state.objects_in(CASTER, Zone::Battlefield) else {
+        panic!("one creation must add two actual battlefield objects");
+    };
+    assert_ne!(left, right);
+    for &id in [left, right] {
+        let token = state.card(id).unwrap();
+        assert_eq!(token.definition, token_id);
+        assert!(token.physical.is_none());
+        let stats = layers::current_characteristics(&state, &catalog, token.reference())
+            .unwrap()
+            .unwrap();
+        assert_eq!((stats.power, stats.toughness), (Some(2), Some(2)));
+        assert_eq!(stats.colors, [ManaColor::Blue]);
+        assert!(stats.has_keyword(Keyword::Flying));
+    }
+    assert_eq!(
+        events::journal(&state)
+            .iter()
+            .filter(|event| matches!(
+                event.kind,
+                EventKind::ZoneChanged {
+                    origin: Zone::Outside,
+                    destination: Zone::Battlefield,
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
+}
+
+#[test]
+#[ignore = "requires the compiled M2 mechanics pack in NP_NATIVE_GAME_PACK_V2"]
+fn real_expedite_draws_once_only_if_its_required_target_is_legal() {
+    const EXPEDITE: &str = "3501a839-eef5-44e4-8637-b5754780454e";
+    const BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("set NP_NATIVE_GAME_PACK_V2");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+
+    fn target_choice(object: ObjectRef) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object },
+                }],
+            }],
+        }
+    }
+
+    fn pass(game: &mut Game, seat: SeatId) -> Transition {
+        let command = issue_command(
+            game,
+            seat,
+            |action| *action == Action::Pass,
+            Selection::default(),
+        );
+        game.submit(&command).unwrap()
+    }
+
+    for counter_target in [false, true] {
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            fixture(vec![
+                fixture_card(EXPEDITE, CASTER, CASTER, Zone::Hand),
+                fixture_card(REAL_MOUNTAIN, CASTER, CASTER, Zone::Battlefield),
+                fixture_card(BEARS, CASTER, CASTER, Zone::Library),
+                fixture_card(BEARS, OPPONENT, OPPONENT, Zone::Battlefield),
+                fixture_card(REAL_BOLT, OPPONENT, OPPONENT, Zone::Hand),
+                fixture_card(REAL_MOUNTAIN, OPPONENT, OPPONENT, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let receiver = game
+            .state
+            .objects_in(OPPONENT, Zone::Battlefield)
+            .iter()
+            .filter_map(|id| game.state.card(*id))
+            .find(|card| card.definition == BEARS)
+            .unwrap()
+            .reference();
+        let pay = issue_command(
+            &game,
+            CASTER,
+            |action| matches!(action, Action::Activate { .. }),
+            Selection::default(),
+        );
+        game.submit(&pay).unwrap();
+        let cast = issue_command(
+            &game,
+            CASTER,
+            |action| matches!(action, Action::Cast { .. }),
+            target_choice(receiver),
+        );
+        game.submit(&cast).unwrap();
+        let expedite = scheduler::stack(&game.state)[0].id;
+        pass(&mut game, CASTER);
+
+        if counter_target {
+            let pay = issue_command(
+                &game,
+                OPPONENT,
+                |action| matches!(action, Action::Activate { .. }),
+                Selection::default(),
+            );
+            game.submit(&pay).unwrap();
+            let answer = issue_command(
+                &game,
+                OPPONENT,
+                |action| matches!(action, Action::Cast { .. }),
+                target_choice(receiver),
+            );
+            game.submit(&answer).unwrap();
+            pass(&mut game, OPPONENT);
+            let bolt = pass(&mut game, CASTER);
+            assert!(bolt.events.iter().any(|event| matches!(event.kind, EventKind::Damage { target: DamageTarget::Object(target), dealt: 3, .. } if target == receiver)));
+            assert_eq!(game.state.card(receiver.id).unwrap().zone, Zone::Graveyard);
+            pass(&mut game, CASTER);
+        }
+        let resolution = pass(&mut game, OPPONENT);
+        let draws = resolution
+            .events
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: CASTER }))
+            .count();
+        let fizzle = resolution.events.iter().any(|event| matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackFizzled{stack}) if stack == expedite));
+        assert_eq!(draws, usize::from(!counter_target));
+        assert_eq!(fizzle, counter_target);
+        assert_eq!(
+            game.state.objects_in(CASTER, Zone::Library).len(),
+            usize::from(counter_target)
+        );
+        if !counter_target {
+            let facts = layers::current_characteristics(&game.state, &catalog, receiver)
+                .unwrap()
+                .unwrap();
+            assert!(facts.has_keyword(Keyword::Haste));
+        }
+        assert!(scheduler::stack(&game.state).is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the unchanged real development roster in NP_NATIVE_DEVELOPMENT_PACK_V2"]
+fn real_self_entry_damage_uses_live_or_departure_source_and_never_damages_a_stale_target() {
+    const KAVU: &str = "b215196a-3716-451f-bdbd-d16c05ace5b4";
+    const ARCHER: &str = "3792763c-7aa0-4055-b8a1-3257e0443ef1";
+    const BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+    const HEROISM: &str = "a167d593-cded-43e1-b9bb-2287dbd0cbec";
+    const MURDER: &str = "938b4e2c-88d9-4637-bc00-e228920c9a78";
+    const PLAINS: &str = "bc71ebf6-2056-41f7-be35-b2e5c34afa99";
+    const SWAMP: &str = "56719f6a-1a6c-4c0a-8d21-18f7d7350b68";
+
+    fn card_ref(game: &Game, seat: SeatId, zone: Zone, definition: &str) -> ObjectRef {
+        game.state
+            .objects_in(seat, zone)
+            .iter()
+            .filter_map(|id| game.state.card(*id))
+            .find(|card| card.definition == definition)
+            .unwrap()
+            .reference()
+    }
+
+    fn choose_target(target: Target) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target { target }],
+            }],
+        }
+    }
+
+    fn tap_lands(game: &mut Game, seat: SeatId, count: usize) {
+        let lands: Vec<_> = game
+            .state
+            .objects_in(seat, Zone::Battlefield)
+            .iter()
+            .filter_map(|id| game.state.card(*id))
+            .filter(|card| {
+                !card.tapped && [REAL_MOUNTAIN, PLAINS, SWAMP].contains(&card.definition.as_str())
+            })
+            .map(|card| card.reference())
+            .take(count)
+            .collect();
+        assert_eq!(lands.len(), count);
+        for land in lands {
+            let command = issue_command(
+                game,
+                seat,
+                |action| matches!(action, Action::Activate { source, .. } if source == &land),
+                Selection::default(),
+            );
+            game.submit(&command).unwrap();
+        }
+    }
+
+    fn cast(game: &mut Game, seat: SeatId, definition: &str, target: Option<Target>) {
+        let casting = card_ref(game, seat, Zone::Hand, definition);
+        let command = issue_command(
+            game,
+            seat,
+            |action| matches!(action, Action::Cast { source, .. } if source == &casting),
+            target.map_or_else(Selection::default, choose_target),
+        );
+        game.submit(&command).unwrap();
+    }
+
+    fn pass(game: &mut Game, seat: SeatId) -> Transition {
+        let command = issue_command(
+            game,
+            seat,
+            |action| *action == Action::Pass,
+            Selection::default(),
+        );
+        game.submit(&command).unwrap()
+    }
+
+    fn pass_round(game: &mut Game, first: SeatId) -> Transition {
+        pass(game, first);
+        pass(game, if first == CASTER { OPPONENT } else { CASTER })
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Scenario {
+        Live,
+        Departed,
+        StaleTarget,
+        Archer,
+    }
+
+    let pack = std::env::var_os("NP_NATIVE_DEVELOPMENT_PACK_V2")
+        .expect("set NP_NATIVE_DEVELOPMENT_PACK_V2");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(pack).unwrap()).unwrap());
+    assert_eq!(catalog.decks().len(), 8);
+    assert_eq!(catalog.cards().filter(|card| !card.token).count(), 259);
+    for case in [
+        Scenario::Live,
+        Scenario::Departed,
+        Scenario::StaleTarget,
+        Scenario::Archer,
+    ] {
+        let (definition, amount, mana) = if case == Scenario::Archer {
+            (ARCHER, 1, SWAMP)
+        } else {
+            (KAVU, 4, REAL_MOUNTAIN)
+        };
+        let mut cards = vec![
+            fixture_card(definition, CASTER, CASTER, Zone::Hand),
+            fixture_card(BEARS, OPPONENT, OPPONENT, Zone::Battlefield),
+            fixture_card(REAL_MOUNTAIN, OPPONENT, OPPONENT, Zone::Battlefield),
+        ];
+        cards.extend(
+            [mana, REAL_MOUNTAIN, REAL_MOUNTAIN, REAL_MOUNTAIN]
+                .map(|land| fixture_card(land, CASTER, CASTER, Zone::Battlefield)),
+        );
+        if case == Scenario::Departed {
+            cards.extend([
+                fixture_card(HEROISM, CASTER, CASTER, Zone::Hand),
+                fixture_card(PLAINS, CASTER, CASTER, Zone::Battlefield),
+                fixture_card(REAL_MOUNTAIN, CASTER, CASTER, Zone::Battlefield),
+                fixture_card(MURDER, OPPONENT, OPPONENT, Zone::Hand),
+                fixture_card(SWAMP, OPPONENT, OPPONENT, Zone::Battlefield),
+                fixture_card(SWAMP, OPPONENT, OPPONENT, Zone::Battlefield),
+            ]);
+        }
+        if case == Scenario::StaleTarget {
+            cards.push(fixture_card(REAL_BOLT, OPPONENT, OPPONENT, Zone::Hand));
+        }
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+        let bears = card_ref(&game, OPPONENT, Zone::Battlefield, BEARS);
+        tap_lands(&mut game, CASTER, 4);
+        cast(&mut game, CASTER, definition, None);
+        let arrival = pass_round(&mut game, CASTER);
+        let source = card_ref(&game, CASTER, Zone::Battlefield, definition);
+        let discovered = arrival
+            .events
+            .iter()
+            .find(|event| {
+                matches!(&event.kind, EventKind::TriggerDiscovered { occurrence }
+                if occurrence.source == Some(source) && occurrence.card == definition)
+            })
+            .unwrap();
+        assert!(arrival.events.iter().any(|event| Some(event.id) == discovered.cause
+            && matches!(event.kind, EventKind::ZoneChanged { to: Some(entered), destination: Zone::Battlefield, .. } if entered == source)));
+        assert!(
+            !arrival
+                .events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+        );
+
+        let decision = |action: &Action| matches!(action, Action::ChooseTriggerTargets { .. });
+        let player = Target::Player { seat: OPPONENT };
+        if case != Scenario::Archer {
+            let bad = issue_command(&game, CASTER, decision, choose_target(player));
+            let before = serde_json::to_vec(&game.snapshot()).unwrap();
+            assert_eq!(
+                game.submit(&bad).unwrap_err().code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before);
+        }
+        let (selected, recipient) = if case == Scenario::Archer {
+            (player, DamageTarget::Player(OPPONENT))
+        } else {
+            (
+                Target::Object { object: bears },
+                DamageTarget::Object(bears),
+            )
+        };
+        let confirm = issue_command(&game, CASTER, decision, choose_target(selected));
+        game.submit(&confirm).unwrap();
+        let stack_id = scheduler::stack(&game.state)[0].id;
+        if case == Scenario::Departed {
+            tap_lands(&mut game, CASTER, 2);
+            cast(
+                &mut game,
+                CASTER,
+                HEROISM,
+                Some(Target::Object { object: source }),
+            );
+            pass_round(&mut game, CASTER);
+            assert!(
+                layers::current_characteristics(&game.state, &catalog, source)
+                    .unwrap()
+                    .unwrap()
+                    .has_keyword(Keyword::Lifelink)
+            );
+            pass(&mut game, CASTER);
+            tap_lands(&mut game, OPPONENT, 3);
+            cast(
+                &mut game,
+                OPPONENT,
+                MURDER,
+                Some(Target::Object { object: source }),
+            );
+            pass_round(&mut game, OPPONENT);
+            assert_eq!(game.state.card(source.id).unwrap().zone, Zone::Graveyard);
+            let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+            game = Game::restore(catalog.clone(), serde_json::from_slice(&saved).unwrap()).unwrap();
+            assert!(game.state.object(source).is_err());
+        } else if case == Scenario::StaleTarget {
+            pass(&mut game, CASTER);
+            tap_lands(&mut game, OPPONENT, 1);
+            cast(
+                &mut game,
+                OPPONENT,
+                REAL_BOLT,
+                Some(Target::Object { object: bears }),
+            );
+            pass_round(&mut game, OPPONENT);
+            assert!(game.state.object(bears).is_err());
+        }
+
+        let resolution = pass_round(&mut game, CASTER);
+        if case == Scenario::StaleTarget {
+            assert!(resolution.events.iter().any(|event|
+                matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackFizzled { stack }) if stack == stack_id)));
+            assert!(
+                !resolution
+                    .events
+                    .iter()
+                    .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+            );
+            continue;
+        }
+        let mut issued = resolution
+            .events
+            .iter()
+            .filter_map(|event| match event.kind {
+                EventKind::Damage {
+                    source,
+                    target,
+                    dealt,
+                    combat: false,
+                    ..
+                } if target == recipient => Some((event, source, dealt)),
+                _ => None,
+            });
+        let (damage, facts, dealt) = issued.next().expect("one actual damage result");
+        assert!(issued.next().is_none());
+        assert_eq!(damage.cause, Some(discovered.id));
+        assert_eq!(dealt, amount);
+        assert_eq!(facts.object, Some(source));
+        assert_eq!(facts.controller, CASTER);
+        assert_eq!(
+            facts.colors,
+            events::SourceColors::from_colors(&[if case == Scenario::Archer {
+                ManaColor::Black
+            } else {
+                ManaColor::Red
+            }])
+        );
+        assert_eq!(facts.keywords.lifelink, case == Scenario::Departed);
+        assert_eq!(
+            game.state.player(CASTER).unwrap().life,
+            if case == Scenario::Departed { 44 } else { 40 }
+        );
+        assert_eq!(
+            game.state.player(OPPONENT).unwrap().life,
+            if case == Scenario::Archer { 39 } else { 40 }
+        );
+    }
+}
+
+#[test]
+fn unsealed_activated_damage_stays_outside_catalog_admission() {
+    let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    creature.abilities.push(AbilityDefinition {
+        id: format!("{CREATURE}:ability:damage"),
+        kind: AbilityKind::Activated {
+            activation: ActivationSpec {
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: true,
+                },
+                result: ActivationResult::Stack,
+            },
+        },
+        targets: vec![TargetRequirement::AnyTarget],
+        instructions: vec![Operation::Damage {
+            amount: 1,
+            target: 0,
+        }],
+    });
+    let error = fixture_catalog_with_tokens(vec![creature], vec![])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("damage.nonspell_source"), "{error}");
+    assert!(error.contains("sealed self-entry trigger"), "{error}");
 }

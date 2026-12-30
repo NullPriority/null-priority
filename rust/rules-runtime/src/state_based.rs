@@ -127,6 +127,41 @@ pub fn creature_state_based_action(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AttachmentStateBasedAction {
+    PutIntoGraveyard,
+    Detach,
+}
+
+/// CR 704.5m-p. Attachment legality has already been checked by the rules read.
+pub fn attachment_state_based_action(
+    aura: bool,
+    equipment_or_fortification: bool,
+    creature_or_battle: bool,
+    attached: bool,
+    illegal: bool,
+) -> Option<AttachmentStateBasedAction> {
+    if aura && (!attached || illegal || creature_or_battle) {
+        Some(AttachmentStateBasedAction::PutIntoGraveyard)
+    } else if attached
+        && (creature_or_battle
+            || (equipment_or_fortification && illegal)
+            || !(aura || equipment_or_fortification))
+    {
+        Some(AttachmentStateBasedAction::Detach)
+    } else {
+        None
+    }
+}
+
+pub fn token_ceases(on_battlefield: bool, already_outside: bool) -> bool {
+    !on_battlefield && !already_outside
+}
+
+pub fn opposing_counter_pairs(positive: i64, negative: i64) -> i64 {
+    positive.min(negative).max(0)
+}
+
 pub fn evaluate(
     permanents: &[PermanentSnapshot],
     objects: impl IntoIterator<Item = ObjectSnapshot>,
@@ -245,23 +280,22 @@ pub fn evaluate_with_influence(
         {
             graveyard.insert(id);
         }
-        let cannot_remain_attached = permanent.creature || permanent.battle;
-        if permanent.aura
-            && (permanent.attached.is_none()
-                || effective_attachment_legal == Some(false)
-                || cannot_remain_attached)
-        {
-            graveyard.insert(id);
+        match attachment_state_based_action(
+            permanent.aura,
+            permanent.equipment_or_fortification,
+            permanent.creature || permanent.battle,
+            permanent.attached.is_some(),
+            effective_attachment_legal == Some(false),
+        ) {
+            Some(AttachmentStateBasedAction::PutIntoGraveyard) => {
+                graveyard.insert(id);
+            }
+            Some(AttachmentStateBasedAction::Detach) => {
+                detach.insert(id);
+            }
+            None => {}
         }
-        if permanent.attached.is_some()
-            && (cannot_remain_attached
-                || (permanent.equipment_or_fortification
-                    && effective_attachment_legal == Some(false))
-                || !(permanent.aura || permanent.equipment_or_fortification))
-        {
-            detach.insert(id);
-        }
-        let pair = permanent.pair.0.min(permanent.pair.1);
+        let pair = opposing_counter_pairs(permanent.pair.0, permanent.pair.1);
         if pair > 0 {
             pairs.insert(id, pair);
         }
@@ -347,13 +381,13 @@ pub fn evaluate_with_influence(
         retained_prepare_spell,
     } in objects
     {
-        if zone != "outside"
-            && ((is_token && zone != "battlefield")
-                || (is_spell_copy && zone != "stack")
-                || (is_card_copy
-                    && zone != "stack"
-                    && zone != "battlefield"
-                    && !(retained_prepare_spell && zone == "exile")))
+        if (is_token && token_ceases(zone == "battlefield", zone == "outside"))
+            || (zone != "outside"
+                && ((is_spell_copy && zone != "stack")
+                    || (is_card_copy
+                        && zone != "stack"
+                        && zone != "battlefield"
+                        && !(retained_prepare_spell && zone == "exile"))))
         {
             cease.insert(id);
         }

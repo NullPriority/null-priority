@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use _quorune_rules_native::game::{
     Game,
     artifacts::{CardType, Catalog},
-    policy::{Policy, PolicyVersion},
+    policy::{PilotError, Policy, PolicyVersion},
     state::{DeckSetup, GameConfig, GameResult, PlayerSetup, SeatId, Snapshot},
     view::browser,
     wire::{Command, Error, ErrorCode, Viewer},
@@ -71,10 +71,11 @@ struct Options {
     jobs: usize,
     max_decisions: usize,
     max_time: Duration,
+    profile_out: Option<PathBuf>,
 }
 
-const HELP: &str = "+np_native play|session|checkpoint --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH]
+const HELP: &str = "np_native play|session|checkpoint --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
 Repeat --deck in seat order. --commands reads a JSON array of authoritative commands.";
@@ -168,6 +169,14 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     } else {
         PolicyVersion::default()
     };
+    let profile_out = if mode == Mode::Play {
+        fields.remove("--profile-out").map(PathBuf::from)
+    } else {
+        None
+    };
+    if profile_out.is_some() && !cfg!(feature = "native-profile") {
+        return Err("--profile-out requires an opt-in native-profile build".to_owned());
+    }
     let (policy_seed, games, jobs, max_decisions, max_time) = if mode == Mode::Play {
         let jobs = number(&mut fields, "--jobs")?.unwrap_or(1);
         let games = number(&mut fields, "--games")?.unwrap_or(1);
@@ -214,6 +223,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         jobs,
         max_decisions,
         max_time,
+        profile_out,
     })
 }
 
@@ -400,13 +410,19 @@ fn attempt(
     commands: Option<&[Command]>,
     index: usize,
 ) -> Attempt {
+    #[cfg(feature = "native-profile")]
+    let _profile = _quorune_rules_native::game::profile::scope("runner.attempt");
     let begin = Instant::now();
     let cpu_begin = (options.jobs == 1).then(process_cpu).flatten();
     let seed = prepared.seed(index);
     let policy_seed = commands
         .is_none()
         .then(|| options.policy_seed.or(seed).unwrap_or(0));
-    let game = prepared.start(Arc::clone(catalog), index);
+    let game = {
+        #[cfg(feature = "native-profile")]
+        let _profile = _quorune_rules_native::game::profile::scope("runner.setup");
+        prepared.start(Arc::clone(catalog), index)
+    };
     let setup = begin.elapsed();
     let mut metrics = Metrics::default();
     let outcome = match game {
@@ -445,6 +461,8 @@ fn execute(
     policy_seed: u64,
     metrics: &mut Metrics,
 ) -> Outcome {
+    #[cfg(feature = "native-profile")]
+    let _profile = _quorune_rules_native::game::profile::scope("runner.execute");
     let start = Instant::now();
     let mut policies = BTreeMap::new();
     let mut outcome = loop {
@@ -457,45 +475,41 @@ fn execute(
         if metrics.accepted == options.max_decisions {
             break Outcome::DecisionCap;
         }
-        let selected;
-        let command = if let Some(commands) = commands {
+        let transaction = if let Some(commands) = commands {
             let Some(command) = commands.get(metrics.accepted) else {
                 break Outcome::InputExhausted;
             };
-            command
+            game.submit(command)
+                .map(Some)
+                .map_err(PilotError::Authority)
         } else {
-            let view = match game.observe(Viewer::Seat(seat)) {
-                Ok(view) => view,
-                Err(error) => break engine_outcome(error),
-            };
             let policy = policies
                 .entry(seat)
                 .or_insert_with(|| Policy::with_version(seat, policy_seed, options.policy_version));
-            selected = match policy.choose(&view) {
-                Ok(Some(command)) => command,
-                Ok(None) => break Outcome::Stalled,
-                Err(error) => {
-                    break Outcome::PolicyStop {
-                        detail: error.to_string(),
-                    };
-                }
-            };
-            &selected
+            game.submit_pilot(seat, policy)
         };
-        if start.elapsed() >= options.max_time {
-            break Outcome::Timeout;
-        }
-        metrics.submitted += 1;
-        match game.submit(command) {
-            Ok(transition) => {
+        match transaction {
+            Ok(Some(transition)) => {
+                metrics.submitted += 1;
                 metrics.accepted += 1;
                 metrics.events += transition.events.len();
                 metrics.revision = Some(transition.revision);
             }
-            Err(error) if error.code == ErrorCode::UnsupportedCapability => {
-                break Outcome::Unsupported { error };
+            Ok(None) => break Outcome::Stalled,
+            Err(PilotError::Observation(error)) => break engine_outcome(error),
+            Err(PilotError::Policy(error)) => {
+                break Outcome::PolicyStop {
+                    detail: error.to_string(),
+                };
             }
-            Err(error) => break Outcome::Rejected { error },
+            Err(PilotError::Authority(error)) => {
+                metrics.submitted += 1;
+                break if error.code == ErrorCode::UnsupportedCapability {
+                    Outcome::Unsupported { error }
+                } else {
+                    Outcome::Rejected { error }
+                };
+            }
         }
     };
     match game.observe(Viewer::Spectator) {
@@ -529,6 +543,12 @@ fn engine_outcome(error: Error) -> Outcome {
     }
 }
 
+struct Partition {
+    attempts: Vec<Attempt>,
+    #[cfg(feature = "native-profile")]
+    profile: Option<_quorune_rules_native::game::profile::Profile>,
+}
+
 fn play(
     options: &Options,
     prepared: &StartingPosition,
@@ -540,24 +560,42 @@ fn play(
     let start = Instant::now();
     let start_cpu = process_cpu();
     let run_partition = |worker: usize| {
-        (worker..options.games)
-            .step_by(options.jobs)
-            .map(|index| attempt(options, prepared, catalog, commands, index))
-            .collect::<Vec<_>>()
+        let run = || {
+            #[cfg(feature = "native-profile")]
+            let _profile = _quorune_rules_native::game::profile::scope("runner.worker");
+            (worker..options.games)
+                .step_by(options.jobs)
+                .map(|index| attempt(options, prepared, catalog, commands, index))
+                .collect::<Vec<_>>()
+        };
+        #[cfg(feature = "native-profile")]
+        if options.profile_out.is_some() {
+            let (attempts, profile) = _quorune_rules_native::game::profile::capture(run)
+                .map_err(|error| error.to_string())?;
+            return Ok::<_, String>(Partition {
+                attempts,
+                profile: Some(profile),
+            });
+        }
+        Ok::<_, String>(Partition {
+            attempts: run(),
+            #[cfg(feature = "native-profile")]
+            profile: None,
+        })
     };
-    let mut attempts = if options.jobs == 1 {
-        run_partition(0)
+    let partitions = if options.jobs == 1 {
+        vec![run_partition(0)?]
     } else {
         thread::scope(|scope| {
             let threads = (0..options.jobs)
                 .map(|worker| scope.spawn(move || run_partition(worker)))
                 .collect::<Vec<_>>();
-            let mut results = Vec::with_capacity(options.games);
+            let mut results = Vec::with_capacity(options.jobs);
             for thread in threads {
-                results.extend(
+                results.push(
                     thread
                         .join()
-                        .map_err(|_| "native worker panicked".to_owned())?,
+                        .map_err(|_| "native worker panicked".to_owned())??,
                 );
             }
             Ok::<_, String>(results)
@@ -565,17 +603,21 @@ fn play(
     };
     let cpu = start_cpu.and_then(|start| process_cpu()?.checked_sub(start));
     let wall = start.elapsed();
+    #[cfg(feature = "native-profile")]
+    let mut profiles = Vec::new();
+    let mut attempts = Vec::with_capacity(options.games);
+    for partition in partitions {
+        attempts.extend(partition.attempts);
+        #[cfg(feature = "native-profile")]
+        profiles.extend(partition.profile);
+    }
     attempts.sort_unstable_by_key(|attempt| attempt.index);
     let completed = attempts
         .iter()
         .filter(|attempt| attempt.outcome.completed())
         .count();
-    let mut times: Vec<_> = attempts
-        .iter()
-        .filter(|row| row.outcome.completed())
-        .map(|row| row.execute_ms)
-        .collect();
-    times.sort_unstable_by(f64::total_cmp);
+    let (execute_median, execute_p95) = game_percentiles(&attempts, |row| row.execute_ms);
+    let (total_median, total_p95) = game_percentiles(&attempts, |row| row.total_ms);
     let setup = match (&options.source, prepared) {
         (
             Source::Fresh {
@@ -593,8 +635,10 @@ fn play(
         _ => json!({ "source": "native_checkpoint" }),
     };
     let summary = json!({
-        "version": 1,
+        "version": 2,
         "profile": if cfg!(debug_assertions) { "debug_assertions" } else { "optimized" },
+        "instrumented": options.profile_out.is_some(),
+        "timing_feature_compiled": cfg!(feature = "native-profile"),
         "artifact_source_revision": catalog.provenance().source_revision,
         "catalog_fingerprint": catalog.fingerprint(),
         "setup": setup,
@@ -607,17 +651,60 @@ fn play(
         "elapsed_ms": millis(wall),
         "process_cpu_ms": cpu.map(millis),
         "completed": completed,
-        "execute_median_ms": percentile(&times, 50),
-        "execute_p95_ms": percentile(&times, 95),
+        "execute_median_ms": execute_median,
+        "execute_p95_ms": execute_p95,
+        "total_game_median_ms": total_median,
+        "total_game_p95_ms": total_p95,
         "completed_per_wall_second": rate(completed, wall),
         "completed_per_cpu_second": cpu.and_then(|elapsed| rate(completed, elapsed)),
         "attempts": attempts,
     });
     write_line(&mut io::stdout().lock(), &summary)?;
+    #[cfg(feature = "native-profile")]
+    if let Some(path) = &options.profile_out {
+        let timing = _quorune_rules_native::game::profile::Profile::merge(profiles);
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let capture = json!({
+            "version": 1,
+            "policy": commands.is_none().then_some(options.policy_version.id()),
+            "workers": options.jobs,
+            "attempts": options.games,
+            "catalog_fingerprint": catalog.fingerprint(),
+            "timing": timing,
+        });
+        write_line(&mut output, &capture)?;
+    }
     Ok(if completed == options.games {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(3)
+    })
+}
+
+fn game_percentiles(
+    attempts: &[Attempt],
+    time: impl Fn(&Attempt) -> f64,
+) -> (Option<f64>, Option<f64>) {
+    let mut times: Vec<_> = attempts
+        .iter()
+        .filter(|row| row.outcome.completed())
+        .map(time)
+        .collect();
+    times.sort_unstable_by(f64::total_cmp);
+    (median(&times), percentile(&times, 95))
+}
+
+fn median(sorted: &[f64]) -> Option<f64> {
+    let upper = sorted.len() / 2;
+    let middle = *sorted.get(upper)?;
+    Some(if sorted.len().is_multiple_of(2) {
+        (sorted[upper - 1] + middle) / 2.0
+    } else {
+        middle
     })
 }
 

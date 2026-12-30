@@ -52,6 +52,7 @@ export function RoomView({
   onRoom,
   onLeave,
   initialSavedDeck,
+  nativeMatches = false,
   meridian = false,
 }: {
   meridian?: boolean;
@@ -62,6 +63,7 @@ export function RoomView({
   onRoom: (room: Room, invite?: string) => void;
   onLeave: () => void;
   initialSavedDeck?: SavedDeckSelection;
+  nativeMatches?: boolean;
 }) {
   const [room, setRoom] = useState(initial);
   useLayoutEffect(() => {
@@ -555,7 +557,7 @@ export function RoomView({
     }
   }
 
-  async function start(startingSeat: StartingPlayer, startingLife?: number, useReviewedCardData = false) {
+  async function start(startingSeat: StartingPlayer, startingLife?: number, useReviewedCardData = false, useNative = false) {
     if (startHold) return;
     setBusy(true);
     try {
@@ -563,6 +565,7 @@ export function RoomView({
         first_player: startingSeat,
         starting_life: startingLife,
         use_reviewed_card_data: useReviewedCardData,
+        ...(useNative ? { backend: "native" } : {}),
       });
       dressRoom(guest.guest_id, room, result.game_id);
       onGame(result.game_id);
@@ -826,7 +829,8 @@ export function RoomView({
           <div className="room-table-work">
             {meridian && rules}
             {owner && <RoomGameSetup room={room} meridian={meridian} busy={busy} occupiedSeats={occupiedSeats}
-              readyCount={readyCount} startBusy={startBusy} startHold={startHold} onStart={start} selectTableMap={selectTableMap} />}
+              readyCount={readyCount} startBusy={startBusy} startHold={startHold} onStart={start} selectTableMap={selectTableMap}
+              nativeMatches={nativeMatches} />}
           </div>
         </div>
       </div>

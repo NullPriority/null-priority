@@ -1,13 +1,14 @@
-//! Bounds, intent and exact payment for admitted fixed tap-for-one sources.
+//! Paid-cost quotes and exact spend from the realized native pool.
 
-use std::collections::BTreeSet;
+use super::{choice_values, funding};
+use funding::{FundingGroup, FundingStep};
+use serde::{Deserialize, Serialize};
 
-use crate::mana_search::{Pool, ordinary_mana_payment, select_unit_sources};
-
-use super::choice_values;
-use crate::game::artifacts::{AbilityId, ManaColor, ManaCost};
+use crate::game::artifacts::ManaCost;
 use crate::game::state::{ManaPool, ObjectRef};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
+use crate::mana_search::{Pool, ordinary_mana_payment};
+use crate::mana_solver::SolverDemand;
 
 pub(super) const PAYMENT: &str = "payment";
 pub(super) const MANA_SOURCES: &str = "mana_sources";
@@ -16,21 +17,20 @@ const MANUAL: &str = "manual";
 const SPEND: [&str; 6] = [
     "spend_w", "spend_u", "spend_b", "spend_r", "spend_g", "spend_c",
 ];
+const RESERVE: [&str; 6] = [
+    "reserve_w",
+    "reserve_u",
+    "reserve_b",
+    "reserve_r",
+    "reserve_g",
+    "reserve_c",
+];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct FundingSource {
-    pub(super) object: ObjectRef,
-    pub(super) ability: AbilityId,
-    pub(super) color: ManaColor,
-}
-
-impl FundingSource {
-    fn choice(&self) -> ChoiceValue {
-        ChoiceValue::ManaSource {
-            source: self.object,
-            ability: self.ability.clone(),
-        }
-    }
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentQuote {
+    pub next: Vec<ChoiceSlot>,
+    pub can_finish: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,321 +47,422 @@ impl Price {
         }
     }
 
+    pub(super) fn reduce_generic(self, reduction: i64) -> Self {
+        Self {
+            generic: (self.generic - reduction).max(0),
+            ..self
+        }
+    }
+
     fn total(self) -> i64 {
         self.fixed.iter().sum::<i64>() + self.generic
+    }
+
+    fn demand(self, reserve: Pool) -> SolverDemand {
+        SolverDemand {
+            fixed: self.fixed,
+            generic: self.generic,
+            reserve,
+        }
+    }
+
+    pub(super) fn advice(self) -> (ManaPool, u64) {
+        (self.fixed.map(|amount| amount as u32), self.generic as u64)
     }
 }
 
 #[derive(Debug)]
 pub(super) struct PaymentPlan {
-    pub(super) sources: Vec<FundingSource>,
-    pub(super) remaining: ManaPool,
-    pub(super) spent: ManaPool,
+    pub steps: Vec<FundingStep>,
+    pub remaining: ManaPool,
+    pub spent: ManaPool,
 }
 
-/// A single source contributes exactly one fixed unit in the admitted family.
-/// Compute the maximum once per priority read; availability is quoted for
-/// each spell without enumerating its payment combinations.
-pub(super) fn potential_pool(pool: ManaPool, sources: &[FundingSource]) -> ManaPool {
-    let mut potential = pool;
-    for source in sources {
-        let amount = &mut potential[source.color.index()];
-        *amount = amount.saturating_add(1);
-    }
-    potential
-}
-
-pub(super) fn payable(potential: ManaPool, price: Price) -> bool {
-    ordinary_mana_payment(potential.map(i64::from), price.fixed, price.generic, None).is_some()
-}
-
-pub(super) fn payment_slots(
+pub(super) struct PaymentWindow<'a> {
+    start: Pool,
     price: Price,
-    potential: ManaPool,
-    funding: &[FundingSource],
-) -> Result<Vec<ChoiceSlot>, Error> {
-    if price.total() == 0 {
-        return Ok(Vec::new());
+    groups: Vec<&'a FundingGroup>,
+    upper: Pool,
+    legacy: bool,
+}
+
+struct Intent {
+    manual: bool,
+    reserve: Pool,
+    spend: [Option<i64>; 6],
+}
+
+impl Intent {
+    fn read(selection: &Selection) -> Result<Self, Error> {
+        let manual = match choice_values(selection, PAYMENT) {
+            [] => false,
+            [ChoiceValue::Option { id }] if id == AUTO => false,
+            [ChoiceValue::Option { id }] if id == MANUAL => true,
+            _ => return Err(invalid("Expected an offered payment method")),
+        };
+        let mut reserve = [0; 6];
+        let mut spend = [None; 6];
+        for index in 0..6 {
+            reserve[index] = number(selection, RESERVE[index])?.unwrap_or(0);
+            spend[index] = number(selection, SPEND[index])?;
+        }
+        if !manual
+            && (spend.iter().any(Option::is_some)
+                || !choice_values(selection, MANA_SOURCES).is_empty())
+        {
+            return Err(invalid(
+                "Explicit spend or mana sources require manual payment",
+            ));
+        }
+        Ok(Self {
+            manual,
+            reserve,
+            spend,
+        })
     }
 
-    let mut slots = vec![ChoiceSlot {
-        id: PAYMENT.into(),
+    fn is_spending(&self) -> bool {
+        self.spend.iter().any(Option::is_some)
+    }
+}
+
+fn number(selection: &Selection, slot: &str) -> Result<Option<i64>, Error> {
+    match choice_values(selection, slot) {
+        [] => Ok(None),
+        [ChoiceValue::Number { value }] => Ok(Some(i64::from(*value))),
+        _ => Err(invalid("Expected one numeric payment amount")),
+    }
+}
+
+fn invalid(message: &str) -> Error {
+    Error::new(ErrorCode::InvalidSelection, message)
+}
+
+fn slot(id: &str, max: u16, options: Vec<ChoiceValue>) -> ChoiceSlot {
+    ChoiceSlot {
+        id: id.into(),
         min: 0,
-        max: 1,
-        options: vec![
-            ChoiceValue::Option { id: AUTO.into() },
-            ChoiceValue::Option { id: MANUAL.into() },
-        ],
-    }];
-    if !funding.is_empty() {
-        slots.push(ChoiceSlot {
-            id: MANA_SOURCES.into(),
-            min: 0,
-            max: u16::try_from(funding.len()).map_err(|_| {
+        max,
+        options,
+    }
+}
+
+fn range(min: i64, max: i64) -> ChoiceValue {
+    ChoiceValue::NumberRange {
+        minimum: min as u32,
+        maximum: max as u32,
+        suggested: None,
+    }
+}
+
+impl<'a> PaymentWindow<'a> {
+    pub(super) fn new(
+        start: ManaPool,
+        price: Price,
+        discovered: &'a [FundingGroup],
+        reserved: Option<ObjectRef>,
+        legacy: bool,
+    ) -> Result<Self, Error> {
+        let start = start.map(i64::from);
+        let groups: Vec<_> = discovered
+            .iter()
+            .filter(|group| Some(group.source) != reserved)
+            .collect();
+        let upper = if price.total() == 0 {
+            start
+        } else {
+            funding::upper_pool(start, &groups)?
+        };
+        Ok(Self {
+            start,
+            price,
+            groups,
+            upper,
+            legacy,
+        })
+    }
+
+    pub(super) fn payable(&self) -> bool {
+        funding::payable(self.start, &self.groups, self.price.demand([0; 6]))
+    }
+
+    pub(super) fn slots(&self) -> Result<Vec<ChoiceSlot>, Error> {
+        if self.price.total() == 0 {
+            return Ok(Vec::new());
+        }
+        let mut slots = vec![slot(
+            PAYMENT,
+            1,
+            [AUTO, MANUAL]
+                .map(|id| ChoiceValue::Option { id: id.into() })
+                .to_vec(),
+        )];
+        if !self.groups.is_empty() {
+            let max = u16::try_from(self.groups.len()).map_err(|_| {
                 Error::new(
                     ErrorCode::UnsupportedCapability,
-                    "too many simultaneous mana sources",
-                )
-            })?,
-            options: funding.iter().map(FundingSource::choice).collect(),
-        });
-    }
-
-    for (index, slot) in SPEND.iter().enumerate() {
-        let minimum = price.fixed[index] as u32;
-        let maximum = i64::from(potential[index]).min(price.fixed[index] + price.generic) as u32;
-        if maximum > minimum {
-            slots.push(ChoiceSlot {
-                id: (*slot).into(),
-                min: 0,
-                max: 1,
-                options: vec![ChoiceValue::NumberRange {
-                    minimum,
-                    maximum,
-                    suggested: None,
-                }],
-            });
-        }
-    }
-    Ok(slots)
-}
-
-fn manual_sources(
-    offered: &[FundingSource],
-    selected: &[ChoiceValue],
-) -> Result<Vec<usize>, Error> {
-    let mut seen = BTreeSet::new();
-    let mut indices = Vec::with_capacity(selected.len());
-    for value in selected {
-        let ChoiceValue::ManaSource { source, ability } = value else {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "expected a mana source ability",
-            ));
-        };
-        let index = offered
-            .iter()
-            .position(|entry| entry.object == *source && entry.ability == *ability)
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::IllegalAction,
-                    "the selected mana source is no longer usable",
+                    "Too many simultaneous mana sources",
                 )
             })?;
-        if !seen.insert(index) {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "a mana source can only be tapped once",
-            ));
+            let modes = self
+                .groups
+                .iter()
+                .flat_map(|group| group.modes.iter().map(|mode| mode.choice(self.legacy)))
+                .collect();
+            slots.push(slot(MANA_SOURCES, max, modes));
         }
-        indices.push(index);
-    }
-    Ok(indices)
-}
-
-fn exact_payment(price: Price, selection: &Selection) -> Result<Option<Pool>, Error> {
-    let mut explicit = None;
-    for (index, slot) in SPEND.iter().enumerate() {
-        match choice_values(selection, slot) {
-            [] => {}
-            [ChoiceValue::Number { value }] => {
-                explicit.get_or_insert(price.fixed)[index] = i64::from(*value);
+        for color in 0..6 {
+            let minimum = self.price.fixed[color];
+            let maximum = self.upper[color].min(minimum + self.price.generic);
+            if maximum > minimum {
+                slots.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
             }
-            _ => {
-                return Err(Error::new(
-                    ErrorCode::InvalidSelection,
-                    "expected one numeric spend amount",
+            if !self.legacy && self.upper[color] > minimum {
+                slots.push(slot(
+                    RESERVE[color],
+                    1,
+                    vec![range(0, self.upper[color] - minimum)],
                 ));
             }
         }
+        Ok(slots)
     }
-    Ok(explicit)
-}
 
-fn payment_pool(pool: Pool) -> Result<ManaPool, Error> {
-    let mut converted = [0; 6];
-    for (destination, quantity) in converted.iter_mut().zip(pool) {
-        *destination = u32::try_from(quantity)
-            .map_err(|_| Error::new(ErrorCode::InvalidState, "mana pool quantity overflow"))?;
+    pub(super) fn plan(&self, selection: &Selection) -> Result<PaymentPlan, Error> {
+        #[cfg(feature = "native-profile")]
+        let _profile = crate::game::profile::scope("actions.payment");
+        let intent = Intent::read(selection)?;
+        let (pool, steps) = if intent.manual {
+            funding::manual_prefix(
+                self.start,
+                &self.groups,
+                choice_values(selection, MANA_SOURCES),
+                self.legacy,
+            )?
+        } else {
+            let steps = funding::automatic(
+                self.start,
+                &self.groups,
+                self.price.demand(intent.reserve),
+                self.legacy,
+            )?;
+            let pool = steps
+                .iter()
+                .fold(self.start, |pool, step| funding::plus(pool, step.bundle));
+            (pool, steps)
+        };
+        let (remaining, spent) = self
+            .balances(pool, &intent)
+            .ok_or_else(|| invalid("The payment does not cover the exact cost and reserve"))?;
+        Ok(PaymentPlan {
+            steps,
+            remaining: checked_pool(remaining)?,
+            spent: checked_pool(spent)?,
+        })
     }
-    Ok(converted)
-}
 
-pub(super) fn plan(
-    starting: ManaPool,
-    price: Price,
-    funding: &[FundingSource],
-    selection: &Selection,
-) -> Result<PaymentPlan, Error> {
-    let manual = match choice_values(selection, PAYMENT) {
-        [] => false,
-        [ChoiceValue::Option { id }] if id == AUTO => false,
-        [ChoiceValue::Option { id }] if id == MANUAL => true,
-        _ => {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "expected an offered payment method",
+    fn balances(&self, pool: Pool, intent: &Intent) -> Option<(Pool, Pool)> {
+        let spendable = std::array::from_fn(|index| pool[index] - intent.reserve[index]);
+        if spendable.iter().any(|&value| value < 0) {
+            return None;
+        }
+        let explicit = intent.is_spending().then(|| {
+            std::array::from_fn(|index| intent.spend[index].unwrap_or(self.price.fixed[index]))
+        });
+        let (remaining, spent) =
+            ordinary_mana_payment(spendable, self.price.fixed, self.price.generic, explicit)?;
+        Some((
+            std::array::from_fn(|index| remaining[index] + intent.reserve[index]),
+            spent,
+        ))
+    }
+
+    pub(super) fn quote(
+        &self,
+        prefix: &Selection,
+        offered: &[ChoiceSlot],
+        mut next: Vec<ChoiceSlot>,
+        choices_complete: bool,
+    ) -> Result<PaymentQuote, Error> {
+        let intent = Intent::read(prefix)?;
+        let (pool, chosen) = funding::manual_prefix(
+            self.start,
+            &self.groups,
+            choice_values(prefix, MANA_SOURCES),
+            self.legacy,
+        )?;
+        let remaining = funding::remaining(&self.groups, &chosen);
+        let can_declare = |reserve| {
+            if intent.is_spending() {
+                spend_range(pool, self.price, reserve, &intent.spend, None).is_some()
+            } else {
+                funding::payable(pool, &remaining, self.price.demand(reserve))
+            }
+        };
+        if !can_declare(intent.reserve) {
+            return Err(invalid("The payment prefix cannot be completed"));
+        }
+
+        let can_finish = choices_complete
+            && if intent.manual {
+                self.balances(pool, &intent).is_some()
+            } else {
+                true
+            };
+        if offered.iter().any(|slot| slot.id == PAYMENT)
+            && choice_values(prefix, PAYMENT).is_empty()
+        {
+            next.push(slot(
+                PAYMENT,
+                1,
+                [AUTO, MANUAL]
+                    .map(|id| ChoiceValue::Option { id: id.into() })
+                    .to_vec(),
             ));
         }
-    };
-    let source_choices = choice_values(selection, MANA_SOURCES);
-    let explicit = exact_payment(price, selection)?;
-    let mut pool = starting.map(i64::from);
-    let indices = if manual {
-        manual_sources(funding, source_choices)?
-    } else {
-        if !source_choices.is_empty() || explicit.is_some() {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "explicit spend or mana sources require manual payment",
-            ));
+        if intent.manual && !intent.is_spending() {
+            let options: Vec<_> = remaining
+                .iter()
+                .enumerate()
+                .flat_map(|(index, group)| {
+                    let rest: Vec<_> = remaining
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .filter_map(|(position, group)| (position != index).then_some(group))
+                        .collect();
+                    let demand = self.price.demand(intent.reserve);
+                    group
+                        .modes
+                        .iter()
+                        .filter(|mode| {
+                            funding::payable(funding::plus(pool, mode.bundle), &rest, demand)
+                        })
+                        .map(|mode| mode.choice(self.legacy))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            if !options.is_empty() {
+                // A dependent quote's funding offer describes the next step.
+                next.push(slot(MANA_SOURCES, 1, options));
+            }
         }
-        let mut headroom = starting.map(|quantity| u32::MAX - quantity);
-        let eligible: Vec<_> = funding
-            .iter()
-            .enumerate()
-            .filter_map(|(index, source)| {
-                let color = source.color.index();
-                let capacity = &mut headroom[color];
-                if *capacity == 0 {
-                    return None;
+        for color in 0..6 {
+            if intent.manual
+                && intent.spend[color].is_none()
+                && offered.iter().any(|slot| slot.id == SPEND[color])
+                && let Some((minimum, maximum)) =
+                    spend_range(pool, self.price, intent.reserve, &intent.spend, Some(color))
+            {
+                next.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
+            }
+            if choice_values(prefix, RESERVE[color]).is_empty()
+                && offered.iter().any(|slot| slot.id == RESERVE[color])
+            {
+                let mut low = 0i64;
+                let mut high = self.upper[color] - self.price.fixed[color];
+                while low < high {
+                    let sample = (low + high + 1) / 2;
+                    let mut reserve = intent.reserve;
+                    reserve[color] = sample;
+                    if can_declare(reserve) {
+                        low = sample;
+                    } else {
+                        high = sample - 1;
+                    }
                 }
-                *capacity -= 1;
-                Some((index, color))
-            })
-            .collect();
-        let colors: Vec<_> = eligible.iter().map(|&(_, color)| color).collect();
-        select_unit_sources(&colors, pool, price.fixed, [0; 6], price.total())
-            .ok_or_else(|| Error::new(ErrorCode::IllegalAction, "not enough mana for the spell"))?
-            .into_iter()
-            .map(|choice| eligible[choice].0)
-            .collect()
-    };
-
-    let mut sources = Vec::with_capacity(indices.len());
-    for index in indices {
-        let source = &funding[index];
-        let quantity = &mut pool[source.color.index()];
-        *quantity += 1;
-        if *quantity > i64::from(u32::MAX) {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "selected mana sources overflow the mana pool",
-            ));
+                next.push(slot(RESERVE[color], 1, vec![range(0, low)]));
+            }
         }
-        sources.push(source.clone());
+        Ok(PaymentQuote { next, can_finish })
     }
+}
 
-    let (remaining, spent) = ordinary_mana_payment(pool, price.fixed, price.generic, explicit)
-        .ok_or_else(|| {
+fn checked_pool(pool: Pool) -> Result<ManaPool, Error> {
+    let mut checked = [0; 6];
+    for (slot, quantity) in checked.iter_mut().zip(pool) {
+        *slot = u32::try_from(quantity).map_err(|_| {
             Error::new(
-                ErrorCode::InvalidSelection,
-                "the payment does not cover the spell's exact cost",
+                ErrorCode::InvalidState,
+                "Mana quantity exceeds the native pool bound",
             )
         })?;
-    Ok(PaymentPlan {
-        sources,
-        remaining: payment_pool(remaining)?,
-        spent: payment_pool(spent)?,
-    })
+    }
+    Ok(checked)
+}
+
+/// Exact interval for the next spend quantity once the funding prefix is closed.
+fn spend_range(
+    pool: Pool,
+    price: Price,
+    reserve: Pool,
+    spend: &[Option<i64>; 6],
+    offered_color: Option<usize>,
+) -> Option<(i64, i64)> {
+    let mut generic = price.generic;
+    let mut optional = 0i64;
+    let mut color_bounds = (0, 0);
+    for color in 0..6 {
+        let floor = price.fixed[color];
+        let limit = pool[color] - reserve[color];
+        if limit < floor {
+            return None;
+        }
+        if let Some(amount) = spend[color] {
+            if amount < floor || amount > limit {
+                return None;
+            }
+            generic -= amount - floor;
+        } else if offered_color == Some(color) {
+            color_bounds = (floor, limit);
+        } else {
+            optional += limit - floor;
+        }
+    }
+    if generic < 0 || generic > optional + color_bounds.1 - color_bounds.0 {
+        return None;
+    }
+    Some((
+        color_bounds.0 + (generic - optional).max(0),
+        color_bounds.0 + generic.min(color_bounds.1 - color_bounds.0),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use crate::game::state::ObjectId;
-    use crate::game::wire::ChoiceInput;
-
-    fn source(id: u64, color: ManaColor) -> FundingSource {
-        FundingSource {
-            object: ObjectRef {
-                id: ObjectId(id),
-                incarnation: 1,
-            },
-            ability: format!("fixture-mana-{id}"),
-            color,
-        }
-    }
-
-    fn red_and_generic(generic: u16) -> Price {
-        Price::new(
-            &ManaCost {
-                generic,
-                colored: [0, 0, 0, 1, 0, 0],
-            },
-            0,
-        )
-    }
-
-    fn manual(selected: Vec<ChoiceValue>) -> Selection {
-        Selection {
-            choices: vec![
-                ChoiceInput {
-                    slot: PAYMENT.into(),
-                    values: vec![ChoiceValue::Option { id: MANUAL.into() }],
-                },
-                ChoiceInput {
-                    slot: MANA_SOURCES.into(),
-                    values: selected,
-                },
-            ],
-        }
+    #[test]
+    fn spend_range_stays_exact_for_an_already_chosen_color_and_reserve() {
+        let price = Price {
+            generic: 3,
+            fixed: [0, 1, 0, 0, 0, 0],
+        };
+        let pool = [4, 1, 2, 0, 0, 0];
+        let reserve = [1, 0, 0, 0, 0, 0];
+        assert_eq!(
+            spend_range(pool, price, reserve, &[None; 6], Some(0)),
+            Some((1, 3))
+        );
+        let spent = [Some(2), None, None, None, None, None];
+        assert_eq!(
+            spend_range(pool, price, reserve, &spent, Some(2)),
+            Some((1, 1))
+        );
+        assert!(
+            spend_range(
+                pool,
+                price,
+                reserve,
+                &[Some(4), None, None, None, None, None],
+                Some(2)
+            )
+            .is_none()
+        );
     }
 
     #[test]
-    fn auto_selects_the_required_color_and_only_enough_sources() {
-        let sources = [
-            source(1, ManaColor::Blue),
-            source(2, ManaColor::Red),
-            source(3, ManaColor::Green),
-        ];
-        let resolved = plan([0; 6], red_and_generic(1), &sources, &Selection::default()).unwrap();
-        assert_eq!(resolved.sources, [sources[0].clone(), sources[1].clone()]);
-        assert_eq!(resolved.spent, [0, 1, 0, 1, 0, 0]);
-        assert_eq!(resolved.remaining, [0; 6]);
-
-        let pool = [0, 0, 0, 2, 0, 0];
-        let resolved = plan(pool, red_and_generic(1), &sources, &Selection::default()).unwrap();
-        assert!(resolved.sources.is_empty());
-        assert_eq!(resolved.spent, pool);
-    }
-
-    #[test]
-    fn manual_order_and_spend_are_explicit_and_require_exact_payment() {
-        let sources = [source(1, ManaColor::Blue), source(2, ManaColor::Red)];
-        let mut selection = manual(vec![sources[1].choice(), sources[0].choice()]);
-        selection.choices.push(ChoiceInput {
-            slot: "spend_b".into(),
-            values: vec![ChoiceValue::Number { value: 1 }],
-        });
-        let pool = [0, 0, 1, 0, 0, 0];
-        let resolved = plan(pool, red_and_generic(1), &sources, &selection).unwrap();
-        assert_eq!(resolved.sources, [sources[1].clone(), sources[0].clone()]);
-        assert_eq!(resolved.spent, [0, 0, 1, 1, 0, 0]);
-        assert_eq!(resolved.remaining, [0, 1, 0, 0, 0, 0]);
-
-        selection.choices[2].values = vec![ChoiceValue::Number { value: 0 }];
-        assert!(plan(pool, red_and_generic(1), &sources, &selection).is_err());
-        selection.choices[2].values = vec![ChoiceValue::Number { value: 2 }];
-        assert!(plan(pool, red_and_generic(1), &sources, &selection).is_err());
-    }
-
-    #[test]
-    fn duplicate_or_wrong_color_funding_cannot_pay() {
-        let sources = [source(1, ManaColor::Blue), source(2, ManaColor::Red)];
-        let duplicate = manual(vec![sources[1].choice(), sources[1].choice()]);
-        let short = manual(vec![sources[0].choice()]);
-        assert!(plan([0; 6], red_and_generic(1), &sources, &duplicate).is_err());
-        assert!(plan([0; 6], red_and_generic(0), &sources, &short).is_err());
-        assert!(!payable(
-            potential_pool([0; 6], &sources[..1]),
-            red_and_generic(0)
-        ));
-    }
-
-    #[test]
-    fn manual_quote_keeps_large_legal_color_domain_compact() {
+    fn large_reserve_and_spend_ranges_remain_compact() {
         let price = Price::new(
             &ManaCost {
                 generic: 1,
@@ -369,17 +470,24 @@ mod tests {
             },
             2_000_000_000,
         );
-        let pool = [4_000_000_001, 0, 0, 0, 0, 0];
-        assert!(payable(pool, price));
-        let slots = payment_slots(price, pool, &[]).unwrap();
-        assert_eq!(slots.len(), 2);
+        let window =
+            PaymentWindow::new([4_000_000_001, 0, 0, 0, 0, 0], price, &[], None, false).unwrap();
+        assert!(window.payable());
+        let slots = window.slots().unwrap();
+        assert_eq!(slots.len(), 3);
+        assert_eq!(slots[1].options, vec![range(0, 4_000_000_001)]);
+        let quote = window
+            .quote(&Selection::default(), &slots, Vec::new(), true)
+            .unwrap();
+        assert!(quote.can_finish);
         assert_eq!(
-            slots[1].options,
-            vec![ChoiceValue::NumberRange {
-                minimum: 0,
-                maximum: 4_000_000_001,
-                suggested: None
-            }]
+            quote
+                .next
+                .iter()
+                .find(|slot| slot.id == "reserve_w")
+                .unwrap()
+                .options,
+            vec![range(0, 0)]
         );
     }
 }

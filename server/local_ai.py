@@ -60,16 +60,17 @@ def _new_seat(factory: Callable[..., PilotProvider], difficulty: int) -> _Seat:
     return _Seat(factory(cancelled=cancel.is_set, difficulty=difficulty), cancel, difficulty)
 
 
-def _local_seats(store: ServerStore, game_id: str) -> dict[str, int]:
+def _local_seats(store: ServerStore, game_id: str | None = None, *, room_id: str | None = None) -> dict[str, int]:
     # Seat assignments are frozen at start. Recover the same roster on reload.
     with store._connection() as db:
         rows = db.execute("""
-            SELECT c.seat, c.reasoning_effort FROM games g JOIN room_codex_seats c USING (room_id)
+            SELECT DISTINCT c.seat, c.reasoning_effort FROM room_codex_seats c
             JOIN room_seats s ON s.room_id=c.room_id AND s.seat=c.seat
             JOIN guest_sessions u ON u.guest_id=s.guest_id
-            WHERE g.game_id=? AND c.model=? AND u.is_system_account=1
+            WHERE c.room_id=COALESCE(?, (SELECT room_id FROM games WHERE game_id=?))
+            AND c.model=? AND u.is_system_account=1
             ORDER BY c.seat
-        """, (game_id, LOCAL_AI_MODEL))
+        """, (room_id, game_id, LOCAL_AI_MODEL))
         return {row["seat"]: local_ai_difficulty(row["reasoning_effort"]) for row in rows}
 
 

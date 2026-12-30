@@ -24,10 +24,12 @@ from quorune.preflight import semantic_preflight
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.native_pack.lowering import PackError, lower_card
+from scripts.native_pack.context import LoweringContext
 
 
 PACK_SCHEMA_VERSION = 1
 PROFILE = "commander_review"
+AUTHORING_INPUTS = ("quorune", "rules", "mechanics", "schemas", "pyproject.toml")
 
 
 def canonical_json(value):
@@ -82,10 +84,18 @@ def _parse_input(config):
     return sorted(names), config["decks"]
 
 
+def merge_inputs(primary, additional):
+    _parse_input(primary)
+    _parse_input(additional)
+    merged = {"cards": sorted(set(primary["cards"]).union(additional["cards"])),
+              "decks": [*primary["decks"], *additional["decks"]]}
+    _parse_input(merged)
+    return merged
+
+
 def _source_revision():
     revision = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, encoding="utf-8").strip()
-    source_paths = ("quorune", "rules", "schemas/card-program-v2.schema.json")
-    changed = subprocess.check_output(("git", "status", "--porcelain", "--", *source_paths), cwd=ROOT, encoding="utf-8")
+    changed = subprocess.check_output(("git", "status", "--porcelain", "--", *AUTHORING_INPUTS), cwd=ROOT, encoding="utf-8")
     if changed:
         raise PackError("compiler, rules or source schema has working edits and cannot be pinned to HEAD")
     return revision
@@ -157,19 +167,27 @@ def _trusted_card(db, record, row, program, capabilities):
         raise PackError("compiled program identity, source/rulings hashes or printed types do not match the pinned card")
 
 
-def _provenance(source_revision, snapshot, metadata, capabilities):
+def _provenance(source_revision, snapshot, metadata, capabilities, *, pack_version=1):
     if not capabilities.evidence_fingerprint:
         raise PackError("verified capability evidence is required for a native pack")
-    return {
+    pins = {
         "source_revision": source_revision, "compiler_version": ORACLE_COMPILER_VERSION,
         "card_program_schema_version": CARD_PROGRAM_SCHEMA_VERSION, "profile": PROFILE,
         "rules_source_sha256": snapshot["source_sha256"], "oracle_source_sha256": metadata["oracle_source_sha256"],
         "rulings_source_sha256": metadata["rulings_source_sha256"], "capability_registry_fingerprint": capabilities.fingerprint,
         "capability_evidence_fingerprint": capabilities.evidence_fingerprint,
     }
+    if pack_version == 2:
+        from quorune.native_rules import native
+
+        authoring = subprocess.check_output(("git", "ls-tree", "-r", "-z", source_revision, "--", *AUTHORING_INPUTS), cwd=ROOT)
+        pins["authoring_inputs_sha256"] = hashlib.sha256(authoring).hexdigest()
+        with Path(native.__file__).open("rb") as extension:
+            pins["producer_extension_sha256"] = hashlib.file_digest(extension, "sha256").hexdigest()
+    return pins
 
 
-def export_pack(db_path, config, *, source_revision):
+def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VERSION):
     names, decks = _parse_input(config)
     snapshot = json.loads((ROOT / "rules/manifest.json").read_bytes())
     with CardDatabase(db_path) as db:
@@ -181,7 +199,7 @@ def export_pack(db_path, config, *, source_revision):
             capability_profile=PROFILE, collect_source_diagnostics=True,
         )
         rows = {row["oracle_id"]: row for row in report["cards"]}
-        packed_cards, witness, errors = [], [], []
+        packed_cards, witness, errors, tokens = [], [], [], []
         capabilities = load_default_capability_registry()
         registry = SemanticRegistry()
         for record in records.values():
@@ -191,11 +209,13 @@ def export_pack(db_path, config, *, source_revision):
                     db, record, semantic_registry=registry, capability_registry=capabilities, capability_profile=PROFILE,
                 )
                 _trusted_card(db, record, row, program, capabilities)
-                card = lower_card(record, program)
+                context = LoweringContext(record, program, capabilities, pack_version)
+                card = lower_card(record, program, context=context)
             except ValueError as error:
                 errors.append(f"{record.name} ({record.oracle_id}): {error}")
                 continue
             packed_cards.append(card)
+            tokens.extend(context.token_definitions.values())
             witness.append({
                 "name": record.name, "oracle_id": record.oracle_id, "source": card["source"],
                 "trust": program.trust_closure["trust_basis"], "strict_capability_ready": True,
@@ -204,13 +224,16 @@ def export_pack(db_path, config, *, source_revision):
                                       "template": ability.provenance.get("template_id"),
                                       "capabilities": ability.capability_dependencies} for ability in program.abilities],
                 "native_abilities": [ability["id"] for ability in card["abilities"]],
+                "derived_tokens": [definition["id"] for definition in context.token_definitions.values()],
             })
         if errors:
             raise PackError("native admission failed for required card definitions:\n" + "\n".join(errors))
     payload = {
-        "schema_version": PACK_SCHEMA_VERSION, "cards": packed_cards, "decks": packed_decks,
-        "provenance": _provenance(source_revision, snapshot, metadata, capabilities),
+        "schema_version": pack_version, "cards": packed_cards, "decks": packed_decks,
+        "provenance": _provenance(source_revision, snapshot, metadata, capabilities, pack_version=pack_version),
     }
+    if pack_version == 2:
+        payload["token_definitions"] = tokens
     payload["fingerprint"] = hashlib.sha256(canonical_json(payload)).hexdigest()
     return payload, witness
 
@@ -228,7 +251,7 @@ def _write(path, data):
 
 
 def _inventory(args, config, revision):
-    from scripts.native_pack.inventory import analyze, capture, validate_snapshot
+    from scripts.native_pack.inventory import analyze, capture, from_verified_corpus, validate_snapshot
 
     names, decks = _parse_input(config)
     snapshot = json.loads((ROOT / "rules/manifest.json").read_bytes())
@@ -239,7 +262,13 @@ def _inventory(args, config, revision):
         records = _lookup_records(db, names)
         packed_decks, deck_issues = _check_decks(db, decks, records, inventory=True)
         provenance = _provenance(revision, snapshot, metadata, capabilities)
-        if args.read_intermediate:
+        if args.read_corpus:
+            envelope = from_verified_corpus(
+                db, args.db, args.read_corpus, args.census_dir, records, capabilities, provenance, input_sha256,
+                ROOT / ".agents/skills/native-migration/scripts/capture_programs.py",
+            )
+            programs = None
+        elif args.read_intermediate:
             envelope = json.loads(args.read_intermediate.read_bytes(), object_pairs_hook=_unique_object)
             validate_snapshot(envelope, records, provenance, input_sha256)
             programs = None
@@ -247,7 +276,8 @@ def _inventory(args, config, revision):
             envelope, programs = capture(db, records, capabilities, provenance, input_sha256)
             if args.write_intermediate:
                 _write(args.write_intermediate, canonical_json(envelope) + b"\n")
-        report = analyze(db, envelope, records, decks, packed_decks, deck_issues, programs=programs)
+        report = analyze(db, envelope, records, decks, packed_decks, deck_issues, programs=programs,
+                         capabilities=capabilities, schema_version=args.pack_version)
     _write(args.output, canonical_json(report) + b"\n")
     print(f"Native inventory {report['distinct_cards']} Oracle IDs: {report['card_status_counts']}")
     return 0
@@ -257,27 +287,39 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
+    cli.add_argument("--include-input", type=Path, help="Merge one exact additional cards/decks input")
+    cli.add_argument("--pack-version", type=int, choices=(1, 2), default=PACK_SCHEMA_VERSION)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")
     cli.add_argument("--inventory", action="store_true", help="Report coverage and native gaps without exporting a game pack")
     intermediate = cli.add_mutually_exclusive_group()
     intermediate.add_argument("--write-intermediate", type=Path, help="Write private versioned compiler output for re-lowering")
     intermediate.add_argument("--read-intermediate", type=Path, help="Analyze a same-source private intermediate without recompiling")
+    intermediate.add_argument("--read-corpus", type=Path, help="Analyze a roster from a completed verified private corpus")
+    cli.add_argument("--census-dir", type=Path, help="Pinned four-report census receipt used to verify --read-corpus")
     args = cli.parse_args()
-    if (args.write_intermediate or args.read_intermediate) and not args.inventory:
+    if (args.write_intermediate or args.read_intermediate or args.read_corpus) and not args.inventory:
         cli.error("intermediate files are available only with --inventory")
+    if bool(args.read_corpus) != bool(args.census_dir):
+        cli.error("--read-corpus and --census-dir are required together")
     if args.inventory and args.receipt is not None:
         cli.error("--receipt is only available for a game pack export")
-    paths = [path.resolve() for path in (args.db, args.input, args.output, args.receipt,
+    paths = [path.resolve() for path in (args.db, args.input, args.include_input, args.output, args.receipt,
                                         args.read_intermediate, args.write_intermediate) if path is not None]
     if len(paths) != len(set(paths)):
         cli.error("database, input, output, receipt and intermediate must use distinct paths")
     try:
-        config = json.loads(args.input.read_bytes(), object_pairs_hook=_unique_object)
+        primary = args.input.read_bytes()
+        config = json.loads(primary, object_pairs_hook=_unique_object)
+        source_digests = [hashlib.sha256(primary).hexdigest()]
+        if args.include_input:
+            additional = args.include_input.read_bytes()
+            config = merge_inputs(config, json.loads(additional, object_pairs_hook=_unique_object))
+            source_digests.append(hashlib.sha256(additional).hexdigest())
         revision = _source_revision()
         if args.inventory:
             return _inventory(args, config, revision)
-        artifact, witness = export_pack(args.db, config, source_revision=revision)
+        artifact, witness = export_pack(args.db, config, source_revision=revision, pack_version=args.pack_version)
         encoded = canonical_json(artifact) + b"\n"
         _write(args.output, encoded)
         if args.receipt:
@@ -285,10 +327,11 @@ def main():
 
             receipt = {
                 "fingerprint": artifact["fingerprint"], "output_sha256": hashlib.sha256(encoded).hexdigest(),
-                "input_sha256": hashlib.sha256(args.input.read_bytes()).hexdigest(), "provenance": artifact["provenance"],
+                "input_sha256": source_digests[0], "included_input_sha256": source_digests[1:],
+                "merged_input_sha256": hashlib.sha256(canonical_json(config)).hexdigest(), "provenance": artifact["provenance"],
                 "extension_sha256": hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),
                 "exporter_sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                                   for path in (Path(__file__).resolve(), ROOT / "scripts/native_pack/lowering.py")},
+                                   for path in (Path(__file__).resolve(), *sorted((ROOT / "scripts/native_pack").glob("*.py")))},
                 "cards": witness, "decks": [{"name": deck["name"], "quantity": 100} for deck in artifact["decks"]],
             }
             _write(args.receipt, canonical_json(receipt) + b"\n")

@@ -1,14 +1,23 @@
 //! Principal-scoped reads from the authoritative native match.
 
 pub mod browser;
+mod decision;
 pub mod events;
+mod forms;
 
-use super::artifacts::{CardId, CardType, Catalog, Keyword};
+use std::{collections::BTreeMap, sync::Arc};
+
+use super::actions::{self, ActionAdvice};
+use super::artifacts::continuous::RecipientBinding;
+use super::artifacts::object_predicate::ObjectPredicate;
+use super::artifacts::{CardId, CardType, Catalog, Keyword, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
-use super::layers::effective_creature;
+use super::layers::current_characteristics;
 use super::scheduler::{self, StackKind, TurnState};
-use super::state::{Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
-use super::wire::{Decision, Error, ErrorCode, Target, Viewer};
+use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
+use super::wire::{
+    Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, OfferId, Target, Viewer,
+};
 
 #[derive(Clone, Debug)]
 pub struct Observation {
@@ -24,6 +33,20 @@ pub struct Observation {
     pub blocks: Vec<BlockAssignment>,
     pub result: Option<GameResult>,
     pub decision: Option<Decision>,
+    pub(crate) decision_owner: Option<SeatId>,
+    pub(crate) equivalent_trigger_order: Option<Vec<ChoiceValue>>,
+    pub(crate) trigger_order_previews: Vec<(ChoiceValue, ObjectRef)>,
+    offer_effects: BTreeMap<OfferId, Arc<[Operation]>>,
+    offer_advice: BTreeMap<OfferId, ActionAdvice>,
+    equipment_advice: BTreeMap<OfferId, EquipmentAdvice>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EquipmentAdvice {
+    pub attached: Option<ObjectRef>,
+    pub power: i32,
+    pub toughness: i32,
+    pub keywords: Vec<Keyword>,
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +100,23 @@ pub struct StackView {
 }
 
 impl Observation {
+    pub fn equipment_advice(&self, offer: OfferId) -> Option<&EquipmentAdvice> {
+        self.equipment_advice.get(&offer)
+    }
+
+    pub fn equivalent_trigger_order(&self) -> Option<&[ChoiceValue]> {
+        self.equivalent_trigger_order.as_deref()
+    }
+
+    pub(crate) fn offer_advice(&self, offer: OfferId) -> Option<&ActionAdvice> {
+        self.offer_advice.get(&offer)
+    }
+
+    /// Immutable attached effect operands for a visible, currently issued offer.
+    pub fn offer_effects(&self, offer: OfferId) -> Option<&[Operation]> {
+        self.offer_effects.get(&offer).map(AsRef::as_ref)
+    }
+
     pub fn player(&self, seat: SeatId) -> Option<&PlayerView> {
         self.players.iter().find(|player| player.seat == seat)
     }
@@ -104,6 +144,8 @@ pub fn observe(
     viewer: Viewer,
     decision: Option<Decision>,
 ) -> Result<Observation, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = super::profile::scope("view.observe");
     let viewer_seat = match viewer {
         Viewer::Seat(seat) => {
             let player = state.player(seat).map_err(|_| {
@@ -176,6 +218,12 @@ pub fn observe(
         blocks: state.combat().blocks().collect(),
         result: state.result(),
         decision: decision.filter(|decision| Some(decision.actor) == viewer_seat),
+        decision_owner: scheduler::decision_owner(state),
+        equivalent_trigger_order: None,
+        trigger_order_previews: Vec::new(),
+        offer_effects: BTreeMap::new(),
+        offer_advice: BTreeMap::new(),
+        equipment_advice: BTreeMap::new(),
     };
     observation.stack = scheduler::stack(state)
         .iter()
@@ -199,12 +247,13 @@ pub fn observe(
             let definition = public_source
                 .then(|| catalog.card(&object.program.card))
                 .flatten();
+            let title = definition.or_else(|| scheduler::public_stack_card(catalog, state, entry));
             StackView {
                 id: entry.id,
                 kind: object.kind,
                 controller: object.controller,
                 definition: definition.map(|definition| definition.id.clone()),
-                name: definition.map(|definition| definition.name.clone()),
+                name: title.map(|definition| definition.name.clone()),
                 source: object
                     .source
                     .filter(|source| observation.visible_card(*source).is_some()),
@@ -223,7 +272,103 @@ pub fn observe(
             }
         })
         .collect();
+    if let Some(decision) = &observation.decision {
+        let mut attached: BTreeMap<&str, Arc<[Operation]>> = BTreeMap::new();
+        let mut effects = BTreeMap::new();
+        for offer in &decision.offers {
+            if let Action::Cast { source, ability } | Action::Activate { source, ability } =
+                &offer.action
+                && let Some(card) = observation.visible_card(*source)
+                && let Some(definition) =
+                    card.definition.as_ref().and_then(|card| catalog.card(card))
+                && let Some(ability) = definition.abilities.iter().find(|item| item.id == *ability)
+            {
+                let operations = attached
+                    .entry(&ability.id)
+                    .or_insert_with(|| Arc::from(ability.instructions.clone()));
+                effects.insert(offer.id, Arc::clone(operations));
+            }
+        }
+        observation.offer_effects = effects;
+        if decision
+            .offers
+            .iter()
+            .any(|offer| offer.choices.iter().any(|slot| slot.id == "trigger_order"))
+        {
+            observation.equivalent_trigger_order =
+                scheduler::equivalent_trigger_order(catalog, state, decision.actor)?;
+            observation.trigger_order_previews =
+                scheduler::trigger_order_previews(state, decision.actor);
+        }
+    }
     Ok(observation)
+}
+
+pub(crate) fn populate_policy_advice(
+    catalog: &Catalog,
+    state: &State,
+    observation: &mut Observation,
+) -> Result<(), Error> {
+    if let Some(decision) = &observation.decision
+        && decision.kind == DecisionKind::Priority
+    {
+        let context = scheduler::priority_context(state, decision.actor);
+        for offer in &decision.offers {
+            if let Some(advice) =
+                actions::offer_advice(state, catalog, decision.actor, context, offer)?
+            {
+                observation.offer_advice.insert(offer.id, advice);
+            }
+            if let Action::Activate { source, .. } = &offer.action
+                && matches!(
+                    observation.offer_effects(offer.id),
+                    Some([Operation::AttachSource { .. }])
+                )
+                && let Some(equipment) =
+                    simple_equipment_advice(catalog, state, observation, *source)
+            {
+                observation.equipment_advice.insert(offer.id, equipment);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn simple_equipment_advice(
+    catalog: &Catalog,
+    state: &State,
+    observation: &Observation,
+    source: ObjectRef,
+) -> Option<EquipmentAdvice> {
+    let view = observation.visible_card(source)?;
+    let definition = catalog.card(view.definition.as_ref()?)?;
+    let mut modifiers = definition.continuous_modifiers();
+    let modifier = modifiers.next()?;
+    if modifiers.next().is_some() {
+        return None;
+    }
+    // This advisory subset only compares unconditional attached creature bonuses.
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    if modifier.recipients != (RecipientBinding::AttachedObject { predicate }) {
+        return None;
+    }
+    let attached = match state.object(source).ok()?.attached_to {
+        Some(AttachmentTarget::Object(target)) if observation.visible_card(target).is_some() => {
+            Some(target)
+        }
+        Some(_) => return None,
+        None => None,
+    };
+    Some(EquipmentAdvice {
+        attached,
+        power: modifier.modifier.power,
+        toughness: modifier.modifier.toughness,
+        keywords: modifier.modifier.keywords.clone(),
+    })
 }
 
 fn cards_in(state: &State, seat: SeatId, zone: Zone) -> impl Iterator<Item = &Card> {
@@ -289,10 +434,13 @@ fn card_view(
         view.definition = Some(definition.id.clone());
         view.name = Some(definition.name.clone());
         view.card_types = definition.card_types.clone();
-        if let Some(effective) = effective_creature(state, catalog, card.reference())? {
-            view.power = Some(effective.power);
-            view.toughness = Some(effective.toughness);
-            view.keywords = effective.keywords;
+        if card.zone == Zone::Battlefield && !card.face_down {
+            if let Some(facts) = current_characteristics(state, catalog, card.reference())? {
+                view.card_types = facts.types;
+                view.power = facts.power;
+                view.toughness = facts.toughness;
+                view.keywords = facts.keywords;
+            }
         } else if card.zone != Zone::Battlefield {
             view.power = definition.power;
             view.toughness = definition.toughness;
@@ -305,6 +453,7 @@ fn card_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::artifacts::activation::ActivationSpec;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor, fixture_catalog,
     };
@@ -324,17 +473,17 @@ mod tests {
             power: None,
             toughness: None,
             keywords: Vec::new(),
+            colors: Vec::new(),
             color_identity: vec![ManaColor::Red],
             mana_cost: None,
             abilities: vec![AbilityDefinition {
                 id: format!("{id}:fixture:mana"),
-                kind: AbilityKind::Mana {
-                    output: ManaColor::Red,
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Red),
                 },
                 targets: Vec::new(),
                 instructions: Vec::new(),
             }],
-            static_modifiers: Vec::new(),
             source: CardProvenance {
                 oracle_source_hash: "0".repeat(64),
                 rulings_source_hash: "0".repeat(64),

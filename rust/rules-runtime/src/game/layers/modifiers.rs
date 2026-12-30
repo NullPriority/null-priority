@@ -1,0 +1,324 @@
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use super::definition;
+use super::predicates::{MatchContext, PredicateFacts};
+use crate::game::artifacts::continuous::RecipientBinding;
+use crate::game::artifacts::{CardDefinition, CardType, Catalog, ContinuousModifier, Keyword};
+use crate::game::state::{AttachmentTarget, Card, ObjectRef, State, Zone};
+use crate::game::wire::{Error, ErrorCode};
+use crate::stat_operations::{self, Stats};
+
+/// Layer 6 keyword grants and layer 7c stat modifiers with fixed operands.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Modifier {
+    pub power: i32,
+    pub toughness: i32,
+    #[serde(default)]
+    pub keywords: Vec<Keyword>,
+}
+
+impl Modifier {
+    pub fn is_valid(&self) -> bool {
+        (self.changes_stats() || !self.keywords.is_empty())
+            && self
+                .keywords
+                .iter()
+                .enumerate()
+                .all(|(index, keyword)| !self.keywords[..index].contains(keyword))
+    }
+
+    fn changes_stats(&self) -> bool {
+        self.power != 0 || self.toughness != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Duration {
+    UntilEndOfTurn,
+}
+
+/// A resolution-created modifier retains its exact recipient (CR 611.2c).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedModifier {
+    pub(super) target: ObjectRef,
+    pub(super) duration: Duration,
+    pub(super) applied_turn: u64,
+    pub(super) modifier: Modifier,
+}
+
+pub(super) struct StaticSources<'a>(Vec<(&'a Card, &'a ContinuousModifier)>);
+
+impl<'a> StaticSources<'a> {
+    pub(super) fn collect(state: &'a State, catalog: &'a Catalog) -> Result<Self, Error> {
+        let mut sources = Vec::new();
+        for source in state
+            .battlefield()
+            .filter(|source| !source.phased_out && !source.face_down)
+        {
+            sources.extend(
+                definition(catalog, source)?
+                    .continuous_modifiers()
+                    .map(|modifier| (source, modifier)),
+            );
+        }
+        Ok(Self(sources))
+    }
+}
+
+pub(super) struct ResultValues {
+    pub(super) power: Option<i32>,
+    pub(super) toughness: Option<i32>,
+    pub(super) keywords: Vec<Keyword>,
+}
+
+impl ResultValues {
+    pub(super) fn printed(printed: &CardDefinition) -> Self {
+        Self {
+            power: printed.power,
+            toughness: printed.toughness,
+            keywords: printed.keywords.clone(),
+        }
+    }
+}
+
+struct AdditiveValues {
+    stats: Stats,
+    keywords: Vec<Keyword>,
+}
+
+impl AdditiveValues {
+    fn adjust_stats(&mut self, opcode: u8, power: i64, toughness: i64) -> Result<(), Error> {
+        self.stats = stat_operations::apply([(opcode, power, toughness)], self.stats, true, None)
+            .ok_or_else(stat_range_error)?;
+        Ok(())
+    }
+
+    fn apply(&mut self, modifier: &Modifier, opcode: u8) -> Result<(), Error> {
+        self.adjust_stats(
+            opcode,
+            i64::from(modifier.power),
+            i64::from(modifier.toughness),
+        )?;
+        for keyword in &modifier.keywords {
+            if !self.keywords.contains(keyword) {
+                self.keywords.push(*keyword);
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<ResultValues, Error> {
+        let narrow = |value: Option<i64>| {
+            value
+                .map(i32::try_from)
+                .transpose()
+                .map_err(|_| stat_range_error())
+        };
+        Ok(ResultValues {
+            power: narrow(self.stats.0)?,
+            toughness: narrow(self.stats.1)?,
+            keywords: self.keywords,
+        })
+    }
+}
+
+fn stat_range_error() -> Error {
+    Error::new(
+        ErrorCode::InvalidState,
+        "effective creature stats exceed supported range",
+    )
+}
+
+fn turn_duration_error() -> Error {
+    Error::new(
+        ErrorCode::InvalidState,
+        "turn-limited characteristic modifier survived cleanup",
+    )
+}
+
+fn is_attached_to(source: &Card, recipient: &Card) -> bool {
+    source.attached_to == Some(AttachmentTarget::Object(recipient.reference()))
+        && recipient.attachments.contains(&source.reference())
+}
+
+/// Earlier facts establish membership. This wave admits only layers 6 and 7c changes.
+pub(super) fn current_values(
+    state: &State,
+    card: &Card,
+    printed: &CardDefinition,
+    sources: &StaticSources<'_>,
+) -> Result<ResultValues, Error> {
+    let creature = printed.has_type(CardType::Creature);
+    if creature && (printed.power.is_none() || printed.toughness.is_none()) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "admitted creature needs fixed power and toughness",
+        ));
+    }
+    let opcode = stat_operations::operation_code("modify_power_toughness")
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-seven operation"))?;
+    let mut values = AdditiveValues {
+        stats: (
+            printed.power.map(i64::from),
+            printed.toughness.map(i64::from),
+        ),
+        keywords: printed.keywords.clone(),
+    };
+    let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
+        - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
+    if counter_delta != 0 {
+        values.adjust_stats(opcode, counter_delta, counter_delta)?;
+    }
+    let earlier = PredicateFacts::before_modifiers(card, printed);
+    for (source, effect) in &sources.0 {
+        if matches!(&effect.recipients, RecipientBinding::AttachedObject { .. })
+            && !is_attached_to(source, card)
+        {
+            continue;
+        }
+        let predicate = effect.recipients.predicate();
+        if predicate.power.is_some() {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "static modifier requires unavailable live power dependencies",
+            ));
+        }
+        let context = MatchContext {
+            controller: source.controller,
+            source: Some(source.reference()),
+        };
+        if earlier.matches(predicate, context) {
+            values.apply(&effect.modifier, opcode)?;
+        }
+    }
+    for effect in &state.continuous_effects {
+        if effect.target == card.reference() {
+            if effect.applied_turn != state.turn_sequence() {
+                return Err(turn_duration_error());
+            }
+            values.apply(&effect.modifier, opcode)?;
+        }
+    }
+    values.finish()
+}
+
+pub fn add_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    modifier: Modifier,
+) -> Result<(), Error> {
+    add_until_end_of_turn_set(state, catalog, &[target], modifier)
+}
+
+/// Install a checked, already-selected group as one journal change.
+pub fn add_until_end_of_turn_set(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    modifier: Modifier,
+) -> Result<(), Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("layers.apply_temporary_set");
+    if !modifier.is_valid() {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid temporary characteristic modifier",
+        ));
+    }
+    {
+        let sources = StaticSources::collect(state, catalog)?;
+        let mut seen = BTreeSet::new();
+        for target in recipients {
+            if !seen.insert(*target) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "temporary modifier recipient repeated",
+                ));
+            }
+            let card = state
+                .card(target.id)
+                .filter(|card| {
+                    card.reference() == *target
+                        && card.zone == Zone::Battlefield
+                        && !card.phased_out
+                        && !card.face_down
+                })
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::IllegalAction,
+                        "temporary modifier needs a current battlefield incarnation",
+                    )
+                })?;
+            let printed = definition(catalog, card)?;
+            if modifier.changes_stats() {
+                if !printed.has_type(CardType::Creature) {
+                    return Err(Error::new(
+                        ErrorCode::IllegalAction,
+                        "temporary P/T modifier requires a creature",
+                    ));
+                }
+                let current = current_values(state, card, printed, &sources)?;
+                current
+                    .power
+                    .and_then(|power| power.checked_add(modifier.power))
+                    .ok_or_else(stat_range_error)?;
+                current
+                    .toughness
+                    .and_then(|toughness| toughness.checked_add(modifier.toughness))
+                    .ok_or_else(stat_range_error)?;
+            }
+        }
+    }
+    let applied_turn = state.turn_sequence();
+    state
+        .continuous_effects
+        .extend(recipients.iter().map(|&target| TimedModifier {
+            target,
+            duration: Duration::UntilEndOfTurn,
+            applied_turn,
+            modifier: modifier.clone(),
+        }));
+    Ok(())
+}
+
+/// Remove locked entries whose incarnation left play after its LKI was captured.
+pub fn prune_stale_modifiers(state: &mut State) -> usize {
+    let mut journal = std::mem::take(&mut state.continuous_effects);
+    let initial = journal.len();
+    journal.retain(|effect| {
+        state
+            .card(effect.target.id)
+            .is_some_and(|card| card.reference() == effect.target && card.zone == Zone::Battlefield)
+    });
+    let pruned = initial - journal.len();
+    state.continuous_effects = journal;
+    pruned
+}
+
+/// Invoke at the scheduler's CR 514.2 cleanup mutation boundary.
+pub fn expire_end_of_turn(state: &mut State) {
+    state
+        .continuous_effects
+        .retain(|effect| !matches!(effect.duration, Duration::UntilEndOfTurn));
+}
+
+pub fn validate_journal(state: &State) -> Result<(), Error> {
+    for effect in &state.continuous_effects {
+        if effect.applied_turn != state.turn_sequence() {
+            return Err(turn_duration_error());
+        }
+        if !effect.modifier.is_valid() || !state.recognized_incarnation(effect.target) {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "malformed continuous modifier or unknown object incarnation",
+            ));
+        }
+    }
+    Ok(())
+}

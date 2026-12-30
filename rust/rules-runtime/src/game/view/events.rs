@@ -2,8 +2,9 @@
 
 use crate::game::combat::CombatEvent;
 use crate::game::events::{self, DamageTarget, Event, EventKind};
+use crate::game::sba::{SbaEvent, SbaPublicChoice};
 use crate::game::scheduler::SchedulerEvent;
-use crate::game::state::{GameResult, SeatId, State};
+use crate::game::state::{GameResult, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Viewer};
 use serde::Serialize;
 
@@ -24,6 +25,10 @@ struct Activity {
     actor: Option<String>,
     summary: String,
     importance: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    public_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection: Option<SbaPublicChoice>,
 }
 
 /// Activity is public match narrative. Authenticate scoped seats without
@@ -85,6 +90,32 @@ pub fn page(
 fn activity(state: &State, event: &Event) -> Option<Activity> {
     let player = |seat| format!("Seat {}", label(state, seat).unwrap_or("unknown"));
     let actor = |seat| label(state, seat).map(str::to_owned);
+    if let EventKind::StateBased(SbaEvent::ChoiceAnnounced {
+        actor: chooser,
+        public_ref,
+        selection,
+    }) = &event.kind
+    {
+        let summary = match selection {
+            SbaPublicChoice::KeepLegend => format!("{} chose a legend to keep.", player(*chooser)),
+            SbaPublicChoice::MoveCommander => {
+                format!("{} chose the command zone.", player(*chooser))
+            }
+            SbaPublicChoice::LeaveCommander => format!(
+                "{} chose to leave the commander in place.",
+                player(*chooser)
+            ),
+        };
+        return Some(Activity {
+            id: event.id.0,
+            code: "state_based.choice_announced",
+            actor: actor(*chooser),
+            summary,
+            importance: 1,
+            public_ref: Some(public_ref.clone()),
+            selection: Some(*selection),
+        });
+    }
     let (code, actor, summary, importance) = match &event.kind {
         EventKind::Scheduler(kind) => match kind {
             SchedulerEvent::TurnBegan { active, number } => (
@@ -119,6 +150,13 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
                 "A stack item could not resolve.".into(),
                 1,
             ),
+            SchedulerEvent::StackCountered { .. } => (
+                "stack.counter",
+                None,
+                "A stack item was countered.".into(),
+                1,
+            ),
+            SchedulerEvent::TriggerUnavailable { .. } => return None,
             SchedulerEvent::PlayerEliminated { seat } => (
                 "player.eliminated",
                 actor(*seat),
@@ -145,6 +183,7 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
             CombatEvent::AttackersDeclared {
                 player: seat,
                 attackers,
+                ..
             } => (
                 "combat.attackers",
                 actor(*seat),
@@ -175,6 +214,21 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
             format!("{} added {amount} mana.", player(*seat)),
             0,
         ),
+        EventKind::ManaProduced { seat, bundle, .. } => {
+            let mana = bundle.iter().copied().map(u64::from).sum::<u64>();
+            (
+                "mana.ability",
+                actor(*seat),
+                format!("{} produced {mana} mana.", player(*seat)),
+                0,
+            )
+        }
+        EventKind::AbilityActivated { seat, .. } => (
+            "stack.activate",
+            actor(*seat),
+            format!("{} activated an ability.", player(*seat)),
+            1,
+        ),
         EventKind::SpellCast { seat, .. } => (
             "stack.cast",
             actor(*seat),
@@ -200,6 +254,60 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
                 1,
             )
         }
+        EventKind::LifeGained { seat, amount, .. } => (
+            "life.gain",
+            actor(*seat),
+            format!("{} gained {amount} life.", player(*seat)),
+            1,
+        ),
+        EventKind::LifeLost { seat, amount, .. } => (
+            "life.loss",
+            actor(*seat),
+            format!("{} lost {amount} life.", player(*seat)),
+            1,
+        ),
+        EventKind::StateBased(SbaEvent::CommanderZone {
+            owner, moved: true, ..
+        }) => (
+            "commander.move",
+            actor(*owner),
+            format!("{} moved a commander to the command zone.", player(*owner)),
+            1,
+        ),
+        EventKind::StateBased(SbaEvent::LegendKept { controller, .. }) => (
+            "legend.choice",
+            actor(*controller),
+            format!(
+                "{} chose a legendary permanent to keep.",
+                player(*controller)
+            ),
+            1,
+        ),
+        EventKind::StateBased(SbaEvent::ObjectCeased { owner, origin, .. })
+            if matches!(
+                origin,
+                Zone::Battlefield | Zone::Graveyard | Zone::Stack | Zone::Command
+            ) =>
+        {
+            (
+                "state_based.object_ceased",
+                actor(*owner),
+                "An object ceased to exist.".into(),
+                0,
+            )
+        }
+        EventKind::StateBased(SbaEvent::Detached { .. }) => (
+            "state_based.detached",
+            None,
+            "An attachment became detached.".into(),
+            0,
+        ),
+        EventKind::StateBased(SbaEvent::OpposedCountersCanceled { each, .. }) => (
+            "state_based.counters_cancelled",
+            None,
+            format!("{each} counters of each opposed type cancelled."),
+            0,
+        ),
         EventKind::Damage {
             source,
             target,
@@ -220,6 +328,9 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
         // These event families require historical visibility facts beyond an
         // incarnation reference. Never infer public visibility from today's zone.
         EventKind::ZoneChanged { .. }
+        | EventKind::AttachmentChanged { .. }
+        | EventKind::StateBased(_)
+        | EventKind::TriggerDiscovered { .. }
         | EventKind::CounterPlaced { .. }
         | EventKind::DamageReplaced { .. }
         | EventKind::DamagePrevented { .. }
@@ -231,6 +342,8 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
         actor,
         summary,
         importance,
+        public_ref: None,
+        selection: None,
     })
 }
 

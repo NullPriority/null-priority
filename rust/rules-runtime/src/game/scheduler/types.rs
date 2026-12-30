@@ -1,9 +1,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::game::artifacts::{AbilityId, CardId};
-use crate::game::combat::{CombatPrompt, CommanderZoneDecision};
+use crate::game::combat::CombatPrompt;
 use crate::game::effects::EffectContinuation;
-use crate::game::events::{DamageContinuation, TriggerOrder};
+use crate::game::events::{
+    DamageContinuation, DamageSource, EventId, Trigger, TriggerContext, TriggerId, TriggerOrder,
+    TriggerReceiptId,
+};
+use crate::game::sba::{CommanderZoneDecision, SbaContinuation};
 use crate::game::state::{GameResult, ObjectRef, SeatId, StackId};
 use crate::game::wire::{DecisionId, Target};
 
@@ -85,26 +89,88 @@ pub struct StackObject {
 #[serde(deny_unknown_fields)]
 pub struct StackEntry {
     pub id: StackId,
+    #[serde(default, skip_serializing_if = "TriggerContext::is_none")]
+    pub trigger_context: TriggerContext,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_source_damage: Option<DamageSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_occurrence: Option<TriggerReceiptId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_announcement: Option<EventId>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackDisclosureBasis {
+    PublicSource,
+    PublicActivation { event: EventId },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicStackAnnouncement {
+    pub source: ObjectRef,
+    pub program: ProgramRef,
+    pub basis: StackDisclosureBasis,
+}
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SchedulerEvent {
-    MulliganRound { round: u32 },
-    Kept { seat: SeatId, cards: usize },
-    MulliganDeclared { seat: SeatId, round: u32 },
-    MulliganRedrawn { seat: SeatId, penalty: usize },
-    TurnBegan { active: SeatId, number: u64 },
-    StepBegan { active: SeatId, step: Step },
-    PriorityPassed { seat: SeatId, mana: [u32; 6] },
-    StackAdded { stack: StackId, controller: SeatId },
-    StackResolved { stack: StackId },
-    StackFizzled { stack: StackId },
-    PlayerEliminated { seat: SeatId },
-    GameEnded { result: GameResult },
+    MulliganRound {
+        round: u32,
+    },
+    Kept {
+        seat: SeatId,
+        cards: usize,
+    },
+    MulliganDeclared {
+        seat: SeatId,
+        round: u32,
+    },
+    MulliganRedrawn {
+        seat: SeatId,
+        penalty: usize,
+    },
+    TurnBegan {
+        active: SeatId,
+        number: u64,
+    },
+    StepBegan {
+        active: SeatId,
+        step: Step,
+    },
+    PriorityPassed {
+        seat: SeatId,
+        mana: [u32; 6],
+    },
+    StackAdded {
+        stack: StackId,
+        controller: SeatId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        disclosure: Option<PublicStackAnnouncement>,
+    },
+    StackResolved {
+        stack: StackId,
+    },
+    StackFizzled {
+        stack: StackId,
+    },
+    StackCountered {
+        stack: StackId,
+        by: StackId,
+    },
+    TriggerUnavailable {
+        trigger: TriggerId,
+    },
+    PlayerEliminated {
+        seat: SeatId,
+    },
+    GameEnded {
+        result: GameResult,
+    },
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -160,6 +226,15 @@ pub(crate) enum PendingKind {
     },
     CombatReplacement(Box<DamageContinuation>),
     Effect(Box<EffectContinuation>),
+    StateBased {
+        continuation: Box<SbaContinuation>,
+        resume: AfterChecks,
+    },
+    TriggerTarget {
+        trigger: Box<Trigger>,
+        remaining: Vec<Trigger>,
+        resume: AfterChecks,
+    },
     CommanderZone {
         request: CommanderZoneDecision,
         resume: AfterChecks,

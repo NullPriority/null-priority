@@ -262,7 +262,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           onRoom={enterRoom} onGame={enterGame} onSignOut={finishSignOut} />
       </ProfileHost>;
       if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}
-        onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck} />;
+        onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck}
+        nativeMatches={system?.browser?.native_matches === true} />;
       if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} roomSwitch={roomSwitch} accountTable={accountTable} onGame={enterGame}
         renderer={renderer} onRendererChange={allowSwitch ? setTableRenderer : undefined}
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;

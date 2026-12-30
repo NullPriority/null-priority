@@ -38,8 +38,11 @@ The standalone runner consumes the core and prebuilt card artifacts.
 
 ```powershell
 cargo build --release --locked --no-default-features --features native-game --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
-cargo test --locked --no-default-features --features native-game --manifest-path rust/rules-runtime/Cargo.toml
 ```
+
+Run the pinned native tests with the
+[paired verification helper](../../.agents/skills/native-migration/scripts/run_paired.ps1).
+It accepts the pack inputs, pinned database, Cargo target and a new evidence directory.
 
 To build the opt-in Python adapter to the same core, select `--native-game`
 with the same private interpreter. The builder records explicit `python` and
@@ -54,6 +57,19 @@ $env:PYTHONPATH = $build.module_directory
 The command builds the extension library only. Select the native backend
 explicitly at match creation. Restore with the catalog identity pinned by the
 checkpoint.
+
+Historical Game Record compatibility uses the separate game-api manifest.
+The opt-in reader verifies the record and maps its admitted state to the same
+native snapshot contract. Supply `-LegacyFixture` to the paired verification
+helper to exercise the record test alongside the standalone suite.
+
+To build the instrumented standalone runner, select `native-profile`. Keep
+its measurements and build identity with the profile. Use the ordinary
+`native-game` build for clean performance comparisons.
+
+```powershell
+cargo build --release --locked --no-default-features --features native-profile --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
+```
 
 ## Reuse a verified module on the same build host
 

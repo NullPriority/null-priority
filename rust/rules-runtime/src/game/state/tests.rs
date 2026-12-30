@@ -202,8 +202,8 @@ fn archival_unknown_fields_roundtrip_losslessly_and_cannot_execute() {
 fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
     use crate::game::{
         artifacts::{
-            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-            ManaCost, fixture_catalog,
+            AbilityDefinition, AbilityKind, ActivationSpec, CardDefinition, CardProvenance,
+            CardType, ManaColor, ManaCost, fixture_catalog,
         },
         state::{DeckSetup, PlayerSetup},
     };
@@ -230,6 +230,7 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
         toughness: Some(2),
         keywords: Vec::new(),
         color_identity: vec![ManaColor::White],
+        colors: vec![ManaColor::White],
         mana_cost: Some(ManaCost {
             generic: 0,
             colored: [1, 0, 0, 0, 0, 0],
@@ -240,7 +241,6 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
             targets: Vec::new(),
             instructions: Vec::new(),
         }],
-        static_modifiers: Vec::new(),
         source: source.clone(),
     };
     let plains = CardDefinition {
@@ -255,16 +255,16 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
         toughness: None,
         keywords: Vec::new(),
         color_identity: vec![ManaColor::White],
+        colors: Vec::new(),
         mana_cost: None,
         abilities: vec![AbilityDefinition {
             id: format!("{PLAINS}:mana"),
-            kind: AbilityKind::Mana {
-                output: ManaColor::White,
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::White),
             },
             targets: Vec::new(),
             instructions: Vec::new(),
         }],
-        static_modifiers: Vec::new(),
         source,
     };
     let mut ineligible = plains.clone();
@@ -307,6 +307,45 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
     assert_eq!(state.starting_player(), SeatId(1));
     assert_eq!(state.objects_in(SeatId(1), Zone::Library).len(), 99);
     assert_eq!(state.player(SeatId(0)).unwrap().life, 30);
+    assert_eq!(
+        state.commander_colors(&catalog, SeatId(0)).unwrap(),
+        vec![ManaColor::White]
+    );
+    let stolen = State::from_fixture(
+        &catalog,
+        super::Fixture {
+            game_id: "registered-colors".into(),
+            seed: 543,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: ["owner", "controller"]
+                .map(|label| super::FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .to_vec(),
+            cards: vec![FixtureCard {
+                definition: COMMANDER.into(),
+                owner: SeatId(0),
+                controller: SeatId(1),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: true,
+            }],
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        stolen.commander_colors(&catalog, SeatId(0)).unwrap(),
+        vec![ManaColor::White]
+    );
+    assert!(
+        stolen
+            .commander_colors(&catalog, SeatId(1))
+            .unwrap()
+            .is_empty()
+    );
+
     let snapshot = state.snapshot(catalog.fingerprint());
     assert!(matches!(
         snapshot.clone().restore(&other_catalog),
@@ -418,4 +457,77 @@ fn a_library_shuffle_ends_positional_knowledge_even_if_the_singleton_stays_on_to
     state.shuffle_library(b).unwrap();
     assert_eq!(state.top_of_library(b), Some(remembered));
     assert!(state.object(remembered).unwrap().known_to.is_empty());
+}
+
+#[test]
+fn reattachment_and_departure_keep_exact_reciprocal_edges() {
+    let mut state = match_state(46, 2);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let gear = add(&mut state, a, a, Zone::Battlefield, false);
+    let first = add(&mut state, a, a, Zone::Battlefield, false);
+    let next = add(&mut state, a, a, Zone::Battlefield, false);
+    state.attach_to_object(gear, first).unwrap();
+    assert!(state.object(first).unwrap().attachments.contains(&gear));
+    assert_eq!(
+        state.object(gear).unwrap().attached_to,
+        Some(super::AttachmentTarget::Object(first))
+    );
+    let before = state.clone();
+    assert!(state.attach_to_object(first, gear).is_err());
+    assert_eq!(state, before);
+
+    state.change_control(first, b).unwrap();
+    assert_eq!(
+        state.object(gear).unwrap().attached_to,
+        Some(super::AttachmentTarget::Object(first))
+    );
+    state.attach_to_object(gear, next).unwrap();
+    assert!(state.object(first).unwrap().attachments.is_empty());
+    assert!(state.object(next).unwrap().attachments.contains(&gear));
+    let moved = state.move_object(next, Zone::Graveyard, None).unwrap();
+    assert!(state.object(moved).unwrap().attachments.is_empty());
+    assert!(state.object(gear).unwrap().attached_to.is_none());
+    assert!(matches!(
+        state.attach_to_object(gear, next),
+        Err(StateError::StaleObject(_))
+    ));
+}
+
+#[test]
+fn cessation_removes_token_membership_without_movement_or_rng() {
+    let mut state = match_state(47, 2);
+    let a = SeatId(0);
+    let token = state.create_token("test-token".into(), a).unwrap();
+    assert!(state.cease_object(token).is_err());
+    let departure = state.move_object(token, Zone::Graveyard, None).unwrap();
+    let before_timestamp = state.timestamp();
+    let before_rng = state.rng_position(None);
+    let lki = state.cease_object(departure).unwrap();
+    assert!(state.objects_in(a, Zone::Graveyard).is_empty());
+    assert!(state.card(departure.id).is_none());
+    assert_eq!(lki.reference, departure);
+    assert_eq!(lki.zone, Zone::Graveyard);
+    assert!(state.recognized_incarnation(token) && state.recognized_incarnation(departure));
+    assert_eq!(state.object_lki(departure).unwrap(), lki);
+    assert!(state.object_lki(token).is_err());
+    assert_eq!(state.timestamp(), before_timestamp);
+    assert_eq!(state.rng_position(None), before_rng);
+}
+
+#[test]
+fn paired_counters_and_mana_overflow_commit_atomically() {
+    let mut state = match_state(48, 2);
+    let a = SeatId(0);
+    let creature = add(&mut state, a, a, Zone::Battlefield, false);
+    state.add_counters(creature, "+1/+1", 3).unwrap();
+    state.add_counters(creature, "-1/-1", 2).unwrap();
+    assert_eq!(state.cancel_opposed_counters(creature).unwrap(), 2);
+    assert_eq!(
+        state.object(creature).unwrap().counters,
+        std::collections::BTreeMap::from([("+1/+1".into(), 1)])
+    );
+    state.set_mana(a, [0, 0, 0, u32::MAX, 0, 0]).unwrap();
+    assert!(state.add_mana(a, [1, 0, 0, 1, 0, 0]).is_err());
+    assert_eq!(state.player(a).unwrap().mana, [0, 0, 0, u32::MAX, 0, 0]);
 }

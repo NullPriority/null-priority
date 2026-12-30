@@ -1,0 +1,278 @@
+use super::choices::decision_for;
+use super::turn::directed_from;
+use super::types::AfterChecks;
+use super::{
+    PendingKind, StackEntry, StackKind, Step, apnap_order, event_error, execution, invalid_state,
+    live, placement, stack, turn, validate_pending_header,
+};
+use crate::game::artifacts::{AbilityKind, ActivationResult, Catalog};
+use crate::game::events;
+use crate::game::state::{SeatId, State, Zone};
+use crate::game::wire::{Error, ErrorCode};
+use crate::game::{combat, effects, sba};
+use std::collections::BTreeSet;
+pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), Error> {
+    combat::validate_checkpoint(catalog, state)?;
+    events::validate_waiting_trigger_receipts(state, catalog).map_err(event_error)?;
+    let scheduler = &state.scheduler;
+    let turn = turn(state);
+    state.player(turn.active).map_err(invalid_state)?;
+    if !scheduler.initialized || (turn.number == 0) != (turn.step == Step::Opening) {
+        return Err(invalid_state("Invalid saved turn boundary"));
+    }
+    let mut ids = BTreeSet::new();
+    let mut occurrences = BTreeSet::new();
+    for entry in stack(state) {
+        if entry.id.0 == 0 || entry.id.0 > scheduler.next_stack || !ids.insert(entry.id) {
+            return Err(invalid_state("Invalid saved stack identity"));
+        }
+        if entry
+            .trigger_occurrence
+            .is_some_and(|receipt| !occurrences.insert(receipt.id))
+        {
+            return Err(invalid_state(
+                "A trigger occurrence was placed more than once",
+            ));
+        }
+        validate_stack_entry(catalog, state, entry)?;
+        placement::validate_public_announcement(state, entry)?;
+    }
+    if state.result().is_some() {
+        if turn.priority.is_some() || scheduler.pending.is_some() || !scheduler.passes.is_empty() {
+            return Err(invalid_state("Terminal game retains a pilot request"));
+        }
+        return Ok(());
+    }
+    let pending = scheduler
+        .pending
+        .as_ref()
+        .ok_or_else(|| invalid_state("Live game has no decision"))?;
+    validate_pending_header(state, pending)?;
+    if stack(state).iter().any(|entry| entry.targets_checked)
+        && (!matches!(pending.kind, PendingKind::Effect(_))
+            || stack(state)
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|entry| entry.targets_checked))
+    {
+        return Err(invalid_state(
+            "Saved resolving instruction has no matching decision",
+        ));
+    }
+    if matches!(pending.kind, PendingKind::Priority) {
+        if events::has_waiting_triggers(state) {
+            return Err(invalid_state(
+                "Priority cannot coexist with an unplaced trigger queue",
+            ));
+        }
+        validate_priority(state, pending.actor)?;
+    } else if turn.priority.is_some() || !scheduler.passes.is_empty() {
+        return Err(invalid_state("Nonpriority request has an open pass round"));
+    }
+    match &pending.kind {
+        PendingKind::Opening => {
+            if turn.step != Step::Opening
+                || scheduler.opening.number == 0
+                || scheduler.opening.remaining.first() != Some(&pending.actor)
+                || !stack(state).is_empty()
+            {
+                return Err(invalid_state("Opening decision does not match its round"));
+            }
+            let opening = &scheduler.opening;
+            let mut seen = BTreeSet::new();
+            for actor in opening.remaining.iter().chain(&opening.redrawing) {
+                let player = state.player(*actor).map_err(invalid_state)?;
+                if !player.in_game || player.kept_hand || !seen.insert(actor) {
+                    return Err(invalid_state("Invalid opening round roster"));
+                }
+            }
+        }
+        PendingKind::Effect(continuation) => {
+            let entry = stack(state)
+                .last()
+                .ok_or_else(|| invalid_state("Effect has no resolving stack item"))?;
+            if !entry.targets_checked || continuation.actor() != pending.actor {
+                return Err(invalid_state("Effect request changed"));
+            }
+            effects::validate_continuation(state, catalog, entry, continuation)?;
+        }
+        PendingKind::CommanderZone { request, resume } => {
+            validate_check_resume(state, resume)?;
+            let card = state.object(request.object).map_err(invalid_state)?;
+            if request.owner != pending.actor
+                || card.owner != request.owner
+                || card.commander.is_none()
+                || !card.commander_zone_pending
+                || !matches!(card.zone, Zone::Exile | Zone::Graveyard)
+            {
+                return Err(invalid_state("Commander decision changed"));
+            }
+        }
+        PendingKind::StateBased {
+            continuation,
+            resume,
+        } => {
+            validate_check_resume(state, resume)?;
+            if sba::choice(continuation).actor() != pending.actor {
+                return Err(invalid_state("State-based decision actor changed"));
+            }
+            sba::validate_continuation(catalog, state, &apnap_order(state), continuation)?;
+        }
+        PendingKind::CombatReplacement(continuation) => {
+            if turn.step != Step::CombatDamage || continuation.choice().actor != pending.actor {
+                return Err(invalid_state("Combat replacement decision changed"));
+            }
+            events::validate_damage_continuation_with_catalog(state, catalog, continuation)
+                .map_err(event_error)?;
+        }
+        PendingKind::TriggerOrder { request, resume } => {
+            if request.actor != pending.actor {
+                return Err(invalid_state("Trigger order decision changed"));
+            }
+            validate_check_resume(state, resume)?;
+            events::validate_trigger_order(state, request).map_err(event_error)?;
+            for trigger in &request.triggers {
+                if occurrences.contains(&trigger.id) {
+                    return Err(invalid_state(
+                        "Waiting trigger order contains an already placed trigger",
+                    ));
+                }
+                events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+            }
+        }
+        PendingKind::TriggerTarget {
+            trigger,
+            remaining,
+            resume,
+        } => {
+            validate_check_resume(state, resume)?;
+            placement::validate_target_request(catalog, state, pending.actor, trigger, remaining)?;
+        }
+        PendingKind::CleanupDiscard { count } => {
+            let player = state.player(pending.actor).map_err(invalid_state)?;
+            let expected = state
+                .objects_in(pending.actor, Zone::Hand)
+                .len()
+                .saturating_sub(player.max_hand_size);
+            if turn.step != Step::Cleanup
+                || turn.active != pending.actor
+                || *count == 0
+                || *count != expected
+            {
+                return Err(invalid_state("Cleanup discard request changed"));
+            }
+        }
+        PendingKind::Combat { prompt, remaining } => {
+            if !execution::combat_prompt_matches(state, pending.actor, *prompt, remaining) {
+                return Err(invalid_state("Combat request changed"));
+            }
+        }
+        PendingKind::Priority => {}
+    }
+    decision_for(catalog, state, pending)?;
+    Ok(())
+}
+
+fn validate_check_resume(state: &State, resume: &AfterChecks) -> Result<(), Error> {
+    match resume {
+        AfterChecks::Priority { anchor } if turn(state).step != Step::Opening => {
+            state.player(*anchor).map_err(invalid_state)?;
+            Ok(())
+        }
+        AfterChecks::Cleanup { .. } if turn(state).step == Step::Cleanup => Ok(()),
+        _ => Err(invalid_state(
+            "Suspended mandatory work changed its turn boundary",
+        )),
+    }
+}
+
+fn validate_priority(state: &State, actor: SeatId) -> Result<(), Error> {
+    let turn = turn(state);
+    let passed = &state.scheduler.passes;
+    if turn.priority != Some(actor)
+        || !live(state, actor)
+        || matches!(turn.step, Step::Opening | Step::Untap)
+        || passed.contains(&actor)
+        || passed.iter().collect::<BTreeSet<_>>().len() != passed.len()
+        || passed.iter().any(|seat| !live(state, *seat))
+    {
+        return Err(invalid_state("Invalid pass round"));
+    }
+    for (seat, next) in passed.iter().zip(passed.iter().skip(1).chain([&actor])) {
+        if directed_from(state, *seat, false).first() != Some(next) {
+            return Err(invalid_state("Pass round skips a live seat"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
+    let object = &entry.object;
+    let card = catalog
+        .card(&object.program.card)
+        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Invalid stack card definition"))?;
+    if !live(state, object.controller) {
+        return Err(invalid_state("Stack controller is no longer a live seat"));
+    }
+    if object.kind == StackKind::Spell {
+        let source = object
+            .source
+            .ok_or_else(|| invalid_state("Spell has no physical card"))?;
+        let source = state.object(source).map_err(invalid_state)?;
+        if source.zone != Zone::Stack
+            || source.controller != object.controller
+            || source.definition != object.program.card
+        {
+            return Err(invalid_state(
+                "Spell source is no longer its stack incarnation",
+            ));
+        }
+    }
+    if object.kind == StackKind::ActivatedAbility {
+        let source = object
+            .source
+            .ok_or_else(|| invalid_state("Activated ability has no original source"))?;
+        let card = state
+            .card(source.id)
+            .ok_or_else(|| invalid_state("Activated source identity was lost"))?;
+        if card.definition != object.program.card || source.incarnation > card.incarnation {
+            return Err(invalid_state(
+                "Activated ability source incarnation changed",
+            ));
+        }
+    }
+    let instruction_count = match &object.program.ability {
+        Some(id) => {
+            let ability = card
+                .abilities
+                .iter()
+                .find(|ability| ability.id == *id)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Ability is outside its stack card",
+                    )
+                })?;
+            let matches = match object.kind {
+                StackKind::Spell => matches!(ability.kind, AbilityKind::Spell),
+                StackKind::TriggeredAbility => {
+                    matches!(ability.kind, AbilityKind::Triggered { .. })
+                }
+                StackKind::ActivatedAbility => matches!(&ability.kind,
+                    AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
+                ),
+            };
+            if !matches || ability.targets.len() != object.targets.len() {
+                return Err(invalid_state("Stack operation does not match its artifact"));
+            }
+            placement::validate_stack_receipt(catalog, state, entry, ability)?;
+            ability.instructions.len()
+        }
+        None => return Err(invalid_state("Stack object has no executable ability")),
+    };
+    if entry.instruction > instruction_count || (!entry.targets_checked && entry.instruction != 0) {
+        return Err(invalid_state("Stack instruction cursor is invalid"));
+    }
+    Ok(())
+}

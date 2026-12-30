@@ -16,6 +16,7 @@ REFERENCE_DB = os.environ.get("NP_NATIVE_CERT_REFERENCE_DB")
 MODULE_PATH = {
     "reconcile": ROOT / ".agents/skills/native-migration/scripts/reconcile_native.py",
     "boundary": ROOT / "rust/migration/verify_native_game.py",
+    "linux": ROOT / ".agents/skills/native-migration/scripts/standalone_linux.py",
 }
 
 
@@ -131,6 +132,39 @@ class NativeCertificationLedgerTests(unittest.TestCase):
         for value in ("pyo3", "pyo3-ffi", "cpython", "rustpython-vm", "python3-dll-a"):
             self.assertRegex(value, tool.PYTHON_PACKAGE)
         self.assertNotRegex("quorune-rules-native", tool.PYTHON_PACKAGE)
+
+
+    def test_linux_graph_inspects_embedded_dependency_rows(self):
+        tool = load_tool("linux")
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "tree.txt"
+            graph = (
+                "quorune-rules-native v0.1.0 (/source/rust/rules-runtime) [native-game]\n"
+                "└── ring v0.17.14 []\n"
+                "    [build-dependencies]\n"
+                "    └── cc v1.14.0 []\n"
+            )
+            path.write_text(graph, encoding="utf-8")
+            actual = tool.graph_evidence(path)
+            self.assertEqual(["cc", "quorune-rules-native", "ring"], actual["package_names"])
+            path.write_text(graph + "        └── pyo3-build-config v0.27.2 []\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "pyo3-build-config"):
+                tool.graph_evidence(path)
+
+    def test_linux_trace_requires_successful_runner_exec_and_rejects_failed_reentry_attempts(self):
+        tool = load_tool("linux")
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "trace.1"
+            initial = 'execve("/app/np_native", ["/app/np_native"], 0x0) = 0\n'
+            thread = "clone(child_stack=NULL, flags=CLONE_VM|CLONE_THREAD) = 5\n"
+            network = "socket(AF_UNIX, SOCK_STREAM, 0) = -1 EAFNOSUPPORT\n"
+            denied = 'execve("/usr/bin/python", ["python"], 0x0) = -1 ENOENT\n'
+            path.write_text(initial + thread, encoding="utf-8")
+            self.assertEqual(0, tool.trace_result([path])["attempted_rules_fallbacks"])
+            for mutation in (initial + network, initial + denied, initial.replace("= 0", "= -1 ENOENT")):
+                path.write_text(mutation, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "launch or possible host re-entry"):
+                    tool.trace_result([path])
 
 
 def phase_name(phase, step):

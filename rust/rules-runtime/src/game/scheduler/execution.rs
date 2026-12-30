@@ -1,36 +1,52 @@
 use super::choices::{
     decode_damage_replacement, mulligan_penalty, objects_for, priority_context,
-    selected_commander_move, selected_trigger_order,
+    selected_commander_move, selected_sba, selected_trigger_order,
+};
+use super::placement;
+use super::stabilization::{
+    after_commit, check_priority, continue_sba, eliminate, retire_priority, settle,
 };
 use super::turn::{directed_from, successor_step};
 use super::types::{AfterChecks, OpeningRound, PendingDecision, PendingKind};
 use super::{
-    ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, Step, active_player,
-    apnap_order, draw, event_error, increment, invalid_state, issue, live, record, stack,
-    state_error, turn,
+    SchedulerEvent, StackEntry, StackKind, Step, active_player, apnap_order, draw, event_error,
+    increment, invalid_state, issue, live, record, stack, state_error, turn,
 };
 use crate::game::actions;
 use crate::game::artifacts::{CardType, Catalog};
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
-use crate::game::events::{self, DamageProgress, Trigger, TriggerProgress, ZoneProposal};
+use crate::game::events::{self, DamageProgress, Trigger, ZoneProposal};
 use crate::game::layers;
-use crate::game::state::{GameResult, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::sba;
+use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{Action, Error, ErrorCode, Offer, Selection};
 
 pub(super) enum Work {
     Issue(SeatId, PendingKind),
     OpenRound,
     ContinueOpening,
-    BeginTurn { fixture: bool },
+    BeginTurn {
+        fixture: bool,
+    },
     Enter(Step),
     Resolve,
     DamageAssignments,
     Check(AfterChecks),
+    PlaceWaiting {
+        resume: AfterChecks,
+        recheck: bool,
+    },
+    PlaceBatch {
+        triggers: Vec<Trigger>,
+        resume: AfterChecks,
+    },
     Done,
 }
 
 pub(super) fn drive(catalog: &Catalog, state: &mut State, mut work: Work) -> Result<(), Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("scheduler.drive");
     // The guard rejects invalid internal repetition. It never manufactures an outcome.
     for _ in 0..4096 {
         work = match work {
@@ -42,6 +58,12 @@ pub(super) fn drive(catalog: &Catalog, state: &mut State, mut work: Work) -> Res
             Work::Resolve => resolve_one(catalog, state)?,
             Work::DamageAssignments => damage_assignments(catalog, state)?,
             Work::Check(resume) => settle(catalog, state, resume)?,
+            Work::PlaceWaiting { resume, recheck } => {
+                placement::place_waiting(catalog, state, resume, recheck)?
+            }
+            Work::PlaceBatch { triggers, resume } => {
+                placement::place_batch(catalog, state, triggers, resume)?
+            }
             Work::Done => return Ok(()),
         };
     }
@@ -81,8 +103,9 @@ pub(super) fn run_response(
         PendingKind::CombatReplacement(continuation) => {
             let selected = decode_damage_replacement(continuation.choice(), selection)?;
             let progress =
-                events::resume_damage(state, *continuation, selected).map_err(event_error)?;
-            finish_combat_damage(state, progress)
+                events::resume_damage_with_catalog(state, catalog, *continuation, selected)
+                    .map_err(event_error)?;
+            finish_combat_damage(catalog, state, progress)
         }
         PendingKind::Effect(continuation) => {
             let entry = stack(state)
@@ -94,21 +117,34 @@ pub(super) fn run_response(
             finish_instruction(catalog, state, &entry, progress)
         }
         PendingKind::CommanderZone { request, resume } => {
-            combat::complete_commander_zone(
-                state,
+            let order = apnap_order(state);
+            let committed = sba::complete_commander_zone(
                 catalog,
+                state,
+                &order,
                 request,
                 selected_commander_move(selection)?,
             )?;
-            Ok(Work::Check(resume))
+            after_commit(catalog, state, resume, committed)
+        }
+        PendingKind::StateBased {
+            continuation,
+            resume,
+        } => {
+            let selection = selected_sba(sba::choice(&continuation), selection)?;
+            let order = apnap_order(state);
+            let progress = sba::resume(catalog, state, &order, *continuation, selection)?;
+            continue_sba(catalog, state, resume, progress)
         }
         PendingKind::TriggerOrder { request, resume } => {
             let ordered = selected_trigger_order(&request, selection)?;
-            let triggers =
-                events::order_triggers(state, &request, &ordered).map_err(event_error)?;
-            place_triggers(state, triggers)?;
-            Ok(Work::Check(resume))
+            placement::order_batch(state, &request, &ordered, resume)
         }
+        PendingKind::TriggerTarget {
+            trigger,
+            remaining,
+            resume,
+        } => placement::resume_target(catalog, state, *trigger, remaining, resume, selection),
     }
 }
 
@@ -206,12 +242,7 @@ fn priority_response(
             let context = priority_context(state, actor);
             let outcome =
                 actions::apply_priority_offer(state, catalog, &actor, context, offer, selection)?;
-            for event in outcome.events {
-                events::emit(state, event).map_err(event_error)?;
-            }
-            if let Some(object) = outcome.stack {
-                push_stack(state, object, None)?;
-            }
+            placement::publish_action(catalog, state, outcome.stack, outcome.events)?;
             retire_priority(state);
             Ok(check_priority(actor))
         }
@@ -238,11 +269,6 @@ fn pass(state: &mut State, actor: SeatId) -> Result<Work, Error> {
     }
     state.scheduler.turn.priority = Some(next);
     Ok(Work::Issue(next, PendingKind::Priority))
-}
-
-fn retire_priority(state: &mut State) {
-    state.scheduler.turn.priority = None;
-    state.scheduler.passes.clear();
 }
 
 fn begin_turn(state: &mut State, fixture: bool) -> Result<Work, Error> {
@@ -441,14 +467,19 @@ fn damage_assignments(catalog: &Catalog, state: &mut State) -> Result<Work, Erro
         combat::finish_damage_step(state)?;
         return Ok(check_priority(active_player(state)));
     }
-    let progress = events::prepare_damage(state, proposals).map_err(event_error)?;
-    finish_combat_damage(state, progress)
+    let progress =
+        events::prepare_damage_with_catalog(state, catalog, proposals).map_err(event_error)?;
+    finish_combat_damage(catalog, state, progress)
 }
 
-fn finish_combat_damage(state: &mut State, progress: DamageProgress) -> Result<Work, Error> {
+fn finish_combat_damage(
+    catalog: &Catalog,
+    state: &mut State,
+    progress: DamageProgress,
+) -> Result<Work, Error> {
     match progress {
         DamageProgress::Complete(draft) => {
-            events::commit_damage(state, draft).map_err(event_error)?;
+            events::commit_damage_with_catalog(state, catalog, draft).map_err(event_error)?;
             combat::finish_damage_step(state)?;
             Ok(check_priority(active_player(state)))
         }
@@ -486,6 +517,8 @@ fn zone_refs(state: &State, seat: SeatId, zone: Zone) -> Result<Vec<ObjectRef>, 
 }
 
 fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("scheduler.resolve_instruction");
     let mut entry = stack(state)
         .last()
         .cloned()
@@ -546,10 +579,6 @@ fn finish_resolution(
         return Err(invalid_state("Only the top item can finish resolving"));
     }
     if entry.object.kind == StackKind::Spell {
-        let source = entry
-            .object
-            .source
-            .ok_or_else(|| invalid_state("Spell has no source card"))?;
         let artifact = catalog.card(&entry.object.program.card).ok_or_else(|| {
             Error::new(
                 ErrorCode::InvalidArtifact,
@@ -565,9 +594,7 @@ fn finish_resolution(
             Zone::Graveyard
         };
         let controller = permanent.then_some(entry.object.controller);
-        let proposal = ZoneProposal::for_object(state, source, destination, controller)
-            .map_err(event_error)?;
-        events::move_zone(state, catalog, proposal).map_err(event_error)?;
+        move_spell_card(catalog, state, entry, destination, controller)?;
     }
     state.scheduler.stack.pop();
     record(
@@ -581,145 +608,70 @@ fn finish_resolution(
     Ok(check_priority(active_player(state)))
 }
 
-fn check_priority(anchor: SeatId) -> Work {
-    Work::Check(AfterChecks::Priority { anchor })
-}
-
-fn settle(catalog: &Catalog, state: &mut State, mut resume: AfterChecks) -> Result<Work, Error> {
-    let pass = combat::stabilize(catalog, state)?;
-    if pass.changed || !pass.defeated.is_empty() || pass.decision.is_some() {
-        require_cleanup_priority(&mut resume);
-    }
-    if !pass.defeated.is_empty() && eliminate(catalog, state, &pass.defeated)? {
-        return Ok(Work::Done);
-    }
-    if let Some(request) = pass.decision {
-        if !live(state, request.owner) {
-            return Ok(Work::Check(resume));
-        }
-        return Ok(Work::Issue(
-            request.owner,
-            PendingKind::CommanderZone { request, resume },
+pub(crate) fn counter_stack(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<bool, Error> {
+    if !resolving.targets_checked || stack(state).last() != Some(resolving) {
+        return Err(invalid_state(
+            "Counter instruction is outside its resolving stack item",
         ));
     }
-    if pass.changed || !pass.defeated.is_empty() {
-        return Ok(Work::Check(resume));
+    if target == resolving.id
+        || !resolving
+            .object
+            .targets
+            .contains(&crate::game::wire::Target::Stack { stack: target })
+    {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "Counter target is outside the announced binding",
+        ));
     }
-    let apnap = apnap_order(state);
-    match events::next_triggers(state, &apnap).map_err(event_error)? {
-        TriggerProgress::Ready(triggers) if triggers.is_empty() => finish_checks(state, resume),
-        TriggerProgress::Ready(triggers) => {
-            place_triggers(state, triggers)?;
-            require_cleanup_priority(&mut resume);
-            Ok(Work::Check(resume))
-        }
-        TriggerProgress::Awaiting(request) => {
-            require_cleanup_priority(&mut resume);
-            Ok(Work::Issue(
-                request.actor,
-                PendingKind::TriggerOrder { request, resume },
-            ))
-        }
-    }
-}
-
-fn require_cleanup_priority(resume: &mut AfterChecks) {
-    if let AfterChecks::Cleanup { force_priority } = resume {
-        *force_priority = true;
-    }
-}
-
-fn finish_checks(state: &mut State, resume: AfterChecks) -> Result<Work, Error> {
-    let anchor = match resume {
-        AfterChecks::Priority { anchor } => anchor,
-        AfterChecks::Cleanup {
-            force_priority: false,
-        } if stack(state).is_empty() => {
-            return Ok(Work::BeginTurn { fixture: false });
-        }
-        AfterChecks::Cleanup { .. } => active_player(state),
+    let Some((index, countered)) = stack(state)
+        .iter()
+        .enumerate()
+        .find(|(_, item)| item.id == target)
+        .map(|(index, item)| (index, item.clone()))
+    else {
+        return Ok(false);
     };
-    let holder = directed_from(state, anchor, true)
-        .into_iter()
-        .next()
-        .ok_or_else(|| invalid_state("No live pilot can receive priority"))?;
-    state.scheduler.turn.priority = Some(holder);
-    Ok(Work::Issue(holder, PendingKind::Priority))
-}
-
-fn place_triggers(state: &mut State, triggers: Vec<Trigger>) -> Result<(), Error> {
-    for trigger in triggers {
-        push_stack(
-            state,
-            StackObject {
-                controller: trigger.controller,
-                kind: StackKind::TriggeredAbility,
-                source: trigger.source,
-                program: ProgramRef {
-                    card: trigger.card,
-                    ability: Some(trigger.ability),
-                },
-                targets: Vec::new(),
-            },
-            Some(trigger.cause),
-        )?;
+    if countered.object.kind != StackKind::Spell {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "Counter target is not a spell",
+        ));
     }
-    Ok(())
-}
-
-fn push_stack(
-    state: &mut State,
-    object: StackObject,
-    cause: Option<events::EventId>,
-) -> Result<(), Error> {
-    let controller = object.controller;
-    let next = increment(state.scheduler.next_stack, "Stack IDs exhausted")?;
-    state.scheduler.next_stack = next;
-    let id = StackId(next);
-    state.scheduler.stack.push(StackEntry {
-        id,
-        object,
-        instruction: 0,
-        targets_checked: false,
-    });
-    let event = SchedulerEvent::StackAdded {
-        stack: id,
-        controller,
-    };
-    if let Some(cause) = cause {
-        events::emit_caused(state, cause, events::EventKind::Scheduler(event))
-            .map_err(event_error)?;
-        return Ok(());
-    }
-    record(state, event)
-}
-
-fn eliminate(catalog: &Catalog, state: &mut State, seats: &[SeatId]) -> Result<bool, Error> {
-    state.eliminate_many(seats).map_err(invalid_state)?;
-    combat::reconcile_after_departure(catalog, state)?;
-    // An ability may retain a departed source. Its live controller decides
-    // whether the ability stays; a physical spell also needs a real card.
-    let mut stack = std::mem::take(&mut state.scheduler.stack);
-    stack.retain(|entry| {
-        live(state, entry.object.controller)
-            && (entry.object.kind != StackKind::Spell
-                || entry.object.source.is_some_and(|source| {
-                    state
-                        .object(source)
-                        .is_ok_and(|card| card.zone == Zone::Stack)
-                }))
-    });
-    state.scheduler.stack = stack;
-    retire_priority(state);
-    for seat in seats {
-        record(state, SchedulerEvent::PlayerEliminated { seat: *seat })?;
-    }
-    let result = match apnap_order(state).as_slice() {
-        [] => GameResult::Draw,
-        [winner] => GameResult::Winner(*winner),
-        _ => return Ok(false),
-    };
-    state.set_result(result);
-    record(state, SchedulerEvent::GameEnded { result })?;
+    move_spell_card(catalog, state, &countered, Zone::Graveyard, None)?;
+    state.scheduler.stack.remove(index);
+    record(
+        state,
+        SchedulerEvent::StackCountered {
+            stack: target,
+            by: resolving.id,
+        },
+    )?;
     Ok(true)
+}
+
+fn move_spell_card(
+    catalog: &Catalog,
+    state: &mut State,
+    entry: &StackEntry,
+    destination: Zone,
+    controller: Option<SeatId>,
+) -> Result<(), Error> {
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("Spell has no source card"))?;
+    let proposal =
+        ZoneProposal::for_object(state, source, destination, controller).map_err(event_error)?;
+    if proposal.origin != Zone::Stack {
+        return Err(invalid_state("Spell source is no longer on the stack"));
+    }
+    events::move_zone(state, catalog, proposal).map_err(event_error)?;
+    Ok(())
 }

@@ -271,7 +271,9 @@ export function SessionToolbar({
     stopMatch, resumeMatch, leaveGameRoom, returnToPractice,
   } = lifecycleActions;
 
-  const automationSwitches = !isSpectator && (tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
+  const automationSwitches = !isSpectator && (lifecycle?.runtime === "native"
+    ? <span role="status">Manual priority</span>
+    : tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
     onManaToggle={guidedTurn ? lesson.toggle : () => setTablePreference("autoMana", manualMana)}
     guided={guidedTurn} manaLocked={guidedTurn && lesson.stage !== "tap"} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
     : <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
@@ -357,9 +359,9 @@ export function SessionToolbar({
             <RoomPlayerInvites roomId={lifecycle.room_id} watchOnly />}
           {codexSpeeds.length > 0 && (lifecycle?.status === "active" || lifecycle?.status === "paused") &&
             <CodexSpeedControls seats={codexSpeeds} disabled={connection !== "LIVE"} onChange={changeCodexSpeed} />}
-          {lifecycle?.status === "complete" && !lifecycle.campaign && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
+          {lifecycle?.status === "complete" && lifecycle.runtime !== "native" && !lifecycle.campaign && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
             publicTable={lifecycle.visibility === "public"} />}
-          {lifecycle?.status === "complete" && lifecycle.visibility === "public" && (lifecycle.owner || lifecycle.seat) &&
+          {lifecycle?.status === "complete" && lifecycle.runtime !== "native" && lifecycle.visibility === "public" && (lifecycle.owner || lifecycle.seat) &&
             <PostgameRecapControls key={gameId} gameId={gameId} onOpen={onExit} />}
           <button type="button" className="secondary-button" onClick={() => {
             clearTriggerResponses(gameId);

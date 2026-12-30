@@ -115,13 +115,7 @@ pub(super) fn commit_attackers(
     if assignments.is_empty() {
         return Ok(());
     }
-    emit(
-        state,
-        CombatEvent::AttackersDeclared {
-            player: actor,
-            attackers: assignments,
-        },
-    )
+    super::attack_events::publish(catalog, state, actor, assignments)
 }
 
 pub fn blocker_offers(

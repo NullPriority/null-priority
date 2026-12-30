@@ -1,0 +1,141 @@
+//! Present issued native offers without exposing physical identity.
+
+use super::Observation;
+use super::browser::label;
+use super::forms::{choice_field, options};
+use crate::game::scheduler::Step;
+use crate::game::state::ObjectRef;
+use crate::game::wire::{Action, Decision, DecisionKind, Error, ErrorCode};
+use serde_json::{Value, json};
+pub(super) fn project_decision(
+    observation: &Observation,
+    decision: &Decision,
+) -> Result<Value, Error> {
+    let mut actions = Vec::with_capacity(decision.offers.len());
+    let mut allow = Vec::new();
+    let mut context = json!({});
+    for offer in &decision.offers {
+        let trigger_order = offer.choices.iter().find(|slot| slot.id == "trigger_order");
+        let (action, caption, source) = if trigger_order.is_some() {
+            ("order", "Order triggers", None)
+        } else {
+            presentation(&offer.action)
+        };
+        if !allow.contains(&action) {
+            allow.push(action);
+        }
+        let mut row = json!({"id": offer.id.0.to_string(), "action": action, "label": caption, "native_action": true});
+        if let Some(reference) = source {
+            let card = observation.visible_card(reference).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    "An issued offer's source is outside the scoped view",
+                )
+            })?;
+            row["source"] = json!(card.public_ref);
+            if let Some(name) = &card.name {
+                row["label"] = json!(format!("{caption} {name}"));
+            }
+        }
+        if !offer.choices.is_empty() {
+            let mut fields = offer
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(index, slot)| choice_field(observation, slot, index))
+                .collect::<Result<Vec<Value>, Error>>()?;
+            if let Some(slot) = trigger_order {
+                let choices = options(observation, slot)?;
+                let field = fields.iter_mut().find(|field| field["name"] == "triggers");
+                if let Some(field) = field {
+                    let (previews, triggers) = trigger_context(observation, &choices, field);
+                    if let Some(equivalent) =
+                        observation.equivalent_trigger_order().and_then(|values| {
+                            values
+                                .iter()
+                                .map(|value| {
+                                    choices
+                                        .iter()
+                                        .find(|(_, _, choice)| *choice == value)
+                                        .map(|(key, _, _)| key.clone())
+                                })
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        && equivalent.len() == choices.len()
+                        && previews.len() == choices.len()
+                    {
+                        context["equivalent_order"] = json!(equivalent);
+                        field["default"] = json!(equivalent);
+                    }
+                    context["preview_cards"] = json!(previews);
+                    context["triggers"] = json!(triggers);
+                }
+            }
+            row["form"] = json!({"v": 1, "submit_label": caption, "fields": fields});
+        }
+        if offer.choices.iter().any(|slot| slot.id == "payment") {
+            row["native_payment_quote"] = json!(true);
+        }
+        actions.push(row);
+    }
+    let kind = if decision.kind == DecisionKind::Priority {
+        "priority"
+    } else if allow.contains(&"order") {
+        "trigger.order"
+    } else if observation.turn.step == Step::Opening && allow.contains(&"keep") {
+        "mulligan.declare"
+    } else {
+        "native.choice"
+    };
+    Ok(json!({
+        "id": decision.id.0.to_string(), "kind": kind, "actor": label(observation, decision.actor),
+        "allow": allow, "legal_actions": actions, "sim": 0, "ctx": context,
+    }))
+}
+
+fn trigger_context(
+    observation: &Observation,
+    choices: &[(String, String, &crate::game::wire::ChoiceValue)],
+    field: &mut Value,
+) -> (Vec<Value>, Vec<Value>) {
+    let mut previews = Vec::new();
+    let mut triggers = Vec::new();
+    if let Some(options) = field["options"].as_array_mut() {
+        for ((alias, generic, choice), option) in choices.iter().zip(options) {
+            let source = observation
+                .trigger_order_previews
+                .iter()
+                .find(|(value, _)| value == *choice)
+                .and_then(|(_, reference)| observation.visible_card(*reference));
+            let label = if let Some(card) = source
+                && let (Some(definition), Some(name)) = (&card.definition, &card.name)
+            {
+                previews.push(json!({"id": alias, "cid": definition.chars().take(8).collect::<String>(), "n": name}));
+                format!("{name} trigger")
+            } else {
+                generic.clone()
+            };
+            triggers.push(json!({"id": alias, "label": label}));
+            option["label"] = json!(label);
+        }
+    }
+    (previews, triggers)
+}
+
+fn presentation(action: &Action) -> (&'static str, &'static str, Option<ObjectRef>) {
+    match action {
+        Action::Pass => ("pass", "Pass priority", None),
+        Action::Keep => ("keep", "Keep hand", None),
+        Action::Mulligan => ("mulligan", "Mulligan", None),
+        Action::Concede => ("concede", "Concede", None),
+        Action::PlayLand { source } => ("play_land", "Play", Some(*source)),
+        Action::Cast { source, .. } => ("cast", "Cast", Some(*source)),
+        Action::Activate { source, .. } => ("activate", "Activate", Some(*source)),
+        Action::DeclareAttackers => ("attack", "Declare attackers", None),
+        Action::DeclareBlockers => ("block", "Declare blockers", None),
+        Action::AssignCombatDamage => ("assign_damage", "Assign combat damage", None),
+        Action::CommanderZone { source } => ("choose", "Choose destination for", Some(*source)),
+        Action::ChooseTriggerTargets { .. } => ("choose", "Choose trigger targets", None),
+        Action::Choose => ("choose", "Choose", None),
+    }
+}

@@ -144,6 +144,8 @@ def register_catalog_routes(
     async def system_status(request: Request) -> dict[str, Any]:
         data: ManagedScryfallData = request.app.state.data
         images: CardImageCache = request.app.state.images
+        runtime = getattr(request.app.state, "runtime", None)
+        native_matches = runtime is not None and await runtime.native_games.profile_available()
         return {
             "server": "ready" if data.ready else "starting",
             "protocol": "3.0",
@@ -157,6 +159,7 @@ def register_catalog_routes(
             "browser": {
                 "served_by_server": (static_dir / "index.html").is_file(),
                 "show_campaign": show_campaign,
+                **({"native_matches": True} if native_matches else {}),
             },
         }
 

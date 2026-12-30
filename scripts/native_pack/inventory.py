@@ -1,7 +1,10 @@
 """Private, versioned analysis of native lowering without producing a game pack."""
 
 from collections import Counter, defaultdict
+import gzip
 from itertools import combinations
+import json
+import runpy
 from time import monotonic
 
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -12,6 +15,7 @@ from quorune.card_programs.validation import card_source_hashes
 from quorune.semantics import SemanticRegistry
 
 from scripts.native_pack.lowering import PackError, inspect_abilities, lower_card
+from scripts.native_pack.context import LoweringContext
 
 
 FORMAT = "null-priority-private-v2-inventory"
@@ -57,6 +61,53 @@ def validate_snapshot(snapshot, records, provenance, input_sha256):
         raise PackError("private V2 inventory format, profile, input or source provenance differs")
 
 
+def from_verified_corpus(db, db_path, directory, census_directory, records, capabilities, provenance, input_sha256, capture_script):
+    """Recover a selected roster from the completed, independently pinned offline capture."""
+    capture = runpy.run_path(str(capture_script))
+    index_path = directory / "index.json"
+    if not index_path.is_file():
+        raise PackError("private corpus index is unavailable")
+    index = json.loads(index_path.read_bytes())
+    if index.get("status") != "complete" or index.get("differences") != []:
+        raise PackError("private corpus must reconcile the complete pinned census before reuse")
+    census, expected = capture["census_inputs"](census_directory)
+    head, authoring_pins = capture["producer_pins"](db_path, capabilities, census, expected)
+    roster = capture["corpus_roster"](db, expected)
+    _, checked_index = capture["open_index"](directory, head, authoring_pins, roster, index["block_size"])
+    selected = {record.oracle_id for record in records.values()}
+    totals = {scope: capture["counters"]() for scope in capture["CENSUS_NAMES"]}
+    rows = {}
+    offset = 0
+    for number, receipt in enumerate(checked_index["blocks"]):
+        membership = roster[offset:offset + checked_index["block_size"]]
+        verified = capture["check_block"](checked_index, directory, receipt, number, membership)
+        capture["merge"](totals, verified)
+        if any(oracle_id in selected for oracle_id, _ in membership):
+            compressed = (directory / receipt["name"]).read_bytes()
+            if capture["sha256"](compressed) != receipt["sha256"]:
+                raise PackError("private corpus changed during extraction")
+            block = json.loads(gzip.decompress(compressed))
+            for row in block["cards"]:
+                oracle_id = row["oracle_id"]
+                if oracle_id not in selected:
+                    continue
+                if "program" not in row:
+                    rows[oracle_id] = {"compile_error_type": "CorpusConstructionError"}
+                else:
+                    binding = row.get("runtime_binding", {})
+                    rows[oracle_id] = {"program": row["program"],
+                                       "strict_capability_ready": binding.get("strict_capability_ready", False),
+                                       "blockers": binding.get("blockers", [])}
+        offset += len(membership)
+    if offset != len(roster) or set(rows) != selected or capture["reconcile"](totals, expected):
+        raise PackError("private corpus roster or pinned coverage totals disagree")
+    return {
+        "format": FORMAT, "schema_version": SCHEMA_VERSION, "provenance": provenance,
+        "input_sha256": input_sha256, "cards": rows,
+        "source_capture": {"input_key": checked_index["input_key"], "producer_revision": checked_index["producer_revision"]},
+    }
+
+
 def _upstream_residuals(program):
     return [{"kind": value.get("kind"), "face_id": value.get("face_id"), "residual_id": value.get("residual_id"),
              "line": (value.get("span") or {}).get("line")} for value in program.residuals if value.get("material")]
@@ -71,7 +122,7 @@ def _shape_classification(ability):
     return [f"template:{ability['template']}" if ability["template"] else f"event:{ability['event']}"]
 
 
-def analyze(db, snapshots, records, decks, packed_decks, deck_issues, *, programs=None):
+def analyze(db, snapshots, records, decks, packed_decks, deck_issues, *, programs=None, capabilities=None, schema_version=1):
     records_by_id = {record.oracle_id: record for record in records.values()}
     inventory = {}
     mechanics = defaultdict(lambda: {"cards": set(), "source_paths": set(), "templates": set(), "capabilities": set()})
@@ -94,7 +145,8 @@ def analyze(db, snapshots, records, decks, packed_decks, deck_issues, *, program
         row["card_program_fingerprint"] = program.fingerprint
         row["trust_basis"] = program.trust_closure["trust_basis"]
         row["residuals"] = _upstream_residuals(program)
-        inspected = inspect_abilities(record, program)
+        context = LoweringContext(record, program, capabilities, schema_version)
+        inspected = inspect_abilities(record, program, context=context)
         row["abilities"] = inspected[3]
         for ability in row["abilities"]:
             if ability["status"] != "blocked_native":
@@ -115,14 +167,15 @@ def analyze(db, snapshots, records, decks, packed_decks, deck_issues, *, program
                 upstream_cards["runtime_binding"].add(oracle_id)
             continue
         try:
-            projected = lower_card(record, program, inspected=inspected)
+            projected = lower_card(record, program, inspected=inspected, context=context)
         except ValueError as error:
             row.update(status="blocked_native", issue=str(error))
             if not any(ability["status"] != "lowered" for ability in row["abilities"]):
                 category = str(error).split(": ", 1)[0].split(" '", 1)[0]
                 mechanics[f"card_form:{category}"]["cards"].add(oracle_id)
         else:
-            row.update(status="lowered", native_ability_ids=[ability["id"] for ability in projected["abilities"]])
+            row.update(status="lowered", native_ability_ids=[ability["id"] for ability in projected["abilities"]],
+                       native_token_ids=list(context.token_definitions))
 
     deck_rows = []
     memberships = defaultdict(list)
@@ -157,10 +210,12 @@ def analyze(db, snapshots, records, decks, packed_decks, deck_issues, *, program
     upstream.sort(key=lambda item: (-item["cards"], item["shape"]))
     return {
         "format": "null-priority-native-game-lowering-inventory", "schema_version": SCHEMA_VERSION,
+        "pack_schema_version": schema_version,
         "provenance": snapshots["provenance"], "input_sha256": snapshots["input_sha256"],
         "card_status_counts": dict(Counter(row["status"] for row in inventory.values())),
         "ability_status_counts": dict(Counter(ability["status"] for row in inventory.values() for ability in row["abilities"])),
         "distinct_cards": len(inventory), "cross_deck_cards": sum(len(names) > 1 for names in memberships.values()),
         "decks": deck_rows, "deck_intersections": intersections,
         "native_gaps": ranked, "upstream_gaps": upstream, "cards": inventory,
+        "source_capture": snapshots.get("source_capture"),
     }

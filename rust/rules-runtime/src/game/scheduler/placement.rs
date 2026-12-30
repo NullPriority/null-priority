@@ -1,0 +1,587 @@
+use super::execution::Work;
+use super::stabilization::{finish_checks, require_cleanup_priority};
+use super::types::{AfterChecks, PendingKind, PublicStackAnnouncement, StackDisclosureBasis};
+use super::{
+    ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, event_error,
+    increment, invalid_state, live, stack,
+};
+use crate::game::actions::{self, TargetContext};
+use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
+use crate::game::effects;
+use crate::game::events::{
+    self, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress, TriggerReceiptId,
+};
+use crate::game::state::{SeatId, StackId, State, Zone};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
+use std::collections::BTreeSet;
+
+pub(super) fn place_waiting(
+    catalog: &Catalog,
+    state: &mut State,
+    mut resume: AfterChecks,
+    recheck: bool,
+) -> Result<Work, Error> {
+    let apnap = apnap_order(state);
+    match events::next_triggers(state, &apnap).map_err(event_error)? {
+        TriggerProgress::Ready(triggers) if triggers.is_empty() => {
+            if recheck {
+                Ok(Work::Check(resume))
+            } else {
+                finish_checks(state, resume)
+            }
+        }
+        TriggerProgress::Ready(triggers) => {
+            require_cleanup_priority(&mut resume);
+            Ok(Work::PlaceBatch { triggers, resume })
+        }
+        TriggerProgress::Awaiting(request) => {
+            require_cleanup_priority(&mut resume);
+            if interchangeable(catalog, &request.triggers) {
+                let refs = request
+                    .triggers
+                    .iter()
+                    .map(|trigger| trigger.id)
+                    .collect::<Vec<_>>();
+                return order_batch(state, &request, &refs, resume);
+            }
+            Ok(Work::Issue(
+                request.actor,
+                PendingKind::TriggerOrder { request, resume },
+            ))
+        }
+    }
+}
+
+pub(super) fn order_batch(
+    state: &mut State,
+    request: &TriggerOrder,
+    order: &[TriggerId],
+    mut resume: AfterChecks,
+) -> Result<Work, Error> {
+    let triggers = events::order_triggers(state, request, order).map_err(event_error)?;
+    require_cleanup_priority(&mut resume);
+    Ok(Work::PlaceBatch { triggers, resume })
+}
+
+pub(super) fn place_batch(
+    catalog: &Catalog,
+    state: &mut State,
+    triggers: Vec<Trigger>,
+    resume: AfterChecks,
+) -> Result<Work, Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("scheduler.trigger_placement");
+    let mut waiting = triggers.into_iter();
+    while let Some(trigger) = waiting.next() {
+        match target_slots(catalog, state, &trigger)? {
+            None => {
+                events::emit_caused(
+                    state,
+                    trigger.cause,
+                    events::EventKind::Scheduler(SchedulerEvent::TriggerUnavailable {
+                        trigger: trigger.id,
+                    }),
+                )
+                .map_err(event_error)?;
+            }
+            Some(slots) if slots.is_empty() => place_trigger(state, trigger, Vec::new())?,
+            Some(_) => {
+                return Ok(Work::Issue(
+                    trigger.controller,
+                    PendingKind::TriggerTarget {
+                        trigger: Box::new(trigger),
+                        remaining: waiting.collect(),
+                        resume,
+                    },
+                ));
+            }
+        }
+    }
+    Ok(Work::PlaceWaiting {
+        resume,
+        recheck: true,
+    })
+}
+
+pub(super) fn resume_target(
+    catalog: &Catalog,
+    state: &mut State,
+    trigger: Trigger,
+    remaining: Vec<Trigger>,
+    resume: AfterChecks,
+    selection: &Selection,
+) -> Result<Work, Error> {
+    let ability = trigger_ability(catalog, &trigger)?;
+    let targets =
+        actions::announced_targets(state, catalog, target_context(&trigger), ability, selection)?;
+    place_trigger(state, trigger, targets)?;
+    Ok(Work::PlaceBatch {
+        triggers: remaining,
+        resume,
+    })
+}
+
+pub(super) fn target_slots(
+    catalog: &Catalog,
+    state: &State,
+    trigger: &Trigger,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    let ability = trigger_ability(catalog, trigger)?;
+    actions::target_slots(state, catalog, target_context(trigger), ability)
+}
+
+fn target_context(trigger: &Trigger) -> TargetContext {
+    TargetContext {
+        actor: trigger.controller,
+        source: trigger.source,
+        source_stack: None,
+    }
+}
+
+fn trigger_ability<'a>(
+    catalog: &'a Catalog,
+    trigger: &Trigger,
+) -> Result<&'a AbilityDefinition, Error> {
+    catalog
+        .card(&trigger.card)
+        .and_then(|card| {
+            card.abilities
+                .iter()
+                .find(|ability| ability.id == trigger.ability)
+        })
+        .filter(|ability| matches!(ability.kind, AbilityKind::Triggered { .. }))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidArtifact,
+                "Waiting trigger lost its artifact ability",
+            )
+        })
+}
+
+fn interchangeable(catalog: &Catalog, group: &[Trigger]) -> bool {
+    let Some(first) = group.first() else {
+        return false;
+    };
+    let Ok(ability) = trigger_ability(catalog, first) else {
+        return false;
+    };
+    // Uniform results with no target or internal choice can be placed in the
+    // causal source order when the same controller and source produce them.
+    // A different occurrence binding remains significant if the rules read it.
+    ability.targets.is_empty()
+        && !ability.instructions.is_empty()
+        && ability.instructions.iter().all(|operation| {
+            matches!(
+                operation,
+                Operation::Draw { .. } | Operation::GainLife { .. }
+            )
+        })
+        && group.iter().all(|next| {
+            next.controller == first.controller
+                && next.source == first.source
+                && next.card == first.card
+                && next.ability == first.ability
+                && next.source_damage == first.source_damage
+                && (!effects::uses_trigger_context(ability) || next.context == first.context)
+        })
+}
+
+fn place_trigger(state: &mut State, trigger: Trigger, targets: Vec<Target>) -> Result<(), Error> {
+    let object = StackObject {
+        controller: trigger.controller,
+        kind: StackKind::TriggeredAbility,
+        source: trigger.source,
+        program: ProgramRef {
+            card: trigger.card,
+            ability: Some(trigger.ability),
+        },
+        targets,
+    };
+    let receipt = TriggerReceiptId {
+        id: trigger.id,
+        cause: trigger.cause,
+        discovery: trigger.discovery,
+    };
+    let stack = insert_stack(
+        state,
+        object,
+        trigger.context,
+        trigger.source_damage,
+        Some(receipt),
+    )?;
+    report_stack_added(state, stack, Some(receipt.cause), None)
+}
+
+pub(super) fn publish_action(
+    catalog: &Catalog,
+    state: &mut State,
+    object: Option<StackObject>,
+    action_events: Vec<events::EventKind>,
+) -> Result<(), Error> {
+    // The committed cast event observes its own real stack occurrence.
+    // Preserve journal ordering: publish the cast before reporting the push.
+    let stacked = object
+        .map(|object| insert_stack(state, object, TriggerContext::None, None, None))
+        .transpose()?;
+    let mut public_activation = None;
+    for event in action_events {
+        let matches = stacked.is_some_and(|(id, _)| {
+            stack(state)
+                .last()
+                .is_some_and(|entry| entry.id == id && activation_matches(entry, &event))
+        });
+        let published = events::publish_action_event(state, catalog, event).map_err(event_error)?;
+        if matches && public_activation.replace(published).is_some() {
+            return Err(invalid_state(
+                "Stacked activation has duplicate announcement events",
+            ));
+        }
+    }
+    if let Some(stack) = stacked {
+        report_stack_added(state, stack, None, public_activation)?;
+    }
+    Ok(())
+}
+
+fn insert_stack(
+    state: &mut State,
+    object: StackObject,
+    trigger_context: TriggerContext,
+    trigger_source_damage: Option<events::DamageSource>,
+    trigger_occurrence: Option<TriggerReceiptId>,
+) -> Result<(StackId, SeatId), Error> {
+    let controller = object.controller;
+    let next = increment(state.scheduler.next_stack, "Stack IDs exhausted")?;
+    state.scheduler.next_stack = next;
+    let id = StackId(next);
+    state.scheduler.stack.push(StackEntry {
+        id,
+        object,
+        instruction: 0,
+        targets_checked: false,
+        trigger_context,
+        trigger_source_damage,
+        trigger_occurrence,
+        public_announcement: None,
+    });
+    Ok((id, controller))
+}
+
+fn report_stack_added(
+    state: &mut State,
+    (stack_id, controller): (StackId, SeatId),
+    cause: Option<events::EventId>,
+    public_activation: Option<events::EventId>,
+) -> Result<(), Error> {
+    let entry = stack(state)
+        .last()
+        .filter(|entry| entry.id == stack_id)
+        .ok_or_else(|| invalid_state("Stack announcement lost its new entry"))?;
+    let disclosure = entry.object.source.and_then(|source| {
+        let basis = if let Some(event) = public_activation {
+            StackDisclosureBasis::PublicActivation { event }
+        } else {
+            let card = state.object(source).ok()?;
+            if card.face_down
+                || card.phased_out
+                || card.definition != entry.object.program.card
+                || !matches!(
+                    card.zone,
+                    Zone::Battlefield | Zone::Stack | Zone::Graveyard | Zone::Exile | Zone::Command
+                )
+            {
+                return None;
+            }
+            StackDisclosureBasis::PublicSource
+        };
+        Some(PublicStackAnnouncement {
+            source,
+            program: entry.object.program.clone(),
+            basis,
+        })
+    });
+    let public = disclosure.is_some();
+    let event = events::EventKind::Scheduler(SchedulerEvent::StackAdded {
+        stack: stack_id,
+        controller,
+        disclosure,
+    });
+    let announced = if let Some(cause) = cause {
+        events::emit_caused(state, cause, event)
+    } else {
+        events::emit(state, event)
+    }
+    .map_err(event_error)?;
+    if public {
+        state
+            .scheduler
+            .stack
+            .last_mut()
+            .ok_or_else(|| invalid_state("Stack announcement lost its entry"))?
+            .public_announcement = Some(announced);
+    }
+    Ok(())
+}
+
+fn activation_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
+    let events::EventKind::AbilityActivated {
+        seat,
+        source,
+        ability,
+        targets,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    entry.object.kind == StackKind::ActivatedAbility
+        && entry.object.controller == *seat
+        && entry.object.source == Some(*source)
+        && entry.object.program.ability.as_ref() == Some(ability)
+        && entry.object.targets == *targets
+}
+
+fn event_at(state: &State, id: events::EventId) -> Option<&events::Event> {
+    let index = usize::try_from(id.0.checked_sub(1)?).ok()?;
+    events::journal(state)
+        .get(index)
+        .filter(|event| event.id == id)
+}
+
+fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()> {
+    let at = entry.public_announcement?;
+    let event = event_at(state, at)?;
+    let events::EventKind::Scheduler(SchedulerEvent::StackAdded {
+        stack,
+        controller,
+        disclosure: Some(disclosure),
+    }) = &event.kind
+    else {
+        return None;
+    };
+    if *stack != entry.id
+        || *controller != entry.object.controller
+        || Some(disclosure.source) != entry.object.source
+        || disclosure.program != entry.object.program
+        || event.cause != entry.trigger_occurrence.map(|receipt| receipt.cause)
+    {
+        return None;
+    }
+    if let StackDisclosureBasis::PublicActivation { event } = disclosure.basis {
+        if event >= at || !activation_matches(entry, &event_at(state, event)?.kind) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+pub(super) fn validate_public_announcement(state: &State, entry: &StackEntry) -> Result<(), Error> {
+    if entry.public_announcement.is_some() && verified_public_announcement(state, entry).is_none() {
+        return Err(invalid_state(
+            "Saved public stack announcement differs from its stack entry",
+        ));
+    }
+    Ok(())
+}
+
+/// Returns only the public printed definition captured at announcement.
+/// The original source is never remapped to its current incarnation here.
+pub(crate) fn public_stack_card<'a>(
+    catalog: &'a Catalog,
+    state: &State,
+    entry: &StackEntry,
+) -> Option<&'a CardDefinition> {
+    verified_public_announcement(state, entry)?;
+    catalog.card(&entry.object.program.card)
+}
+pub(super) fn validate_target_request(
+    catalog: &Catalog,
+    state: &State,
+    actor: SeatId,
+    trigger: &Trigger,
+    remaining: &[Trigger],
+) -> Result<(), Error> {
+    let mut ids = BTreeSet::new();
+    if actor != trigger.controller
+        || !target_slots(catalog, state, trigger)?.is_some_and(|slots| !slots.is_empty())
+    {
+        return Err(invalid_state("Saved trigger nomination changed"));
+    }
+    for trigger in std::iter::once(trigger).chain(remaining) {
+        if trigger.controller != actor
+            || !live(state, actor)
+            || !ids.insert(trigger.id)
+            || stack(state).iter().any(|entry| {
+                entry
+                    .trigger_occurrence
+                    .is_some_and(|receipt| receipt.id == trigger.id)
+            })
+        {
+            return Err(invalid_state(
+                "Saved trigger batch contradicts placed triggers",
+            ));
+        }
+        events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_stack_receipt(
+    catalog: &Catalog,
+    state: &State,
+    entry: &StackEntry,
+    ability: &AbilityDefinition,
+) -> Result<(), Error> {
+    if entry.object.kind != StackKind::TriggeredAbility {
+        if entry.trigger_occurrence.is_some()
+            || entry.trigger_source_damage.is_some()
+            || !matches!(entry.trigger_context, TriggerContext::None)
+        {
+            return Err(invalid_state(
+                "Nontrigger stack entry carries an occurrence",
+            ));
+        }
+        return Ok(());
+    }
+    let Some(receipt) = entry.trigger_occurrence else {
+        // M1.1 emitted only an untargeted self-entry trigger without these
+        // receipts. Restrict the compatibility path to that exact shape.
+        if catalog.schema_version() == 1
+            && matches!(
+                &ability.kind,
+                AbilityKind::Triggered {
+                    event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield
+                }
+            )
+            && ability.targets.is_empty()
+            && entry.trigger_source_damage.is_none()
+            && matches!(entry.trigger_context, TriggerContext::None)
+        {
+            return Ok(());
+        }
+        return Err(invalid_state(
+            "Triggered stack entry has no occurrence receipt",
+        ));
+    };
+    let trigger = Trigger {
+        id: receipt.id,
+        cause: receipt.cause,
+        discovery: receipt.discovery,
+        source: entry.object.source,
+        controller: entry.object.controller,
+        card: entry.object.program.card.clone(),
+        ability: ability.id.clone(),
+        context: entry.trigger_context.clone(),
+        source_damage: entry.trigger_source_damage.clone(),
+    };
+    events::validate_trigger_receipt(state, catalog, &trigger).map_err(event_error)
+}
+
+fn trigger_order_for(state: &State, viewer: SeatId) -> Option<&TriggerOrder> {
+    let pending = state
+        .scheduler
+        .pending
+        .as_ref()
+        .filter(|pending| pending.actor == viewer)?;
+    match &pending.kind {
+        PendingKind::TriggerOrder { request, .. }
+            if request.actor == viewer && live(state, viewer) =>
+        {
+            Some(request)
+        }
+        _ => None,
+    }
+}
+
+/// Private choice projection retains the authoritative options. The browser
+/// still projects each object through its scoped presentation references.
+pub(crate) fn trigger_order_previews(
+    state: &State,
+    viewer: SeatId,
+) -> Vec<(ChoiceValue, crate::game::state::ObjectRef)> {
+    trigger_order_for(state, viewer)
+        .into_iter()
+        .flat_map(|request| &request.triggers)
+        .filter_map(|trigger| {
+            trigger
+                .source
+                .map(|source| (super::choices::trigger_option(trigger.id), source))
+        })
+        .collect()
+}
+
+/// Recommend the existing order when equivalent damage is currently aimed at
+/// the same declared recipient. A response can change individual relationships,
+/// so this is never consumed by the scheduling path or used to merge triggers.
+pub(crate) fn equivalent_trigger_order(
+    catalog: &Catalog,
+    state: &State,
+    viewer: SeatId,
+) -> Result<Option<Vec<ChoiceValue>>, Error> {
+    let Some(request) = trigger_order_for(state, viewer) else {
+        return Ok(None);
+    };
+    let [first, _, ..] = request.triggers.as_slice() else {
+        return Ok(None);
+    };
+    let Some(source) = first.source else {
+        return Ok(None);
+    };
+    let TriggerContext::Attack {
+        declaration,
+        recipient,
+        ..
+    } = first.context
+    else {
+        return Ok(None);
+    };
+    if !state
+        .object(source)
+        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.face_down && !card.phased_out)
+    {
+        return Ok(None);
+    }
+    let ability = trigger_ability(catalog, first)?;
+    if !matches!(
+        ability.kind,
+        AbilityKind::Triggered {
+            event: crate::game::artifacts::TriggerEvent::Attacked { .. },
+        }
+    ) || !ability.targets.is_empty()
+        || !matches!(ability.instructions.as_slice(),
+            [Operation::DamageTo { amount, recipient: crate::game::artifacts::RecipientRef::DeclaredAttack }] if *amount > 0)
+    {
+        return Ok(None);
+    }
+    let mut members = BTreeSet::new();
+    for trigger in &request.triggers {
+        let TriggerContext::Attack {
+            declaration: other_declaration,
+            recipient: other_recipient,
+            member,
+            ..
+        } = trigger.context
+        else {
+            return Ok(None);
+        };
+        if trigger.source != Some(source)
+            || trigger.controller != first.controller
+            || trigger.card != first.card
+            || trigger.ability != first.ability
+            || trigger.source_damage != first.source_damage
+            || other_declaration != declaration
+            || other_recipient != recipient
+            || !members.insert(member)
+        {
+            return Ok(None);
+        }
+        events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+    }
+    Ok(Some(
+        request
+            .triggers
+            .iter()
+            .map(|trigger| super::choices::trigger_option(trigger.id))
+            .collect(),
+    ))
+}

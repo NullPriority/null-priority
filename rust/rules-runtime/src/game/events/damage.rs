@@ -1,4 +1,7 @@
 use super::{EventError, EventId, EventKind, emit, emit_caused, tail};
+use super::{life, modifiers, occurrences};
+use crate::game::artifacts::{Catalog, Keyword, ManaColor};
+use crate::game::layers::CharacteristicFacts;
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{CommanderDesignationId, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -27,6 +30,64 @@ pub struct DamageSource {
     pub object: Option<ObjectRef>,
     pub controller: SeatId,
     pub keywords: DamageKeywords,
+    #[serde(default, skip_serializing_if = "SourceColors::is_empty")]
+    pub colors: SourceColors,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SourceColors(u8);
+
+impl SourceColors {
+    pub fn from_colors(colors: &[ManaColor]) -> Self {
+        let mut bits = 0;
+        for color in colors
+            .iter()
+            .filter(|&&color| color != ManaColor::Colorless)
+        {
+            bits |= 1 << color.index();
+        }
+        Self(bits)
+    }
+
+    pub fn contains(self, color: ManaColor) -> bool {
+        color != ManaColor::Colorless && self.0 & (1 << color.index()) != 0
+    }
+
+    pub(super) fn unpack(self) -> ([ManaColor; 5], usize) {
+        let mut colors = [ManaColor::Colorless; 5];
+        let mut len = 0;
+        for color in ManaColor::ALL[..5].iter().copied() {
+            if self.contains(color) {
+                colors[len] = color;
+                len += 1;
+            }
+        }
+        (colors, len)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl DamageSource {
+    pub fn from_facts(
+        facts: &CharacteristicFacts,
+        commander: Option<CommanderDesignationId>,
+    ) -> Self {
+        Self {
+            object: Some(facts.reference),
+            controller: facts.controller,
+            colors: SourceColors::from_colors(&facts.colors),
+            keywords: DamageKeywords {
+                lifelink: facts.keywords.contains(&Keyword::Lifelink),
+                deathtouch: facts.keywords.contains(&Keyword::Deathtouch),
+                commander,
+                ..DamageKeywords::default()
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -49,6 +110,10 @@ pub enum DamageScope {
     ControlledBy(SeatId),
     Target(DamageTarget),
     Source(ObjectRef),
+    ControllerSourcesToOpponents {
+        controller: SeatId,
+        color: ManaColor,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -75,6 +140,9 @@ pub enum PreventionAftermath {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DamageModifierEffect {
+    Add {
+        amount: u32,
+    },
     Multiply {
         factor: u32,
     },
@@ -102,6 +170,9 @@ impl NewDamageModifier {
             return Err(EventError::Invalid("damage modifier has no label"));
         }
         match self.effect {
+            DamageModifierEffect::Add { amount: 0 } => {
+                Err(EventError::Invalid("damage addition must be positive"))
+            }
             DamageModifierEffect::Multiply { factor: 0 } => {
                 Err(EventError::Invalid("damage multiplier must be positive"))
             }
@@ -147,6 +218,11 @@ pub(super) struct ModifierState {
 
 impl ModifierState {
     pub(super) fn validate(&self) -> Result<(), EventError> {
+        if self.last_modifier >= modifiers::CATALOG_MODIFIER_ID {
+            return Err(EventError::Invalid(
+                "dynamic modifier ID overlaps static replacements",
+            ));
+        }
         let mut previous = ModifierId(0);
         for modifier in &self.active {
             modifier.spec.validate()?;
@@ -169,6 +245,7 @@ pub fn register_damage_modifier(
         modifiers
             .last_modifier
             .checked_add(1)
+            .filter(|&next| next < modifiers::CATALOG_MODIFIER_ID)
             .ok_or(EventError::Invalid("damage modifier ID exhausted"))?,
     );
     modifiers.last_modifier = id.0;
@@ -256,10 +333,16 @@ struct DamageBasis {
     life: Vec<(SeatId, i32)>,
     objects: Vec<ObjectFacts>,
     modifiers: ModifierState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    catalog_modifiers: Vec<modifiers::CatalogModifier>,
 }
 
 impl DamageBasis {
-    fn capture(state: &State, proposals: &[DamageProposal]) -> Result<Self, EventError> {
+    fn capture(
+        state: &State,
+        catalog: &Catalog,
+        proposals: &[DamageProposal],
+    ) -> Result<Self, EventError> {
         let apnap = apnap_order(state);
         let life = apnap
             .iter()
@@ -298,11 +381,13 @@ impl DamageBasis {
                 })
             })
             .collect();
+        let catalog_modifiers = modifiers::gather(state, catalog, proposals, &modifiers.active)?;
         let basis = Self {
             apnap,
             life,
             objects,
             modifiers,
+            catalog_modifiers,
         };
         for proposal in proposals {
             basis.validate_proposal(proposal)?;
@@ -393,6 +478,18 @@ fn applicable(
         DamageScope::ControlledBy(controller) => actor == controller,
         DamageScope::Target(target) => row.current == target,
         DamageScope::Source(object) => row.proposal.source.object == Some(object),
+        DamageScope::ControllerSourcesToOpponents { controller, .. } => {
+            actor != controller
+                && modifier
+                    .id
+                    .0
+                    .checked_sub(modifiers::CATALOG_MODIFIER_ID)
+                    .and_then(|offset| usize::try_from(offset).ok())
+                    .and_then(|offset| basis.catalog_modifiers.get(offset))
+                    .is_some_and(|provider| {
+                        provider.qualified_sources.contains(&row.proposal.source)
+                    })
+        }
     };
     in_scope
         && match modifier.spec.effect {
@@ -522,6 +619,13 @@ fn apply_selection(
         aftermath: None,
     };
     let spent = match effect {
+        DamageModifierEffect::Add { amount } => {
+            application.new_amount = row
+                .amount
+                .checked_add(*amount)
+                .ok_or(EventError::Invalid("replacement damage amount overflow"))?;
+            false
+        }
         DamageModifierEffect::Multiply { factor } => {
             application.new_amount = row
                 .amount
@@ -590,6 +694,12 @@ fn run(
     selections: &[ReplacementSelection],
 ) -> Result<DamageProgress, EventError> {
     let mut modifiers = basis.modifiers.active.clone();
+    modifiers.extend(
+        basis
+            .catalog_modifiers
+            .iter()
+            .map(|provider| provider.modifier.clone()),
+    );
     let mut results = proposals
         .iter()
         .copied()
@@ -646,25 +756,31 @@ fn run(
         proposals,
         basis,
         results,
-        modifiers,
+        modifiers: modifiers
+            .into_iter()
+            .filter(|modifier| modifier.id.0 < modifiers::CATALOG_MODIFIER_ID)
+            .collect(),
     }))
 }
 
-/// Build an immutable proposal draft without spending modifiers or mutating recipients.
-pub fn prepare_damage(
+/// Prepare a catalog-bound damage draft before any effects or results commit.
+pub fn prepare_damage_with_catalog(
     state: &State,
+    catalog: &Catalog,
     proposals: Vec<DamageProposal>,
 ) -> Result<DamageProgress, EventError> {
-    let basis = DamageBasis::capture(state, &proposals)?;
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("events.damage_prepare");
+    let basis = DamageBasis::capture(state, catalog, &proposals)?;
     run(proposals, basis, &[])
 }
 
-/// Re-derive the paused choice from typed state and its accepted choice prefix.
-pub fn validate_damage_continuation(
+pub fn validate_damage_continuation_with_catalog(
     state: &State,
+    catalog: &Catalog,
     suspended: &DamageContinuation,
 ) -> Result<(), EventError> {
-    let basis = DamageBasis::capture(state, &suspended.proposals)?;
+    let basis = DamageBasis::capture(state, catalog, &suspended.proposals)?;
     if basis != suspended.basis {
         return Err(EventError::Invalid(
             "damage subjects or modifiers changed during the decision",
@@ -679,12 +795,15 @@ pub fn validate_damage_continuation(
     Ok(())
 }
 
-pub fn resume_damage(
+pub fn resume_damage_with_catalog(
     state: &State,
+    catalog: &Catalog,
     mut suspended: DamageContinuation,
     selection: ReplacementSelection,
 ) -> Result<DamageProgress, EventError> {
-    validate_damage_continuation(state, &suspended)?;
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("events.damage_resume");
+    validate_damage_continuation_with_catalog(state, catalog, &suspended)?;
     if !suspended
         .choice
         .alternatives
@@ -788,18 +907,77 @@ impl CommitPlan {
     }
 }
 
-/// Commit validated damage, one-use modifiers and causal events together.
-pub fn commit_damage(state: &mut State, draft: DamageDraft) -> Result<(), EventError> {
-    if DamageBasis::capture(state, &draft.proposals)? != draft.basis {
+#[derive(Clone, Copy)]
+struct LifelinkGain {
+    source: DamageSource,
+    amount: u32,
+    first: EventId,
+    primary_batch: bool,
+}
+
+// One source in one simultaneous event yields one gain. The individual
+// affected recipients and other sources do not erase that positive result.
+fn lifelink_gains(rows: &[DamageRow]) -> Result<Vec<LifelinkGain>, EventError> {
+    let mut gains: Vec<LifelinkGain> = Vec::new();
+    for row in rows {
+        let source = row.proposal.source;
+        if row.amount == 0 || !source.keywords.lifelink {
+            continue;
+        }
+        if let Some(gain) = gains.iter_mut().find(|gain| {
+            gain.primary_batch
+                && row.parent.is_none()
+                && source.object.is_some()
+                && gain.source == source
+        }) {
+            gain.amount = gain
+                .amount
+                .checked_add(row.amount)
+                .ok_or(EventError::Invalid("lifelink gain overflow"))?;
+        } else {
+            gains.push(LifelinkGain {
+                source,
+                amount: row.amount,
+                first: row.id,
+                primary_batch: row.parent.is_none(),
+            });
+        }
+    }
+    Ok(gains)
+}
+
+/// Commit validated, catalog-bound damage and publish actual results.
+pub fn commit_damage_with_catalog(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: DamageDraft,
+) -> Result<(), EventError> {
+    commit_damage_with_catalog_cause(state, catalog, draft, None)
+}
+
+/// Commit damage from a proven announcement or triggered-ability occurrence.
+pub fn commit_damage_with_catalog_cause(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: DamageDraft,
+    cause: Option<EventId>,
+) -> Result<(), EventError> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("events.damage_commit");
+    if DamageBasis::capture(state, catalog, &draft.proposals)? != draft.basis {
         return Err(EventError::Invalid("damage draft is stale"));
     }
+    if cause.is_some_and(|event| event.0 == 0 || event > tail(state)) {
+        return Err(EventError::Invalid("damage occurrence cause is absent"));
+    }
     let plan = CommitPlan::build(state, &draft)?;
+    let gains = lifelink_gains(&draft.results)?;
     let row_count = draft
         .results
         .iter()
         .try_fold(0_u64, |count, row| {
             let applied = u64::try_from(row.applied.len()).ok()?;
-            count.checked_add(applied)?.checked_add(1)
+            count.checked_add(applied.checked_mul(2)?)?.checked_add(3)
         })
         .ok_or(EventError::Invalid("damage journal exceeds event ID space"))?;
     tail(state)
@@ -816,6 +994,7 @@ pub fn commit_damage(state: &mut State, draft: DamageDraft) -> Result<(), EventE
     state.events.damage.active = draft.modifiers;
     state.events.damage.last_committed = committed;
     let mut causes = BTreeMap::new();
+    let mut damage_events = BTreeMap::new();
     for row in draft.results {
         let kind = EventKind::Damage {
             source: row.proposal.source,
@@ -823,15 +1002,25 @@ pub fn commit_damage(state: &mut State, draft: DamageDraft) -> Result<(), EventE
             attempted: row.proposal.amount,
             dealt: row.amount,
             combat: row.proposal.combat,
+            affected: Some(draft.basis.chooser(row.current)?),
         };
         let root = if let Some(parent) = row.parent {
             let cause = causes.get(&parent).copied().ok_or(EventError::Invalid(
                 "reflected damage lost its prevention receipt",
             ))?;
             emit_caused(state, cause, kind)?
+        } else if let Some(cause) = cause {
+            emit_caused(state, cause, kind)?
         } else {
             emit(state, kind)?
         };
+        damage_events.insert(row.id, root);
+        if row.amount > 0 {
+            occurrences::discover_dealt(state, catalog, root, row.current, row.proposal.combat)?;
+            if let DamageTarget::Player(seat) = row.current {
+                life::publish_loss(state, catalog, seat, row.amount, row.proposal.source, root)?;
+            }
+        }
         for application in row.applied {
             if application.prevented > 0 {
                 let receipt = emit_caused(
@@ -844,6 +1033,18 @@ pub fn commit_damage(state: &mut State, draft: DamageDraft) -> Result<(), EventE
                     },
                 )?;
                 causes.insert((row.id, application.modifier), receipt);
+                if let Some(PreventionAftermath::GainLife { seat }) = application.aftermath {
+                    if state.player(seat)?.in_game {
+                        life::publish_gain(
+                            state,
+                            catalog,
+                            seat,
+                            application.prevented,
+                            None,
+                            Some(receipt),
+                        )?;
+                    }
+                }
             } else {
                 emit_caused(
                     state,
@@ -857,6 +1058,22 @@ pub fn commit_damage(state: &mut State, draft: DamageDraft) -> Result<(), EventE
                 )?;
             }
         }
+    }
+    for gain in gains {
+        let cause = damage_events
+            .get(&gain.first)
+            .copied()
+            .ok_or(EventError::Invalid(
+                "lifelink has no positive damage receipt",
+            ))?;
+        life::publish_gain(
+            state,
+            catalog,
+            gain.source.controller,
+            gain.amount,
+            Some(gain.source),
+            Some(cause),
+        )?;
     }
     Ok(())
 }

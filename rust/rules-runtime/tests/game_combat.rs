@@ -1,6 +1,8 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::combat::{CombatEvent, declaration_slot_id};
+use _quorune_rules_native::game::combat::{
+    AttackRecipient, CombatEvent, attack_recipient_for_declaration, declaration_slot_id,
+};
 use _quorune_rules_native::game::events::{DamageTarget, EventKind, journal};
 use _quorune_rules_native::game::scheduler::{Step, turn};
 use _quorune_rules_native::game::state::{
@@ -231,8 +233,9 @@ fn block(game: &mut Game, assignments: &[(ObjectRef, ObjectRef)]) {
 
 #[test]
 fn ordinary_combat_damage_is_simultaneous_and_grants_priority_after_both_deaths() {
+    let catalog = catalog();
     let mut game = fixture(
-        catalog(),
+        Arc::clone(&catalog),
         &[40, 40],
         vec![
             battlefield(BODY, A, A, false),
@@ -241,7 +244,36 @@ fn ordinary_combat_damage_is_simultaneous_and_grants_priority_after_both_deaths(
     );
     let (attacker, blocker) = (object(&game, A, BODY), object(&game, B, BODY));
     attack(&mut game, &[(attacker, B)]);
-    assert!(game.snapshot().state().object(attacker).unwrap().tapped);
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert!(state.object(attacker).unwrap().tapped);
+    let declarations: Vec<_> = journal(state)
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::Combat(CombatEvent::AttackersDeclared { declaration, .. }) => {
+                Some((event.id, declaration))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(declarations.len(), 1);
+    let (declaration_id, facts) = declarations[0];
+    let facts = facts
+        .as_ref()
+        .expect("V1 artifacts normalize to the current declaration runtime");
+    assert_eq!(facts.members.len(), 1);
+    let member = &facts.members[0];
+    assert_eq!(member.facts.reference, attacker);
+    assert_eq!(member.facts.power, Some(2));
+    assert_eq!(member.recipient, AttackRecipient::Player(B));
+    assert_eq!(
+        attack_recipient_for_declaration(state, declaration_id, attacker).unwrap(),
+        Some(member.recipient)
+    );
+    let mut forged: Value = serde_json::to_value(snapshot).unwrap();
+    forged["state"]["combat"]["declaration"] = Value::Null;
+    let restored: Snapshot = serde_json::from_value(forged).unwrap();
+    assert!(Game::restore(catalog, restored).is_err());
     block(&mut game, &[(blocker, attacker)]);
     let transition = advance_to_damage(&mut game);
     let damage_entries: Vec<_> = transition
@@ -517,4 +549,302 @@ fn unblocked_lethal_damage_closes_the_duel_through_normal_priority() {
         })
     )));
     assert!(game.decision_owner().is_none());
+}
+
+fn real_combat_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("set the audited M2 combat pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+fn named_definition(catalog: &Catalog, name: &str) -> String {
+    catalog
+        .cards()
+        .find(|definition| definition.name == name)
+        .unwrap_or_else(|| panic!("{name} is absent from the audited combat pack"))
+        .id
+        .clone()
+}
+
+fn command_matching(
+    game: &Game,
+    matches_action: impl Fn(&Action) -> bool,
+    choices: Vec<ChoiceInput>,
+) -> Command {
+    let actor = game.decision_owner().unwrap();
+    let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| matches_action(&offer.action))
+        .unwrap_or_else(|| panic!("missing command in {:?}", decision.offers));
+    Command {
+        pilot: actor,
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: offer.id,
+        selection: Selection { choices },
+    }
+}
+
+#[test]
+#[ignore = "requires the audited native V2 mechanic roster"]
+fn real_goreclaw_and_nighthawk_trample_damage_preserves_offsetting_life_events() {
+    let catalog = real_combat_catalog();
+    let goreclaw = named_definition(&catalog, "Goreclaw, Terror of Qal Sisma");
+    let nighthawk = named_definition(&catalog, "Vampire Nighthawk");
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40],
+        vec![
+            battlefield(&goreclaw, A, A, false),
+            battlefield(&nighthawk, B, B, false),
+        ],
+    );
+    let (attacker, blocker) = (object(&game, A, &goreclaw), object(&game, B, &nighthawk));
+    attack(&mut game, &[(attacker, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let checkpoint = game.snapshot();
+    let facts = _quorune_rules_native::game::layers::current_characteristics(
+        checkpoint.state(),
+        &catalog,
+        attacker,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!((facts.power, facts.toughness), (Some(5), Some(4)));
+    assert!(
+        facts
+            .keywords
+            .contains(&_quorune_rules_native::game::artifacts::Keyword::Trample)
+    );
+    block(&mut game, &[(blocker, attacker)]);
+    advance_to_offer(&mut game, &Action::AssignCombatDamage);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let assignments = decision.offers[0]
+        .choices
+        .iter()
+        .map(|slot| ChoiceInput {
+            slot: slot.id.clone(),
+            values: vec![ChoiceValue::Number {
+                value: if slot.id.contains(":player:") { 2 } else { 3 },
+            }],
+        })
+        .collect();
+    let submit = command_matching(
+        &game,
+        |action| *action == Action::AssignCombatDamage,
+        assignments,
+    );
+    let transition = game.submit(&submit).unwrap();
+    let snapshot = game.snapshot();
+    assert_eq!(
+        snapshot.state().player(B).unwrap().life,
+        40,
+        "incoming damage and lifelink offset"
+    );
+    assert!(transition.events.iter().any(|event| matches!(
+        event.kind, EventKind::LifeGained { seat: B, amount: 2, source: Some(source) }
+        if source.object == Some(blocker)
+    )));
+    assert!(transition.events.iter().any(|event| matches!(
+        event.kind, EventKind::LifeLost { seat: B, amount: 2, source }
+        if source.object == Some(attacker)
+    )));
+    assert_eq!(
+        snapshot.state().card(attacker.id).unwrap().zone,
+        Zone::Graveyard
+    );
+    assert_eq!(
+        snapshot.state().card(blocker.id).unwrap().zone,
+        Zone::Graveyard
+    );
+}
+
+#[test]
+#[ignore = "requires the audited native V2 mechanic roster"]
+fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() {
+    let catalog = real_combat_catalog();
+    let nighthawk = named_definition(&catalog, "Vampire Nighthawk");
+    let raid = named_definition(&catalog, "Raid Bombardment");
+    let unsummon = named_definition(&catalog, "Unsummon");
+    let island = named_definition(&catalog, "Island");
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 40, 40, 40],
+        vec![
+            battlefield(&nighthawk, A, A, false),
+            battlefield(&nighthawk, A, A, false),
+            battlefield(&raid, A, A, false),
+            battlefield(&island, B, B, false),
+            battlefield(&nighthawk, C, C, false),
+            FixtureCard {
+                definition: unsummon.clone(),
+                owner: B,
+                controller: B,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            },
+        ],
+    );
+    let original = game.snapshot();
+    let attackers: Vec<_> = original
+        .state()
+        .cards()
+        .filter(|card| card.definition == nighthawk && card.controller == A)
+        .map(|card| card.reference())
+        .collect();
+    let [bounced, stays] = *attackers.as_slice() else {
+        panic!("expected two distinct attackers");
+    };
+    let raid_ref = object(&game, A, &raid);
+    let blocker = object(&game, C, &nighthawk);
+    attack(&mut game, &[(bounced, B), (stays, C)]);
+    let declaration_snapshot = game.snapshot();
+    let state = declaration_snapshot.state();
+    let declarations: Vec<_> = journal(state)
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                declaration: Some(declaration),
+                ..
+            }) => Some((event.id, declaration)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(declarations.len(), 1);
+    let (id, declaration) = declarations[0];
+    assert_eq!(declaration.members.len(), 2);
+    for (attacker, recipient) in [(bounced, B), (stays, C)] {
+        let member = declaration
+            .members
+            .iter()
+            .find(|member| member.facts.reference == attacker)
+            .unwrap();
+        assert_eq!(member.facts.power, Some(2));
+        assert_eq!(member.recipient, AttackRecipient::Player(recipient));
+        assert_eq!(
+            attack_recipient_for_declaration(state, id, attacker).unwrap(),
+            Some(member.recipient)
+        );
+    }
+    assert_eq!(
+        attack_recipient_for_declaration(
+            state,
+            _quorune_rules_native::game::events::EventId(0),
+            bounced
+        )
+        .unwrap(),
+        None
+    );
+    let mut forged: Value = serde_json::to_value(declaration_snapshot).unwrap();
+    forged["state"]["combat"]["declaration"] = Value::Null;
+    let invalid: Snapshot = serde_json::from_value(forged).unwrap();
+    assert!(Game::restore(Arc::clone(&catalog), invalid).is_err());
+    let ordering = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let slot = ordering.offers[0]
+        .choices
+        .iter()
+        .find(|slot| slot.id == "trigger_order")
+        .expect("different Raid recipients require a trigger-order choice");
+    assert_eq!(slot.options.len(), 2);
+    let order = command_matching(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: slot.id.clone(),
+            values: slot.options.clone(),
+        }],
+    );
+    game.submit(&order).unwrap();
+    let pass = command(&game, &Action::Pass);
+    game.submit(&pass).unwrap();
+    assert_eq!(game.decision_owner(), Some(B));
+    let mana_source = object(&game, B, &island);
+    let mana = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == mana_source),
+        vec![],
+    );
+    game.submit(&mana).unwrap();
+
+    let spell = object(&game, B, &unsummon);
+    let bounce = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+        vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object: bounced },
+            }],
+        }],
+    );
+    game.submit(&bounce).unwrap();
+    for _ in 0..8 {
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+        if game.snapshot().state().card(bounced.id).unwrap().zone == Zone::Hand {
+            break;
+        }
+    }
+    assert_eq!(
+        game.snapshot().state().card(bounced.id).unwrap().zone,
+        Zone::Hand
+    );
+    let checkpoint: Snapshot = serde_json::from_slice(&snapshot_bytes(&game)).unwrap();
+    let mut restored = Game::restore(catalog, checkpoint).unwrap();
+    for _ in 0..12 {
+        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+            break;
+        }
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+        restored.submit(&pass).unwrap();
+    }
+    assert_eq!(snapshot_bytes(&game), snapshot_bytes(&restored));
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    let raided: Vec<_> = journal(state)
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Damage {
+                source,
+                target: DamageTarget::Player(seat),
+                dealt: 1,
+                combat: false,
+                ..
+            } if source.object == Some(raid_ref) => Some(seat),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(raided.len(), 2);
+    assert!(raided.contains(&B) && raided.contains(&C));
+    assert_eq!(state.player(B).unwrap().life, 39);
+    assert_eq!(state.player(C).unwrap().life, 39);
+    assert_eq!(state.player(D).unwrap().life, 40);
+    assert_eq!(
+        state
+            .combat()
+            .attacks()
+            .map(|attack| attack.attacker)
+            .collect::<Vec<_>>(),
+        [stays]
+    );
+
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    advance_to_offer(&mut restored, &Action::DeclareBlockers);
+    let decision = game.observe(Viewer::Seat(C)).unwrap().decision.unwrap();
+    assert_eq!(game.decision_owner(), Some(C));
+    let slot = decision.offers[0]
+        .choices
+        .iter()
+        .find(|slot| slot.id == declaration_slot_id(blocker))
+        .unwrap();
+    assert_eq!(
+        slot.options,
+        [ChoiceValue::Target {
+            target: Target::Object { object: stays }
+        }]
+    );
+    assert_eq!(snapshot_bytes(&game), snapshot_bytes(&restored));
 }

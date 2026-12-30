@@ -1,7 +1,12 @@
+use super::continuous::RecipientBinding;
 use super::{
-    AbilityKind, ArtifactError, CardDefinition, CardType, Catalog, ManaColor, PackProvenance,
+    AbilityKind, ActivationResult, ActivationTiming, AdmissionStage, ArtifactError, ArtifactIssue,
+    CardDefinition, CardType, Catalog, ControllerRelation, ManaColor, ObjectPredicate, Operation,
+    PackProvenance, TargetRequirement, TokenDefinition, fingerprint,
 };
 use crate::game::effects::validate_ability_operations;
+use crate::game::state::Zone;
+use crate::game::wire::ErrorCode;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +42,10 @@ pub(super) fn write_canonical(value: &Value, bytes: &mut Vec<u8>) -> serde_json:
     }
 }
 
-pub(super) fn validate_provenance(provenance: &PackProvenance) -> Result<(), ArtifactError> {
+pub(super) fn validate_provenance(
+    provenance: &PackProvenance,
+    version: u16,
+) -> Result<(), ArtifactError> {
     if !canonical_hex(&provenance.source_revision, 40)
         || !provenance.compiler_version.starts_with("oracle-ir-v")
         || provenance.card_program_schema_version != 2
@@ -59,6 +67,18 @@ pub(super) fn validate_provenance(provenance: &PackProvenance) -> Result<(), Art
                 "Invalid native card pack provenance digest",
             ));
         }
+    }
+    if version == 2
+        && [
+            provenance.authoring_inputs_sha256.as_deref(),
+            provenance.producer_extension_sha256.as_deref(),
+        ]
+        .into_iter()
+        .any(|digest| !digest.is_some_and(|value| canonical_hex(value, 64)))
+    {
+        return Err(ArtifactError::new(
+            "Schema-v2 pack requires exact offline authoring and extension pins",
+        ));
     }
     Ok(())
 }
@@ -87,7 +107,7 @@ pub(super) fn validate_card(card: &CardDefinition) -> Result<(), ArtifactError> 
     let invalid =
         |reason: &str| ArtifactError::new(format!("{} ({}): {reason}", card.name, card.id));
     if card.name.trim().is_empty()
-        || !oracle_id(&card.id)
+        || (!card.token && !oracle_id(&card.id))
         || !canonical_hex(&card.source.oracle_source_hash, 64)
         || !canonical_hex(&card.source.rulings_source_hash, 64)
         || !canonical_hex(&card.source.card_program_fingerprint, 64)
@@ -98,11 +118,17 @@ pub(super) fn validate_card(card: &CardDefinition) -> Result<(), ArtifactError> 
         || !unique(&card.subtypes)
         || !unique(&card.keywords)
         || !unique(&card.color_identity)
+        || !unique(&card.colors)
         || card
             .subtypes
             .iter()
             .any(|subtype| subtype.trim().is_empty())
         || card.color_identity.contains(&ManaColor::Colorless)
+        || card.colors.contains(&ManaColor::Colorless)
+        || !card
+            .colors
+            .iter()
+            .all(|color| card.token || card.color_identity.contains(color))
         || card.card_types.is_empty()
         || card.has_type(CardType::Battle)
         || card.has_type(CardType::Planeswalker)
@@ -116,18 +142,43 @@ pub(super) fn validate_card(card: &CardDefinition) -> Result<(), ArtifactError> 
         || (card.basic && !land)
         || (creature != card.power.is_some() || creature != card.toughness.is_some())
         || (!creature && !card.keywords.is_empty())
-        || card.token
-        || land != card.mana_cost.is_none()
+        || (land || card.token) != card.mana_cost.is_none()
     {
         return Err(invalid(
             "unsupported card form, cost, characteristics or token",
         ));
     }
 
+    if card.token
+        && (card.card_types != [CardType::Creature]
+            || card.legendary
+            || card.basic
+            || card.source.commander_legal
+            || !card.color_identity.is_empty()
+            || !card.abilities.is_empty())
+    {
+        return Err(invalid("derivative card must be a closed token template"));
+    }
+
     let mut spell_count = 0;
-    let mut static_count = 0;
     let mut mana_count = 0;
-    let mut colors = BTreeSet::new();
+    let mut unit_mana_alternatives = true;
+    let equipped_source =
+        card.has_type(CardType::Artifact) && card.subtypes.iter().any(|name| name == "equipment");
+    let equip_target = TargetRequirement::Object {
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        },
+    };
+    let has_equip = equipped_source && card.abilities.iter().any(|ability| {
+        matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.timing == ActivationTiming::Sorcery && activation.result == ActivationResult::Stack)
+            && ability.targets.as_slice() == std::slice::from_ref(&equip_target)
+            && matches!(ability.instructions.as_slice(), [Operation::AttachSource { target: 0 }])
+    });
     for ability in &card.abilities {
         if !ability.id.strip_prefix(&card.id).is_some_and(|suffix| {
             suffix.starts_with(':') && suffix.len() > 1 && !suffix.contains(char::is_control)
@@ -135,47 +186,94 @@ pub(super) fn validate_card(card: &CardDefinition) -> Result<(), ArtifactError> 
         {
             return Err(invalid("invalid ability key or number of target slots"));
         }
-        match ability.kind {
+        for target in &ability.targets {
+            if let TargetRequirement::Object { predicate } = target {
+                predicate
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?;
+            }
+        }
+        match &ability.kind {
             AbilityKind::Spell => {
                 spell_count += 1;
                 if ability.instructions.is_empty() == instant_or_sorcery {
                     return Err(invalid("spell instruction body differs from its card form"));
                 }
             }
-            AbilityKind::Mana { output } => {
-                mana_count += 1;
-                if !colors.insert(output)
-                    || !ability.targets.is_empty()
-                    || !ability.instructions.is_empty()
-                {
-                    return Err(invalid("unsupported or duplicate mana ability"));
+            AbilityKind::Activated { activation } => {
+                activation.validate().map_err(invalid)?;
+                match &activation.result {
+                    ActivationResult::Mana(output) => {
+                        mana_count += 1;
+                        unit_mana_alternatives &= output.unit_alternatives();
+                        if !ability.targets.is_empty() || !ability.instructions.is_empty() {
+                            return Err(invalid(
+                                "mana activation contains a nonmana instruction or target",
+                            ));
+                        }
+                    }
+                    ActivationResult::Stack if ability.instructions.is_empty() => {
+                        return Err(invalid("activated ability has no executable instructions"));
+                    }
+                    ActivationResult::Stack => {}
                 }
             }
-            AbilityKind::Triggered { .. } => {
-                if land
-                    || instant_or_sorcery
-                    || !ability.targets.is_empty()
-                    || ability.instructions.is_empty()
-                {
+            AbilityKind::Triggered { event } => {
+                if instant_or_sorcery || ability.instructions.is_empty() || !event.is_closed() {
                     return Err(invalid("unsupported triggered ability form"));
                 }
             }
-            AbilityKind::Static => {
-                static_count += 1;
-                if land
-                    || instant_or_sorcery
-                    || !ability.targets.is_empty()
-                    || !ability.instructions.is_empty()
+            AbilityKind::Continuous { modifier } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                modifier
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?;
+                if matches!(
+                    &modifier.recipients,
+                    RecipientBinding::AttachedObject { .. }
+                ) && !has_equip
                 {
-                    return Err(invalid("unsupported static ability form"));
+                    return Err(invalid(
+                        "attached continuous ability requires a complete native Equipment source",
+                    ));
+                }
+            }
+            AbilityKind::CastCost { modifier } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                modifier.validate().map_err(invalid)?;
+                modifier
+                    .predicate
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?;
+                if modifier.predicate.zones != [Zone::Stack] {
+                    return Err(invalid(
+                        "cast cost predicate requires a prospective stack subject",
+                    ));
+                }
+            }
+            AbilityKind::DamageRule { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if rule.closed_addition().is_none() {
+                    return Err(invalid("unsupported damage replacement rule"));
                 }
             }
         }
+        if ability
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction, Operation::AttachSource { .. }))
+            && (!has_equip
+                || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.timing == ActivationTiming::Sorcery))
+        {
+            return Err(invalid(
+                "Equip instruction requires an admitted Equipment activation",
+            ));
+        }
     }
-    if spell_count != usize::from(!land)
-        || static_count != card.static_modifiers.len()
-        || (land && mana_count != 1)
-        || mana_count > 1
+    if spell_count != usize::from(!land && !card.token)
+        || (land && mana_count == 0)
+        || (mana_count > 1 && !unit_mana_alternatives)
         || (instant_or_sorcery && card.abilities.len() != 1)
     {
         return Err(invalid("missing or duplicated card-form semantics"));
@@ -191,45 +289,165 @@ pub(super) fn validate_card(card: &CardDefinition) -> Result<(), ArtifactError> 
             ));
         }
     }
-    for modifier in &card.static_modifiers {
-        if !modifier.modifier.is_valid() {
-            return Err(invalid("invalid static modifier"));
-        }
+    Ok(())
+}
+
+fn check_static_shell(
+    spell_only: bool,
+    ability: &super::AbilityDefinition,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    if spell_only || !ability.targets.is_empty() || !ability.instructions.is_empty() {
+        return Err(invalid("unsupported static ability form"));
     }
     Ok(())
 }
 
-pub(super) fn validate_links_and_decks(catalog: &Catalog) -> Result<(), ArtifactError> {
+pub(super) fn materialize_tokens(
+    cards: &[CardDefinition],
+    tokens: &[TokenDefinition],
+) -> Result<Vec<CardDefinition>, ArtifactError> {
+    let parent_cards: BTreeMap<_, _> = cards.iter().map(|card| (card.id.as_str(), card)).collect();
+    let mut seen = BTreeSet::new();
+    let mut rows = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let invalid = |reason: &str| ArtifactError::new(format!("Token {}: {reason}", token.id));
+        if !token.validate_shape()
+            || !seen.insert(&token.id)
+            || parent_cards.contains_key(token.id.as_str())
+        {
+            return Err(invalid("invalid or duplicate derivative definition"));
+        }
+        if fingerprint(token, "definition_sha256")? != token.definition_sha256 {
+            return Err(invalid("derivative fingerprint mismatch"));
+        }
+        let parent = parent_cards
+            .get(token.parent_card.as_str())
+            .ok_or_else(|| invalid("parent Oracle card unavailable"))?;
+        let ability = parent
+            .abilities
+            .iter()
+            .find(|ability| ability.id == token.parent_ability)
+            .ok_or_else(|| invalid("parent ability unavailable"))?;
+        let prefix = format!("token:{}:", token.parent_ability);
+        let index: usize = token
+            .id
+            .strip_prefix(&prefix)
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| invalid("parent instruction position unavailable"))?;
+        if !matches!(ability.instructions.get(index), Some(Operation::CreateToken { token: id, .. }) if id == &token.id)
+        {
+            return Err(invalid(
+                "parent instruction does not create this exact derivative",
+            ));
+        }
+        let mut source = parent.source.clone();
+        source.commander_legal = false;
+        rows.push(CardDefinition {
+            id: token.id.clone(),
+            name: token.name.clone(),
+            card_types: token.card_types.clone(),
+            legendary: false,
+            basic: false,
+            token: true,
+            subtypes: token.subtypes.clone(),
+            power: Some(token.power),
+            toughness: Some(token.toughness),
+            keywords: token.keywords.clone(),
+            colors: token.colors.clone(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            abilities: token.abilities.clone(),
+            source,
+        });
+    }
+    for card in cards {
+        for ability in &card.abilities {
+            for (index, operation) in ability.instructions.iter().enumerate() {
+                if let Operation::CreateToken { token, .. } = operation {
+                    let expected = format!("token:{}:{index}", ability.id);
+                    if *token != expected || !seen.contains(token) {
+                        return Err(ArtifactError::new(format!(
+                            "{}: exact derivative closure missing for {expected}",
+                            ability.id
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(rows)
+}
+
+pub(super) fn visit_issues(
+    catalog: &Catalog,
+    mut issue: impl FnMut(ArtifactIssue) -> Result<(), ArtifactError>,
+) -> Result<(), ArtifactError> {
+    for card in catalog.cards() {
+        if let Err(error) = validate_card(card) {
+            issue(ArtifactIssue {
+                stage: AdmissionStage::CardDefinition,
+                card: Some(card.id.clone()),
+                ability: None,
+                deck: None,
+                code: ErrorCode::InvalidArtifact,
+                capability: None,
+                detail: error.to_string(),
+            })?;
+        }
+    }
     for card in catalog.cards() {
         for ability in &card.abilities {
-            validate_ability_operations(catalog, ability).map_err(|error| {
-                ArtifactError::new(format!("{}: {}: {error}", card.name, ability.id))
-            })?;
+            if let Err(error) = validate_ability_operations(catalog, ability) {
+                issue(ArtifactIssue {
+                    stage: AdmissionStage::Ability,
+                    card: Some(card.id.clone()),
+                    ability: Some(ability.id.clone()),
+                    deck: None,
+                    code: error.code,
+                    capability: error
+                        .unsupported
+                        .as_ref()
+                        .map(|context| context.capability.clone()),
+                    detail: format!("{}: {}: {error}", card.name, ability.id),
+                })?;
+            }
         }
     }
     let mut names = BTreeSet::new();
     for deck in catalog.decks() {
-        let invalid = |reason: &str| ArtifactError::new(format!("Deck {}: {reason}", deck.name));
-        if deck.name.trim().is_empty() || !names.insert(&deck.name) {
-            return Err(invalid("empty or repeated deck name"));
-        }
-        if !unique(
+        let problem = if deck.name.trim().is_empty() || !names.insert(&deck.name) {
+            Some("empty or repeated deck name".into())
+        } else if !unique(
             &deck
                 .main
                 .iter()
                 .map(|entry| &entry.card)
                 .collect::<Vec<_>>(),
         ) {
-            return Err(invalid("repeat quantities belong in a single deck entry"));
+            Some("repeat quantities belong in a single deck entry".into())
+        } else {
+            validate_deck(
+                catalog,
+                &deck.commander,
+                deck.main
+                    .iter()
+                    .map(|entry| (entry.card.as_str(), usize::from(entry.quantity))),
+            )
+            .err()
+            .map(|error| error.to_string())
+        };
+        if let Some(problem) = problem {
+            issue(ArtifactIssue {
+                stage: AdmissionStage::Deck,
+                card: None,
+                ability: None,
+                deck: Some(deck.name.clone()),
+                code: ErrorCode::InvalidArtifact,
+                capability: None,
+                detail: format!("Deck {}: {problem}", deck.name),
+            })?;
         }
-        validate_deck(
-            catalog,
-            &deck.commander,
-            deck.main
-                .iter()
-                .map(|entry| (entry.card.as_str(), usize::from(entry.quantity))),
-        )
-        .map_err(|error| invalid(&error.to_string()))?;
     }
     Ok(())
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
-from typing import Any, Literal, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
@@ -20,11 +20,15 @@ from quorune.protocol import PROTOCOL_VERSION
 from quorune.runtime import GameActor
 from quorune.util import normalize_mana_bundle
 
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreForbidden, StoreNotFound
 
+if TYPE_CHECKING:
+    from .native_game import NativeGames
 
 class _PreviewRuntime(RequestRuntime, Protocol):
+    native_games: NativeGames
+
     async def actor(self, game_id: str) -> GameActor: ...
 
 
@@ -410,14 +414,23 @@ def register_mana_preview_routes(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: _PreviewRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        del request
         try:
-            _, seat = runtime.store.game_access(game_id, guest["guest_id"])
+            guest_id = guest["guest_id"]
+            _, seat = runtime.store.game_access(game_id, guest_id)
+            if body.game_id != game_id:
+                raise HTTPException(status_code=422, detail="game_id does not match route")
+            if game_id in runtime.native_games:
+                if body.optional_payments or body.preferred_sources or body.excluded_sources:
+                    raise HTTPException(status_code=422, detail="Use only the issued native payment fields.")
+                quote = await runtime.native_games.quote_payment(
+                    game_id, _bearer(request) or "", guest_id, seat,
+                    revision=body.expected_view_revision, decision=body.decision_id, action=body.action_id,
+                    capability=body.capability, choices=body.choices,
+                )
+                return _native_quote_response(body, quote)
             actor = await runtime.actor(game_id)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
-        if body.game_id != game_id:
-            raise HTTPException(status_code=422, detail="game_id does not match route")
         session = getattr(actor, "session", None)
         host = getattr(session, "engine", None)
         if host is None:
@@ -438,3 +451,22 @@ def register_mana_preview_routes(app: FastAPI) -> None:
             preferred_sources=body.preferred_sources,
             excluded_sources=body.excluded_sources,
         )
+
+
+def _native_quote_response(body: ManaPreviewRequest, quote: dict[str, Any]) -> dict[str, Any]:
+    if not quote["ok"]:
+        if quote["code"] in {"unauthorized_capability", "foreign_pilot"}:
+            raise HTTPException(status_code=403, detail="Invalid capability token")
+        code = {
+            "stale_revision": "stale_revision", "stale_view": "stale_revision",
+            "stale_decision": "stale_revision", "invalid_selection": "unpayable",
+            "illegal_action": "unpayable",
+        }.get(quote["code"], "unsupported")
+        return _preview_error(code, body.expected_view_revision, body.decision_id, body.action_id,
+                              "The native rules cannot extend this payment.")
+    return {
+        "ok": True, "code": "ok", "expected_view_revision": body.expected_view_revision,
+        "decision_id": body.decision_id, "action_id": body.action_id, "plans": [],
+        "available_optional_costs": [],
+        "native_quote": {"can_finish": quote["can_finish"], "fields": quote["fields"]},
+    }
