@@ -1,12 +1,11 @@
 """Derive complete fixed creature token definitions from typed V2 effect data."""
 
 import hashlib
-import json
 
 from quorune.characteristic_evaluation import type_parts
 from quorune.fixed_token_production import fixed_token_effect_shape_is_closed, literal_token_name_version
 
-from .context import COLORS, KEYWORDS, PackError
+from .context import COLORS, KEYWORDS, PackError, canonical_json, is_version_one
 from .quantities import amount_binding_id, lower_amount
 
 
@@ -86,36 +85,149 @@ def _register(context, effect, traits):
     }
     if path is not None:
         definition["instruction_path"] = path
-    payload = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    definition["definition_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    definition["definition_sha256"] = hashlib.sha256(canonical_json(definition)).hexdigest()
     context.add_token(definition)
     return {"op": "create_token", "token": token_id, "count": effect["quantity"]}
 
 
-def _treasure(context, effect):
-    if not fixed_token_effect_shape_is_closed(effect) or "tapped" in effect:
-        raise PackError("Treasure result must be one ordinary controller creation")
+def _any_color_mana_result():
+    return {
+        "kind": "mana",
+        "value": {
+            "kind": "one_from",
+            "value": {
+                "kind": "fixed_colors",
+                "value": [COLORS[color] for color in "WUBRG"],
+            },
+        },
+    }
+
+
+def _predefined_ability_profiles():
+    return {
+        "tap_sac_any_color_mana_v1": {
+            "type_line": "Token Artifact \u2014 Treasure",
+            "subtype": "treasure",
+            "display_text": "{T}, Sacrifice this token: Add one mana of any color.",
+            "capability": "mana.activated.fixed_output",
+            "ability_suffix": "mana:0",
+            "generic": 0,
+            "tap_source": True,
+            "result": _any_color_mana_result(),
+            "instructions": [],
+            "error": "Treasure result lacks its exact typed token mana activation",
+        },
+        "sac_any_color_mana_v1": {
+            "type_line": "Token Artifact \u2014 Gold",
+            "subtype": "gold",
+            "display_text": "Sacrifice this token: Add one mana of any color.",
+            "capability": "mana.activated.fixed_output",
+            "ability_suffix": "mana:0",
+            "generic": 0,
+            "tap_source": False,
+            "result": _any_color_mana_result(),
+            "instructions": [],
+            "error": "Gold result lacks its exact typed token mana activation",
+        },
+        "two_tap_sac_gain_three_life_v1": {
+            "type_line": "Token Artifact \u2014 Food",
+            "subtype": "food",
+            "display_text": "{2}, {T}, Sacrifice this token: You gain 3 life.",
+            "capability": "life.change.effect",
+            "ability_suffix": "activated:0",
+            "generic": 2,
+            "tap_source": True,
+            "result": {"kind": "stack"},
+            "instructions": [{"op": "gain_life", "amount": 3}],
+            "error": "Food result lacks its exact typed token life activation",
+        },
+        "two_sac_draw_card_v1": {
+            "type_line": "Token Artifact \u2014 Clue",
+            "subtype": "clue",
+            "display_text": "{2}, Sacrifice this token: Draw a card.",
+            "capability": "zone.draw.library_to_hand",
+            "ability_suffix": "activated:0",
+            "generic": 2,
+            "tap_source": False,
+            "result": {"kind": "stack"},
+            "instructions": [{"op": "draw", "amount": 1}],
+            "error": "Clue result lacks its exact typed token draw activation",
+        },
+        "one_tap_sac_explore_controlled_creature_v1": {
+            "type_line": "Token Artifact \u2014 Map",
+            "subtype": "map",
+            "display_text": (
+                "{1}, {T}, Sacrifice this token: Target creature you control "
+                "explores. Activate only as a sorcery."
+            ),
+            "capability": "keyword_action.explore.single",
+            "ability_suffix": "activated:0",
+            "timing": "sorcery",
+            "generic": 1,
+            "tap_source": True,
+            "build_targets": _map_token_targets,
+            "result": {"kind": "stack"},
+            "instructions": [{"op": "library", "instruction": {"kind": "explore", "target": 0}}],
+            "error": "Map result lacks its exact typed token explore activation",
+        },
+    }
+
+
+def _map_token_targets():
+    from quorune.object_predicate import ObjectQuerySpec
+    from .predicates import lower_object_predicate
+
+    predicate = lower_object_predicate(
+        ObjectQuerySpec(zones=("battlefield",), types_any=("creature",)).to_dict(),
+        controller="context_controller",
+    )
+    return [{"object": {"predicate": predicate}}]
+
+
+def _predefined_ability_token(context, effect):
     values = effect["characteristics"]
-    if (values != {"type_line": "Token Artifact \u2014 Treasure", "literal_token_name_version": 1,
-                   "activated_ability_profile": "tap_sac_any_color_mana_v1",
-                   "display_text": "{T}, Sacrifice this token: Add one mana of any color."}
-            or type(values["literal_token_name_version"]) is not int or effect["quantity"] != 1
-            or not {"token.creation.fixed_definition", "mana.activated.fixed_output"} <= set(context.current_ability.capability_dependencies)):
-        raise PackError("Treasure result lacks its exact typed token mana activation")
+    profile = values.get("activated_ability_profile")
+    spec = _predefined_ability_profiles().get(profile)
+    if spec is None:
+        raise PackError(f"unsupported predefined token activated ability profile {profile!r}")
+    if (not fixed_token_effect_shape_is_closed(effect) or "tapped" in effect
+            or effect["quantity"] >= 2**32):
+        raise PackError("predefined ability token must be an ordinary untapped controller creation")
+    expected_values = {
+        "type_line": spec["type_line"],
+        "literal_token_name_version": 1,
+        "activated_ability_profile": profile,
+        "display_text": spec["display_text"],
+    }
+    if (values != expected_values
+            or not is_version_one(values["literal_token_name_version"])
+            or not {"token.creation.fixed_definition", spec["capability"]}
+                   <= set(context.current_ability.capability_dependencies)):
+        raise PackError(spec["error"])
     token, _ = context.token_scope()
-    mana = {"kind": "one_from", "value": {"kind": "fixed_colors",
-            "value": [COLORS[color] for color in "WUBRG"]}}
+    targets = spec["build_targets"]() if "build_targets" in spec else []
     ability = {
-        "id": f"{token}:mana:0", "targets": [], "instructions": [],
+        "id": f"{token}:{spec['ability_suffix']}",
+        "targets": targets,
+        "instructions": spec["instructions"],
         "kind": {"kind": "activated", "activation": {
-            "timing": "priority",
-            "cost": {"mana": {"generic": 0, "colored": [0] * 6},
-                     "tap_source": True, "sacrifice_source": True},
-            "result": {"kind": "mana", "value": mana},
+            "timing": spec.get("timing", "priority"),
+            "cost": {"mana": {"generic": spec["generic"], "colored": [0] * 6},
+                     "tap_source": spec["tap_source"], "sacrifice_source": True},
+            "result": spec["result"],
         }},
     }
-    return _register(context, effect, {"card_types": ["artifact"], "subtypes": ["treasure"],
+    return _register(context, effect, {"card_types": ["artifact"], "subtypes": [spec["subtype"]],
                     "colors": [], "keywords": [], "abilities": [ability]})
+
+
+def lower_fixed_token(context, effect):
+    """Lower any closed fixed token definition (creature or predefined artifact token)."""
+    if context is not None and context.schema_version >= 5:
+        values = effect.get("characteristics")
+        if isinstance(values, dict) and "activated_ability_profile" in values:
+            return _predefined_ability_token(context, effect)
+    return lower_fixed_creature_token(context, effect)
 
 
 def _attack_this_combat(context, effect):
@@ -126,8 +238,8 @@ def _attack_this_combat(context, effect):
                 {"field": "player", "op": "eq", "value": "$source.controller"},
                 {"field": "step", "op": "eq", "value": "beginning_combat"},
             ]}
-            or any(type(effect.get(field)) is not int or effect[field] != 1 for field in fields)
-            or type(effect.get("quantity")) is not int or effect["quantity"] != 1
+            or any(not is_version_one(effect.get(field)) for field in fields)
+            or not is_version_one(effect.get("quantity"))
             or not {"token.creation.fixed_attack_this_combat", "token.creation.fixed_temporary_haste"}
                    <= set(source.capability_dependencies)):
         raise PackError("token attack grant needs its actual beginning-combat event and fixed haste")
@@ -141,7 +253,7 @@ def lower_creature_token(context, effect):
     if context is not None and context.schema_version >= 5:
         values = effect.get("characteristics")
         if isinstance(values, dict) and "activated_ability_profile" in values:
-            return _treasure(context, effect)
+            return _predefined_ability_token(context, effect)
         if "created_token_attack_this_combat" in effect or "created_token_haste_version" in effect:
             return _attack_this_combat(context, effect)
     quantity = effect.get("quantity")

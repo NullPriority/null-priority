@@ -62,3 +62,51 @@ def lower(context, ability):
             "amount": amount,
         },
     }
+
+
+def lower_prevention_prohibition(context, ability):
+    """Fail-closed helper for damage.prevention.prohibition.v1 (e.g. Questing Beast static:n3).
+
+    Pending parent wiring: scripts/native_pack/lowering.py (damage.permission event dispatch).
+    """
+    from quorune.damage_prevention_permission import (
+        UNPREVENTABLE_EVENT,
+        UNPREVENTABLE_HANDLER,
+        decode_static_unpreventability,
+    )
+
+    from .context import PackError
+
+    if context is None or context.schema_version < 4:
+        return None
+    if not any(
+        isinstance(handler, dict) and handler.get("handler_id") == UNPREVENTABLE_HANDLER
+        for handler in ability.handlers
+    ):
+        return None
+    if (
+        ability.event != UNPREVENTABLE_EVENT
+        or ability.active_zone != "battlefield"
+        or ability.event_condition is not None
+        or ability.cost_schema is not None
+        or ability.target_schema is not None
+        or ability.trigger_limit is not None
+        or ability.destination is not None
+        or ability.effects
+        or len(ability.handlers) != 1
+        or "current_ability_fragment_required" not in ability.coverage
+    ):
+        raise PackError("damage prevention prohibition lacks its exact static battlefield envelope")
+    try:
+        spec = decode_static_unpreventability(ability.handlers[0])
+    except (TypeError, ValueError, KeyError) as error:
+        raise PackError(f"damage prevention prohibition rejected: {error}") from error
+    if not set(spec.capability_dependencies) <= set(ability.capability_dependencies):
+        raise PackError("damage prevention prohibition lacks its required closed capabilities")
+    return {
+        "kind": "damage_rule",
+        "rule": {
+            "kind": "prevention_prohibition",
+            "scope": spec.scope,
+        },
+    }

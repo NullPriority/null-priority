@@ -2,7 +2,7 @@
 
 from quorune.object_predicate import ObjectQuerySpec
 
-from .context import COLORS, PackError
+from .context import COLORS, PackError, is_exact_int, is_int_in_range, is_u16, is_version_one
 
 
 _TARGET = "$target.0"
@@ -95,11 +95,11 @@ def lower(context, effect, targets):
                 or not isinstance(targets[0], dict) or "stack_spell" not in targets[0]
                 or set(effect) != {"op", "cost", "player", "schema_version", "stack"}
                 or effect.get("player") != "$target.current_controller.0" or effect.get("stack") != _TARGET
-                or type(effect["schema_version"]) is not int or effect["schema_version"] != 2):
+                or not is_exact_int(effect["schema_version"], 2)):
             raise PackError("conditional counter must quote the exact targeted spell's controller")
         price = effect["cost"]
         if (not isinstance(price, dict) or set(price) != {*COLORS, "GENERIC"}
-                or any(type(amount) is not int or not 0 <= amount < 2**16 for amount in price.values())
+                or any(not is_u16(amount) for amount in price.values())
                 or price["GENERIC"] == 0 or any(price[color] for color in COLORS)):
             raise PackError("conditional counter needs one actual positive generic price")
         return {"op": "counter_unless_paid", "target": 0,
@@ -122,3 +122,229 @@ def lower(context, effect, targets):
                 and body[1].get("controller") == _CONTROLLER):
             return {"op": "exile", "target": 0}
     return None
+
+
+def lower_move_public_zone_set(context, effect, targets):
+    """Fail-closed helper for move_public_zone_set (incl. Soul-Guide Lantern).
+
+    Preserves the two admitted canonical selections and validates other closed
+    PublicZoneMoveSetSpec shapes without emitting them from lower().
+    Pending parent wiring: scripts/native_pack/instructions.py.
+    """
+    if context is None or context.schema_version < 6 or not isinstance(effect, dict):
+        return None
+    if effect.get("op") != "move_public_zone_set":
+        return None
+    ability = context.current_ability
+    if ability is None:
+        raise PackError("public movement set lacks its checked source ability")
+    if set(effect) != {"op", "set", "source"} or effect.get("source") != "$source":
+        raise PackError("public movement set lacks its exact source and independent roles")
+    try:
+        return _movement_set(effect, targets, ability)
+    except PackError:
+        pass
+    from quorune.public_zone_moves import (
+        PublicZoneDestination,
+        PublicZoneMoveSetSpec,
+        PublicZoneOrigin,
+        PublicZoneSeatRelation,
+    )
+
+    from .predicates import lower_object_predicate
+
+    if "zone.move.fixed_public_set" not in ability.capability_dependencies:
+        raise PackError("public movement set lacks zone.move.fixed_public_set capability")
+    try:
+        spec = PublicZoneMoveSetSpec.from_dict(effect["set"])
+    except (TypeError, ValueError, KeyError) as error:
+        raise PackError(f"public movement set descriptor rejected: {error}") from error
+    targeted = (
+        spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER
+        or spec.same_name_target is not None
+        or spec.target_refs is not None
+    )
+    if targeted and not targets:
+        raise PackError("targeted public movement set lacks its bound targets")
+    if not targeted and targets:
+        raise PackError("untargeted public movement set does not accept targets")
+    if spec.origin not in (PublicZoneOrigin.BATTLEFIELD, PublicZoneOrigin.GRAVEYARD):
+        raise PackError("public movement set uses an unsupported origin zone")
+    if spec.destination not in (
+        PublicZoneDestination.EXILE,
+        PublicZoneDestination.OWNER_HAND,
+        PublicZoneDestination.BATTLEFIELD,
+    ):
+        raise PackError("public movement set uses an unsupported destination zone")
+    if spec.seat_relation not in (
+        PublicZoneSeatRelation.ANY,
+        PublicZoneSeatRelation.ACTOR,
+        PublicZoneSeatRelation.OPPONENTS,
+        PublicZoneSeatRelation.TARGET_PLAYER,
+    ):
+        raise PackError("public movement set uses an unsupported seat relation")
+    predicate = lower_object_predicate(
+        spec.query.to_dict(),
+        zones=[spec.origin.value],
+        exclude_source=spec.exclude_source,
+        schema_version=context.schema_version,
+        allow_token=True,
+    )
+    return {
+        "op": "move_public_zone_set",
+        "origin": spec.origin.value,
+        "destination": spec.destination.value,
+        "relation_axis": spec.relation_axis.value,
+        "seat_relation": spec.seat_relation.value,
+        "predicate": predicate,
+        "exclude_source": spec.exclude_source,
+        "battlefield_controller": (
+            spec.battlefield_controller.value if spec.battlefield_controller is not None else None
+        ),
+        "battlefield_tapped": spec.battlefield_tapped,
+    }
+
+
+def lower_exile_public_graveyard_card_result(context, effect, targets):
+    """Fail-closed helper for exile_public_graveyard_card_result v1 and v2 (Lion Sash).
+
+    Pending parent wiring: scripts/native_pack/instructions.py / ordered.py.
+    """
+    from quorune.graveyard_card_result_model import (
+        GRAVEYARD_CARD_COUNTER_LIFE_OPERATION,
+        GraveyardPermanentCardCounterSpec,
+        graveyard_card_counter_recipe,
+    )
+
+    if context is None or context.schema_version < 6 or not isinstance(effect, dict):
+        return None
+    if effect.get("op") != GRAVEYARD_CARD_COUNTER_LIFE_OPERATION:
+        return None
+    ability = context.current_ability
+    if (ability is None or (ability.event, ability.active_zone) != ("activate", "battlefield")
+            or len(targets) != 1
+            or ability.target_schema != {"categories": ["card"], "count": 1,
+                                         "owner_relation": "any", "zones": ["graveyard"]}):
+        raise PackError("graveyard card result needs its checked activated public graveyard exile")
+    recipe = graveyard_card_counter_recipe(effect.get("result"))
+    try:
+        result = recipe.from_effect(effect)
+    except (TypeError, ValueError, KeyError) as error:
+        raise PackError(f"graveyard card result rejected: {error}") from error
+    if not set(result.dependencies) <= set(ability.capability_dependencies):
+        raise PackError("graveyard card result lacks its required closed capabilities")
+    if isinstance(result, GraveyardPermanentCardCounterSpec):
+        return {"op": "sequence", "body": [
+            {"op": "exile", "target": 0},
+            {"op": "conditional", "condition": {"prior_zone_permanent_card": {
+                    "slot": 0, "origin": "graveyard",
+                }},
+             "then_body": [
+                {"op": "add_source_counters", "kind": "plus_one_plus_one", "count": 1},
+             ], "else_body": []},
+        ]}
+    return {"op": "sequence", "body": [
+        {"op": "exile", "target": 0},
+        {"op": "conditional", "condition": {"prior_zone_card_type": {
+                "slot": 0, "origin": "graveyard", "card_type": "creature",
+            }},
+         "then_body": [
+            {"op": "add_source_counters", "kind": "plus_one_plus_one", "count": 1},
+            {"op": "gain_life", "amount": 1},
+         ], "else_body": []},
+    ]}
+
+
+def lower_reanimate_targets(context, effect, targets):
+    """Fail-closed helper for multi-target reanimate_targets.
+
+    Pending parent wiring: scripts/native_pack/instructions.py / targets.py.
+    """
+    if context is None or context.schema_version < 6 or not isinstance(effect, dict):
+        return None
+    if effect.get("op") != "reanimate_targets":
+        return None
+    ability = context.current_ability
+    expected_keys = {
+        "op", "cards", "maximum_targets", "schema_version",
+        "battlefield_controller", "battlefield_tapped",
+    }
+    if (ability is None or (ability.event, ability.active_zone) != ("resolve", "stack")
+            or set(effect) != expected_keys
+            or effect["cards"] != "$targets"
+            or not is_version_one(effect["schema_version"])
+            or not is_int_in_range(effect["maximum_targets"], 2, 6)
+            or effect["battlefield_controller"] not in ("owner", "actor")
+            or type(effect["battlefield_tapped"]) is not bool
+            or "zone.reanimate.fixed_target_set" not in ability.capability_dependencies
+            or not targets or len(targets) > effect["maximum_targets"]):
+        raise PackError("reanimate_targets lacks its exact resolving spell, targets, or capability")
+    return {
+        "op": "reanimate_targets",
+        "maximum_targets": effect["maximum_targets"],
+        "controller": effect["battlefield_controller"],
+        "tapped": effect["battlefield_tapped"],
+    }
+
+
+def lower_linked_exile_return(context, effect, targets):
+    """Fail-closed helper for linked_exile_return / return_linked_exiled_objects (Mantle, Grasp).
+
+    Pending parent wiring: scripts/native_pack/instructions.py / triggers.py.
+    """
+    from quorune.linked_exile_return_model import (
+        CONDITIONAL_EXILE_CAPABILITY,
+        LINKED_EXILE_RETURN_CAPABILITY,
+        LINKED_EXILE_RETURN_OPERATION,
+        LINKED_RETURN_OPERATION,
+        LinkedExileReturnSpec,
+        validate_linked_instruction,
+    )
+
+    if context is None or context.schema_version < 6 or not isinstance(effect, dict):
+        return None
+    op = effect.get("op")
+    if op not in (LINKED_EXILE_RETURN_OPERATION, LINKED_RETURN_OPERATION):
+        return None
+    ability = context.current_ability
+    if ability is None:
+        raise PackError("linked exile return lacks its checked source ability")
+    capabilities = set(ability.capability_dependencies)
+    if op == LINKED_EXILE_RETURN_OPERATION:
+        try:
+            validate_linked_instruction(effect)
+            spec = LinkedExileReturnSpec.from_dict(effect["spec"])
+        except (TypeError, ValueError, KeyError) as error:
+            raise PackError(f"linked exile return rejected: {error}") from error
+        required_cap = (
+            CONDITIONAL_EXILE_CAPABILITY
+            if spec.timing == "source_departure"
+            else LINKED_EXILE_RETURN_CAPABILITY
+        )
+        if required_cap not in capabilities:
+            raise PackError("linked exile return lacks its required closed capability")
+        if effect["phase"] == "return" and targets:
+            raise PackError("linked exile return phase does not accept targets")
+        result = {
+            "op": "linked_exile_return",
+            "phase": effect["phase"],
+            "binding_id": effect["binding_id"],
+            "spec": spec.to_dict(),
+        }
+        if effect["phase"] == "exile":
+            result["cards"] = effect["cards"]
+        return result
+    if (set(effect) != {"op", "binding_id", "spec"}
+            or type(effect["binding_id"]) is not str or not effect["binding_id"]
+            or LINKED_EXILE_RETURN_CAPABILITY not in capabilities
+            or targets):
+        raise PackError("return_linked_exiled_objects lacks its exact binding or capability")
+    try:
+        spec = LinkedExileReturnSpec.from_dict(effect["spec"])
+    except (TypeError, ValueError, KeyError) as error:
+        raise PackError(f"return_linked_exiled_objects spec rejected: {error}") from error
+    return {
+        "op": "return_linked_exiled_objects",
+        "binding_id": effect["binding_id"],
+        "spec": spec.to_dict(),
+    }

@@ -16,6 +16,32 @@ from pathlib import Path
 
 M0 = "403081a5a76d11e28db3ef5b862d66ecdfc4e320"
 SCHEMA_VERSION = 1
+SUITE_SCHEMA_VERSION = 1
+EXPECTED_DECLARED_FIELDS = 370
+EXPECTED_SUPPLEMENTS = 8
+EXPECTED_OPEN_CARRIERS = 7
+GIT_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+SUMMARY_RE = re.compile(
+    r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; "
+    r"(\d+) measured; (\d+) filtered out",
+    flags=re.M,
+)
+TARGET_RE = re.compile(
+    r"^\s*(?:Running (?:unittests )?([^\s(]+\.rs)(?= )|Doc-tests ([^\s]+))",
+    flags=re.M,
+)
+PASSED_RE = re.compile(r"^test (\S+) \.\.\. ok$", flags=re.M)
+ERROR_RE = re.compile(r"^error(?:\[|:)", flags=re.M)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def git_blob(repo: Path, revision: str, path: str) -> bytes:
+    return subprocess.check_output(
+        ["git", "show", f"{revision}:{path}"], cwd=repo,
+    )
 
 # A prefix here describes the historic storage boundary, not an executed path.
 STORAGE = {
@@ -353,9 +379,7 @@ M2_DELTA = {
 }
 
 def git_source(repo: Path, path: str) -> str:
-    return subprocess.check_output(
-        ["git", "show", f"{M0}:{path}"], cwd=repo, encoding="utf-8",
-    )
+    return git_blob(repo, M0, path).decode("utf-8")
 
 
 def declarations(repo: Path, model_map: dict):
@@ -410,8 +434,8 @@ def declarations(repo: Path, model_map: dict):
 
 def verify_independent_roots(contract: dict) -> None:
     for key, item_key, count in (
-        ("supplemental_state_roots", "root", 8),
-        ("open_carrier_contracts", "field", 7),
+        ("supplemental_state_roots", "root", EXPECTED_SUPPLEMENTS),
+        ("open_carrier_contracts", "field", EXPECTED_OPEN_CARRIERS),
     ):
         rows = contract[key]
         if len(rows) != count or len({row[item_key] for row in rows}) != count:
@@ -425,15 +449,15 @@ def m2_storage_report(
     source_bytes = source_receipt.read_bytes()
     packaged = json.loads(source_bytes)
     tree = packaged["source"]["candidate_tree"]
-    if not re.fullmatch(r"[a-f0-9]{40}", tree):
+    if not GIT_COMMIT_RE.fullmatch(tree):
         raise ValueError("expected an exact packaged source tree")
     suite_bytes = suite_receipt.read_bytes()
     suite = json.loads(suite_bytes)
-    source_hash = hashlib.sha256(source_bytes).hexdigest()
+    source_hash = sha256_bytes(source_bytes)
     verification_bytes = verification_log.read_bytes()
-    verification_hash = hashlib.sha256(verification_bytes).hexdigest()
+    verification_hash = sha256_bytes(verification_bytes)
     if (
-        suite.get("schema_version") != 1
+        suite.get("schema_version") != SUITE_SCHEMA_VERSION
         or suite.get("kind") != "native-game-full-strict-verification"
         or suite.get("result") != "pass"
         or suite.get("candidate_tree") != tree
@@ -441,18 +465,9 @@ def m2_storage_report(
     ):
         raise ValueError("full strict-suite receipt does not bind the packaged source tree")
     verification = "\n".join(verification_bytes.decode("utf-8-sig").splitlines())
-    summaries = re.findall(
-        r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; "
-        r"(\d+) measured; (\d+) filtered out",
-        verification,
-        flags=re.M,
-    )
-    targets = re.findall(
-        r"^\s*(?:Running (?:unittests )?([^\s(]+\.rs)(?= )|Doc-tests ([^\s]+))",
-        verification,
-        flags=re.M,
-    )
-    passed_rows = re.findall(r"^test (\S+) \.\.\. ok$", verification, flags=re.M)
+    summaries = SUMMARY_RE.findall(verification)
+    targets = TARGET_RE.findall(verification)
+    passed_rows = PASSED_RE.findall(verification)
     passed = set(passed_rows)
     passing_count = sum(int(count) for _, count, *_ in summaries)
     if (
@@ -461,7 +476,7 @@ def m2_storage_report(
         or len(targets) != len(summaries)
         or any(status != "ok" or any(map(int, other)) for status, _, *other in summaries)
         or len(passed_rows) != passing_count
-        or re.search(r"^error(?:\[|:)", verification, flags=re.M)
+        or ERROR_RE.search(verification)
     ):
         raise ValueError("M2 evidence requires a complete passing unfiltered strict suite")
     if suite.get("strict_log_sha256") != verification_hash:
@@ -477,16 +492,14 @@ def m2_storage_report(
         for file, symbol in proof["anchors"]:
             path = "rust/rules-runtime/src/" + file
             if path not in path_blobs:
-                path_blobs[path] = subprocess.check_output(
-                    ["git", "show", f"{tree}:{path}"], cwd=repo,
-                )
+                path_blobs[path] = git_blob(repo, tree, path)
             blob = path_blobs[path]
-            raw_hash = hashlib.sha256(blob).hexdigest()
+            raw_hash = sha256_bytes(blob)
             lf_blob = blob.replace(b"\r\n", b"\n")
             translated_hashes = {
                 raw_hash,
-                hashlib.sha256(lf_blob).hexdigest(),
-                hashlib.sha256(lf_blob.replace(b"\n", b"\r\n")).hexdigest(),
+                sha256_bytes(lf_blob),
+                sha256_bytes(lf_blob.replace(b"\n", b"\r\n")),
             }
             packaged_hash = packaged["rust_input_sha256"].get(path)
             if packaged_hash not in translated_hashes:
@@ -531,7 +544,7 @@ def m2_storage_report(
         "storage_contract": "m2",
         "storage_source": packaged["source"],
         "storage_source_receipt_sha256": source_hash,
-        "strict_suite_receipt_sha256": hashlib.sha256(suite_bytes).hexdigest(),
+        "strict_suite_receipt_sha256": sha256_bytes(suite_bytes),
         "verification_log_sha256": verification_hash,
         "strict_suite_summaries": len(summaries),
         "strict_suite_passed_tests": passing_count,
@@ -557,8 +570,8 @@ def main():
         raise ValueError("incorrectly pinned State contract")
     verify_independent_roots(contract)
     rows = list(declarations(args.repo, contract["models"]))
-    if len(rows) != 370:
-        raise ValueError(f"expected all 370 declared State fields, found {len(rows)}")
+    if len(rows) != EXPECTED_DECLARED_FIELDS:
+        raise ValueError(f"expected all {EXPECTED_DECLARED_FIELDS} declared State fields, found {len(rows)}")
     data = {
         "version": SCHEMA_VERSION,
         "baseline_commit": M0,

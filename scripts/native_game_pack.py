@@ -24,10 +24,11 @@ from quorune.preflight import PREFLIGHT_SCHEMA_VERSION, semantic_preflight
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.native_pack.lowering import PackError, inspect_abilities, lower_card
-from scripts.native_pack.context import LoweringContext, canonical_json
+from scripts.native_pack.context import LoweringContext, canonical_json, is_int_in_range
 
 
 PACK_SCHEMA_VERSION = 1
+PACK_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6)
 PROFILE = "commander_review"
 AUTHORING_PROFILES = ("traditional", "commander_duel", PROFILE)
 AUTHORING_INPUTS = ("quorune", "rules", "mechanics", "schemas", "pyproject.toml")
@@ -69,7 +70,7 @@ def _parse_input(config):
         main_names = []
         for entry in deck["main"]:
             if (not isinstance(entry, dict) or set(entry) != {"card", "quantity"}
-                    or type(entry["quantity"]) is not int or not 1 <= entry["quantity"] <= 99):
+                    or not is_int_in_range(entry["quantity"], 1, 99)):
                 raise PackError(f"{deck['name']}: each deck entry requires card name and quantity from 1 to 99")
             main_names.append(entry["card"])
         names.update(_listed_names(main_names, f"{deck['name']} main"))
@@ -366,7 +367,7 @@ def main():
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
     cli.add_argument("--include-input", type=Path, action="append", default=[], help="Merge an exact additional cards/decks input (repeatable)")
-    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4, 5, 6), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--pack-version", type=int, choices=PACK_SCHEMA_VERSIONS, default=PACK_SCHEMA_VERSION)
     cli.add_argument("--profile", choices=AUTHORING_PROFILES, default=PROFILE, help="Exact stock capability profile for compilation and binding")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")

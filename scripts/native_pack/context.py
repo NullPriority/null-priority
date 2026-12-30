@@ -11,12 +11,33 @@ from quorune.card_programs.model import CardProgramError, _ability_face_id
 
 COLORS = dict(zip("WUBRGC", ("white", "blue", "black", "red", "green", "colorless"), strict=True))
 CARD_TYPES = frozenset(("land", "creature", "artifact", "enchantment", "instant", "sorcery"))
+# Exact mirror of `pub enum Keyword` in rust/rules-runtime/src/game/artifacts.rs.
 KEYWORDS = {
     "flying": "flying", "reach": "reach", "vigilance": "vigilance", "haste": "haste", "defender": "defender",
     "first strike": "first_strike", "double strike": "double_strike", "trample": "trample",
     "deathtouch": "deathtouch", "lifelink": "lifelink", "menace": "menace", "hexproof": "hexproof", "shroud": "shroud",
     "indestructible": "indestructible", "phasing": "phasing", "banding": "banding",
 }
+
+
+def is_exact_int(value, expected):
+    return type(value) is int and value == expected
+
+
+def is_version_one(value):
+    return is_exact_int(value, 1)
+
+
+def is_int_in_range(value, minimum, maximum):
+    return type(value) is int and minimum <= value <= maximum
+
+
+def is_u16(value):
+    return is_int_in_range(value, 0, 2**16 - 1)
+
+
+def is_positive_u16(value):
+    return is_int_in_range(value, 1, 2**16 - 1)
 
 
 class PackError(ValueError):

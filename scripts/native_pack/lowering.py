@@ -35,7 +35,10 @@ def _authored_action_tags(record, wire, token_definitions, version):
     ):
         names.add("scry")
     if version >= 5:
-        names.update(declared.intersection(operation["op"] for operation in operations).intersection({"regenerate", "echo"}))
+        operation_tags = {operation["op"] for operation in operations}
+        if "regenerate_source" in operation_tags:
+            operation_tags.add("regenerate")
+        names.update(declared.intersection(operation_tags, {"regenerate", "echo"}))
         if "treasure" in declared and any(
             token["card_types"] == ["artifact"] and token["subtypes"] == ["treasure"]
             for token in token_definitions.values()
@@ -198,6 +201,40 @@ def _lower_ability(ability, types, subtypes, *, context=None):
     raise PackError(f"unsupported ability event {ability.event!r}")
 
 
+def _lower_cast_cost_modifier(context, ability):
+    """Route ``cast.cost.modify`` cleanly through ``cast_permissions.lower_cost_modifier``."""
+    from quorune.object_predicate import ObjectQuerySpec
+
+    from . import cast_permissions
+    from .predicates import lower_object_predicate
+
+    result = cast_permissions.lower_cost_modifier(context, ability)
+    if result is None:
+        return None
+    if result.get("kind") == "cast_cost":
+        return result
+    typed = result["typed"]
+    (query,) = typed.predicates_any
+    power = typed.minimum_spell_power
+    if typed.schema_version == 4:
+        if (type(power) is not int or not 0 <= power < 2**31
+                or query != ObjectQuerySpec(types_all=("creature",))
+                or "casting.cost.modifier.minimum_spell_power" not in ability.capability_dependencies):
+            raise PackError("unsupported fixed power-based cast reduction operands")
+    elif typed.schema_version != 2 or context.schema_version < 5 or power is not None:
+        raise PackError("unsupported fixed cast reduction modifier version")
+    predicate = lower_object_predicate(
+        query.to_dict(),
+        zones=["stack"],
+        power=None if power is None else {"at_least": power},
+        schema_version=context.schema_version,
+    )
+    return {
+        "kind": "cast_cost",
+        "modifier": {"predicate": predicate, "generic_reduction": result["generic_reduction"]},
+    }
+
+
 def _lower_v2_ability(context, ability, types, subtypes):
     from . import activated_actions, attachments, continuous, damage_rules, targets, triggers
 
@@ -208,6 +245,13 @@ def _lower_v2_ability(context, ability, types, subtypes):
     v4 = context.schema_version >= 4
     v5 = context.schema_version >= 5
     v6 = context.schema_version >= 6
+    if v6 and ability.event == "intrinsic_entry":
+        from . import entry
+
+        if entry_kind := entry.lower_intrinsic_entry_counter(context, ability):
+            if ability.effects or ability.target_schema is not None:
+                raise PackError("intrinsic entry counter cannot erase effects or targets")
+            return _ability_wire(ability.key, entry_kind), None, set()
     if v6 and ability.event == "game.setup":
         from . import registration
 
@@ -241,7 +285,18 @@ def _lower_v2_ability(context, ability, types, subtypes):
             if participation := combat_declaration_grants.lower_conditional_participation(context, ability):
                 return _ability_wire(ability.key, participation), None, set()
         if permission := cast_permissions.lower(context, ability):
-            printed = {"printed_flash": "flash", "flashback": "flashback"}.get(permission["permission"]["kind"])
+            printed = {
+                "printed_flash": "flash",
+                "flashback": "flashback",
+                "escape": "escape",
+                "evoke": "evoke",
+                "bestow": "bestow",
+                "madness": "madness",
+                "spectacle": "spectacle",
+                "foretell": "foretell",
+                "plot": "plot",
+                "warp": "warp",
+            }.get(permission["permission"]["kind"])
             return _ability_wire(ability.key, permission), None, {printed} if printed else set()
         if mentor := combat_keyword.lower_mentor(context, ability):
             return _ability_wire(
@@ -262,7 +317,14 @@ def _lower_v2_ability(context, ability, types, subtypes):
         if ability.event == "zone.change":
             from . import entry
 
-            if entry_kind := entry.lower(context, ability):
+            entry_kind = entry.lower(context, ability)
+            if entry_kind is None and v5:
+                for fn in (entry.lower_kicked_entry, entry.lower_dynamic_self_entry_counter,
+                           entry.lower_opponent_discard_entry):
+                    entry_kind = fn(context, ability)
+                    if entry_kind is not None:
+                        break
+            if entry_kind is not None:
                 if ability.effects or ability.target_schema is not None:
                     raise PackError("entry rule cannot erase effects or targets")
                 return _ability_wire(ability.key, entry_kind), None, set()
@@ -300,6 +362,8 @@ def _lower_v2_ability(context, ability, types, subtypes):
                     labels.intersection(keyword.casefold() for keyword in context.record.keywords)
                 ))
             return _ability_wire(ability.key, qualified), None, set()
+        if v6 and (self_query := continuous.lower_self_query_characteristic_modifier(context, ability)):
+            return _ability_wire(ability.key, self_query), None, set()
         protection = continuous.lower_printed_protection(context, ability) if v4 else None
         keywords = _lower_keywords(ability, activated_keywords=True, v4=v4, v6=v6,
                                    typed_protection=protection is not None)
@@ -338,16 +402,20 @@ def _lower_v2_ability(context, ability, types, subtypes):
         if v5 and kind is not None:
             cost = activated_actions.object_costs(context, ability)
     elif ability.event == "cast.cost.modify":
-        kind = activated_actions.lower_cast_cost(context, ability)
+        kind = _lower_cast_cost_modifier(context, ability)
     elif ability.event == "characteristics.evaluate":
         kind = continuous.lower(context, ability)
     elif ability.event == "damage":
         kind = damage_rules.lower(context, ability)
+    elif v4 and ability.event == "damage.permission":
+        kind = damage_rules.lower_prevention_prohibition(context, ability)
     else:
         if v4:
             from . import tap_subscriptions
 
             kind = tap_subscriptions.lower(context, ability)
+            if kind is None and v6 and ability.event == "mana.tap.production":
+                kind = tap_subscriptions.lower_mana_tap_production(context, ability)
         else:
             kind = None
         if kind is None:
@@ -370,7 +438,17 @@ def _lower_v2_ability(context, ability, types, subtypes):
                         "cast_cost", "unlimited_hand_size", "umbra_armor"} and (
             ability.effects or ability.target_schema is not None):
         raise PackError("static descriptor cannot erase executable instructions or targets")
-    if v3 and kind["kind"] == "triggered":
+    if (
+        v6
+        and modes is None
+        and kind["kind"] == "triggered"
+        and isinstance(ability.target_schema, dict)
+        and "modes" in ability.target_schema
+    ):
+        if ability.effects or cost is not None:
+            raise PackError("modal triggered ability requires its own complete authored branches")
+        modes = targets.fixed_mode_branches(context, ability.target_schema)
+    if v3 and kind["kind"] == "triggered" and not modes:
         attached = attachments.lower_attachment_trigger(context, ability)
         if attached is not None:
             target_requirements, instructions = attached
@@ -382,10 +460,17 @@ def _lower_v2_ability(context, ability, types, subtypes):
             instructions = [_lower_effect(effect, mode["targets"], child.for_instruction(index))
                             for index, effect in enumerate(mode["authoring_effects"])]
             mode_wires.append({"id": mode["mode_id"], "targets": mode["targets"], "instructions": instructions})
-        return _ability_wire(ability.key, kind, costs=cost, modes=mode_wires), None, set()
+        mode_count = None
+        if v6 and isinstance(ability.target_schema, dict) and ability.target_schema.get("mode_count", 1) > 1:
+            mode_count = ability.target_schema["mode_count"]
+        return _ability_wire(ability.key, kind, costs=cost, modes=mode_wires, mode_count=mode_count), None, set()
 
     if v4 and isinstance(ability.target_schema, dict) and "groups" in ability.target_schema:
-        target_requirements = targets.fixed_bite_roles(context, ability.target_schema)
+        from .allocated_damage import lower_grouped_target_roles
+
+        target_requirements = lower_grouped_target_roles(context, ability.target_schema)
+        if target_requirements is None:
+            target_requirements = targets.fixed_bite_roles(context, ability.target_schema)
     else:
         target_requirements = targets.lower(context, ability.target_schema)
     instructions = [_lower_effect(effect, target_requirements, context.for_instruction(index))
@@ -520,18 +605,26 @@ def lower_card(record, program, *, inspected=None, context=None):
 
     context = context or LoweringContext(record, program, None, 1)
     if record.layout != "normal" or record.faces or len(program.faces) != 1 or program.faces[0].face_id != "front":
-        raise PackError("unsupported printed card form, type, supertype or face")
+        raise PackError(f"unsupported printed card layout or face structure ({record.layout!r})")
     types, subtypes, super_types = type_parts(record.type_line)
     type_words = set(re.split(r"[—–-]", record.type_line, maxsplit=1)[0].casefold().split())
     supported_supertypes = {"basic", "legendary", "snow"} if context.schema_version >= 5 else {"basic", "legendary"}
     if context.schema_version >= 6 and types == {"enchantment"}:
         supported_supertypes.add("world")
-    if (not types or not types <= CARD_TYPES
-            or not super_types <= supported_supertypes or type_words != types.union(super_types)
-            or record.loyalty is not None or record.defense is not None):
-        raise PackError("unsupported printed card form, type, supertype or face")
+    if "planeswalker" in types or record.loyalty is not None:
+        raise PackError("unsupported card type planeswalker (native loyalty/planeswalker validation not yet enabled)")
+    if "battle" in types or record.defense is not None:
+        raise PackError("unsupported card type battle (native defense/battle validation not yet enabled)")
+    if "kindred" in types or "kindred" in type_words or "tribal" in type_words:
+        raise PackError("unsupported card type kindred (missing from native CardType enum)")
+    if not super_types <= supported_supertypes:
+        raise PackError(f"unsupported printed supertype(s) {sorted(super_types - supported_supertypes)!r}")
+    if not types or not types <= CARD_TYPES or type_words != types.union(super_types):
+        raise PackError(f"unsupported printed card type header {sorted(type_words - CARD_TYPES - supported_supertypes)!r}")
     land = "land" in types
     spell_form = bool(types.intersection(("instant", "sorcery")))
+    if "snow" in super_types and spell_form:
+        raise PackError("unsupported snow instant or sorcery card form")
     if ((land or spell_form) and len(types) != 1) or ("basic" in super_types and not land):
         raise PackError("unsupported card type combination")
     if ((land and record.mana_cost) or (not land and not record.mana_cost)):
@@ -558,7 +651,10 @@ def lower_card(record, program, *, inspected=None, context=None):
     if context.schema_version >= 5:
         pseudo_keywords |= {"flash", "flashback", "overload", "mentor", "treasure", "regenerate", "echo"}
     if context.schema_version >= 6:
-        pseudo_keywords |= {"umbra armor", "soulbond", "living weapon"}
+        pseudo_keywords |= {
+            "umbra armor", "soulbond", "living weapon",
+            "escape", "evoke", "bestow", "madness", "spectacle", "foretell", "plot", "warp",
+        }
         soulbond_roles = sorted(role for ability in abilities
                                if (role := triggers.soulbond_role(ability["kind"])) is not None)
         if (soulbond_roles or "soulbond" in printed_keywords) and (

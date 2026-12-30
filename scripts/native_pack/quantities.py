@@ -188,6 +188,27 @@ def _paid_addon_amount(value, paid_addon, schema_version):
     return {"captured": {"paid_addon_count": {"slot": slot}}}
 
 
+def lower_paired_stat_aggregate(power, toughness, *, schema_version=3):
+    """Lower paired +X/+X public maximum aggregates sharing one exact binding."""
+    if not isinstance(power, dict) or not isinstance(toughness, dict):
+        raise PackError("paired stat aggregate requires two typed scalar operands")
+    if (power.get("kind") != "scalar_effect_amount" or toughness.get("kind") != "scalar_effect_amount"
+            or power.get("origin") != "public_characteristic_aggregate"
+            or toughness.get("origin") != "public_characteristic_aggregate"):
+        raise PackError("paired stat aggregate requires public characteristic aggregate operands")
+    power_binding = amount_binding_id(power)
+    toughness_binding = amount_binding_id(toughness)
+    if power_binding is None or toughness_binding is None or power_binding != toughness_binding:
+        raise PackError("paired stat aggregate operands must share one non-empty binding_id")
+    if power.get("aggregate") != toughness.get("aggregate"):
+        raise PackError("paired stat aggregate operands must snapshot the same aggregate")
+    lowered = _scalar_amount(power, None, schema_version)
+    lowered_toughness = _scalar_amount(toughness, None, schema_version)
+    if lowered != lowered_toughness:
+        raise PackError("paired stat aggregate operands lowered to different quantities")
+    return {"amount": lowered, "binding_id": power_binding}
+
+
 def lower_amount(value, *, paid_slot=None, paid_addon=None, schema_version=3):
     """Lower one exact operand; the instruction owner binds its authority and timing."""
     if _i32(value):

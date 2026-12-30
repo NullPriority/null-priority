@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 
 
+SCHEMA_VERSION = 1
 MANIFEST = "rust/rules-runtime/Cargo.toml"
 LOCKFILE = "rust/rules-runtime/Cargo.lock"
 PACKAGE = "quorune-rules-native"
@@ -64,11 +65,19 @@ def frozen_source(repo: Path, expected_commit: str) -> dict[str, str]:
     return {"commit": current, "tree": git_text(repo, "rev-parse", "HEAD^{tree}")}
 
 
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_json(path: Path):
+    return json.loads(path.read_bytes())
+
+
 def git_source_hash(repo: Path, source: dict, path: str) -> str:
     data = subprocess.check_output(
         ["git", "show", f"{source['commit']}:{path}"], cwd=repo, timeout=30,
     )
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def file_hash(path: Path) -> str:
@@ -121,7 +130,7 @@ def selected_graph(repo: Path, target: str) -> dict:
         "default_features": False,
         "package_names": packages,
         "python_packages": python_packages,
-        "tree_sha256": hashlib.sha256(graph.encode("utf-8")).hexdigest(),
+        "tree_sha256": sha256_bytes(graph.encode("utf-8")),
     }
 
 
@@ -181,7 +190,7 @@ def linkage(binary: Path, executable: Path | None, cwd: Path) -> dict:
         "direct_imports": libraries,
         "python_libraries": python_libraries,
         "scope": "direct executable imports",
-        "inspector_output_sha256": hashlib.sha256(output.encode("utf-8")).hexdigest(),
+        "inspector_output_sha256": sha256_bytes(output.encode("utf-8")),
     }
 
 
@@ -189,7 +198,7 @@ def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_pa
     raw = receipt_path.read_bytes()
     build = json.loads(raw)
     expected = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "kind": "native-game-build",
         "source": source,
         "package": PACKAGE,
@@ -204,7 +213,7 @@ def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_pa
     different = [key for key, value in expected.items() if key not in build or build[key] != value]
     if different:
         raise ValueError(f"Build receipt does not match the source, features, and executable: {different!r}")
-    return {"receipt_sha256": hashlib.sha256(raw).hexdigest(), "binary_sha256": expected["binary_sha256"]}
+    return {"receipt_sha256": sha256_bytes(raw), "binary_sha256": expected["binary_sha256"]}
 
 
 def isolated_environment(scratch: Path) -> dict[str, str]:
@@ -247,7 +256,7 @@ def session(binary: Path, setup: list, principal: str, requests: list[dict], scr
 
 def strict_replay(binary: Path, pack: Path, setup: list, commands: Path, scratch: Path, resume: Path | None):
     replay_setup = ["--artifact", pack, "--resume", resume] if resume else setup
-    expected = json.loads(commands.read_bytes())
+    expected = read_json(commands)
     if not isinstance(expected, list) or not expected:
         raise ValueError("Replay witness requires a nonempty array of typed native commands")
     expected_revision = expected[-1]["expected_revision"] + 1
@@ -292,7 +301,7 @@ def strict_replay(binary: Path, pack: Path, setup: list, commands: Path, scratch
         raise ValueError("Reopened checkpoint did not preserve revision and spectator scope")
 
     corrupt = scratch / "corrupt-checkpoint.json"
-    changed = json.loads(checkpoint.read_bytes())
+    changed = read_json(checkpoint)
     changed["catalog_fingerprint"] = "0" * 64
     corrupt.write_text(json.dumps(changed), encoding="utf-8")
     denied = run(
@@ -390,7 +399,7 @@ def inspect(args):
     graph = selected_graph(repo, args.target_triple)
     if args.mode == "graph":
         receipt = {
-            "schema_version": 1,
+            "schema_version": SCHEMA_VERSION,
             "kind": "native-graph",
             "result": "passed",
             "source": source,
@@ -410,7 +419,7 @@ def inspect(args):
         if file_hash(binary) != build["binary_sha256"] or file_hash(pack) != execution["pack_sha256"]:
             raise ValueError("Verified runner or card pack changed during strict execution")
         receipt = {
-            "schema_version": 1,
+            "schema_version": SCHEMA_VERSION,
             "kind": "native-boundary",
             "result": "passed",
             "source": source,

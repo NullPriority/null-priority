@@ -1,32 +1,104 @@
 """Lower exact additional casting operands and the first fixed priced mana input."""
 
-from quorune.kicker import KICKER_CAPABILITY_ID, KICKER_COST_HANDLER_ID
+from quorune.cast_lifecycles import (
+    FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+    FIXED_CAST_LIFECYCLE_HANDLER_ID,
+    FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+)
+from quorune.kicker import (
+    KICKED_ENTRY_CAPABILITY_ID,
+    KICKED_ENTRY_HANDLER_ID,
+    KICKER_CAPABILITY_ID,
+    KICKER_COST_HANDLER_ID,
+)
+from quorune.multikicker_model import (
+    MULTIKICKER_CAPABILITY,
+    MULTIKICKER_COST_HANDLER,
+)
 from quorune.object_predicate import ObjectQuerySpec
-from quorune.semantic_runtime.kicker import FixedManaKickerHandler
-from quorune.util import mana_cost_to_vector
 from quorune.rules.casting_additional_costs import (
-    AdditionalCostError,
     DISCARD_ONE_COST,
-    FixedSacrificeAdditionalCost,
-    FixedZoneChangeAdditionalCost,
     SACRIFICE_COST_KIND,
     ZONE_CHANGE_COST_KIND,
+    AdditionalCostError,
+    FixedSacrificeAdditionalCost,
+    FixedZoneChangeAdditionalCost,
 )
+from quorune.semantic_runtime.cast_lifecycles import FixedCastLifecycleHandler
+from quorune.semantic_runtime.kicker import (
+    FixedKickedEntryHandler,
+    FixedManaKickerHandler,
+)
+from quorune.semantic_runtime.multikicker import FixedManaMultikickerHandler
+from quorune.util import mana_cost_to_vector
 
+from .cast_permissions import (
+    ESCAPE_EXILE_CAPABILITY,
+    checked_mana_vector,
+    closed_carrier,
+    expand_complex_mana_options,
+    overload_price,
+    validate_complex_symbols,
+)
 from .context import COLORS, PackError
-from .cast_permissions import overload_price
 from .predicates import lower_object_predicate
 
 SACRIFICE = "casting.additional_cost.fixed_sacrifice"
 DISCARD = "casting.additional_cost.zone_change.fixed_discard"
+ESCAPE_EXILE = ESCAPE_EXILE_CAPABILITY
+_KICKER_ENTRY_KEYWORDS = frozenset({"flying", "first strike", "haste", "trample"})
 
 
 def read_printed_price(raw: str | None) -> tuple[dict[str, int], list[str]]:
     """Read one verified printed face, retaining every valid complex symbol."""
     try:
-        return mana_cost_to_vector("" if raw is None else raw, printed=True)
+        fixed, complex_symbols = mana_cost_to_vector("" if raw is None else raw, printed=True)
     except ValueError as error:
         raise PackError(f"malformed printed mana price {raw!r}: {error}") from error
+    if complex_symbols:
+        complex_symbols = validate_complex_symbols(
+            complex_symbols, label=f"printed mana price {raw!r}",
+        )
+    return fixed, complex_symbols
+
+
+def lower_printed_price_options(
+    fixed: dict[str, int],
+    complex_symbols: list[str],
+    *,
+    allow_snow: bool = True,
+    label: str = "Printed mana price",
+) -> tuple[list[str], list[dict]]:
+    """Validate and expand hybrid/twobrid/Phyrexian/snow printed symbols.
+
+    Always preserves the exact ``complex_symbols`` list in source order without
+    flattening any symbol into generic mana.
+    """
+    return expand_complex_mana_options(
+        fixed, complex_symbols, allow_snow=allow_snow, label=label,
+    )
+
+
+def classify_printed_price(raw: str | None) -> dict:
+    """Parse one printed mana cost into fixed wire mana plus lossless complex symbols.
+
+    Supports ordinary mana, hybrid (``G/W``, ``W/B``), twobrid (``2/R``, ``C/G``),
+    Phyrexian (``U/P``, ``G/P``, ``W/U/P``), snow (``S``), and ``X`` while never
+    silently flattening complex symbols to generic mana.
+    """
+    fixed, complex_symbols = read_printed_price(raw)
+    mana = checked_mana_vector(fixed, allow_zero=True, label=f"Printed mana price {raw!r}")
+    preserved, payment_options = lower_printed_price_options(
+        fixed, complex_symbols, allow_snow=True, label=f"Printed mana price {raw!r}",
+    )
+    return {
+        "fixed": mana,
+        "complex_symbols": preserved,
+        "has_x": "X" in preserved,
+        "has_snow": "S" in preserved,
+        "has_hybrid_or_phyrexian": any("/" in symbol for symbol in preserved),
+        "payment_options": payment_options,
+    }
 
 
 def _sacrifice(descriptor):
@@ -56,23 +128,143 @@ def ordinary_kicker(context, ability):
     """Validate one attached-to-the-card cast price carrier at the owning stock seam."""
     if context.schema_version < 4 or ability.event != "cast.cost" or ability.active_zone != "all":
         return None
-    descriptors = [row for row in ability.handlers if row.get("handler_id") == KICKER_COST_HANDLER_ID]
-    if not descriptors:
+    descriptor = closed_carrier(
+        ability, KICKER_COST_HANDLER_ID, event="cast.cost", capabilities=(KICKER_CAPABILITY_ID,),
+    )
+    if descriptor is None:
         return None
-    if (len(ability.handlers) != 1 or len(descriptors) != 1 or ability.trust_level != "trusted"
-            or ability.requires_arbiter or ability.effects or ability.target_schema is not None
-            or ability.cost_schema is not None or ability.event_condition is not None
-            or ability.destination is not None or ability.trigger_limit is not None
-            or KICKER_CAPABILITY_ID not in ability.capability_dependencies):
-        raise PackError("The optional native kicker has an unported carrier or companion clause")
     try:
-        spec = FixedManaKickerHandler().validate(descriptors[0])
-    except ValueError as error:
+        spec = FixedManaKickerHandler().validate(descriptor)
+    except (TypeError, ValueError) as error:
         raise PackError(str(error)) from error
-    price = spec.to_dict()["mana_cost"]
-    if spec.schema_version != 1 or not any(price.values()) or any(value > 65535 for value in price.values()):
-        raise PackError("Native kicker requires one positive fixed ordinary mana price")
-    return {"generic": price["GENERIC"], "colored": [price[c] for c in COLORS]}
+    if spec.schema_version != 1:
+        raise PackError("Native kicker requires schema_version 1")
+    return checked_mana_vector(spec.to_dict()["mana_cost"], allow_zero=False, label="Native kicker")
+
+
+def repeatable_addon(context, ability):
+    """Validate one attached fixed-mana Multikicker cast-cost carrier."""
+    if context.schema_version < 6 or ability.event != "cast.cost" or ability.active_zone != "all":
+        return None
+    descriptor = closed_carrier(
+        ability, MULTIKICKER_COST_HANDLER, event="cast.cost", capabilities=(MULTIKICKER_CAPABILITY,),
+    )
+    if descriptor is None:
+        return None
+    try:
+        spec = FixedManaMultikickerHandler().validate(descriptor)
+    except (TypeError, ValueError) as error:
+        raise PackError(str(error)) from error
+    declared = spec.to_dict()
+    if declared.get("schema_version") != 1:
+        raise PackError("Native multikicker requires schema_version 1")
+    mana = checked_mana_vector(declared["requirements"], allow_zero=False, label="Native multikicker")
+    return {
+        "slot": 0,
+        "instance_id": spec.instance_id,
+        "declared": declared,
+        "mana": mana,
+    }
+
+
+def verified_repeatable_addons(context):
+    """Return verified current-face repeatable add-ons keyed by authored instance_id."""
+    if context.schema_version < 6:
+        return {}
+    bindings = {}
+    for source in context.program.abilities:
+        if not context.is_current_face(source):
+            continue
+        binding = repeatable_addon(context, source)
+        if binding is None:
+            continue
+        if (context.current_face is None or context.record.layout != "normal"
+                or context.record.faces):
+            raise PackError("Native multikicker requires a single normal verified face")
+        instance_id = binding["instance_id"]
+        if instance_id in bindings or bindings:
+            raise PackError("Native price admits at most one repeatable multikicker add-on")
+        bindings[instance_id] = binding
+    return bindings
+
+
+def lower_kicker_entry(context, ability):
+    """Validate one kicked self-entry +1/+1 counter replacement carrier."""
+    if context.schema_version < 6 or ability.event != "zone.change" or ability.active_zone != "all":
+        return None
+    descriptor = closed_carrier(
+        ability, KICKED_ENTRY_HANDLER_ID, event="zone.change", capabilities=(KICKED_ENTRY_CAPABILITY_ID,),
+    )
+    if descriptor is None:
+        return None
+    if context.current_face is None or not context.is_current_face(ability):
+        raise PackError("Native kicked entry lacks its verified source face")
+    try:
+        spec = FixedKickedEntryHandler().validate(descriptor)
+    except (TypeError, ValueError) as error:
+        raise PackError(str(error)) from error
+    if (type(spec.counter_amount) is not int or not 1 <= spec.counter_amount <= 2**31 - 1
+            or (spec.keyword is not None and spec.keyword not in _KICKER_ENTRY_KEYWORDS)):
+        raise PackError("Native kicked entry counter or keyword is outside the closed family")
+    kickers = [
+        term for source in context.program.abilities
+        if context.is_current_face(source)
+        if (term := ordinary_kicker(context, source)) is not None
+    ]
+    if len(kickers) != 1:
+        raise PackError("Native kicked entry requires one unique ordinary kicker carrier on the same face")
+    return {
+        "kind": "kicked_entry",
+        "counter_amount": spec.counter_amount,
+        "keyword": spec.keyword,
+    }
+
+
+def lower_escape_lifecycle(context, ability):
+    """Validate one printed Escape cast-cost carrier (alternate mana + exile N other graveyard cards)."""
+    if context.schema_version < 6 or ability.event != "cast.cost" or ability.active_zone != "all":
+        return None
+    descriptors = [row for row in ability.handlers if row.get("handler_id") == FIXED_CAST_LIFECYCLE_HANDLER_ID]
+    if not any(
+        isinstance(row.get("lifecycle"), dict) and row["lifecycle"].get("kind") == "escape"
+        for row in descriptors
+    ):
+        return None
+    descriptor = closed_carrier(
+        ability,
+        FIXED_CAST_LIFECYCLE_HANDLER_ID,
+        event="cast.cost",
+        capabilities=(
+            FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+            FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+            ESCAPE_EXILE,
+        ),
+    )
+    face = context.current_face
+    if (face is None or not context.is_current_face(ability)
+            or context.record.layout != "normal" or context.record.faces):
+        raise PackError("Native Escape requires a single normal verified face and closed capabilities")
+    try:
+        spec = FixedCastLifecycleHandler().validate(descriptor)
+    except (TypeError, ValueError) as error:
+        raise PackError(str(error)) from error
+    if (spec.schema_version != 3
+            or type(spec.exile_count) is not int or not 1 <= spec.exile_count <= 65535
+            or spec.mana_cost is None):
+        raise PackError("Native Escape requires printed schema_version 3, positive exile count, and fixed mana")
+    oracle_lines = face.oracle_text.splitlines()
+    line = spec.line_index + 1
+    if (line > len(oracle_lines) or oracle_lines[line - 1] != spec.oracle_line
+            or (ability.provenance.get("source_span") or {}).get("line") != line
+            or ability.ability_id != f"static:front:n{line}"):
+        raise PackError("Native Escape does not match its verified printed source line")
+    mana = checked_mana_vector(spec.to_dict()["mana_cost"], allow_zero=False, label="Native Escape")
+    return {
+        "kind": "escape",
+        "mana": mana,
+        "exile_other_cards": spec.exile_count,
+        "ability_id": spec.ability_id,
+    }
 
 
 def printed_x_units(context, ability, complex_symbols):
@@ -128,16 +320,19 @@ def lower_spell(context, ability):
             if context.is_current_face(source)
             if (term := ordinary_kicker(context, source)) is not None
         ]
-        if not kickers and complex_symbols == ["X"] and _separate_fixed_resolution(context, ability):
+        addons = list(verified_repeatable_addons(context).values()) if context.schema_version >= 6 else []
+        if not kickers and not addons and complex_symbols == ["X"] and _separate_fixed_resolution(context, ability):
             # X amount operands and whole-card admission still require a declared price.
             return None
         units = printed_x_units(context, ability, complex_symbols)
-        if len(kickers) > 1 or units and kickers:
-            raise PackError("The native price admits one fixed kicker or one printed X")
+        if len(kickers) > 1 or len(addons) > 1 or units and kickers or kickers and addons:
+            raise PackError("The native price admits one fixed kicker, one repeatable addon, or one printed X")
         if units:
             price["x_units"] = units
         if kickers:
             price["kicker"] = kickers[0]
+        if addons:
+            price["addons"] = [{"slot": addons[0]["slot"], "mana": addons[0]["mana"]}]
     if schema is None:
         return price or None
     if context.schema_version >= 5 and isinstance(schema, dict) and "overload" in schema:
@@ -173,9 +368,8 @@ def check_priced_mana_input(mana, *, tap_source, sacrifice_source, output):
     The caller supplies its already checked ordinary vector and normalized
     ManaOutput. This does not reparse the activation or create another price.
     """
-    if (isinstance(mana, dict) and set(mana) == {"GENERIC", *COLORS}
-            and all(type(value) is int for value in mana.values())
-            and mana["GENERIC"] == 1 and all(mana[color] == 0 for color in COLORS)
+    checked = checked_mana_vector(mana, allow_zero=False, label="Priced mana")
+    if (checked["generic"] == 1 and checked["colored"] == [0] * len(COLORS)
             and tap_source is True and sacrifice_source is False
             and isinstance(output, dict) and set(output) == {"kind", "value"}
             and output["kind"] == "fixed_bundle"):

@@ -3,7 +3,8 @@
 from .context import PackError
 from .predicates import lower_object_predicate
 from .quantities import amount_binding_id, lower_amount
-from .tokens import lower_fixed_creature_token
+from .targets import is_permanent_target_list
+from .tokens import lower_fixed_token
 
 
 _ENTRY_OR_CAST = {"spell.cast", "creature.enter", "creature.dies", "creature.dies.self", "land.enter"}
@@ -20,7 +21,7 @@ def _fixed_amount(value):
 def _batch_amount(context, value):
     if not isinstance(value, dict):
         return _fixed_amount(value)
-    amount = lower_amount(value)
+    amount = lower_amount(value, schema_version=context.schema_version)
     if amount == {"captured": "announced_x"}:
         from .amount_binding import require_announced_x
 
@@ -35,7 +36,23 @@ def _batch_amount(context, value):
     return amount
 
 
-def _resolving_source(context, *, self_entry=False):
+_TOKEN_SOURCE_EVENTS = {
+    ("resolve", "stack"),
+    ("activate", "battlefield"),
+    ("permanent.enter.self", "battlefield"),
+    ("permanent.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
+    ("permanent.leave", "battlefield"),
+    ("permanent.leave.self", "battlefield"),
+    ("creature.attacks", "battlefield"),
+    ("step.begin", "battlefield"),
+    ("card.drawn", "battlefield"),
+    ("card.second_draw", "battlefield"),
+    *((event, "battlefield") for event in _ENTRY_OR_CAST),
+}
+
+
+def _resolving_source(context, *, self_entry=False, allow_activated=False, allow_token_activation=False):
     ability = context.current_ability
     if ability is None:
         raise PackError("scoped effect lost its declared source ability")
@@ -47,6 +64,14 @@ def _resolving_source(context, *, self_entry=False):
     if (self_entry and context.schema_version >= 4
             and (ability.event, ability.active_zone) == ("permanent.enter.self", "battlefield")
             and "trigger.event.normalized_zone_change" in ability.capability_dependencies):
+        return ability
+    if (allow_activated and context.schema_version >= 6
+            and (ability.event, ability.active_zone) == ("activate", "battlefield")
+            and "damage.source.stack_current_or_lki" in ability.capability_dependencies):
+        return ability
+    if (allow_token_activation and context.schema_version >= 6
+            and (ability.event, ability.active_zone) == ("activate", "battlefield")
+            and "token.creation.fixed_definition" in ability.capability_dependencies):
         return ability
     raise PackError("scoped effect requires a resolving spell or an admitted occurrence source frame")
 
@@ -75,7 +100,8 @@ def _battlefield(group, *, destruction=False):
 
 
 def _lower_damage(context, effect, targets):
-    ability = _resolving_source(context)
+    v6 = context.schema_version >= 6
+    ability = _resolving_source(context, self_entry=v6, allow_activated=v6)
     if (targets or effect.get("source") != "$source"
             or "damage.source.stack_current_or_lki" not in ability.capability_dependencies):
         raise PackError("scoped damage lacks its checked source or has an extra target")
@@ -97,7 +123,7 @@ def _lower_damage(context, effect, targets):
 
 
 def _lower_life(context, effect, targets):
-    _resolving_source(context)
+    _resolving_source(context, self_entry=(context.schema_version >= 6))
     if targets:
         raise PackError("opponents life batch cannot bind additional targets")
     op = effect["op"]
@@ -122,14 +148,48 @@ def _lower_life(context, effect, targets):
     }}
 
 
-def _permanent_target(targets):
-    if targets == ["creature"]:
-        return True
-    if len(targets) != 1 or not isinstance(targets[0], dict):
-        return False
-    obj = targets[0].get("object")
-    predicate = obj.get("predicate") if isinstance(obj, dict) else None
-    return isinstance(predicate, dict) and predicate.get("zones") == ["battlefield"]
+def lower_lose_life(context, effect, targets):
+    """Lower closed V6 lose_life instructions into canonical life_batch operands."""
+    if (context is None or context.schema_version < 6 or not isinstance(effect, dict)
+            or effect.get("op") != "lose_life"):
+        return None
+    ability = context.current_ability
+    if ability is None:
+        raise PackError("lose_life lacks its checked source ability")
+    if set(effect) == {"op", "scope", "amount"} and effect["scope"] == "each_opponent":
+        if targets:
+            raise PackError("each-opponent lose_life cannot bind additional targets")
+        _resolving_source(context, self_entry=True)
+        return {"op": "life_batch", "batch": {
+            "amount": _batch_amount(context, effect["amount"]),
+            "losers": "opponents",
+            "gain": "none",
+        }}
+    if set(effect) != {"op", "player", "amount"}:
+        raise PackError("lose_life requires exact player and amount operands")
+    raw_amount = effect["amount"]
+    if isinstance(raw_amount, dict):
+        amount = lower_amount(raw_amount, schema_version=context.schema_version)
+        if amount == {"captured": "announced_x"}:
+            from .amount_binding import require_announced_x
+
+            require_announced_x(context)
+        elif not set(amount) <= {"source_stat", "public_query"}:
+            raise PackError("lose_life requires a represented fixed, source stat, or public query amount")
+    else:
+        amount = _fixed_amount(raw_amount)
+    player = effect["player"]
+    if player == "$controller":
+        if len(targets) > 1:
+            raise PackError("controller lose_life supports at most one parent target scope")
+        loser = "controller"
+    elif player == "$target.0":
+        if targets not in (["player"], ["opponent_player"]):
+            raise PackError("targeted lose_life requires one announced player target")
+        loser = {"announced_target": {"slot": 0}}
+    else:
+        raise PackError("lose_life requires $controller or $target.0 player recipient")
+    return {"op": "life_batch", "batch": {"amount": amount, "losers": loser, "gain": "none"}}
 
 
 def _regeneration(effect):
@@ -147,7 +207,7 @@ def _lower_destroy(context, effect, targets):
         and (ability.event, ability.active_zone) == ("activate", "battlefield")
         and (ability.cost_schema or {}).get("sacrifice_source") is True
         and "activation.source_zone_change.fixed" in ability.capability_dependencies
-        and effect.get("op") == "destroy" and _permanent_target(targets)
+        and effect.get("op") == "destroy" and is_permanent_target_list(targets)
     )
     if not selected_source_sacrifice:
         _resolving_source(context, self_entry=True)
@@ -158,19 +218,20 @@ def _lower_destroy(context, effect, targets):
             raise PackError("destruction batch requires its exact public set and source")
         recipient = _battlefield(effect["set"], destruction=True)
     else:
-        if keys != {"op", "card"} or effect["card"] != "$target.0" or not _permanent_target(targets):
+        if keys != {"op", "card"} or effect["card"] != "$target.0" or not is_permanent_target_list(targets):
             raise PackError("targeted destruction requires the exact announced permanent")
         recipient = {"announced_target": {"slot": 0}}
     return {"op": "destruction_batch", "batch": {"recipients": recipient, "regeneration": regeneration}}
 
 
 def _lower_controller_token(context, effect, targets):
-    ability = _resolving_source(context)
+    ability = _resolving_source(context, self_entry=(context.schema_version >= 6),
+                                allow_token_activation=(context.schema_version >= 6))
     controller = effect["controller"]
     index = context.current_instruction_index
     if (controller != _TARGET_CONTROLLER
             or type(controller.get("index")) is not int or type(controller.get("schema_version")) is not int
-            or not _permanent_target(targets) or type(index) is not int or not 1 <= index < len(ability.effects)
+            or not is_permanent_target_list(targets) or type(index) is not int or not 1 <= index < len(ability.effects)
             or "resolution.target_controller_information" not in ability.capability_dependencies):
         raise PackError("token result requires a proved target-controller and exact incarnation binding")
     prefix = ability.effects[index - 1]
@@ -181,7 +242,7 @@ def _lower_controller_token(context, effect, targets):
     _regeneration(prefix)
     # Token facts remain in the one derivative owner. This temporary copy
     # strips only the separately represented recipient before deriving it.
-    token = lower_fixed_creature_token(context, {**effect, "controller": "$controller"})
+    token = lower_fixed_token(context, {**effect, "controller": "$controller"})
     if token is None:
         raise PackError("target-controller result has no complete derivative token")
     return {**token, "recipient": {"target_controller": {"slot": 0}}}
@@ -240,10 +301,21 @@ def lower(context, effect, targets):
         return _lower_damage(context, effect, targets)
     if op in {"drain_each_opponent", "lose_life_each_opponent", "life_loss_then_gain_actual"}:
         return _lower_life(context, effect, targets)
+    if op == "lose_life" and context.schema_version >= 6:
+        return lower_lose_life(context, effect, targets)
     if op in {"destroy", "destroy_all"}:
         return _lower_destroy(context, effect, targets)
-    if op == "create_token" and isinstance(effect.get("controller"), dict):
-        return _lower_controller_token(context, effect, targets)
+    if op == "create_token":
+        if isinstance(effect.get("controller"), dict):
+            return _lower_controller_token(context, effect, targets)
+        ability = context.current_ability
+        if (not targets and ability is not None
+                and (ability.event, ability.active_zone) in _TOKEN_SOURCE_EVENTS
+                and type(effect.get("quantity")) is int
+                and "created_token_attack_this_combat" not in effect
+                and "created_token_haste_version" not in effect):
+            return lower_fixed_token(context, effect)
+        return None
     if op == "offer_optional_effect":
         return _lower_optional(context, effect, targets)
     return None

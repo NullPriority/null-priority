@@ -2,7 +2,7 @@
 
 from dataclasses import fields
 
-from quorune.object_predicate import ObjectQuerySpec
+from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 
 from .context import CARD_TYPES, COLORS, KEYWORDS, PackError
 
@@ -47,8 +47,36 @@ def _bound_power(query, supplied):
     return bound
 
 
+_MANA_VALUE_COMPARISONS = frozenset(("equal", "at_most", "at_least"))
+
+
+def _bound_mana_value(query, supplied, schema_version):
+    derived = None
+    if query.permanent_mana_value_max is not None:
+        if schema_version < 4:
+            raise PackError("permanent mana-value filter requires schema version 4+")
+        derived = {"at_most": query.permanent_mana_value_max}
+    if supplied is not None:
+        if schema_version < 4:
+            raise PackError("mana-value filter requires schema version 4+")
+        if isinstance(supplied, dict) and set(supplied) == {"schema_version", "comparison", "value"}:
+            from .ordered import lower_mana_value_filter
+            normalized = lower_mana_value_filter(supplied)
+        elif (isinstance(supplied, dict) and len(supplied) == 1
+              and all(key in _MANA_VALUE_COMPARISONS and type(value) is int and 0 <= value < 2**32
+                      for key, value in supplied.items())):
+            normalized = dict(supplied)
+        else:
+            raise PackError("unsupported or out-of-range native mana-value filter")
+        if derived is not None and normalized != derived:
+            raise PackError("inconsistent external mana-value qualifier")
+        return normalized
+    return derived
+
+
 def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exclude_source=None,
-                           schema_version=3, allow_token=False, allow_keywords=False):
+                           mana_value=None, schema_version=3, allow_token=False, allow_keywords=False,
+                           allow_counter_absence=False):
     """Translate typed source qualifiers while preserving all other field defaults."""
     if not isinstance(spec, dict):
         raise PackError("object predicate must contain a typed V2 mapping")
@@ -59,11 +87,17 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
     if query.to_dict() != spec:
         raise PackError("object predicate does not match its declared codec")
     defaults = ObjectQuerySpec()
-    supported = _SUPPORTED_QUERY_FIELDS | {"excluded_types"} if schema_version >= 4 else _SUPPORTED_QUERY_FIELDS
+    supported = (
+        _SUPPORTED_QUERY_FIELDS | {"excluded_types", "permanent_mana_value_max"}
+        if schema_version >= 4
+        else _SUPPORTED_QUERY_FIELDS
+    )
     if schema_version >= 5 and allow_token:
         supported = supported | {"token"}
     if schema_version >= 5 and allow_keywords:
         supported = supported | {"keywords_all"}
+    if schema_version >= 6 and allow_counter_absence:
+        supported = supported | {"state_predicate"}
     unsupported = sorted(field.name for field in fields(query) if field.name not in supported
                          and getattr(query, field.name) != getattr(defaults, field.name))
     if unsupported:
@@ -83,8 +117,9 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
             or not set(query.colors_all) <= set(COLORS).difference(("C",))
             or query.supertypes_all not in ((), ("legendary",))):
         raise PackError("unsupported object predicate characteristic qualifier")
+    resolved_zones = _zone_domain(query, zones)
     result = {
-        "zones": _zone_domain(query, zones), "controller": relation, "types_all": list(query.types_all),
+        "zones": resolved_zones, "controller": relation, "types_all": list(query.types_all),
         "types_any": list(query.types_any), "subtypes_any": list(query.subtypes_any),
         "colors_all": [COLORS[color] for color in query.colors_all],
         "legendary": True if query.supertypes_all else None, "power": _bound_power(query, power),
@@ -99,4 +134,14 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
         if len(set(names)) != len(names) or any(keyword not in KEYWORDS for keyword in names):
             raise PackError("unsupported or repeated native keyword qualifier")
         result["keywords_all"] = [KEYWORDS[keyword] for keyword in names]
+    bound_mv = _bound_mana_value(query, mana_value, schema_version)
+    if bound_mv is not None:
+        result["mana_value"] = bound_mv
+    if query.state_predicate is not None:
+        absence = query.state_predicate.counter_absence
+        if (absence is None
+                or query.state_predicate != PermanentStatePredicateSpec(counter_absence=absence)
+                or resolved_zones != ["battlefield"]):
+            raise PackError("only battlefield counter_absence state predicates are supported")
+        result["counter_absence"] = absence.counter_name
     return result

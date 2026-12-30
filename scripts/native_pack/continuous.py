@@ -6,18 +6,31 @@ from quorune.object_predicate import ObjectQuerySpec
 from .context import COLORS, PackError
 from .predicates import lower_object_predicate
 from .quantities import (
-    lower_conditional_receiver, lower_modifier_keywords, lower_public_condition, lower_quantified_modifier,
+    lower_conditional_receiver,
+    lower_modifier_keywords,
+    lower_public_condition,
+    lower_public_query,
+    lower_quantified_modifier,
 )
 
 
 _EVENT = "characteristics.evaluate"
+_CONTINUOUS = "continuous"
 _ANTHEM = "continuous.anthem.fixed-query.v2"
 _ATTACHED = "continuous.attached.fixed-characteristics.v1"
 _PAIRED = "continuous.soulbond.paired-grant.v1"
 _CONDITIONAL = "continuous.characteristics.fixed-public-state.v1"
+_CONDITIONAL_V2 = "continuous.characteristics.fixed-public-state.v2"
+_CONDITIONAL_GRANT_CAPABILITY = "continuous.ability.fixed_public_state_grant"
 _FIXED_QUERY_GRANT = "continuous.characteristics.fixed-query-grant.v1"
-_KEYWORD_GRANT = "continuous.ability.fixed-query-keyword-grant.v1"
+_KEYWORD_GRANT = "continuous.ability.fixed_query_keyword_grant"
+_KEYWORD_GRANT_HANDLER = "continuous.ability.fixed-query-keyword-grant.v1"
+_FIXED_QUERY_PROTECTION_GRANT = "continuous.ability.fixed-query-protection-grant.v2"
+_FIXED_QUERY_ABILITY_GRANT = "continuous.ability.fixed-query-grant.v1"
 _CHOSEN_DESIGNATION = "continuous.characteristics.chosen-designation.v1"
+_SELF_QUERY_MODIFIER = "ability.static.query-characteristic-modifier.v1"
+_LEVELER_BANDS = "continuous.characteristics.leveler-bands.v1"
+_COMPONENT_SCOPE = "ability.static.component-scope.v1"
 _UNLIMITED_HAND_SIZE = "rule.cleanup.no-maximum-hand-size.v1"
 _PRINTED_PROTECTION = "ability.static.protection.v1"
 _BARE_CREATURE = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict()
@@ -38,6 +51,29 @@ _ATTACHMENT_DEFAULTS = {
     "remove_all_abilities": False,
     "type_operations": [],
 }
+_ATTACHMENT_MODIFIER_FIELDS = (
+    *_ATTACHMENT_DEFAULTS,
+    "add_abilities",
+    "add_ability_fragments",
+    "power",
+    "toughness",
+)
+_QUERY_MODIFIER_V1_FIELDS = (
+    "schema_version",
+    "quantity",
+    "calculation",
+    "power",
+    "toughness",
+    "minimum_count",
+    "add_abilities",
+)
+_FIXED_QUERY_TARGET_FIELDS = (
+    "kind",
+    "target_controller",
+    "exclude_source",
+    "types_all",
+    "predicate",
+)
 
 
 def _fixed_i32(value):
@@ -46,6 +82,37 @@ def _fixed_i32(value):
 
 def _fields(value, names):
     return isinstance(value, dict) and value.keys() == set(names)
+
+
+def _require_static_shell(ability, *, event=_EVENT):
+    if (
+        ability.event != event
+        or ability.active_zone != "battlefield"
+        or ability.effects
+        or ability.destination is not None
+        or ability.event_condition is not None
+        or ability.target_schema is not None
+        or ability.cost_schema is not None
+        or ability.trigger_limit is not None
+    ):
+        raise PackError("unsupported continuous source scope or additional semantic operands")
+
+
+def _require_handler(handler, handler_id, schema_version, event, fields):
+    if (
+        not _fields(handler, fields)
+        or handler["handler_id"] != handler_id
+        or type(handler["schema_version"]) is not int
+        or handler["schema_version"] != schema_version
+        or handler["event"] != event
+    ):
+        raise PackError(f"unsupported continuous handler envelope for {handler_id}")
+
+
+def _require_capabilities(ability, *required):
+    missing = [cap for cap in required if cap not in ability.capability_dependencies]
+    if missing:
+        raise PackError(f"continuous descriptor lacks required capabilities: {missing}")
 
 
 def _source_face_types(context):
@@ -59,6 +126,17 @@ def _modifier(power, toughness, keywords, *, protection=()):
     if not _fixed_i32(power) or not _fixed_i32(toughness) or not (power or toughness or keywords or protection):
         raise PackError("continuous modifier requires a fixed nonempty stat or keyword change")
     return {"power": power, "toughness": toughness, "keywords": keywords}
+
+
+def _bare_creature_recipients(kind):
+    return {"kind": kind, "predicate": lower_object_predicate(_BARE_CREATURE)}
+
+
+def _source_recipients():
+    return {
+        "kind": "source_object",
+        "predicate": lower_object_predicate(ObjectQuerySpec(zones=("battlefield",)).to_dict()),
+    }
 
 
 def _creature_receivers(context, condition, *, kind="battlefield", allow_token=False):
@@ -86,51 +164,103 @@ def _creature_receivers(context, condition, *, kind="battlefield", allow_token=F
     return {"kind": kind, "predicate": predicate}, guard
 
 
+def _lower_fixed_query_modifier(
+    context,
+    ability,
+    condition,
+    *,
+    power=0,
+    toughness=0,
+    keywords=(),
+    protection=(),
+    kind="battlefield",
+    allow_token=False,
+    extra_condition=None,
+):
+    """Shared builder for fixed-query anthems, keyword/protection grants, and public-state targets."""
+    if power or toughness:
+        _require_capabilities(ability, "continuous.power_toughness.fixed_anthem")
+    receivers, guard = _creature_receivers(context, condition, kind=kind, allow_token=allow_token)
+    if extra_condition is not None and guard is not None:
+        raise PackError("fixed-query modifier carries both a recipient guard and an outer public condition")
+    effective_condition = extra_condition if extra_condition is not None else guard
+    return _envelope(
+        receivers,
+        _modifier(power, toughness, list(keywords), protection=protection),
+        condition=effective_condition,
+        protection=protection,
+    )
+
+
+def _lower_fixed_query_target(context, ability, target, *, required_controller=None, require_exclude_source=None):
+    if not _fields(target, _FIXED_QUERY_TARGET_FIELDS) or target["kind"] != "fixed_query":
+        raise PackError("unsupported fixed-query public-state target")
+    if required_controller is not None and target["target_controller"] != required_controller:
+        raise PackError("conditional fixed-query target lost its required controller scope")
+    if require_exclude_source is not None and target["exclude_source"] is not require_exclude_source:
+        raise PackError("conditional fixed-query target lost its source exclusion")
+    if target["types_all"] != []:
+        raise PackError("conditional fixed-query target carries unsupported outer types_all")
+    return {key: target[key] for key in ("target_controller", "predicate", "exclude_source")}
+
+
 def _anthem(context, ability, condition, modifier, *, kind="battlefield"):
-    if ("continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies
-            or not _fields(modifier, ("power", "toughness"))):
+    if not _fields(modifier, ("power", "toughness")):
         raise PackError("unsupported fixed-query anthem descriptor")
-    receivers, guard = _creature_receivers(context, condition, kind=kind)
-    return _envelope(receivers, _modifier(modifier["power"], modifier["toughness"], []), condition=guard)
+    return _lower_fixed_query_modifier(
+        context, ability, condition, power=modifier["power"], toughness=modifier["toughness"], kind=kind,
+    )
 
 
 def _fixed_query_grant(context, ability, handler):
     modifier = handler["modifier"]
-    keyword_only = handler["handler_id"] == _KEYWORD_GRANT
+    handler_id = handler["handler_id"]
+    if handler_id == _FIXED_QUERY_PROTECTION_GRANT:
+        if (context.schema_version < 4
+                or not _fields(modifier, ("add_abilities", "add_ability_fragments"))):
+            raise PackError("unsupported fixed-query protection grant descriptor")
+        _require_capabilities(ability, _KEYWORD_GRANT)
+        keywords, protection = _attached_grants(modifier, schema_version=context.schema_version)
+        if not protection and not keywords:
+            raise PackError("fixed-query protection grant has no keywords or protection qualities")
+        return _lower_fixed_query_modifier(
+            context, ability, handler["condition"], keywords=keywords, protection=protection, allow_token=True,
+        )
+    keyword_only = handler_id == _KEYWORD_GRANT_HANDLER
     fields = ("add_abilities",) if keyword_only else ("add_abilities", "power", "toughness")
-    if ("continuous.ability.fixed_query_keyword_grant" not in ability.capability_dependencies
-            or not _fields(modifier, fields)):
+    if not _fields(modifier, fields):
         raise PackError("unsupported fixed-query characteristic grant")
-    power = modifier.get("power", 0)
-    toughness = modifier.get("toughness", 0)
-    if (power or toughness) and "continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies:
-        raise PackError("fixed-query characteristic grant lacks its stat authority")
-    receivers, guard = _creature_receivers(context, handler["condition"], allow_token=True)
+    _require_capabilities(ability, _KEYWORD_GRANT)
     keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
     if not keywords:
         raise PackError("fixed-query characteristic grant has no keywords")
-    return _envelope(receivers, _modifier(power, toughness, keywords), condition=guard)
+    return _lower_fixed_query_modifier(
+        context,
+        ability,
+        handler["condition"],
+        power=modifier.get("power", 0),
+        toughness=modifier.get("toughness", 0),
+        keywords=keywords,
+        allow_token=True,
+    )
 
 
 def _chosen_anthem(context, ability, handler):
-    if (not _fields(handler, ("handler_id", "schema_version", "event", "designation", "body"))
-            or handler["designation"] != "color"
-            or "continuous.characteristics.chosen_designation" not in ability.capability_dependencies):
+    _require_handler(handler, _CHOSEN_DESIGNATION, 1, _EVENT, ("handler_id", "schema_version", "event", "designation", "body"))
+    if handler["designation"] != "color":
         raise PackError("unsupported chosen designation scope")
+    _require_capabilities(ability, "continuous.characteristics.chosen_designation")
     body = handler["body"]
-    if (not _fields(body, ("handler_id", "schema_version", "event", "condition", "modifier"))
-            or body["handler_id"] != _ANTHEM or body["event"] != _EVENT
-            or type(body["schema_version"]) is not int or body["schema_version"] != 2):
-        raise PackError("chosen-color effect must retain the complete typed anthem body")
+    _require_handler(body, _ANTHEM, 2, _EVENT, ("handler_id", "schema_version", "event", "condition", "modifier"))
     return _anthem(context, ability, body["condition"], body["modifier"], kind="battlefield_of_chosen_color")
 
 
 def _unlimited_hand_size(ability, handler):
     if (not _fields(handler, ("handler_id", "schema_version", "event", "spec"))
             or not _fields(handler["spec"], ("schema_version",))
-            or type(handler["spec"]["schema_version"]) is not int or handler["spec"]["schema_version"] != 1
-            or "hand.cleanup.no_maximum" not in ability.capability_dependencies):
+            or type(handler["spec"]["schema_version"]) is not int or handler["spec"]["schema_version"] != 1):
         raise PackError("unlimited hand size requires its exact continuous source")
+    _require_capabilities(ability, "hand.cleanup.no_maximum")
     return {"kind": "unlimited_hand_size"}
 
 
@@ -144,7 +274,7 @@ def _envelope(recipients, modifier, *, condition=None, quantity=None, protection
     if quantity is not None:
         qualified["quantity"] = quantity
     if protection:
-        qualified["protection"] = protection
+        qualified["protection"] = list(protection) if not isinstance(protection, list) else protection
     if form is not None:
         qualified["form"] = form
     if hexproof_from:
@@ -213,7 +343,7 @@ def _single_subtype(operand, op):
 def _attached_form(context, recipients, modifier):
     types, subtypes, _ = _source_face_types(context)
     if ("enchantment" not in types or "aura" not in subtypes
-            or not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "add_ability_fragments", "power", "toughness"))
+            or not _fields(modifier, _ATTACHMENT_MODIFIER_FIELDS)
             or modifier["quantity"] is not None):
         raise PackError("earlier form needs its exact authored Aura and modifier envelope")
     variable = {"base_power", "base_toughness", "color_operations", "remove_all_abilities", "type_operations"}
@@ -250,93 +380,162 @@ def _attached_form(context, recipients, modifier):
     return _envelope(recipients, {"power": 0, "toughness": 0, "keywords": []}, form=form)
 
 
-def _attachment(context, ability, handler):
-    if (not _attached_source(context) or "continuous.attached.fixed_characteristics" not in ability.capability_dependencies
-            or handler["condition"] != {"relation": "source_attached_object", "types_all": ["creature"]}):
-        raise PackError("unsupported attached characteristic descriptor or attachment form")
-    recipients = {"kind": "attached_object", "predicate": lower_object_predicate(_BARE_CREATURE)}
+def _lower_attached_like(
+    context,
+    ability,
+    handler,
+    *,
+    expected_relation,
+    required_caps,
+    recipient_kind,
+    allow_quantity=False,
+    allow_form=False,
+    allow_protection=False,
+):
+    """Shared builder for attached-object and soulbond-paired continuous modifiers."""
+    _require_capabilities(ability, *required_caps)
+    if handler["condition"] != {"relation": expected_relation, "types_all": ["creature"]}:
+        raise PackError(f"unsupported recipient relation for {recipient_kind}")
+    recipients = _bare_creature_recipients(recipient_kind)
     modifier = handler["modifier"]
-    if context.schema_version >= 3 and isinstance(modifier, dict) and modifier.get("quantity") is not None:
+    if allow_quantity and context.schema_version >= 3 and isinstance(modifier, dict) and modifier.get("quantity") is not None:
+        raw_qty = modifier["quantity"]
+        if isinstance(raw_qty, dict) and raw_qty.get("counter_name") is not None:
+            raise PackError(
+                f"attached source-counter quantity {raw_qty.get('counter_name')!r} requires V6 counter-scaled wire lowering"
+            )
         base, quantity = lower_quantified_modifier(handler, schema_version=context.schema_version)
         return _envelope(recipients, base, quantity=quantity)
-    if context.schema_version >= 6 and isinstance(modifier, dict) and (
+    if allow_form and context.schema_version >= 6 and isinstance(modifier, dict) and (
         modifier.get("type_operations") or modifier.get("remove_all_abilities") is True
     ):
         return _attached_form(context, recipients, modifier)
-    if (not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "add_ability_fragments", "power", "toughness"))
+    if (not _fields(modifier, _ATTACHMENT_MODIFIER_FIELDS)
             or any(type(modifier[key]) is not type(value) or modifier[key] != value
                    for key, value in _ATTACHMENT_DEFAULTS.items())):
-        raise PackError("unsupported additional attached modifier")
-    keywords, protection = _attached_grants(modifier, schema_version=context.schema_version)
-    return _envelope(recipients, _modifier(modifier["power"], modifier["toughness"], keywords, protection=protection),
-                     protection=protection)
+        raise PackError(f"unsupported additional modifier fields for {recipient_kind}")
+    if allow_protection:
+        fragments = modifier["add_ability_fragments"]
+        if isinstance(fragments, list) and fragments:
+            fragment_kinds = sorted({fragment.get("kind") for fragment in fragments if isinstance(fragment, dict)})
+            if fragment_kinds != ["protection"]:
+                raise PackError(
+                    f"attached granted ability fragments {fragment_kinds!r} require V6 granted-ability wire lowering"
+                )
+        keywords, protection = _attached_grants(modifier, schema_version=context.schema_version)
+    else:
+        if modifier["add_ability_fragments"] != []:
+            raise PackError(f"unsupported granted ability fragments for {recipient_kind}")
+        keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
+        protection = ()
+    return _envelope(
+        recipients,
+        _modifier(modifier["power"], modifier["toughness"], keywords, protection=protection),
+        protection=protection,
+    )
+
+
+def _attachment(context, ability, handler):
+    if not _attached_source(context):
+        raise PackError("unsupported attached characteristic descriptor or attachment form")
+    return _lower_attached_like(
+        context,
+        ability,
+        handler,
+        expected_relation="source_attached_object",
+        required_caps=("continuous.attached.fixed_characteristics",),
+        recipient_kind="attached_object",
+        allow_quantity=True,
+        allow_form=True,
+        allow_protection=True,
+    )
 
 
 def _paired(context, ability, handler):
-    required = {"continuous.soulbond.paired_grant", "pairing.soulbond"}
-    modifier = handler["modifier"]
-    if (
-        context.schema_version < 6
-        or not required.issubset(ability.capability_dependencies)
-        or handler["condition"] != {"relation": "source_pair", "types_all": ["creature"]}
-        or not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "add_ability_fragments", "power", "toughness"))
-        or any(type(modifier[key]) is not type(value) or modifier[key] != value
-               for key, value in _ATTACHMENT_DEFAULTS.items())
-        or modifier["add_ability_fragments"] != []
-    ):
+    if context.schema_version < 6:
         raise PackError("unsupported paired characteristic grant")
-    keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
-    recipients = {"kind": "soulbond_pair", "predicate": lower_object_predicate(_BARE_CREATURE)}
-    return _envelope(recipients, _modifier(modifier["power"], modifier["toughness"], keywords))
+    return _lower_attached_like(
+        context,
+        ability,
+        handler,
+        expected_relation="source_pair",
+        required_caps=("continuous.soulbond.paired_grant", "pairing.soulbond"),
+        recipient_kind="soulbond_pair",
+    )
 
 
-def _conditional(context, ability, handler):
-    if (not _fields(handler, {"handler_id", "schema_version", "event", "source_condition", "target", "modifier"})
-            or "continuous.characteristics.fixed_public_state" not in ability.capability_dependencies
-            or not _fields(handler["modifier"], {"add_abilities", "power", "toughness"})):
-        raise PackError("unsupported continuous public condition or modifier")
-    target = handler["target"]
+def _lower_conditional_target(context, ability, target, modifier, condition_raw):
     attached = {"exclude_source": False, "kind": "attached", "predicate": None,
                 "target_controller": None, "types_all": ["creature"]}
     source = {"exclude_source": False, "kind": "source", "predicate": None,
               "target_controller": None, "types_all": []}
+    if not _fields(modifier, ("add_abilities", "power", "toughness")):
+        raise PackError("unsupported continuous public condition or modifier")
+    keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
     if target == source:
         types, _, _ = _source_face_types(context)
         if "creature" not in types:
             raise PackError("source-scoped public modifier requires a creature source")
-        binding = "source_object"
-    elif context.schema_version >= 5 and target == attached:
-        if (not _attached_source(context)
-                or "continuous.attached.fixed_characteristics" not in ability.capability_dependencies):
+        condition = lower_public_condition(condition_raw, schema_version=context.schema_version)
+        return _envelope(
+            _bare_creature_recipients("source_object"),
+            _modifier(modifier["power"], modifier["toughness"], keywords),
+            condition=condition,
+        )
+    if context.schema_version >= 5 and target == attached:
+        if not _attached_source(context):
             raise PackError("recipient-scoped public modifier needs an admitted attachment source")
-        binding = "attached_object"
-    else:
-        raise PackError("unsupported public-state recipient domain")
-    recipients = {"kind": binding, "predicate": lower_object_predicate(_BARE_CREATURE)}
-    modifier = handler["modifier"]
-    return _envelope(
-        recipients, _modifier(
-            modifier["power"], modifier["toughness"],
-            lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version),
-        ),
-        condition=lower_public_condition(
-            handler["source_condition"], schema_version=context.schema_version,
-            attached_recipient=binding == "attached_object",
-        ),
+        _require_capabilities(ability, "continuous.attached.fixed_characteristics")
+        condition = lower_public_condition(
+            condition_raw, schema_version=context.schema_version, attached_recipient=True,
+        )
+        return _envelope(
+            _bare_creature_recipients("attached_object"),
+            _modifier(modifier["power"], modifier["toughness"], keywords),
+            condition=condition,
+        )
+    if context.schema_version >= 6 and isinstance(target, dict) and target.get("kind") == "fixed_query":
+        query = _lower_fixed_query_target(context, ability, target)
+        condition = lower_public_condition(condition_raw, schema_version=context.schema_version)
+        if keywords:
+            _require_capabilities(ability, _KEYWORD_GRANT)
+        return _lower_fixed_query_modifier(
+            context,
+            ability,
+            query,
+            power=modifier["power"],
+            toughness=modifier["toughness"],
+            keywords=keywords,
+            allow_token=True,
+            extra_condition=condition,
+        )
+    raise PackError("unsupported public-state recipient domain")
+
+
+def _conditional(context, ability, handler):
+    if not _fields(handler, ("handler_id", "schema_version", "event", "source_condition", "target", "modifier")):
+        raise PackError("unsupported continuous public condition or modifier")
+    _require_capabilities(ability, "continuous.characteristics.fixed_public_state")
+    return _lower_conditional_target(
+        context, ability, handler["target"], handler["modifier"], handler["source_condition"],
     )
 
 
 def _conditional_group(context, ability):
     """Keep the verified components of one authored continuous ability together."""
-    if context.schema_version < 6 or "continuous.characteristics.conditional_recipients" not in ability.capability_dependencies:
+    if context.schema_version < 6:
         raise PackError("unsupported continuous source scope or recipient group")
+    _require_capabilities(ability, "continuous.characteristics.conditional_recipients")
     roles = set()
     modifiers = []
     for component in ability.handlers:
-        if (not _fields(component, ("handler_id", "schema_version", "event", "source_condition", "target", "modifier", "recipient"))
-                or component["handler_id"] != _CONDITIONAL or component["event"] != _EVENT
-                or type(component["schema_version"]) is not int or component["schema_version"] != 1):
-            raise PackError("conditional group carries an unrepresented continuous component")
+        _require_handler(
+            component,
+            _CONDITIONAL,
+            1,
+            _EVENT,
+            ("handler_id", "schema_version", "event", "source_condition", "target", "modifier", "recipient"),
+        )
         declared = component["recipient"]
         if (not _fields(declared, ("role", "schema_version"))
                 or type(declared["schema_version"]) is not int or declared["schema_version"] != 1
@@ -346,26 +545,32 @@ def _conditional_group(context, ability):
         roles.add(role)
         if role == "source":
             child = {key: value for key, value in component.items() if key != "recipient"}
-            if not _fields(child["target"], ("kind", "target_controller", "exclude_source", "types_all", "predicate")) or child["target"]["kind"] != "source":
+            if not _fields(child["target"], _FIXED_QUERY_TARGET_FIELDS) or child["target"]["kind"] != "source":
                 raise PackError("conditional group source role does not bind the source")
             modifiers.append(_conditional(context, ability, child)["modifier"])
             continue
         if role != "other_creatures":
             raise PackError("unsupported conditional modifier recipient role")
-        target = component["target"]
-        if (not _fields(target, ("kind", "target_controller", "exclude_source", "types_all", "predicate"))
-                or target["kind"] != "fixed_query" or target["target_controller"] != "source_controller"
-                or target["exclude_source"] is not True or target["types_all"] != []):
-            raise PackError("conditional group other-creatures role lost its controller or source exclusion")
-        query = {key: target[key] for key in ("target_controller", "predicate", "exclude_source")}
-        receivers, extra = _creature_receivers(context, query)
+        query = _lower_fixed_query_target(
+            context,
+            ability,
+            component["target"],
+            required_controller="source_controller",
+            require_exclude_source=True,
+        )
         modifier = component["modifier"]
-        if extra is not None or not _fields(modifier, ("add_abilities", "power", "toughness")):
+        if not _fields(modifier, ("add_abilities", "power", "toughness")):
             raise PackError("conditional group carries an additional recipient or stat operand")
         keywords = lower_modifier_keywords(modifier["add_abilities"], schema_version=context.schema_version)
         condition = lower_public_condition(component["source_condition"], schema_version=context.schema_version)
-        modifiers.append(_envelope(
-            receivers, _modifier(modifier["power"], modifier["toughness"], keywords), condition=condition,
+        modifiers.append(_lower_fixed_query_modifier(
+            context,
+            ability,
+            query,
+            power=modifier["power"],
+            toughness=modifier["toughness"],
+            keywords=keywords,
+            extra_condition=condition,
         )["modifier"])
     if roles != {"source", "other_creatures"}:
         raise PackError("conditional group needs every declared source and other-creatures component")
@@ -374,43 +579,30 @@ def _conditional_group(context, ability):
 
 def lower_printed_protection(context, ability):
     """Lower the fixed intrinsic qualities, leaving sibling printed keywords to their owner."""
-    if context.schema_version < 4 or ability.event != "continuous":
+    if context.schema_version < 4 or ability.event != _CONTINUOUS:
         return None
     handlers = ability.handlers
     if not any(isinstance(handler, dict) and handler.get("handler_id") == _PRINTED_PROTECTION for handler in handlers):
         return None
-    if (ability.active_zone != "battlefield" or ability.effects or ability.destination is not None
-            or ability.event_condition is not None or ability.target_schema is not None
-            or ability.cost_schema is not None or ability.trigger_limit is not None
-            or "protection.typed.debt" not in ability.capability_dependencies):
-        raise PackError("unsupported printed protection source scope or additional operands")
+    _require_static_shell(ability, event=_CONTINUOUS)
+    _require_capabilities(ability, "protection.typed.debt")
     protection = []
     for handler in handlers:
-        if (not _fields(handler, ("event", "fragment", "handler_id", "schema_version"))
-                or handler["handler_id"] != _PRINTED_PROTECTION or handler["event"] != "continuous"
-                or type(handler["schema_version"]) is not int or handler["schema_version"] != 1):
-            raise PackError("printed protection carries an additional semantic handler")
+        _require_handler(handler, _PRINTED_PROTECTION, 1, _CONTINUOUS, ("event", "fragment", "handler_id", "schema_version"))
         quality = _protection_quality(handler["fragment"])
         if quality in protection:
             raise PackError("printed protection repeats a protection quality")
         protection.append(quality)
-    recipients = {
-        "kind": "source_object",
-        "predicate": lower_object_predicate(ObjectQuerySpec(zones=("battlefield",)).to_dict()),
-    }
-    return _envelope(recipients, _modifier(0, 0, [], protection=protection), protection=protection)
+    return _envelope(_source_recipients(), _modifier(0, 0, [], protection=protection), protection=protection)
 
 
 def lower_printed_qualified_hexproof(context, ability):
     """Read the compiler-bound printed color qualification, without erasing other rules text."""
-    if (context.schema_version < 6 or ability.event != "continuous"
+    if (context.schema_version < 6 or ability.event != _CONTINUOUS
             or "target.protection.hexproof_qualified" not in ability.capability_dependencies):
         return None
-    if (ability.active_zone != "battlefield" or ability.effects or ability.handlers
-            or ability.destination is not None or ability.event_condition is not None
-            or ability.target_schema is not None or ability.cost_schema is not None
-            or ability.trigger_limit is not None
-            or ability.provenance.get("template_id") != "printed-keyword-list-v1"):
+    _require_static_shell(ability, event=_CONTINUOUS)
+    if ability.handlers or ability.provenance.get("template_id") != "printed-keyword-list-v1":
         raise PackError("qualified hexproof requires its exact battlefield printed source")
     face = context.current_face
     span = ability.provenance.get("source_span") or {}
@@ -423,21 +615,132 @@ def lower_printed_qualified_hexproof(context, ability):
     coverage = set(ability.coverage) - {"generated_oracle_ir", "activated_ability"}
     if clause not in colors or coverage != {clause}:
         raise PackError("unsupported or incomplete printed hexproof qualification")
-    recipients = {"kind": "source_object", "predicate": lower_object_predicate(
-        ObjectQuerySpec(zones=("battlefield",)).to_dict(),
-    )}
-    return _envelope(recipients, {"power": 0, "toughness": 0, "keywords": []}, hexproof_from=[colors[clause]])
+    return _envelope(_source_recipients(), {"power": 0, "toughness": 0, "keywords": []}, hexproof_from=[colors[clause]])
+
+
+def lower_self_query_characteristic_modifier(context, ability):
+    """Lower ``ability.static.query-characteristic-modifier.v1`` (self query P/T & keyword grants).
+
+    Handles ``continuous-self-query-characteristics-v1`` schema-v1 descriptors
+    for both ``fixed_if_threshold`` (gated via ``quantity_at_least``) and
+    ``per_matching_object`` (scaled via ``QuantityModifier``) on a creature source.
+    Fails closed for turn-scoped v2 modifiers or non-battlefield quantity domains.
+    """
+    if context.schema_version < 3 or ability.event != _CONTINUOUS:
+        return None
+    handlers = ability.handlers
+    if not any(isinstance(handler, dict) and handler.get("handler_id") == _SELF_QUERY_MODIFIER for handler in handlers):
+        return None
+    _require_static_shell(ability, event=_CONTINUOUS)
+    if len(handlers) != 1:
+        raise PackError("self query characteristic modifier requires a single handler")
+    handler = handlers[0]
+    _require_handler(handler, _SELF_QUERY_MODIFIER, 1, _CONTINUOUS, ("event", "fragment", "handler_id", "schema_version"))
+    _require_capabilities(ability, "continuous.characteristics.query_count_modifier")
+    fragment = handler["fragment"]
+    if not _fields(fragment, ("kind", "value")) or fragment["kind"] != "query_characteristic_modifier":
+        raise PackError("unsupported self query characteristic modifier fragment")
+    value = fragment["value"]
+    if not _fields(value, _QUERY_MODIFIER_V1_FIELDS) or type(value["schema_version"]) is not int or value["schema_version"] != 1:
+        raise PackError("unsupported self query characteristic modifier schema version or fields")
+    types, _, _ = _source_face_types(context)
+    if "creature" not in types:
+        raise PackError("self query characteristic modifier requires a creature source")
+    calculation = value["calculation"]
+    minimum_count = value["minimum_count"]
+    power, toughness = value["power"], value["toughness"]
+    if not _fixed_i32(power) or not _fixed_i32(toughness) or type(minimum_count) is not int or minimum_count < 0:
+        raise PackError("self query characteristic modifier carries out-of-range numeric operands")
+    quantity = lower_public_query(value["quantity"], schema_version=context.schema_version)
+    if quantity["predicate"].get("power") is not None:
+        raise PackError("self query characteristic modifier cannot recurse through completed P/T")
+    keywords = lower_modifier_keywords(value["add_abilities"], schema_version=context.schema_version)
+    recipients = _bare_creature_recipients("source_object")
+    if calculation == "fixed_if_threshold":
+        if minimum_count <= 0:
+            raise PackError("threshold self query modifier requires a positive minimum_count")
+        condition = {"kind": "quantity_at_least", "subject": "source", "quantity": quantity, "minimum": minimum_count}
+        return _envelope(recipients, _modifier(power, toughness, keywords), condition=condition)
+    if calculation == "per_matching_object":
+        if minimum_count != 0 or not (power or toughness):
+            raise PackError("per-object self query modifier requires zero threshold and nonzero stat delta")
+        scaled = {"quantity": quantity, "power_per": power, "toughness_per": toughness}
+        return _envelope(recipients, {"power": 0, "toughness": 0, "keywords": keywords}, quantity=scaled)
+    raise PackError(f"unsupported self query characteristic calculation {calculation!r}")
+
+
+def lower_fixed_query_granted_ability(context, ability, handler):
+    """Lower protection-only ``continuous.ability.fixed-query-grant.v1`` or fail closed with fragment diagnostics."""
+    _require_handler(handler, _FIXED_QUERY_ABILITY_GRANT, 1, _EVENT, ("handler_id", "schema_version", "event", "condition", "modifier"))
+    _require_capabilities(ability, "continuous.ability.fixed_query_grant")
+    modifier = handler["modifier"]
+    if not isinstance(modifier, dict) or not set(modifier).issubset({"add_abilities", "add_ability_fragments"}):
+        raise PackError("fixed-query ability grant carries unsupported modifier fields")
+    fragments = modifier.get("add_ability_fragments", [])
+    if type(fragments) is not list:
+        raise PackError("fixed-query ability grant requires typed ability fragments")
+    if not fragments:
+        keywords = lower_modifier_keywords(modifier.get("add_abilities", []), schema_version=context.schema_version)
+        if not keywords:
+            raise PackError("fixed-query ability grant has no keywords or typed ability fragments")
+        return _lower_fixed_query_modifier(
+            context, ability, handler["condition"], keywords=keywords, allow_token=True,
+        )
+    fragment_kinds = sorted({fragment.get("kind") for fragment in fragments if isinstance(fragment, dict)})
+    if context.schema_version >= 4 and fragment_kinds == ["protection"] and "Protection" in modifier.get("add_abilities", []):
+        keywords, protection = _attached_grants(
+            {"add_abilities": list(modifier["add_abilities"]), "add_ability_fragments": fragments},
+            schema_version=context.schema_version,
+        )
+        return _lower_fixed_query_modifier(
+            context, ability, handler["condition"], keywords=keywords, protection=protection, allow_token=True,
+        )
+    raise PackError(
+        f"fixed-query granted ability fragments {fragment_kinds!r} require V6 granted-ability wire lowering"
+    )
+
+
+def lower_attached_granted_ability(context, ability, handler):
+    """Handle ``continuous-attached-fixed-characteristics-granted-ability-v1`` fail-closed."""
+    _require_handler(handler, _ATTACHED, 1, _EVENT, ("condition", "event", "handler_id", "modifier", "schema_version"))
+    if not _attached_source(context):
+        raise PackError("unsupported attached granted-ability source")
+    _require_capabilities(ability, "continuous.attached.fixed_characteristics")
+    modifier = handler["modifier"]
+    if not isinstance(modifier, dict) or not isinstance(modifier.get("add_ability_fragments"), list):
+        raise PackError("attached granted-ability descriptor requires typed ability fragments")
+    fragments = modifier["add_ability_fragments"]
+    fragment_kinds = sorted({fragment.get("kind") for fragment in fragments if isinstance(fragment, dict)})
+    if fragments and fragment_kinds != ["protection"]:
+        raise PackError(
+            f"attached granted ability fragments {fragment_kinds!r} require V6 granted-ability wire lowering"
+        )
+    return _attachment(context, ability, handler)
+
+
+def lower_leveler_bands(context, ability):
+    """Fail-closed structural validator for ``leveler-bands-v1`` descriptors."""
+    _require_static_shell(ability, event=_EVENT)
+    handler_ids = [handler.get("handler_id") for handler in ability.handlers if isinstance(handler, dict)]
+    if _LEVELER_BANDS not in handler_ids:
+        raise PackError("leveler-bands ability is missing its band handler descriptor")
+    _require_capabilities(ability, "continuous.characteristics.leveler_bands")
+    missing_scope = _COMPONENT_SCOPE not in handler_ids
+    raise PackError(
+        f"leveler-bands-v1 requires native level-counter band wire lowering "
+        f"(handlers={handler_ids!r}, missing_component_scope={missing_scope})"
+    )
 
 
 def lower(context, ability):
     """Return the kind envelope for an admitted characteristic ability."""
     if ability.event != _EVENT:
         return None
-    if (ability.active_zone != "battlefield" or ability.effects or ability.destination is not None
-            or ability.event_condition is not None or ability.target_schema is not None
-            or ability.cost_schema is not None or ability.trigger_limit is not None):
-        raise PackError("unsupported continuous source scope or additional semantic operands")
+    _require_static_shell(ability, event=_EVENT)
     if len(ability.handlers) != 1:
+        handler_ids = {handler.get("handler_id") for handler in ability.handlers if isinstance(handler, dict)}
+        if _LEVELER_BANDS in handler_ids:
+            return lower_leveler_bands(context, ability)
         return _conditional_group(context, ability)
     handler = ability.handlers[0]
     if (not isinstance(handler, dict)
@@ -446,10 +749,14 @@ def lower(context, ability):
     identity = handler.get("handler_id"), handler["schema_version"]
     if identity == (_CONDITIONAL, 1) and context.schema_version >= 3:
         return _conditional(context, ability, handler)
+    if identity == (_CONDITIONAL_V2, 2) and context.schema_version >= 6:
+        return lower_conditional_grant_v2(context, ability, handler)
     if identity == (_CHOSEN_DESIGNATION, 1) and context.schema_version >= 5:
         return _chosen_anthem(context, ability, handler)
     if identity == (_UNLIMITED_HAND_SIZE, 1) and context.schema_version >= 5:
         return _unlimited_hand_size(ability, handler)
+    if identity == (_LEVELER_BANDS, 1):
+        return lower_leveler_bands(context, ability)
     if not _fields(handler, ("handler_id", "schema_version", "event", "condition", "modifier")):
         raise PackError("unsupported continuous handler envelope")
     if identity == (_ANTHEM, 2):
@@ -458,9 +765,95 @@ def lower(context, ability):
         return _attachment(context, ability, handler)
     if identity == (_PAIRED, 1):
         return _paired(context, ability, handler)
-    if identity in {(_FIXED_QUERY_GRANT, 1), (_KEYWORD_GRANT, 1)} and context.schema_version >= 5:
+    if identity in {(_FIXED_QUERY_GRANT, 1), (_KEYWORD_GRANT_HANDLER, 1)} and context.schema_version >= 5:
         return _fixed_query_grant(context, ability, handler)
+    if identity == (_FIXED_QUERY_PROTECTION_GRANT, 2) and context.schema_version >= 4:
+        return _fixed_query_grant(context, ability, handler)
+    if identity == (_FIXED_QUERY_ABILITY_GRANT, 1):
+        return lower_fixed_query_granted_ability(context, ability, handler)
     raise PackError("unsupported continuous handler family or version")
+
+
+def lower_conditional_grant_v2(context, ability, handler):
+    """Fail-closed V6 helper for ``continuous.characteristics.fixed-public-state.v2``.
+
+    Covers public-state conditional ability grants such as Metalcraft
+    (e.g. Puresteel Paladin ``static:n2``). Fails closed when the granted
+    ability fragments or recipient scope are outside the closed V6 domain.
+    """
+    if context.schema_version < 6:
+        raise PackError("unsupported conditional granted-ability descriptor")
+    _require_handler(
+        handler, _CONDITIONAL_V2, 2, _EVENT,
+        ("handler_id", "schema_version", "event", "source_condition", "target", "modifier"),
+    )
+    _require_capabilities(ability, _CONDITIONAL_GRANT_CAPABILITY)
+    modifier = handler["modifier"]
+    if not _fields(modifier, ("add_abilities", "add_ability_fragments", "power", "toughness")):
+        raise PackError("conditional granted-ability modifier contains unrepresented fields")
+    fragments = modifier["add_ability_fragments"]
+    if type(fragments) is not list or not fragments:
+        raise PackError("conditional granted-ability modifier requires typed ability fragments")
+    if (not _fixed_i32(modifier["power"]) or not _fixed_i32(modifier["toughness"])
+            or modifier["power"] != 0 or modifier["toughness"] != 0):
+        raise PackError("conditional granted-ability modifier carries unsupported stat deltas")
+    condition = lower_public_condition(handler["source_condition"], schema_version=context.schema_version)
+    query = _lower_fixed_query_target(context, ability, handler["target"])
+    controller = _CONTROLLER[query["target_controller"]] if query["target_controller"] in _CONTROLLER else None
+    if controller is None or type(query["exclude_source"]) is not bool:
+        raise PackError("unsupported conditional granted-ability recipient controller")
+    predicate, extra = lower_conditional_receiver(
+        query["predicate"], controller=controller, exclude_source=query["exclude_source"],
+        schema_version=context.schema_version,
+    )
+    if extra is not None:
+        raise PackError("conditional granted-ability recipient carries nested guard conditions")
+    fragment_kinds = sorted({fragment.get("kind") for fragment in fragments if isinstance(fragment, dict)})
+    if fragment_kinds == ["protection"] and "Protection" in modifier["add_abilities"]:
+        keywords, protection = _attached_grants(
+            {"add_abilities": list(modifier["add_abilities"]), "add_ability_fragments": fragments},
+            schema_version=context.schema_version,
+        )
+        return _lower_fixed_query_modifier(
+            context, ability, query, keywords=keywords, protection=protection,
+            allow_token=True, extra_condition=condition,
+        )
+    # Granted activated ability fragments (e.g. Equipment "Equip {0}") are still
+    # rejected by Rust validation (`AbilityKind::EquipGrant`); fail closed here
+    # rather than dropping the fragment or fake-lowering as plain keywords.
+    raise PackError(
+        f"conditional granted-ability fragments {fragment_kinds!r} are pending V6 wire lowering "
+        f"(condition={condition['kind']}, controller={controller}, subtypes={predicate.get('subtypes_any', ())})"
+    )
+
+
+def lower_attached_quantified_v6(context, ability, handler):
+    """Fail-closed V6 helper for ``continuous.attached.fixed-characteristics.v1`` with quantity."""
+    if context.schema_version < 6:
+        raise PackError("unsupported V6 quantified attachment descriptor")
+    _require_handler(handler, _ATTACHED, 1, _EVENT, ("condition", "event", "handler_id", "modifier", "schema_version"))
+    if not _attached_source(context):
+        raise PackError("unsupported attached characteristic descriptor or attachment form")
+    modifier = handler["modifier"]
+    if not isinstance(modifier, dict) or modifier.get("quantity") is None:
+        raise PackError("V6 quantified attachment requires a declared quantity operand")
+    return _lower_attached_like(
+        context,
+        ability,
+        handler,
+        expected_relation="source_attached_object",
+        required_caps=("continuous.attached.fixed_characteristics",),
+        recipient_kind="attached_object",
+        allow_quantity=True,
+    )
+
+
+def lower_anthem_v2_v6(context, ability, handler):
+    """Fail-closed V6 helper for ``continuous.anthem.fixed-query.v2``."""
+    if context.schema_version < 6:
+        raise PackError("unsupported V6 fixed-query anthem descriptor")
+    _require_handler(handler, _ANTHEM, 2, _EVENT, ("handler_id", "schema_version", "event", "condition", "modifier"))
+    return _anthem(context, ability, handler["condition"], handler["modifier"])
 
 
 def lower_v1(context, ability):

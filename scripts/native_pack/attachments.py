@@ -6,7 +6,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.umbra_armor_model import UmbraArmorSpec
 
 from . import targets
-from .context import PackError
+from .context import PackError, is_version_one
 from .predicates import lower_object_predicate
 
 
@@ -16,6 +16,22 @@ _PLAYER_ENCHANT_HANDLER = "ability.static.enchant.typed.v2"
 _PLAYER_ENCHANT_CAPABILITY = "attachment.aura.typed_restriction"
 _ENCHANT_COVERAGE = {"generated_oracle_ir", "runtime_static_handler", "enchant"}
 _ATTACH_TEMPLATE = "fixed-source-equipment-attach-trigger-v1"
+_CONTROLLED_SET_TEMPLATE = "fixed-typed-effect-step-trigger-v1"
+_CONTROLLED_SET_OPERATION = "choose_controlled_attachment_set"
+_CONTROLLED_SET_EFFECT = {"op": _CONTROLLED_SET_OPERATION, "schema_version": 1, "target": "$target.0"}
+_CONTROLLED_SET_CONDITION = {"all": [
+    {"field": "player", "op": "eq", "value": "$source.controller"},
+    {"field": "step", "op": "eq", "value": "beginning_combat"},
+]}
+_CONTROLLED_SET_CAPABILITIES = {
+    "attachment.action.controlled_set_to_target", "attachment.action.fixed_source",
+    "attachment.aura.typed_restriction", "target.revalidate_resolution",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+}
+_CONTROLLED_SET_COVERAGE = {
+    "generated_oracle_ir", "triggered_ability", "current_ability_fragment_required",
+    "cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger", "controlled-attachment-set",
+}
 _ATTACH_AND_GRANT_TEMPLATE = "bound-effect-program-v1"
 _ATTACH_EFFECT = {
     "op": "attach",
@@ -113,7 +129,7 @@ def lower_umbra(context, ability):
         exact = UmbraArmorSpec.from_dict(spec)
     except (TypeError, ValueError) as error:
         raise PackError("Umbra armor must retain an exact admitted effect fragment") from error
-    if type(handler.get("schema_version")) is not int or handler != {
+    if not _version_one(handler.get("schema_version")) or handler != {
         "handler_id": _UMBRA_HANDLER,
         "schema_version": 1,
         "event": _UMBRA_EVENT,
@@ -140,8 +156,7 @@ def _face_source_node(context, ability, kind):
     )
 
 
-def _version_one(value):
-    return type(value) is int and value == 1
+_version_one = is_version_one
 
 
 def _lower_player_enchant(context, ability):
@@ -175,6 +190,9 @@ def lower_enchant(context, ability):
     """Lower the sole supported Enchant restriction, including its original ability ID."""
     handlers = ability.handlers
     if any(handler.get("handler_id") == _PLAYER_ENCHANT_HANDLER for handler in handlers):
+        if isinstance(ability.target_schema, dict) and ability.target_schema.get("subtypes_any") == ["forest"]:
+            from .entry_extensions import lower_enchant_forest
+            return lower_enchant_forest(context, ability)
         return _lower_player_enchant(context, ability)
     authored_enchant = any(handler.get("handler_id") == _ENCHANT_HANDLER for handler in handlers)
     if not authored_enchant and _ENCHANT_CAPABILITY not in ability.capability_dependencies:
@@ -258,8 +276,26 @@ def controlled_creature_equipment_payload(context):
 
 
 def lower_attachment_trigger(context, ability):
-    """Lower the exact source-bound self-entry attachment and any verified follow-on."""
+    """Lower verified triggered attachment choices and source-bound self-entry attachment."""
     template = ability.provenance.get("template_id")
+    if ability.effects and ability.effects[0].get("op") == _CONTROLLED_SET_OPERATION:
+        if (
+            context.schema_version < 6 or template != _CONTROLLED_SET_TEMPLATE
+            or not _face_source_node(context, ability, "trigger")
+            or ability.event != "step.begin" or ability.active_zone != "battlefield"
+            or ability.event_condition != _CONTROLLED_SET_CONDITION
+            or ability.target_schema != targets.PERMANENT_OR_PLAYER
+            or not _version_one(ability.target_schema.get("count"))
+            or ability.requires_arbiter or ability.trust_level != "trusted"
+            or ability.trigger_limit is not None or ability.cost_schema is not None
+            or ability.destination is not None or ability.handlers
+            or len(ability.effects) != 1 or ability.effects[0] != _CONTROLLED_SET_EFFECT
+            or not _version_one(ability.effects[0].get("schema_version"))
+            or set(ability.capability_dependencies) != _CONTROLLED_SET_CAPABILITIES
+            or set(ability.coverage) != _CONTROLLED_SET_COVERAGE
+        ):
+            raise PackError("Controlled attachment set lacks its exact beginning-of-combat source and target")
+        return targets.lower(context, ability.target_schema), [{"op": "controlled_attachment_set", "target": 0}]
     attach_and_grant = (
         context.schema_version >= 5 and template == _ATTACH_AND_GRANT_TEMPLATE
         and bool(ability.effects) and ability.effects[0].get("op") == "attach"

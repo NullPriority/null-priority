@@ -1,55 +1,60 @@
 """Checked intervening conditions for creature arrival and self-entry subscriptions."""
 
 from .context import PackError
-from .predicates import lower_object_predicate
 
 
 def _creature_presence(condition):
-    if (not isinstance(condition, dict)
-            or set(condition) != {"field", "op", "value", "condition"}
-            or condition["field"] != "fixed_public_state_condition"
-            or condition["op"] != "truthy" or condition["value"] is not True):
+    from .triggers import _fixed_public_condition, _lower_creature_power_exists
+
+    spec = _fixed_public_condition(condition)
+    if spec is None:
         return None
-    spec = condition["condition"]
-    if (not isinstance(spec, dict)
-            or set(spec) != {"kind", "amount", "counter_name", "predicate", "quantity", "schema_version"}
-            or spec["kind"] != "controller_creature_numeric_exists"
-            or type(spec["schema_version"]) is not int or spec["schema_version"] != 5
-            or any(spec[key] is not None for key in ("amount", "counter_name", "quantity"))):
+    return _lower_creature_power_exists(spec, strict=True)
+
+
+def _state_qualified_dies(ability):
+    """Exact controlled equipped-creature death trigger with versioned state check."""
+    from .triggers import _CONTROLLER, _all_exact, _conjuncts, _subscription
+
+    if ability.event != "creature.dies":
         return None
-    predicate = lower_object_predicate(
-        spec["predicate"], zones=["battlefield"], controller="context_controller",
+    clauses = _conjuncts(ability.event_condition)
+    expected = (
+        {"field": "types", "op": "contains_any", "value": ["creature"]},
+        _CONTROLLER,
+        {"field": "permanent_state_version", "op": "eq", "value": 1},
+        {"field": "permanent_state_equipped", "op": "eq", "value": True},
     )
-    power = predicate["power"]
-    if (predicate["types_all"] != ["creature"] or predicate["types_any"]
-            or predicate["subtypes_any"] or predicate["colors_all"]
-            or predicate["legendary"] is not None or predicate["exclude_source"]
-            or not isinstance(power, dict) or set(power) != {"at_least"}):
+    if not _all_exact(clauses, expected):
         return None
-    return {
-        "kind": "battlefield_count_at_least", "minimum": 1,
-        "quantity": {"domain": "battlefield", "predicate": predicate, "reduction": "count"},
-    }
+    return _subscription("battlefield", {
+        "kind": "zone",
+        "transition": "dies",
+        "subject": "any",
+        "predicate": {
+            "zones": ["battlefield"],
+            "controller": "context_controller",
+            "types_all": ["creature"],
+        },
+        "equipped": True,
+    })
 
 
 def lower(ability):
     """Keep the actual entry event distinct from a condition checked again on resolution."""
-    from .triggers import _subscription
+    from .triggers import _CONTROLLER, _all_exact, _conjuncts, _eligible_shell, _subscription
 
-    if (ability.active_zone != "battlefield" or ability.target_schema is not None
-            or ability.trigger_limit is not None or "intervening_condition" not in ability.coverage
-            or "one_or_more_event_batch" in ability.coverage):
+    if not _eligible_shell(ability, allow_batch=False):
         return None
+    if "intervening_condition" not in ability.coverage:
+        return _state_qualified_dies(ability)
     if "fixed-entrant-name-absence" in ability.coverage:
-        condition = ability.event_condition
-        expected = {"all": [
-            {"field": "controller", "op": "eq", "value": "$source.controller"},
+        expected = (
+            _CONTROLLER,
             {"field": "token", "op": "eq", "value": False},
             {"field": "entrant_name_absence", "op": "eq", "value": True},
-        ]}
-        if (ability.event != "creature.enter" or condition != expected
-                or condition["all"][1]["value"] is not False
-                or condition["all"][2]["value"] is not True):
+        )
+        if ability.event != "creature.enter" or not _all_exact(_conjuncts(ability.event_condition), expected):
             raise PackError("entrant-name condition requires the exact nontoken creature entry")
         return _subscription("battlefield", {
             "kind": "zone", "transition": "enter", "subject": "any", "token": False,

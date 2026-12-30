@@ -63,6 +63,10 @@ def lower(context, effect, targets):
             raise PackError("self reanimation needs its exact current own graveyard source and tapped entry")
         return {"op": "reanimate_source_tapped"}
     if operation == "exile_public_graveyard_card_result":
+        if context.schema_version >= 6:
+            from .public_zone import lower_exile_public_graveyard_card_result
+
+            return lower_exile_public_graveyard_card_result(context, effect, targets)
         from quorune.graveyard_card_result_model import GraveyardCardCounterLifeSpec
 
         if (source != ("activate", "battlefield") or len(targets) != 1
@@ -86,22 +90,24 @@ def lower(context, effect, targets):
              ], "else_body": []},
         ]}
     if operation == "regenerate":
+        if (context.schema_version >= 6 and source == ("activate", "battlefield")
+                and not targets and ability.target_schema is None and len(ability.effects) == 1
+                and effect == {"op": "regenerate", "card": "$source.zone_object"}
+                and ability.provenance.get("template_id") in ("regenerate-named-source-v1", "regenerate-this-creature-v1")
+                and set(ability.capability_dependencies) == {"permanent.regeneration.self_activation"}):
+            return {"op": "regenerate_source"}
         if (source != ("activate", "battlefield") or targets != ["creature"]
                 or effect != {"op": "regenerate", "card": "$target.0"}
                 or "permanent.regeneration.fixed_effect" not in ability.capability_dependencies):
             raise PackError("regeneration requires the exact activated target creature")
         return {"op": "regenerate", "target": 0}
     if operation == "grant_declaration_restriction_until_end_of_turn":
-        if (set(effect) != {"op", "card", "restriction"} or effect["card"] != "$target.0"
-                or targets != ["creature"] or "continuous.resolution.declaration_rules_until_end_of_turn" not in ability.capability_dependencies):
-            raise PackError("timed restriction needs the actual current target creature")
-        if effect["restriction"] == "cant_block" and source == ("permanent.enter.self", "battlefield"):
-            kind = "cant_block"
-        elif effect["restriction"] == "unblockable" and source == ("activate", "battlefield"):
-            kind = "cant_be_blocked"
-        else:
-            raise PackError("timed restriction lacks its checked activation or entry source")
-        return {"op": "grant_declaration_restriction", "target": 0, "restriction": {"kind": kind}}
+        from .combat_restrictions import lower_grant_declaration_restriction
+
+        lowered = lower_grant_declaration_restriction(context, effect, targets)
+        if isinstance(lowered, dict) and lowered.get("subject") == "source":
+            return {"op": "grant_self_declaration_restriction", "restriction": lowered["restriction"]}
+        return lowered
     if source != ("resolve", "stack"):
         return None
     body = list(ability.effects)

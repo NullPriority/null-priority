@@ -15,6 +15,53 @@ import re
 import runpy
 
 
+AUDIT_SCHEMA_VERSION = 1
+EXPECTED_DECLARED_FIELDS = 370
+EXPECTED_SUPPLEMENTS = 8
+EXPECTED_OPEN_CARRIERS = 7
+EXPECTED_STATE_MARKERS = 72
+EXPECTED_CONFIG_MARKERS = 6
+EXPECTED_MARKER_SLOTS = EXPECTED_STATE_MARKERS + EXPECTED_CONFIG_MARKERS
+RULES_PROFILE_PATH = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game" / "rules_profile.rs"
+MARKER_ENTRY_RE = re.compile(r'=> "([^"]+)" => (Some\(\d+\)|None),')
+TEST_RESULT_OK_RE = re.compile(r"^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored", flags=re.MULTILINE)
+TEST_RESULT_FAILED_RE = re.compile(r"^test result: FAILED", flags=re.MULTILINE)
+
+
+def sha256_bytes(contents: bytes) -> str:
+    return sha256(contents).hexdigest()
+
+
+def is_version_marker(model: str, field: str) -> bool:
+    return model in ("GameState", "GameConfig") and field.endswith("_version")
+
+
+def load_rules_profile_markers(path: Path = RULES_PROFILE_PATH) -> set[str]:
+    source = path.read_text(encoding="utf-8")
+    try:
+        after_state = source.split("markers!(StateMarker,", 1)[1]
+        state_block, config_block = after_state.split("markers!(ConfigMarker,", 1)
+    except ValueError as error:
+        raise ValueError("rules_profile.rs is missing StateMarker or ConfigMarker table") from error
+    state_entries = MARKER_ENTRY_RE.findall(state_block)
+    config_entries = MARKER_ENTRY_RE.findall(config_block)
+    if (
+        len(state_entries) != EXPECTED_STATE_MARKERS
+        or len(config_entries) != EXPECTED_CONFIG_MARKERS
+    ):
+        raise ValueError(
+            f"expected {EXPECTED_STATE_MARKERS} StateMarker and {EXPECTED_CONFIG_MARKERS} ConfigMarker entries"
+        )
+    all_entries = state_entries + config_entries
+    unpinned = sorted(name for name, value in all_entries if value == "None")
+    if unpinned:
+        raise ValueError(f"unpinned rules_profile.rs marker values: {unpinned}")
+    names = {name for name, _ in all_entries}
+    if len(names) != EXPECTED_MARKER_SLOTS:
+        raise ValueError("duplicate wire marker names in rules_profile.rs")
+    return names
+
+
 def write(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -82,7 +129,7 @@ REASONS = {
 
 
 def disposition(model: str, field: str) -> str:
-    if model in ("GameState", "GameConfig") and field.endswith("_version"):
+    if is_version_marker(model, field):
         return "wire_only"
     for status, table in (
         ("typed", TYPED), ("checked_boundary", CHECKED_BOUNDARY),
@@ -101,6 +148,7 @@ def disposition(model: str, field: str) -> str:
 ORDINARY_TYPED = {
     "GameState": "stack event_sequence phase_index priority_epoch",
     "GameConfig": "format_name review_profile",
+    "PlayerState": "in_game",
     "StackItem": "stack_id ref kind controller card_object_id semantic_key targets",
 }
 ORDINARY_CHECKED = {
@@ -142,6 +190,7 @@ ORDINARY_SCOPED = {
     ("GameState", "turn_history"): "Known ordinary turn-fact discriminators are checked and re-emitted through cast receipts. Historical mutable usage ledgers are not restored by this codec.",
     ("GameState", "spell_resolution_name_ledger"): "Recognized cast-count ledger is re-emitted. Pending or nonempty resolution history rejects.",
     ("GameState", "mandatory_linked_loop"): "Preserves the checked neutral monitor shape. Active loop tracking rejects.",
+    ("PlayerState", "in_game"): "Validated against state.eliminated_players and carried through LegacyPriorityPlayer.in_game onto native player state.",
     ("PlayerState", "stats"): "Closed ordinary mana provenance and reversible stamps build native lots. Trace statistics remain wire output. Unknown active stats reject.",
     ("CardInstance", "annotations"): "Known exact prior activation and commander-zone markers only. Other behavioral annotations reject.",
     ("StackItem", "context"): "Closed ordinary announced target and hand-cast facts. No pending modes, optional cost, changed-zone target, or unsupported subfield grants authority.",
@@ -158,17 +207,16 @@ def ordinary_gate(path: Path | None) -> dict | None:
     accepted = re.search(rf"^test {ORDINARY_SELECTOR} \.\.\. ok\s*$", log, flags=re.MULTILINE)
     if (
         not accepted
-        or re.search(r"^test result: FAILED", log, flags=re.MULTILINE)
-        or not re.search(r"^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored", log, flags=re.MULTILINE)
+        or TEST_RESULT_FAILED_RE.search(log)
+        or not TEST_RESULT_OK_RE.search(log)
     ):
         raise ValueError("required ordinary record verification did not pass")
-    return {"path": str(path), "sha256": sha256(contents).hexdigest(), "selector": ORDINARY_SELECTOR}
+    return {"path": str(path), "sha256": sha256_bytes(contents), "selector": ORDINARY_SELECTOR}
 
 
 def ordinary_fields(fields: list[dict], gate: dict | None) -> list[dict]:
     markers = set()
-    marker_path = Path(__file__).resolve().parents[1] / "game-api" / "src" / "native_record" / "dialect.rs"
-    marker_names = set(re.findall(r'=> "([^"]+)" =>', marker_path.read_text(encoding="utf-8")))
+    marker_names = load_rules_profile_markers()
     rows = []
     for row in fields:
         model, field = row["model"], row["field"]
@@ -182,7 +230,7 @@ def ordinary_fields(fields: list[dict], gate: dict | None) -> list[dict]:
                 status = new_status
                 break
         generated_wire = field in ORDINARY_EMITTED.get(model, "").split()
-        declared_marker = model in ("GameState", "GameConfig") and field.endswith("_version")
+        declared_marker = is_version_marker(model, field)
         if declared_marker:
             markers.add(field)
         activity = "no direct exercise claimed"
@@ -202,8 +250,8 @@ def ordinary_fields(fields: list[dict], gate: dict | None) -> list[dict]:
             "ordinary_projection": projection,
             "ordinary_execution": activity if gate else f"unverified: {activity}",
         })
-    if len(markers) != 78 or marker_names != markers:
-        raise ValueError("historical dialect and M0 marker census differ")
+    if len(markers) != EXPECTED_MARKER_SLOTS or marker_names != markers:
+        raise ValueError("historical rules_profile.rs and M0 marker census differ")
     return rows
 
 
@@ -215,8 +263,8 @@ def audit(args) -> None:
         rows.append({
             **field, "legacy_priority_import": status, "admission": REASONS[status],
         })
-    if len({(row["model"], row["field"]) for row in rows}) != 370:
-        raise ValueError("expected 370 distinct M0 field declarations")
+    if len({(row["model"], row["field"]) for row in rows}) != EXPECTED_DECLARED_FIELDS:
+        raise ValueError(f"expected {EXPECTED_DECLARED_FIELDS} distinct M0 field declarations")
     profile = "game-record-v3 ordinary nonclosing priority pass"
     if args.profile == "m2.1-ordinary":
         gate = ordinary_gate(args.gate_log)
@@ -231,10 +279,10 @@ def audit(args) -> None:
         "open_carriers": source["open_carriers"],
     }
     if args.profile == "m2.1-ordinary":
-        if len(output["supplements"]) != 8 or len(output["open_carriers"]) != 7:
-            raise ValueError("expected eight independent sidecars and seven open carriers")
-        output["schema_version"] = 1
-        output["marker_slots"] = 78
+        if len(output["supplements"]) != EXPECTED_SUPPLEMENTS or len(output["open_carriers"]) != EXPECTED_OPEN_CARRIERS:
+            raise ValueError(f"expected {EXPECTED_SUPPLEMENTS} independent sidecars and {EXPECTED_OPEN_CARRIERS} open carriers")
+        output["schema_version"] = AUDIT_SCHEMA_VERSION
+        output["marker_slots"] = EXPECTED_MARKER_SLOTS
         output["ordinary_gate"] = gate
     write(args.output, output)
     print(json.dumps(output["counts"], sort_keys=True))

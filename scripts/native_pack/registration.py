@@ -15,7 +15,7 @@ from quorune.commander_pairing import (
 )
 from quorune.deck import DeckDefinition, DeckEntry, DeckLoader, MatchPool
 
-from .context import PackError, canonical_json
+from .context import PackError, canonical_json, is_positive_u16
 
 
 def lower_commander_permission(context, ability):
@@ -59,7 +59,7 @@ def source_names(registrations):
             if (not isinstance(entry, dict) or set(entry) - {"card", "quantity", "role", "printing"}
                     or not {"card", "quantity", "role"} <= set(entry)
                     or not isinstance(entry["card"], str) or not entry["card"].strip()
-                    or type(entry["quantity"]) is not int or not 0 < entry["quantity"] < 2**16
+                    or not is_positive_u16(entry["quantity"])
                     or entry["role"] not in ({"kind": "main"}, {"kind": "commander", "ordinal": 0},
                                              {"kind": "commander", "ordinal": 1})):
                 raise PackError("registration entry requires an exact source, quantity and supported physical role")

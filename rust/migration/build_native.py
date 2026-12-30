@@ -1,6 +1,6 @@
 """Build and pin the native extension without replacing a loaded binary."""
 import argparse
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from itertools import count
 import json
 import os
@@ -11,9 +11,34 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
+MODULE_NAME = "_quorune_rules_native"
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+GIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
+
 
 def digest(path):
-    return sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def json_digest(value):
+    return sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def command_output(args, *, cwd=None):
+    return subprocess.check_output(args, text=True, cwd=cwd)
+
+
+def git_head(repo):
+    return command_output(("git", "-C", str(repo), "rev-parse", "HEAD")).strip()
+
+
+def native_library_names():
+    if sys.platform == "win32":
+        return f"{MODULE_NAME}.dll", ".pyd"
+    if sys.platform == "darwin":
+        return f"lib{MODULE_NAME}.dylib", ".so"
+    return f"lib{MODULE_NAME}.so", ".so"
 
 
 def source_digests(repo, crate):
@@ -45,7 +70,7 @@ def native_target(output, build_input_sha256):
 
 def release_environment(repo, cargo, profile_sha256):
     """The independently pinned profile also covers linker, SDK and registry inputs."""
-    if not re.fullmatch("[0-9a-f]{64}", profile_sha256):
+    if not SHA256_RE.fullmatch(profile_sha256):
         raise ValueError("A reviewed native profile SHA256 is required")
     rustc = shutil.which("rustc")
     if not rustc:
@@ -53,7 +78,7 @@ def release_environment(repo, cargo, profile_sha256):
     versions = {}
     for program, args in ((cargo, ["--version", "--verbose"]), (rustc, ["-vV"])):
         versions[Path(program).name] = {
-            "report": subprocess.check_output([program, *args], text=True, cwd=repo),
+            "report": command_output([program, *args], cwd=repo),
             "binary": digest(Path(program).resolve()),
         }
     flags = {k: v for k, v in os.environ.items()
@@ -62,7 +87,7 @@ def release_environment(repo, cargo, profile_sha256):
     return {
         "profile": profile_sha256, "versions": versions, "platform": sys.platform,
         "python_binary": digest(Path(sys.executable).resolve()),
-        "environment_sha256": sha256(json.dumps(flags, sort_keys=True).encode()).hexdigest(),
+        "environment_sha256": json_digest(flags),
     }
 
 
@@ -73,16 +98,16 @@ def reuse_native(output, origin, expected, inputs, files, commit, *, features=()
         raise ValueError("Native build receipt changed")
     record = json.loads(data)
     binary = record["binary_sha256"]
-    if not re.fullmatch("[0-9a-f]{64}", binary):
+    if not SHA256_RE.fullmatch(binary):
         raise ValueError("Invalid native module checksum")
     directory = output / "modules" / binary
-    suffix = ".pyd" if sys.platform == "win32" else ".so"
-    library = directory / ("_quorune_rules_native" + suffix)
-    identity = sha256(json.dumps(record, sort_keys=True).encode("utf-8")).hexdigest()
+    _, suffix = native_library_names()
+    library = directory / (MODULE_NAME + suffix)
+    identity = json_digest(record)
     if (origin != directory / f"receipt-{identity}.json" or origin.resolve() != origin
             or library.resolve() != library or record["library"] != str(library)
             or record["module_directory"] != str(directory)
-            or not re.fullmatch("[0-9a-f]{40}", record["source_commit"])
+            or not GIT_SHA_RE.fullmatch(record["source_commit"])
             or record["build_input_sha256"] != inputs or record["source_sha256"] != files
             or record.get("features", []) != list(features)
             or digest(library) != binary):
@@ -110,9 +135,8 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
     cargo = shutil.which("cargo")
     if cargo is None:
         raise FileNotFoundError("Cargo is required to build the native rules extension")
-    head_command = ("git", "-C", str(repo), "rev-parse", "HEAD")
-    source_commit = subprocess.check_output(head_command, text=True).strip()
-    cargo_version = subprocess.check_output((cargo, "--version"), text=True).strip()
+    source_commit = git_head(repo)
+    cargo_version = command_output((cargo, "--version")).strip()
     files = source_digests(repo, crate)
     build_inputs = {
         "sources": files,
@@ -127,14 +151,14 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
     if bool(reuse) != bool(receipt_sha256) or (reuse and not profile_sha256):
         raise ValueError("Reuse requires an origin, receipt hash and reviewed native profile")
-    build_input_sha256 = sha256(json.dumps(build_inputs, sort_keys=True).encode("utf-8")).hexdigest()
+    build_input_sha256 = json_digest(build_inputs)
     if reuse:
         consumed = reuse_native(
             output, reuse.absolute(), receipt_sha256, build_input_sha256, files, source_commit,
             features=features,
         )
         if (source_digests(repo, crate) != files
-                or subprocess.check_output(head_command, text=True).strip() != source_commit
+                or git_head(repo) != source_commit
                 or release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]):
             raise ValueError("Native inputs changed during verification")
         return consumed
@@ -147,20 +171,15 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
     if features:
         command.extend(("--lib", "--no-default-features", "--features", ",".join(features)))
     subprocess.run(command, cwd=repo, check=True, env={**os.environ, "PYO3_PYTHON": sys.executable})
-    if sys.platform == "win32":
-        library, suffix = "_quorune_rules_native.dll", ".pyd"
-    elif sys.platform == "darwin":
-        library, suffix = "lib_quorune_rules_native.dylib", ".so"
-    else:
-        library, suffix = "lib_quorune_rules_native.so", ".so"
+    library, suffix = native_library_names()
     binary = (target / "release" / library).read_bytes()
     if (source_digests(repo, crate) != files
-            or subprocess.check_output(head_command, text=True).strip() != source_commit):
+            or git_head(repo) != source_commit):
         raise ValueError("Native sources or their Git head changed during the build")
     sha = sha256(binary).hexdigest()
     version = output / "modules" / sha
     version.mkdir(parents=True, exist_ok=True)
-    installed = version / ("_quorune_rules_native" + suffix)
+    installed = version / (MODULE_NAME + suffix)
     if not installed.exists():
         with NamedTemporaryFile(dir=version, suffix=".new", delete=False) as staged:
             staged.write(binary)
@@ -191,7 +210,7 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         if release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]:
             raise ValueError("Native profile changed during build")
         receipt["release_environment"] = build_inputs["release_environment"]
-    identity = sha256(json.dumps(receipt, sort_keys=True).encode("utf-8")).hexdigest()
+    identity = json_digest(receipt)
     path = version / f"receipt-{identity}.json"
     if not path.exists():
         path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")

@@ -2,7 +2,7 @@
 
 from quorune.object_predicate import ObjectQuerySpec
 
-from .context import PackError
+from .context import PackError, is_exact_int
 
 
 _BASIC = {"supertypes": ["basic"], "types": ["land"]}
@@ -84,6 +84,13 @@ def _land_search(context, effect, targets):
             and effect["destination"] == "battlefield" and effect["enters_tapped_override"] is True):
         # Existing SearchBasicLand remains the accepted historical wire.
         return _library({"kind": "search_basic_land", "destination": "battlefield_tapped"})
+    if (context.schema_version >= 6 and set(effect) == common | {"reveal"}
+            and selector == _BASIC and count == {"maximum": 1, "minimum": 1}
+            and effect["destination"] == "hand" and effect["reveal"] is True):
+        # Delegate Slice 3D Bushwhack mode 1 handoff to library.lower.
+        from .library import lower as lower_library
+
+        return lower_library(context, effect, targets)
     if (set(effect) == common and count == {"maximum": 1, "minimum": 1}
             and effect["destination"] == "battlefield" and isinstance(selector, dict)
             and set(selector) == {"types", "subtypes_any"} and selector["types"] == ["land"]
@@ -94,11 +101,11 @@ def _land_search(context, effect, targets):
     if (set(effect) == common | {"allocation", "reveal", "schema_version", "shuffle_before_placement"}
             and selector == _BASIC and count == {"maximum": 2, "minimum": 0}
             and effect["destination"] == "hand" and effect["reveal"] is True
-            and type(effect["schema_version"]) is int and effect["schema_version"] == 5
+            and is_exact_int(effect["schema_version"], 5)
             and effect["shuffle_before_placement"] is False and isinstance(effect["allocation"], dict)
             and effect["allocation"] == {"first_count": 1, "first_destination": "battlefield",
                                          "first_tapped": True, "remainder_destination": "hand"}
-            and type(effect["allocation"]["first_count"]) is int
+            and is_exact_int(effect["allocation"]["first_count"], 1)
             and effect["allocation"]["first_tapped"] is True):
         return _library_selection({"kind": "search_land", "search": {
             "selector": "basic", "placement": "first_tapped_second_to_hand",
@@ -194,3 +201,72 @@ def lower(context, effect, targets):
             "actor": "controller", "body": [{"op": "draw", "amount": 1}],
         }}
     return None
+
+
+def lower_private_top_land_entry(context, effect, targets):
+    """Fail-closed helper for Explorer's Scope and matching private top-land triggers.
+
+    Accepts the resolving controller frame including ``("creature.attacks", "battlefield")``
+    (compare ``put_card_from_hand`` above, which only admits resolve/enter/activate).
+    Pending parent wiring: scripts/native_pack/instructions.py or private_sequence.lower.
+    """
+    from quorune.library_battlefield_model import (
+        PRIVATE_TOP_LAND_ENTRY_VERSION,
+        PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
+        PRIVATE_TOP_LAND_OR_GOBLIN_VERSION,
+        PRIVATE_TOP_LAND_OR_HAND_VERSION,
+        PRIVATE_TOP_LAND_VERSIONS,
+        library_battlefield_payload_dependencies,
+        validate_private_top_land_entry,
+    )
+
+    if (context is None or context.schema_version < 6 or not isinstance(effect, dict)
+            or effect.get("op") != "fixed_library_selection"
+            or effect.get("schema_version") not in PRIVATE_TOP_LAND_VERSIONS):
+        return None
+    ability = _controller_body(context, events={
+        ("creature.attacks", "battlefield"),
+        ("permanent.enter.self", "battlefield"),
+        ("resolve", "stack"),
+        ("activate", "battlefield"),
+    })
+    if targets:
+        raise PackError("private top-land entry does not accept targets")
+    try:
+        validate_private_top_land_entry(effect)
+        required = set(library_battlefield_payload_dependencies(effect))
+    except (TypeError, ValueError, KeyError) as error:
+        raise PackError(f"private top-land entry rejected: {error}") from error
+    if not required <= set(ability.capability_dependencies):
+        raise PackError("private top-land entry lacks its required closed capabilities")
+    version = effect["schema_version"]
+    if version == PRIVATE_TOP_LAND_ENTRY_VERSION:
+        remainder = "keep_top"
+    elif version == PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION:
+        remainder = "optional_bottom"
+    elif version == PRIVATE_TOP_LAND_OR_HAND_VERSION:
+        remainder = "hand"
+    elif version == PRIVATE_TOP_LAND_OR_GOBLIN_VERSION:
+        from .tokens import lower_fixed_creature_token
+
+        lowered_token = lower_fixed_creature_token(context, effect["otherwise_token"])
+        if lowered_token is None:
+            raise PackError("private top-land entry lacks its closed Goblin token definition")
+        return _library_selection({
+            "kind": "private_top_land_tapped",
+            "remainder": "goblin_token",
+            "token": lowered_token["token"],
+        })
+    else:
+        raise PackError("unsupported private top-land entry schema version")
+    return _library_selection({"kind": "private_top_land_tapped", "remainder": remainder})
+
+
+def lower_basic_land_search_to_hand(context, effect, targets):
+    """Delegate fail-closed Bushwhack basic-land-to-hand search lowering to library.py.
+
+    Pending parent wiring: scripts/native_pack/instructions.py or private_sequence.lower.
+    """
+    from .library import lower_basic_land_search_to_hand as _lower_to_hand
+
+    return _lower_to_hand(context, effect, targets)

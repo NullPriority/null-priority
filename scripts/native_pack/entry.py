@@ -1,21 +1,12 @@
-"""Lower a closed self-entry replacement using its checked descriptor."""
+"""Lower a closed self-entry replacement by delegating to entry_extensions."""
 
 from . import entry_extensions
 
-_SELF_TAPPED = {
-    "condition": {"controlled_basic_types_any": [], "minimum_opponents": None},
-    "event": "zone.change",
-    "handler_id": "replacement.zone.entry-state.v1",
-    "instruction": {"optional_life": 0, "tapped": True},
-    "schema_version": 1,
-    "source_relation": "affected_object",
-    "subject": {"types_all": []},
-}
 
-
-def lower(context, ability):
+def _zone_change_handler(context, ability, *, min_version):
     if (
-        context.schema_version < 3
+        context is None
+        or context.schema_version < min_version
         or ability.event != "zone.change"
         or ability.active_zone != "all"
         or ability.effects
@@ -29,34 +20,66 @@ def lower(context, ability):
     ):
         return None
     handler = ability.handlers[0]
-    if (
-        handler == _SELF_TAPPED
-        and type(handler["schema_version"]) is int
-        and type(handler["instruction"]["optional_life"]) is int
-        and handler["instruction"]["tapped"] is True
-    ):
-        return {"kind": "entry", "rule": {"kind": "tapped"}}
-    amount = handler.get("amount")
-    if (
-        type(amount) is int and 0 < amount < 2**31
-        and type(handler.get("schema_version")) is int
-        and handler.get("optional") is False
-        and handler == {
-            "amount": amount, "counter_name": "+1/+1", "event": "zone.change",
-            "handler_id": "replacement.zone.self-entry-counter.v1", "optional": False,
-            "rule_id": "614.1c", "schema_version": 1,
-        }
-    ):
-        return {"kind": "entry", "rule": {"kind": "plus_one_counters", "amount": amount}}
-    if context.schema_version >= 6 and (
-        type(amount) is int and 0 < amount < 2**31
-        and type(handler.get("schema_version")) is int
-        and handler.get("optional") is False
-        and handler == {
-            "amount": amount, "counter_name": "shield", "event": "zone.change",
-            "handler_id": "replacement.zone.self-entry-counter.v1", "optional": False,
-            "rule_id": "614.1c", "schema_version": 1,
-        }
-    ):
-        return {"kind": "entry", "rule": {"kind": "counters", "counter": "shield", "amount": amount}}
-    return entry_extensions.lower(handler) if context.schema_version >= 5 else None
+    return handler if isinstance(handler, dict) else None
+
+
+def lower(context, ability):
+    handler = _zone_change_handler(context, ability, min_version=3)
+    if handler is None:
+        return None
+    return entry_extensions.lower_v6(
+        handler,
+        schema_version=context.schema_version,
+        capabilities=ability.capability_dependencies,
+    )
+
+
+def lower_kicked_entry(context, ability):
+    """Thin wrapper for callers invoking kicked-entry lowering directly."""
+    handler = _zone_change_handler(context, ability, min_version=6)
+    if handler is None:
+        return None
+    return entry_extensions.lower_kicked_entry(
+        handler, capabilities=ability.capability_dependencies,
+    )
+
+
+def lower_dynamic_self_entry_counter(context, ability):
+    """Thin wrapper for callers invoking dynamic self-entry counter lowering directly."""
+    handler = _zone_change_handler(context, ability, min_version=6)
+    if handler is None:
+        return None
+    return entry_extensions.lower_dynamic_self_entry_counter(
+        handler,
+        schema_version=context.schema_version,
+        capabilities=ability.capability_dependencies,
+    )
+
+
+def lower_opponent_discard_entry(context, ability):
+    """Thin wrapper for callers invoking opponent-discard entry lowering directly."""
+    handler = _zone_change_handler(context, ability, min_version=6)
+    if handler is None:
+        return None
+    return entry_extensions.lower_opponent_discard_entry(
+        handler,
+        schema_version=context.schema_version,
+        capabilities=ability.capability_dependencies,
+    )
+
+
+def lower_madness_discard(context, ability):
+    """Thin wrapper for callers invoking madness discard lowering directly."""
+    handler = _zone_change_handler(context, ability, min_version=6)
+    if handler is None:
+        return None
+    return entry_extensions.lower_madness_discard(
+        handler,
+        schema_version=context.schema_version,
+        capabilities=ability.capability_dependencies,
+    )
+
+
+def lower_intrinsic_entry_counter(context, ability):
+    """Delegate V6 ``intrinsic_entry`` card-form counter lowering (loyalty/defense/lore/keyword)."""
+    return entry_extensions.lower_intrinsic_entry_counter(context, ability)
