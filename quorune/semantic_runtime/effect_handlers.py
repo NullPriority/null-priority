@@ -847,6 +847,15 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set",
         )
+    if operation == "adjust_time_counters":
+        return (
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "counter.removal.fixed_effect",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set",
+        )
     if operation == "etb_divided_damage_per_controller_power":
         return (
             "damage.batch.announced_allocation",

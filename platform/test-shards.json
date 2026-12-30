@@ -4895,7 +4895,8 @@
       "test_vehicle_self_attack_binding",
       "test_villainous_choice",
       "test_ward_discard_replay",
-      "tests.test_etb_if_madness_paid_return_gy_e2e"
+      "tests.test_etb_if_madness_paid_return_gy_e2e",
+      "tests/test_adjust_time_counters_e2e.py"
     ],
     "functional-11": [
       "test_702_protection",

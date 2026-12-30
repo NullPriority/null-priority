@@ -105,6 +105,8 @@ def _result_slot(operation: str, path: tuple[str, ...], *, cast_event_counter_ta
         operation == "choose_creature_type" and path == (CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, "amount")
     ) or (
         cast_event_counter_targets and operation == "place_counters_on_targets" and path == ("amount",)
+    ) or (
+        operation == "adjust_time_counters" and path == ("amount",)
     )
 
 

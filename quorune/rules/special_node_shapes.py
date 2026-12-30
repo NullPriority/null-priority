@@ -1290,6 +1290,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ADJUST_TIME_COUNTER_MECH,
         adjust_time_counter_choice_node_capabilities,
     )
+    from .adjust_time_counters import (
+        MECHANIC as ADJUST_TIME_COUNTERS_MECH,
+        adjust_time_counters_node_capabilities,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1441,6 +1445,10 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         )
     if ADJUST_TIME_COUNTER_MECH in mechanics:
         return adjust_time_counter_choice_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ADJUST_TIME_COUNTERS_MECH in mechanics:
+        return adjust_time_counters_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
         )
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):

@@ -392,6 +392,7 @@ def _zone_move_counter_and_return_resolvers():
     from ..rules.etb_grouped_target_counters import etb_grouped_target_counters_runtime_dependencies
     from ..rules.etb_divided_damage_per_controller_power import etb_divided_damage_runtime_dependencies
     from ..rules.adjust_time_counter_choice import adjust_time_counter_choice_runtime_dependencies
+    from ..rules.adjust_time_counters import adjust_time_counters_runtime_dependencies
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -522,6 +523,7 @@ def _zone_move_counter_and_return_resolvers():
         (etb_grouped_target_counters_runtime_dependencies, 'etb_grouped_target_counters'),
         (etb_divided_damage_runtime_dependencies, 'etb_divided_damage_per_controller_power'),
         (adjust_time_counter_choice_runtime_dependencies, 'adjust_time_counter_choice'),
+        (adjust_time_counters_runtime_dependencies, 'adjust_time_counters'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
         (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
         (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),

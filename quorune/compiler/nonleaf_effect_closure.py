@@ -122,10 +122,17 @@ def direct_effect_program_is_closed(program):
         return True
     from collections.abc import Mapping
     from ..rules.adjust_time_counter_choice import adjust_time_counter_choice_runtime_dependencies
+    from ..rules.adjust_time_counters import adjust_time_counters_runtime_dependencies
 
     if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counter_choice":
         try:
             if adjust_time_counter_choice_runtime_dependencies(program):
+                return True
+        except (TypeError, ValueError, KeyError):
+            return False
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "adjust_time_counters":
+        try:
+            if adjust_time_counters_runtime_dependencies(program):
                 return True
         except (TypeError, ValueError, KeyError):
             return False

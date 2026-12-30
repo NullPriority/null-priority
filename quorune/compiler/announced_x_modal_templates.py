@@ -123,8 +123,12 @@ def _ordinary_x_amount_modes(record, first, second):
     modes = {}
     components = []
     mechanics = [FIXED_CHOOSE_ONE_MODAL_MECHANIC]
-    branches = _scaled_x_mode_pair(first, second, source_name=record.name) or (
-        _ordinary_x_result(first, source_name=record.name), _ordinary_x_result(second, source_name=record.name),
+    from .adjust_time_counters_templates import time_counter_x_mode_pair
+
+    branches = (
+        _scaled_x_mode_pair(first, second, source_name=record.name)
+        or time_counter_x_mode_pair(first, second)
+        or (_ordinary_x_result(first, source_name=record.name), _ordinary_x_result(second, source_name=record.name))
     )
     for index, branch in enumerate(branches, 1):
         if branch is None:

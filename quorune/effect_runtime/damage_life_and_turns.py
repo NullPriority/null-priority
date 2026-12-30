@@ -2012,4 +2012,17 @@ HANDLERS = {
         'quorune.stack_counter',
         fromlist=('apply_counter_opponent_spells',),
     ).apply_counter_opponent_spells(host, effect, actor=actor, operation=operation, reason=reason),
+    'adjust_time_counters': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.adjust_time_counters', fromlist=('resolve_adjust_time_counters',),
+    ).resolve_adjust_time_counters(
+        host,
+        actor=actor,
+        direction=effect['direction'],
+        scope=effect['scope'],
+        amount=effect['amount'],
+        card=effect.get('card'),
+        source_ref=effect.get('source'),
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
 }

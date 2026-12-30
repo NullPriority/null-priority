@@ -315,6 +315,12 @@ def _qualified_zone_target_matches(
     )
     if predicate in ADJUST_TIME_COUNTER_TARGET_PREDICATES:
         return matches_adjust_time_counter_target(host, predicate, row, controller=controller)
+    from .rules.adjust_time_counters import (
+        PREDICATE_WITH_TIME as TIME_COUNTER_WITH_TIME_PREDICATE,
+        matches_time_counter_target_predicate,
+    )
+    if predicate == TIME_COUNTER_WITH_TIME_PREDICATE:
+        return matches_time_counter_target_predicate(host, predicate, row, controller=controller)
     return None
 
 
