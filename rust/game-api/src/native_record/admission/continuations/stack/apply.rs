@@ -4,8 +4,10 @@
 //! Refuses any field lacking a `rules-runtime` core owner with
 //! `io::ErrorKind::Unsupported` without mutating `CheckpointDraft`.
 
+use std::collections::BTreeMap;
 use std::io;
 
+use _quorune_rules_native::game::artifacts::CastMethod;
 use _quorune_rules_native::game::scheduler::StackKind;
 use _quorune_rules_native::game::state::Zone;
 use serde_json::{Value, value::RawValue};
@@ -170,6 +172,138 @@ pub(crate) fn check_target_revalidation_boundary(
     }
 }
 
+/// Validate that divided/allocated damage entries on a stack item sum exactly
+/// to `expected_total` and cover every declared target in `frame.targets`.
+pub(crate) fn validate_damage_allocations_sum(
+    frame: &ValidatedStackFrame,
+    expected_total: u32,
+) -> io::Result<()> {
+    if frame.damage_allocations.is_empty() {
+        return Err(malformed("stack[].context.damage_allocations is empty"));
+    }
+    if frame.damage_allocations.len() != frame.targets.len() {
+        return Err(malformed(
+            "stack[].context.damage_allocations contains undeclared target",
+        ));
+    }
+    let mut sum = 0u64;
+    for target_ref in &frame.targets {
+        let Some(&amount) = frame.damage_allocations.get(target_ref) else {
+            return Err(malformed(
+                "stack[].context.damage_allocations missing declared target",
+            ));
+        };
+        if amount == 0 {
+            return Err(malformed(
+                "stack[].context.damage_allocations must be strictly positive",
+            ));
+        }
+        sum = sum
+            .checked_add(u64::from(amount))
+            .ok_or_else(|| malformed("stack[].context.damage_allocations overflow"))?;
+    }
+    if sum != u64::from(expected_total) {
+        return Err(malformed(
+            "stack[].context.damage_allocations sum disagrees with total",
+        ));
+    }
+    Ok(())
+}
+
+/// Revalidate grouped targets (`context.target_groups`) against live state,
+/// returning per-group outcomes and surfacing role flips immediately.
+pub(crate) fn check_grouped_target_revalidation(
+    frame: &ValidatedStackFrame,
+    live_targets: &[TargetBinding],
+) -> io::Result<BTreeMap<String, TargetResolutionOutcome>> {
+    let mut results = BTreeMap::new();
+    for (group_id, group_refs) in &frame.target_groups {
+        let mut group_frame = frame.clone();
+        group_frame.targets = group_refs.clone();
+        let outcome = check_target_revalidation_boundary(&group_frame, live_targets)?;
+        results.insert(group_id.clone(), outcome);
+    }
+    Ok(results)
+}
+
+/// Return a deterministic list of stack continuation features currently gated
+/// pending full `StackEntry` / `CostDeclaration` runtime restoration wiring.
+pub(crate) fn classify_unsupported_stack_features(
+    input: &StackContinuationInput,
+    seats: &[String],
+) -> Vec<&'static str> {
+    let mut reasons = Vec::new();
+    if let LedgerPresence::Present(ledger) = &input.spell_resolution_name_ledger
+        && ledger.pending_count > 0
+    {
+        reasons.push("spell_resolution_name_ledger.pending");
+    }
+    for frame in &input.entries {
+        if frame.kind == StackFrameKind::SpellCopy {
+            reasons.push("spell_copy");
+        }
+        if frame.modes.len() > 1 {
+            reasons.push("multi_mode");
+        }
+        if frame.y_value.is_some() {
+            reasons.push("y_value");
+        }
+        if frame.chosen_face.is_some() {
+            reasons.push("chosen_face");
+        }
+        if frame
+            .default_destination
+            .as_deref()
+            .is_some_and(|dest| dest != "graveyard")
+        {
+            reasons.push("non_graveyard_destination");
+        }
+        if !frame.referred_object_ids.is_empty() {
+            reasons.push("referred_object_ids");
+        }
+        if !frame.notes.is_empty() {
+            reasons.push("non_empty_notes");
+        }
+        if frame.visibility != seats {
+            reasons.push("restricted_visibility");
+        }
+        if frame.multikicker_count > 0 {
+            reasons.push("multikicker");
+        } else if frame.kicked {
+            reasons.push("kicked");
+        }
+        if frame.convoke || frame.delve || frame.improvise || frame.granted_improvise {
+            reasons.push("payment_keyword");
+        }
+        if !frame.escape_exiled_ids.is_empty() {
+            reasons.push("escape_exiled_ids");
+        }
+        if !frame.damage_allocations.is_empty() {
+            reasons.push("damage_allocations");
+        }
+        if let Some(method) = frame.cast_method
+            && method != CastMethod::Printed
+        {
+            reasons.push(match method {
+                CastMethod::Overload => "overload",
+                CastMethod::Flashback => "flashback",
+                CastMethod::Escape => "escape",
+                CastMethod::Evoke => "evoke",
+                CastMethod::Bestow => "bestow",
+                CastMethod::Madness => "madness",
+                CastMethod::Spectacle => "spectacle",
+                CastMethod::Foretell => "foretell",
+                CastMethod::Plot => "plot",
+                CastMethod::Warp => "warp",
+                CastMethod::AlternativeFixedMana => "alternative_fixed_mana",
+                CastMethod::WithoutManaCost => "without_mana_cost",
+                CastMethod::Printed => unreachable!(),
+            });
+        }
+    }
+    reasons
+}
+
 /// Gate every field lacking a Codex `rules-runtime` core owner with
 /// `io::ErrorKind::Unsupported` before any draft mutation occurs.
 pub(crate) fn validate_apply_gates(
@@ -225,14 +359,33 @@ pub(crate) fn validate_apply_gates(
                 "restricted StackItem.visibility is not yet in rules-runtime StackEntry",
             ));
         }
-        if frame.kicked
+        if frame.convoke || frame.delve || frame.improvise || frame.granted_improvise {
+            return Err(unsupported(
+                "convoke/delve/improvise payment continuation is not yet supported on StackEntry",
+            ));
+        }
+        if !frame.damage_allocations.is_empty() {
+            return Err(unsupported(
+                "allocated target damage continuation is not yet supported on StackEntry",
+            ));
+        }
+        if !frame.escape_exiled_ids.is_empty() {
+            return Err(unsupported(
+                "escape exiled-card cost continuation is not yet supported on StackEntry",
+            ));
+        }
+        if frame.multikicker_count > 0
+            || frame.kicked
             || frame
                 .cost_option
                 .as_deref()
-                .is_some_and(|opt| opt != "normal")
+                .is_some_and(|opt| opt != "normal" && opt != "printed")
+            || frame
+                .cast_method
+                .is_some_and(|method| method != CastMethod::Printed)
         {
             return Err(unsupported(
-                "ward/optional payment continuation is not yet supported on StackEntry",
+                "ward/optional/alternate cast payment continuation is not yet supported on StackEntry",
             ));
         }
     }

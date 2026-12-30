@@ -5,7 +5,7 @@ use std::io;
 use serde_json::{Map, Value, json};
 
 use _quorune_rules_native::game::{
-    artifacts::{Catalog, ManaColor, Operation},
+    artifacts::{CardType, Catalog, ManaColor, Operation, TargetRequirement},
     effects::resolution_target_count,
     events::{DamageSource, DamageTarget, EventKind},
     scheduler::{self, ProgramRef, SchedulerEvent, StackKind, Step, TurnState},
@@ -14,7 +14,9 @@ use _quorune_rules_native::game::{
 };
 
 use super::{
-    cast::cast_types, malformed, mana_symbol, provenance::ResolvedProgram, raw_member, unsupported,
+    bump_stat_counter, cast::cast_types, malformed, mana_symbol, provenance::ResolvedProgram,
+    raw_member, read_player_row_mut, require_live_seat_label, require_not_eliminated_label,
+    unsupported, verify_card_row_occurrence, verify_ordinary_card_invariants,
 };
 use crate::{
     CheckpointDraft, VerifiedCheckpoint,
@@ -23,6 +25,54 @@ use crate::{
         require_empty_mana_pool,
     },
 };
+
+/// Identify unsupported resolution side-effect events explicitly (e.g. Ward /
+/// optional mana payment, face-down Manifest, activation life payment,
+/// allocated/redirected damage) so the ordinary fixed-damage writer never
+/// collapses them into a generic error.
+pub(super) fn unsupported_resolution_event_reason(kind: &EventKind) -> Option<&'static str> {
+    match kind {
+        EventKind::ResolutionManaPaid { .. } => {
+            Some("resolution with Ward or optional mana payment")
+        }
+        EventKind::ObjectManifested { .. } => {
+            Some("resolution manifesting a face-down permanent")
+        }
+        EventKind::ActivationLifePaid { .. } => {
+            Some("resolution with activation life payment")
+        }
+        EventKind::EffectDiscarded { .. } => {
+            Some("resolution discarding cards (requires discard_actor/madness redirect handling)")
+        }
+        EventKind::FaceUpExiled { .. } => {
+            Some("resolution exiling cards with cast/play permission (Madness/Warp/Plot/Foretell/Suspend/Rebound)")
+        }
+        EventKind::CounterPlaced { counter, .. } if counter == "lore" => {
+            Some("resolution placing Saga lore counters (chapter progression)")
+        }
+        EventKind::PermanentGoaded { .. } => Some("resolution goading a permanent"),
+        EventKind::PermanentPhased { .. } => Some("resolution phasing a permanent"),
+        EventKind::ControlChanged { .. } => Some("resolution changing permanent control"),
+        EventKind::SoulbondPaired { .. } => Some("resolution pairing soulbond creatures"),
+        EventKind::TokensCreated { .. } => Some("resolution creating tokens or copied tokens"),
+        EventKind::Damage {
+            assigned_target: Some(_),
+            ..
+        } => Some("resolution with allocated or redirected damage"),
+        _ => None,
+    }
+}
+
+/// Returns true when a target requirement spans dual-role permanent/player
+/// targets (`PermanentOrPlayer`, `OpponentPlayer`, `ObjectAlternatives`).
+pub(super) fn is_dual_role_requirement(requirement: &TargetRequirement) -> bool {
+    matches!(
+        requirement,
+        TargetRequirement::PermanentOrPlayer
+            | TargetRequirement::OpponentPlayer
+            | TargetRequirement::ObjectAlternatives { .. }
+    )
+}
 
 pub(super) struct PassAnchor {
     turn: TurnState,
@@ -133,6 +183,12 @@ impl PassAnchor {
         let Some(top) = self.top else {
             return Err(unsupported("historical pass advanced an unconverted step"));
         };
+        if let Some(reason) = work
+            .iter()
+            .find_map(|event| unsupported_resolution_event_reason(&event.kind))
+        {
+            return Err(unsupported(reason));
+        }
         let [damage, loss, movement, resolved] = work else {
             return Err(unsupported(
                 "historical pass performed additional unconverted resolution work",
@@ -238,6 +294,7 @@ pub(super) fn encode_resolution(
     revision: u64,
     event_sequence: u64,
 ) -> io::Result<ResolutionProjection> {
+    verify_ordinary_card_invariants(state, actual.arrival, "resolved legacy source")?;
     let card = state.object(actual.arrival).map_err(io::Error::other)?;
     let legacy = card
         .legacy_identity()
@@ -245,9 +302,42 @@ pub(super) fn encode_resolution(
     let definition = catalog
         .card(&card.definition)
         .ok_or_else(|| malformed("resolved card definition"))?;
+    if definition.has_type(CardType::Kindred) {
+        return Err(unsupported(
+            "legacy resolution does not admit CardType::Kindred",
+        ));
+    }
+    if definition.world {
+        return Err(unsupported(
+            "legacy resolution does not admit World supertype",
+        ));
+    }
+    if definition.snow {
+        return Err(unsupported(
+            "legacy resolution does not admit Snow supertype",
+        ));
+    }
+    if card.commander.is_some() {
+        return Err(unsupported(
+            "legacy resolution does not admit commander spell source",
+        ));
+    }
+    if definition.subtypes.iter().any(|subtype| subtype == "Saga") {
+        return Err(unsupported(
+            "legacy resolution does not admit Saga chapter spells",
+        ));
+    }
     let program = definition
         .spell_ability()
         .ok_or_else(|| malformed("resolved card operation"))?;
+    if program.mode_count.is_some_and(|count| count > 1) || program.modes.len() > 1 {
+        return Err(unsupported("legacy resolution does not admit modal mode_count > 1"));
+    }
+    if program.targets.iter().any(is_dual_role_requirement) {
+        return Err(unsupported(
+            "legacy resolution does not admit dual-role Planeswalker/Battle/alternative targets",
+        ));
+    }
     let [Operation::Damage { amount, target: 0 }] = program.instructions.as_slice() else {
         return Err(unsupported(
             "legacy resolution is limited to the checked ordinary damage effect",
@@ -257,17 +347,24 @@ pub(super) fn encode_resolution(
         || actual.program.card != definition.id
         || actual.program.ability.as_ref() != Some(&program.id)
         || definition.legendary
-        || !definition.keywords.is_empty()
         || actual.damage_source.keywords != Default::default()
     {
         return Err(unsupported(
             "legacy resolution has unconverted source or damage characteristics",
         ));
     }
+    if let Some(keyword) = definition.keywords.first() {
+        return Err(unsupported(&format!(
+            "legacy resolution does not admit keyword {}",
+            keyword.label()
+        )));
+    }
     let types = cast_types(&definition.card_types)?;
-    let actor = player_label(state, actual.controller)?;
+    let actor = require_live_seat_label(state, actual.controller, "resolved controller eliminated")?;
+    let target = require_live_seat_label(state, actual.target, "resolved target eliminated")?;
+    require_not_eliminated_label(verified, actor, "resolved controller in eliminated_players")?;
+    require_not_eliminated_label(verified, target, "resolved target in eliminated_players")?;
     let target_player = state.player(actual.target).map_err(io::Error::other)?;
-    let target = target_player.label.as_str();
     let active = player_label(state, state.active_player())?;
     let mut stack = prior_stack.to_vec();
     let stack_ref = format!("S{}", actual.stack.0);
@@ -288,38 +385,32 @@ pub(super) fn encode_resolution(
     let row = cards
         .get_mut(&legacy.object_id)
         .ok_or_else(|| malformed("resolved legacy card row"))?;
-    if row["zone"] != "stack"
-        || row["zone_change_counter"].as_u64() != Some(u64::from(actual.spell.incarnation))
-    {
-        return Err(malformed(
-            "legacy resolution card is no longer in the verified stack occurrence",
-        ));
-    }
+    verify_card_row_occurrence(
+        row,
+        "stack",
+        actual.spell.incarnation,
+        None,
+        "legacy resolution card is no longer in the verified stack occurrence",
+    )?;
     let audience = player_labels(state);
     row["known_to"] = json!(audience);
     row["revealed_to"] = json!(audience);
     row["zone"] = json!("graveyard");
     row["zone_change_counter"] = json!(actual.arrival.incarnation);
     row["zone_timestamp"] = json!(card.timestamp);
-    players
-        .get_mut(target)
-        .ok_or_else(|| malformed("resolved damage affected no verified seat"))?["life"] =
+    read_player_row_mut(players, target, "resolved damage affected no verified seat")?["life"] =
         json!(target_player.life);
-    let owner = players
-        .get_mut(actor)
-        .ok_or_else(|| malformed("resolved spell owner missing"))?;
+    let owner = read_player_row_mut(players, actor, "resolved spell owner missing")?;
     let diagnostic = owner["stats"]["decision_optimization"]
         .as_object_mut()
         .ok_or_else(|| malformed("resolved target diagnostics"))?;
-    let before = diagnostic
-        .get("target_candidates_generated")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
     let work = u64::try_from(actual.candidate_count).map_err(io::Error::other)?;
-    diagnostic.insert(
-        "target_candidates_generated".into(),
-        json!(bump_u64(before, work, "resolved target work exhausted")?),
-    );
+    bump_stat_counter(
+        diagnostic,
+        "target_candidates_generated",
+        work,
+        "resolved target work exhausted",
+    )?;
     owner["zones"]["graveyard"]
         .as_array_mut()
         .ok_or_else(|| malformed("resolved spell graveyard membership"))?
@@ -486,4 +577,127 @@ pub(super) fn encode_combat_entry(
         history,
         sequence,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use _quorune_rules_native::game::state::ObjectId;
+
+    #[test]
+    fn resolution_event_guards_distinguish_ward_manifest_and_discard() {
+        let ward = EventKind::ResolutionManaPaid {
+            stack: StackId(1),
+            payer: SeatId(0),
+            spent: [0, 0, 0, 0, 0, 2],
+            target_spell: None,
+        };
+        assert!(unsupported_resolution_event_reason(&ward)
+            .unwrap()
+            .contains("Ward"));
+
+        let manifested = EventKind::ObjectManifested {
+            object: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+            controller: SeatId(0),
+        };
+        assert!(unsupported_resolution_event_reason(&manifested)
+            .unwrap()
+            .contains("face-down"));
+
+        let life = EventKind::ActivationLifePaid {
+            seat: SeatId(0),
+            source: ObjectRef {
+                id: ObjectId(4),
+                incarnation: 1,
+            },
+            ability: "card:act".into(),
+            amount: 2,
+        };
+        assert!(unsupported_resolution_event_reason(&life)
+            .unwrap()
+            .contains("life payment"));
+
+        let redirected = EventKind::Damage {
+            source: DamageSource {
+                object: Some(ObjectRef {
+                    id: ObjectId(5),
+                    incarnation: 1,
+                }),
+                controller: SeatId(0),
+                keywords: Default::default(),
+                colors: Default::default(),
+                protection_creature: None,
+            },
+            target: DamageTarget::Player(SeatId(1)),
+            attempted: 3,
+            dealt: 3,
+            combat: false,
+            assigned_target: Some(DamageTarget::Player(SeatId(0))),
+            combat_source: None,
+            affected: Some(SeatId(1)),
+            equipment: Vec::new(),
+        };
+        assert!(unsupported_resolution_event_reason(&redirected)
+            .unwrap()
+            .contains("allocated"));
+
+        let discard = EventKind::EffectDiscarded {
+            actor: SeatId(1),
+            owner: SeatId(0),
+            members: Vec::new(),
+        };
+        assert!(unsupported_resolution_event_reason(&discard)
+            .unwrap()
+            .contains("discard_actor"));
+
+        let lore = EventKind::CounterPlaced {
+            subject: ObjectRef {
+                id: ObjectId(6),
+                incarnation: 1,
+            },
+            counter: "lore".into(),
+            amount: 1,
+        };
+        assert!(unsupported_resolution_event_reason(&lore)
+            .unwrap()
+            .contains("Saga"));
+
+        let exile_perm = EventKind::FaceUpExiled {
+            actor: SeatId(0),
+            price: _quorune_rules_native::game::state::PermittedPlayPrice::Printed,
+            issued_own_turn: 1,
+            duration: _quorune_rules_native::game::state::PlayPermissionDuration::WhileForetold,
+            issued_turn: Some(1),
+            contents: Vec::new(),
+        };
+        assert!(unsupported_resolution_event_reason(&exile_perm)
+            .unwrap()
+            .contains("Foretell"));
+
+        let goad = EventKind::PermanentGoaded {
+            permanent: ObjectRef {
+                id: ObjectId(7),
+                incarnation: 1,
+            },
+            goader: SeatId(0),
+            expiry: _quorune_rules_native::game::state::GoadExpiry::NextTurn { turns_begun: 1 },
+        };
+        assert!(unsupported_resolution_event_reason(&goad)
+            .unwrap()
+            .contains("goading"));
+    }
+
+    #[test]
+    fn dual_role_target_requirement_classifier_matches_planeswalker_and_battle() {
+        assert!(is_dual_role_requirement(&TargetRequirement::PermanentOrPlayer));
+        assert!(is_dual_role_requirement(&TargetRequirement::OpponentPlayer));
+        assert!(is_dual_role_requirement(&TargetRequirement::ObjectAlternatives {
+            predicates: Vec::new(),
+        }));
+        assert!(!is_dual_role_requirement(&TargetRequirement::AnyTarget));
+        assert!(!is_dual_role_requirement(&TargetRequirement::Player));
+    }
 }

@@ -18,6 +18,10 @@ use _quorune_rules_native::game::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::{
+    dialect::{ConfigMarker, StateMarker},
+    verify_manifest_hash_and_game_id,
+};
 use crate::{
     GameRecordDirectory, VerifiedCheckpoint,
     checkpoint_io::{active, sha256_hex},
@@ -77,6 +81,13 @@ struct StockPlayer {
     zones: BTreeMap<String, Vec<String>>,
 }
 
+fn deserialize_present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 struct StockCard {
     owner: String,
@@ -86,6 +97,12 @@ struct StockCard {
     is_commander: bool,
     commander_designation_id: Option<String>,
     printing: Option<CardPrinting>,
+    #[serde(default)]
+    is_token: bool,
+    #[serde(default)]
+    face_down: bool,
+    #[serde(default, deserialize_with = "deserialize_present_value")]
+    object_kind: Option<Value>,
 }
 
 impl VerifiedStockOpeningInputs {
@@ -184,9 +201,13 @@ pub fn restore_verified_stock_opening_snapshot(
 
 fn bind_archive(directory: &GameRecordDirectory, data: &OpeningInputs) -> io::Result<Value> {
     let manifest = directory.read_manifest()?;
-    if manifest["game_id"] != data.game_id
-        || manifest["final_state_hash"] != data.final_state_hash
-        || manifest["semantics_fingerprint"] != data.semantics_fingerprint
+    verify_manifest_hash_and_game_id(
+        &manifest,
+        &data.game_id,
+        &data.final_state_hash,
+        "stock opening archive lineage",
+    )?;
+    if manifest["semantics_fingerprint"] != data.semantics_fingerprint
         || manifest["record_schema_version"] != 3
         || manifest["replay"]["mode"] != "command_replay"
         || sha256_hex(&directory.read_initial_checkpoint()?)
@@ -257,14 +278,47 @@ fn verify_fresh_profile(
         ("hidden_information_mode", json!("seat-projected")),
         ("priority_optimization", json!("conservative-yield")),
         ("realistic_mulligan_guard", json!(false)),
-        // NOTE: `ConfigMarker::MulliganBottomOnKeepVersion` currently pins
-        // `supported_value() == None` in `rules_profile.rs`, while the verified
-        // stock opening contract explicitly requires `1`.
-        ("mulligan_bottom_on_keep_version", json!(1)),
-        ("opening_draw_step_version", json!(1)),
-        ("identical_trigger_order_version", json!(2)),
-        ("priority_special_actions_version", json!(1)),
-        ("token_attack_history_version", json!(1)),
+        // Aligned with `ConfigMarker::MulliganBottomOnKeepVersion.supported_value() == Some(1)`.
+        (
+            ConfigMarker::MulliganBottomOnKeepVersion.wire_name(),
+            json!(
+                ConfigMarker::MulliganBottomOnKeepVersion
+                    .supported_value()
+                    .ok_or_else(|| unsupported("stock opening mulligan_bottom_on_keep_version"))?
+            ),
+        ),
+        (
+            ConfigMarker::OpeningDrawStepVersion.wire_name(),
+            json!(
+                ConfigMarker::OpeningDrawStepVersion
+                    .supported_value()
+                    .ok_or_else(|| unsupported("stock opening opening_draw_step_version"))?
+            ),
+        ),
+        (
+            ConfigMarker::IdenticalTriggerOrderVersion.wire_name(),
+            json!(
+                ConfigMarker::IdenticalTriggerOrderVersion
+                    .supported_value()
+                    .ok_or_else(|| unsupported("stock opening identical_trigger_order_version"))?
+            ),
+        ),
+        (
+            ConfigMarker::PrioritySpecialActionsVersion.wire_name(),
+            json!(
+                ConfigMarker::PrioritySpecialActionsVersion
+                    .supported_value()
+                    .ok_or_else(|| unsupported("stock opening priority_special_actions_version"))?
+            ),
+        ),
+        (
+            ConfigMarker::TokenAttackHistoryVersion.wire_name(),
+            json!(
+                ConfigMarker::TokenAttackHistoryVersion
+                    .supported_value()
+                    .ok_or_else(|| unsupported("stock opening token_attack_history_version"))?
+            ),
+        ),
         ("manual_active_main_phase", json!(true)),
         ("auto_pass_empty_priority", json!(true)),
         ("auto_resolve_registered_semantics", json!(true)),
@@ -278,23 +332,23 @@ fn verify_fresh_profile(
         }
     }
     for (key, expected) in [
-        ("registered_identity_version", 1),
-        ("control_history_version", 2),
-        ("library_selection_knowledge_version", 1),
-        ("permanent_entry_identity_version", 1),
-        ("keyword_counter_timestamp_version", 2),
-        ("commander_damage_identity_version", 2),
-        ("attacking_entry_publication_version", 2),
-        ("block_characteristics_version", 1),
-        ("unblocked_attacker_event_version", 2),
-        ("ninjutsu_band_retention_version", 1),
-        ("priority_concession_stabilization_version", 1),
-        ("post_resolution_priority_version", 1),
-        ("cast_source_placement_version", 1),
-        ("target_announcement_timing_version", 1),
-        ("phasing_lifecycle_version", 3),
-        ("token_copy_value_version", 1),
-        ("predefined_token_name_version", 1),
+        (StateMarker::RegisteredIdentityVersion.wire_name(), 1),
+        (StateMarker::ControlHistoryVersion.wire_name(), 2),
+        (StateMarker::LibrarySelectionKnowledgeVersion.wire_name(), 1),
+        (StateMarker::PermanentEntryIdentityVersion.wire_name(), 1),
+        (StateMarker::KeywordCounterTimestampVersion.wire_name(), 2),
+        (StateMarker::CommanderDamageIdentityVersion.wire_name(), 2),
+        (StateMarker::AttackingEntryPublicationVersion.wire_name(), 2),
+        (StateMarker::BlockCharacteristicsVersion.wire_name(), 1),
+        (StateMarker::UnblockedAttackerEventVersion.wire_name(), 2),
+        (StateMarker::NinjutsuBandRetentionVersion.wire_name(), 1),
+        (StateMarker::PriorityConcessionStabilizationVersion.wire_name(), 1),
+        (StateMarker::PostResolutionPriorityVersion.wire_name(), 1),
+        (StateMarker::CastSourcePlacementVersion.wire_name(), 1),
+        (StateMarker::TargetAnnouncementTimingVersion.wire_name(), 1),
+        (StateMarker::PhasingLifecycleVersion.wire_name(), 3),
+        (StateMarker::TokenCopyValueVersion.wire_name(), 1),
+        (StateMarker::PredefinedTokenNameVersion.wire_name(), 1),
     ] {
         if raw_member::<u64>(checkpoint, key)? != expected || manifest["format"][key] != expected {
             return Err(unsupported(&format!("stock opening version {key}")));
@@ -360,6 +414,25 @@ fn verify_original_registration(
             let Some(card) = cards.get(object) else {
                 return Err(malformed("missing stock physical object"));
             };
+            if card.is_token || card.face_down {
+                return Err(unsupported(
+                    "stock opening cannot contain tokens or face-down cards",
+                ));
+            }
+            // Key omitted -> None (allowed); explicit JSON null -> Some(Value::Null) (malformed).
+            match card.object_kind.as_ref() {
+                None => {}
+                Some(Value::String(kind)) if kind == "card" => {}
+                Some(Value::String(kind))
+                    if matches!(
+                        kind.as_str(),
+                        "token" | "copy" | "spell_copy" | "card_copy" | "emblem" | "dungeon"
+                    ) =>
+                {
+                    return Err(unsupported("stock opening object_kind"));
+                }
+                Some(_) => return Err(malformed("stock opening object_kind")),
+            }
             let commander = entry.role == (RegistrationRole::Commander { ordinal: 0 });
             if card.owner != seat.key
                 || card.oracle_id != entry.card
@@ -426,4 +499,72 @@ fn verify_original_registration(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_inputs_verify_rejects_bad_digest_schema_and_missing_journal() {
+        let hex40 = "a".repeat(40);
+        let hex64 = "b".repeat(64);
+        let bad_bytes = b"{}";
+        assert_eq!(
+            VerifiedStockOpeningInputs::verify(bad_bytes, "0000")
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+
+        let missing_journal = json!({
+            "schema": 1,
+            "source_commit": hex40,
+            "source_tree": hex40,
+            "capture_sha256": hex64,
+            "game_id": "g-open",
+            "initial_state_hash": hex64,
+            "initial_checkpoint": "{}",
+            "final_state_hash": hex64,
+            "semantics_fingerprint": hex64,
+            "record_sha256": {
+                "initial-checkpoint.json.gz": hex64,
+                "manifest.json": hex64,
+                "commands.jsonl": hex64,
+            },
+            "seats": [
+                {"key": "p1", "label": "p1", "entries": [], "objects": []},
+                {"key": "p2", "label": "p2", "entries": [], "objects": []},
+            ],
+            "chance": {},
+        });
+        let raw = serde_json::to_vec(&missing_journal).unwrap();
+        let digest = sha256_hex(&raw);
+        assert_eq!(
+            VerifiedStockOpeningInputs::verify(&raw, &digest)
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+
+        let mut bad_schema = missing_journal;
+        bad_schema["schema"] = json!(2);
+        let raw2 = serde_json::to_vec(&bad_schema).unwrap();
+        let digest2 = sha256_hex(&raw2);
+        assert_eq!(
+            VerifiedStockOpeningInputs::verify(&raw2, &digest2)
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+    }
+
+    #[test]
+    fn opening_config_markers_match_dialect_supported_values() {
+        assert_eq!(ConfigMarker::MulliganBottomOnKeepVersion.supported_value(), Some(1));
+        assert_eq!(ConfigMarker::OpeningDrawStepVersion.supported_value(), Some(1));
+        assert_eq!(ConfigMarker::IdenticalTriggerOrderVersion.supported_value(), Some(2));
+        assert_eq!(ConfigMarker::PrioritySpecialActionsVersion.supported_value(), Some(1));
+        assert_eq!(ConfigMarker::TokenAttackHistoryVersion.supported_value(), Some(1));
+    }
 }

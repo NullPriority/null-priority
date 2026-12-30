@@ -82,4 +82,177 @@ impl GameEvent {
         }
         Some(payload)
     }
+
+    /// True when this event code carries private information that must never
+    /// be delivered publicly or without an explicit owning audience.
+    pub fn is_private_code(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "card.draw.private"
+                | "decision.response"
+                | "library.scry"
+                | "library.surveil"
+                | "library.explore"
+                | "hand.inspect"
+        )
+    }
+
+    /// True when this event may be projected to a spectator / public viewer.
+    /// Private codes fail closed regardless of `visibility`.
+    pub fn is_public(&self, roster: &[&str]) -> bool {
+        if self.is_private_code() {
+            return false;
+        }
+        self.visibility.is_empty()
+            || self.visibility.iter().any(|entry| entry == "spectator")
+            || (!roster.is_empty()
+                && roster.iter().all(|seat| {
+                    self.visibility.iter().any(|entry| {
+                        entry == *seat || entry.strip_prefix("pilot:") == Some(*seat)
+                    })
+                }))
+    }
+
+    /// Audience gate for projecting an event to a specific seat (`Some(seat)`)
+    /// or to a spectator/public view (`None` or `Some("spectator")`).
+    pub fn visible_to(&self, viewer: Option<&str>, roster: &[&str]) -> bool {
+        let Some(seat) = viewer.filter(|seat| *seat != "spectator") else {
+            return self.is_public(roster);
+        };
+        if self.is_private_code() {
+            if self.visibility.is_empty() {
+                return false;
+            }
+            return self
+                .visibility
+                .iter()
+                .any(|entry| entry == seat || entry.strip_prefix("pilot:") == Some(seat));
+        }
+        self.visibility.is_empty()
+            || self.visibility.iter().any(|entry| {
+                entry == "spectator"
+                    || entry == seat
+                    || entry.strip_prefix("pilot:") == Some(seat)
+            })
+    }
+
+    /// Return the trace row only when `viewer` is authorized to observe this event.
+    pub fn public_trace_row(
+        &self,
+        level: TraceLevel,
+        viewer: Option<&str>,
+        roster: &[&str],
+    ) -> Option<Value> {
+        self.visible_to(viewer, roster)
+            .then(|| self.trace_row(level))
+            .flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn event(code: &str, visibility: &[&str], importance: i64, with_details: bool) -> GameEvent {
+        let mut details = serde_json::Map::new();
+        if with_details {
+            details.insert("card".into(), json!("Hidden Card"));
+        }
+        GameEvent {
+            id: 1,
+            revision: 1,
+            turn: 1,
+            active_player: Some("p1".into()),
+            phase: "precombat_main".into(),
+            step: "main".into(),
+            actor: Some("p1".into()),
+            code: code.into(),
+            details,
+            visibility: visibility.iter().map(|s| (*s).into()).collect(),
+            importance,
+            changed_objects: Vec::new(),
+            changed_players: vec!["p1".into()],
+            summary: "p1 drew a card".into(),
+        }
+    }
+
+    #[test]
+    fn private_events_never_leak_to_spectator_or_opponents() {
+        let roster = ["p1", "p2"];
+        let private_draw = event("card.draw.private", &["p1"], 1, true);
+        assert!(private_draw.is_private_code());
+        assert!(!private_draw.is_public(&roster));
+        assert!(!private_draw.visible_to(None, &roster));
+        assert!(!private_draw.visible_to(Some("spectator"), &roster));
+        assert!(!private_draw.visible_to(Some("p2"), &roster));
+        assert!(private_draw.visible_to(Some("p1"), &roster));
+        assert!(
+            private_draw
+                .public_trace_row(TraceLevel::Standard, None, &roster)
+                .is_none()
+        );
+        assert!(
+            private_draw
+                .public_trace_row(TraceLevel::Standard, Some("p2"), &roster)
+                .is_none()
+        );
+        let owner_row = private_draw
+            .public_trace_row(TraceLevel::Standard, Some("p1"), &roster)
+            .expect("owner sees private draw");
+        assert!(owner_row.get("summary").is_none());
+
+        // Even if poisoned with "spectator" or empty visibility, private codes fail closed.
+        let poisoned = event("card.draw.private", &["spectator"], 1, true);
+        assert!(!poisoned.visible_to(None, &roster));
+        assert!(!poisoned.visible_to(Some("spectator"), &roster));
+        let empty_vis = event("card.draw.private", &[], 1, true);
+        assert!(!empty_vis.visible_to(Some("p1"), &roster));
+        assert!(!empty_vis.visible_to(None, &roster));
+    }
+
+    #[test]
+    fn public_and_restricted_events_honor_visibility_and_trace_levels() {
+        let roster = ["p1", "p2"];
+        let restricted = event("zone.move", &["pilot:p1"], 1, false);
+        assert!(!restricted.visible_to(None, &roster));
+        assert!(!restricted.visible_to(Some("p2"), &roster));
+        assert!(restricted.visible_to(Some("p1"), &roster));
+
+        let shared = event("turn.begin", &["p1", "p2"], 1, false);
+        assert!(shared.is_public(&roster));
+        assert!(shared.visible_to(None, &roster));
+        assert!(shared.public_trace_row(TraceLevel::Minimal, None, &roster).is_some());
+
+        let pass = event("priority.pass", &[], 1, false);
+        assert!(pass.visible_to(None, &roster));
+        assert!(pass.trace_row(TraceLevel::Standard).is_none());
+        assert!(pass.trace_row(TraceLevel::Minimal).is_none());
+        assert!(pass.trace_row(TraceLevel::Debug).is_some());
+    }
+
+    #[test]
+    fn library_hand_and_decision_response_events_fail_closed() {
+        let roster = ["p1", "p2"];
+        for code in [
+            "decision.response",
+            "library.scry",
+            "library.surveil",
+            "library.explore",
+            "hand.inspect",
+        ] {
+            let poisoned = event(code, &["spectator"], 1, true);
+            assert!(poisoned.is_private_code(), "{code}");
+            assert!(!poisoned.visible_to(None, &roster), "{code}");
+            assert!(!poisoned.visible_to(Some("spectator"), &roster), "{code}");
+            assert!(!poisoned.visible_to(Some("p2"), &roster), "{code}");
+
+            let empty_vis = event(code, &[], 1, true);
+            assert!(!empty_vis.visible_to(Some("p1"), &roster), "{code}");
+
+            let scoped = event(code, &["p1"], 1, true);
+            assert!(scoped.visible_to(Some("p1"), &roster), "{code}");
+            assert!(!scoped.visible_to(Some("p2"), &roster), "{code}");
+        }
+    }
 }

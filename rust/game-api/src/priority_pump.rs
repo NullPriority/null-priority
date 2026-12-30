@@ -26,6 +26,7 @@ pub struct PriorityFrame {
     pub event_sequence: u64,
     pub opportunity_sequence: u64,
     pub turn_sequence: u64,
+    pub step_occurrence: u64,
     pub priority_epoch: u64,
     pub active_player: Option<String>,
     pub phase: String,
@@ -86,6 +87,7 @@ struct LegacyYieldPolicy {
     created_active_player: Option<String>,
     created_turn_sequence: u64,
     created_priority_epoch: u64,
+    expires_turn_sequence: Option<u64>,
     created_phase: Option<String>,
     created_step: Option<String>,
     stack_signature: Option<String>,
@@ -391,7 +393,8 @@ fn classify_window(
     };
     let scope = typed::ControlScope {
         seat: frame.seat.as_str(),
-        actor: control.controller.unwrap_or(&frame.seat),
+        actor: crate::priority_authority::non_empty_seat(control.controller)
+            .unwrap_or(&frame.seat),
         timeline_generation: 0,
         occupant_generation: 0,
         control_generation: 0,
@@ -455,6 +458,7 @@ fn classify_window(
         created_active_player: policy.created_active_player.as_deref(),
         created_turn_sequence: policy.created_turn_sequence,
         created_priority_epoch: policy.created_priority_epoch,
+        expires_turn_sequence: policy.expires_turn_sequence,
         created_phase: phase,
         created_step: policy
             .created_phase
@@ -488,7 +492,7 @@ fn classify_window(
                     opportunity_sequence: frame.opportunity_sequence,
                     turn: typed::TurnClock {
                         turn_sequence: frame.turn_sequence,
-                        step_occurrence: 0,
+                        step_occurrence: frame.step_occurrence,
                         step,
                     },
                     priority_epoch: frame.priority_epoch,
@@ -600,4 +604,210 @@ fn decode_step(phase: &str, step: &str) -> Option<typed::Step> {
         _ => return None,
     };
     (decode_phase(phase) == Some(step.phase())).then_some(step)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    fn base_frame() -> PriorityFrame {
+        serde_json::from_value(json!({
+            "seat": "B",
+            "revision": 4,
+            "event_sequence": 8,
+            "opportunity_sequence": 2,
+            "turn_sequence": 3,
+            "step_occurrence": 4,
+            "priority_epoch": 5,
+            "active_player": "A",
+            "phase": "precombat_main",
+            "step": "main",
+            "held": false,
+            "auto_pass_empty": false,
+            "manual_main": true,
+            "special_actions": true,
+            "shared_rooms": false,
+            "land_plays_remaining": 1,
+            "epochs": {"stack": 0, "draw": 0, "action": 0, "public": 0},
+            "stack": [],
+            "yield_policy": {"mode": "none"},
+            "optimization": {},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn yield_policy_covers_safe_window_and_expires_on_all_triggers() {
+        let pass =
+            RawValue::from_string(r#"{"actions":[{"id":"pass","action":"pass"}]}"#.into()).unwrap();
+        let decisions = PriorityDecisions::new(10);
+        let mut frame = base_frame();
+        let initial = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+        let action_sig = initial.opportunity["action_signature"].clone();
+        let empty_stack_hash = sha256_hex(b"[]");
+
+        frame.yield_policy = serde_json::value::to_raw_value(&json!({
+            "mode": "until_public_change",
+            "stack_signature": empty_stack_hash,
+            "action_signature": action_sig,
+            "created_land_plays_remaining": 1,
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_priority_window(&frame, &pass, LIVE, &decisions)
+                .unwrap()
+                .outcome,
+            WindowOutcome::SafeYield
+        );
+
+        // Epoch triggers expire yield and reset policy mode to "none".
+        for (reason, epochs) in [
+            ("stack", (1, 0, 0, 0)),
+            ("draw", (0, 1, 0, 0)),
+            ("action_change", (0, 0, 1, 0)),
+            ("public_change", (0, 0, 0, 1)),
+        ] {
+            (
+                frame.epochs.stack,
+                frame.epochs.draw,
+                frame.epochs.action,
+                frame.epochs.public,
+            ) = epochs;
+            let plan = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+            assert_eq!(plan.outcome, WindowOutcome::PilotTaskIssued);
+            assert_eq!(plan.yield_invalidation, Some(reason));
+            assert_eq!(
+                serde_json::from_str::<Value>(plan.yield_policy.get()).unwrap()["mode"],
+                "none"
+            );
+        }
+        frame.epochs = PriorityEpochs::default();
+
+        // Land play change expires yield.
+        frame.land_plays_remaining = 0;
+        let land_plan = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+        assert_eq!(land_plan.yield_invalidation, Some("action_change"));
+        frame.land_plays_remaining = 1;
+
+        // Combat damage stop matches both first_strike_damage and combat_damage, not declare_blockers.
+        frame.yield_policy = serde_json::value::to_raw_value(&json!({
+            "mode": "until_public_change",
+            "stop_phase": "combat",
+            "stop_step": "combat_damage",
+            "stack_signature": empty_stack_hash,
+            "action_signature": action_sig,
+            "created_land_plays_remaining": 1,
+        }))
+        .unwrap();
+        frame.phase = "combat".into();
+        frame.step = "declare_blockers".into();
+        assert_eq!(
+            plan_priority_window(&frame, &pass, LIVE, &decisions)
+                .unwrap()
+                .outcome,
+            WindowOutcome::SafeYield
+        );
+        for stop_step in ["first_strike_damage", "combat_damage"] {
+            frame.step = stop_step.into();
+            let stop_plan = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+            assert_eq!(stop_plan.outcome, WindowOutcome::PilotTaskIssued);
+            assert_eq!(stop_plan.yield_invalidation, Some("phase"));
+        }
+
+        // until_my_turn expires when active_player becomes the holder seat.
+        frame.phase = "precombat_main".into();
+        frame.step = "main".into();
+        frame.active_player = Some("B".into());
+        frame.yield_policy = serde_json::value::to_raw_value(&json!({
+            "mode": "until_my_turn",
+            "stack_signature": empty_stack_hash,
+            "action_signature": action_sig,
+            "created_land_plays_remaining": 1,
+        }))
+        .unwrap();
+        let turn_plan = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+        assert_eq!(turn_plan.outcome, WindowOutcome::PilotTaskIssued);
+        assert_eq!(turn_plan.yield_invalidation, Some("phase"));
+
+        // auto_if_no_response yields on pass-only and wakes on meaningful offers.
+        frame.active_player = Some("A".into());
+        frame.yield_policy = serde_json::value::to_raw_value(&json!({
+            "mode": "auto_if_no_response",
+            "stack_signature": empty_stack_hash,
+            "action_signature": action_sig,
+            "created_land_plays_remaining": 1,
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_priority_window(&frame, &pass, LIVE, &decisions)
+                .unwrap()
+                .outcome,
+            WindowOutcome::SafeYield
+        );
+        let meaningful = RawValue::from_string(
+            r#"{"actions":[{"id":"pass","action":"pass"},{"id":"cast:C1","action":"cast","kind":"cast"}],"cast":["C1"]}"#.into(),
+        )
+        .unwrap();
+        let wake = plan_priority_window(&frame, &meaningful, LIVE, &decisions).unwrap();
+        assert_eq!(wake.outcome, WindowOutcome::PilotTaskIssued);
+        assert_eq!(wake.yield_invalidation, Some("action_change"));
+    }
+
+    #[test]
+    fn empty_controller_normalized_and_eliminated_actor_rejected() {
+        let pass =
+            RawValue::from_string(r#"{"actions":[{"id":"pass","action":"pass"}]}"#.into()).unwrap();
+        let decisions = PriorityDecisions::new(0);
+        let frame = base_frame();
+        let out = PriorityControl {
+            actor_in_game: false,
+            controller: None,
+        };
+        assert!(matches!(
+            plan_priority_window(&frame, &pass, out, &decisions),
+            Err(PriorityWindowPlanError::Decision(DecisionError::Unauthorized))
+        ));
+
+        let empty_ctrl = PriorityControl {
+            actor_in_game: true,
+            controller: Some(""),
+        };
+        let plan = plan_priority_window(&frame, &pass, empty_ctrl, &decisions).unwrap();
+        assert_eq!(plan.outcome, WindowOutcome::PilotTaskIssued);
+    }
+
+    #[test]
+    fn expires_turn_sequence_is_not_silently_ignored() {
+        let pass =
+            RawValue::from_string(r#"{"actions":[{"id":"pass","action":"pass"}]}"#.into()).unwrap();
+        let decisions = PriorityDecisions::new(10);
+        let mut frame = base_frame();
+        let initial = plan_priority_window(&frame, &pass, LIVE, &decisions).unwrap();
+        let action_sig = initial.opportunity["action_signature"].clone();
+        let empty_stack_hash = sha256_hex(b"[]");
+        frame.yield_policy = serde_json::value::to_raw_value(&json!({
+            "mode": "until_public_change",
+            "stack_signature": empty_stack_hash,
+            "action_signature": action_sig,
+            "created_land_plays_remaining": 1,
+            "expires_turn_sequence": 4,
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_priority_window(&frame, &pass, LIVE, &decisions)
+                .unwrap()
+                .outcome,
+            WindowOutcome::SafeYield
+        );
+        frame.turn_sequence = 4;
+        assert!(matches!(
+            plan_priority_window(&frame, &pass, LIVE, &decisions),
+            Err(PriorityWindowPlanError::InvalidPolicy)
+        ));
+    }
 }

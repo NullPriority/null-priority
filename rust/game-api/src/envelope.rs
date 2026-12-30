@@ -1,5 +1,6 @@
 //! Decode requests at the Rust-owned game API boundary.
 
+use crate::checkpoint_io::{is_integer, is_json_object, python_decimal};
 use _quorune_rules_native::command::{ENVELOPE_FIELDS, command_id_is_valid};
 use serde_json::{Number, value::RawValue};
 use std::collections::BTreeMap;
@@ -89,7 +90,7 @@ impl CommandEnvelope {
 
         let choices = fields
             .remove("choices")
-            .filter(|value| value.get().starts_with('{'))
+            .filter(|value| is_json_object(value.get()))
             .ok_or(EnvelopeError::Choices)?;
         let expected_view_revision = fields
             .remove("expected_view_revision")
@@ -124,11 +125,6 @@ impl CommandEnvelope {
     }
 }
 
-pub(crate) fn is_integer(value: &str) -> bool {
-    let digits = value.strip_prefix('-').unwrap_or(value);
-    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 fn legacy_command_id(value: &str) -> Option<String> {
     if value.starts_with('"') {
         return serde_json::from_str(value).ok();
@@ -144,20 +140,6 @@ fn legacy_command_id(value: &str) -> Option<String> {
         return None;
     }
     python_decimal(number)
-}
-
-pub(crate) fn python_decimal(number: f64) -> Option<String> {
-    let text = format!("{number:?}");
-    if let Some((mantissa, exponent)) = text.split_once('e') {
-        let exp = exponent.parse::<i32>().ok()?;
-        Some(format!(
-            "{mantissa}e{}{:02}",
-            if exp < 0 { '-' } else { '+' },
-            exp.unsigned_abs()
-        ))
-    } else {
-        Some(text)
-    }
 }
 
 fn take_text(fields: &mut Fields, name: &'static str) -> Result<String, EnvelopeError> {

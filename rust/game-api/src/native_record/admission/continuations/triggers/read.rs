@@ -13,7 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::events::{DelayClock, DelayedTriggerId, TriggerId};
+use _quorune_rules_native::game::events::{
+    DelayClock, DelayRepetition, DelayedTriggerId, TriggerId, UsageLimit,
+};
 use _quorune_rules_native::game::state::SeatId;
 use serde_json::value::RawValue;
 
@@ -101,6 +103,46 @@ const STOCK_TRIGGER_KINDS: &[&str] = &[
     "triggered_ability_copy",
 ];
 
+/// Structured trigger family tag derived strictly from wire metadata
+/// (never from card names).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum TriggerFamily {
+    #[default]
+    Standard,
+    Soulbond,
+    Echo,
+    Ward,
+    BattleZeroDefense,
+    SagaFinalChapter,
+}
+
+impl TriggerFamily {
+    pub(crate) fn parse_wire(raw: &str, path: &str) -> io::Result<Self> {
+        match raw {
+            "standard" => Ok(Self::Standard),
+            "soulbond" => Ok(Self::Soulbond),
+            "echo" => Ok(Self::Echo),
+            "ward" => Ok(Self::Ward),
+            "battle_zero_defense" => Ok(Self::BattleZeroDefense),
+            "saga_final_chapter" => Ok(Self::SagaFinalChapter),
+            _ => Err(malformed(path)),
+        }
+    }
+}
+
+/// Map a wire `trigger_limit` tag directly onto `rules-runtime`'s `UsageLimit`.
+pub(crate) fn parse_usage_limit(raw: &str, path: &str) -> io::Result<UsageLimit> {
+    match raw {
+        "once_per_turn_live_incarnation" | "live_incarnation" => {
+            Ok(UsageLimit::OncePerTurnLiveIncarnation)
+        }
+        "once_per_turn_event_incarnation" | "event_incarnation" => {
+            Ok(UsageLimit::OncePerTurnEventIncarnation)
+        }
+        _ => Err(malformed(path)),
+    }
+}
+
 /// Classified clock/watcher predicate for a legacy `DelayedTrigger`.
 /// Only `EndStep` and `Upkeep` map directly onto `rules-runtime`'s `DelayClock`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,6 +182,27 @@ pub(crate) struct DelayedTriggerInput {
     pub(crate) cause: Option<u64>,
 }
 
+impl DelayedTriggerInput {
+    /// Map legacy `once` flag directly onto `rules-runtime`'s `DelayRepetition`.
+    pub(crate) fn repetition(&self) -> DelayRepetition {
+        if self.once {
+            DelayRepetition::Once
+        } else {
+            DelayRepetition::EachBoundary
+        }
+    }
+
+    /// Return the scheduled turn number when backed by a native `DelayClock`.
+    pub(crate) fn clock_turn(&self) -> Option<u64> {
+        match self.clock {
+            DelayedTriggerClock::Native(
+                DelayClock::EndStep { turn } | DelayClock::Upkeep { turn, .. },
+            ) => Some(turn),
+            DelayedTriggerClock::UnsupportedWatcher { .. } => None,
+        }
+    }
+}
+
 /// One pending trigger occurrence inside a `PendingTriggerGroup`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PendingTriggerItemInput {
@@ -152,6 +215,11 @@ pub(crate) struct PendingTriggerItemInput {
     pub(crate) controller: Option<String>,
     pub(crate) source_object_id: Option<String>,
     pub(crate) semantic_key: Option<String>,
+    pub(crate) trigger_limit: Option<UsageLimit>,
+    pub(crate) has_intervening_condition: bool,
+    pub(crate) intervening_condition_controller: Option<String>,
+    pub(crate) trigger_target_selection_pending: bool,
+    pub(crate) trigger_family: TriggerFamily,
     /// Lossless raw JSON for real stock `TriggerOccurrence.to_dict()` payloads.
     pub(crate) stock_payload_json: Option<String>,
 }
@@ -413,6 +481,9 @@ fn read_delayed_trigger(
 
     let controller =
         read_required_nonempty_string(&map, "controller", &format!("{path}.controller"))?;
+    if !turn_order.is_empty() && !turn_order.contains(&controller) {
+        return Err(malformed(&format!("{path}.controller")));
+    }
 
     let label = match map.get("label") {
         None => String::new(),
@@ -479,6 +550,13 @@ fn read_delayed_trigger(
         Some(raw) => {
             let expires = parse_exact_u64(raw, &format!("{path}.expires_turn_sequence"))?;
             if expires < created_turn_sequence {
+                return Err(malformed(&format!("{path}.expires_turn_sequence")));
+            }
+            if let DelayedTriggerClock::Native(
+                DelayClock::EndStep { turn } | DelayClock::Upkeep { turn, .. },
+            ) = clock
+                && expires < turn
+            {
                 return Err(malformed(&format!("{path}.expires_turn_sequence")));
             }
             Some(expires)
@@ -716,6 +794,11 @@ fn read_pending_batch(
                         }
                     }
                 }
+                let mut trigger_limit = None;
+                let mut has_intervening_condition = false;
+                let mut intervening_condition_controller = None;
+                let mut trigger_target_selection_pending = false;
+                let mut trigger_family = TriggerFamily::Standard;
                 if let Some(ctx_raw) = imap.get("context") {
                     let ctx_path = format!("{ipath}.context");
                     let ctx_map = read_unique_raw_map(ctx_raw, &ctx_path)?;
@@ -724,7 +807,6 @@ fn read_pending_batch(
                         "source_logical_object_id",
                         "source_zone",
                         "one_or_more_aggregation_id",
-                        "intervening_condition_controller",
                     ] {
                         let _ = read_optional_nonempty_string(
                             &ctx_map,
@@ -732,15 +814,51 @@ fn read_pending_batch(
                             &format!("{ctx_path}.{ctx_key}"),
                         )?;
                     }
+                    if let Some(ctrl_opt) = read_optional_nonempty_string(
+                        &ctx_map,
+                        "intervening_condition_controller",
+                        &format!("{ctx_path}.intervening_condition_controller"),
+                    )? {
+                        if !apnap_index.contains_key(&ctrl_opt) {
+                            return Err(malformed(&format!(
+                                "{ctx_path}.intervening_condition_controller"
+                            )));
+                        }
+                        intervening_condition_controller = Some(ctrl_opt);
+                    }
+                    if let Some(limit_str) = read_optional_nonempty_string(
+                        &ctx_map,
+                        "trigger_limit",
+                        &format!("{ctx_path}.trigger_limit"),
+                    )? {
+                        trigger_limit = Some(parse_usage_limit(
+                            &limit_str,
+                            &format!("{ctx_path}.trigger_limit"),
+                        )?);
+                    }
+                    if let Some(family_str) = read_optional_nonempty_string(
+                        &ctx_map,
+                        "trigger_family",
+                        &format!("{ctx_path}.trigger_family"),
+                    )? {
+                        trigger_family = TriggerFamily::parse_wire(
+                            &family_str,
+                            &format!("{ctx_path}.trigger_family"),
+                        )?;
+                    }
                     if let Some(pending_raw) = ctx_map.get("trigger_target_selection_pending") {
-                        let _ = parse_exact_bool(
+                        trigger_target_selection_pending = parse_exact_bool(
                             pending_raw,
                             &format!("{ctx_path}.trigger_target_selection_pending"),
                         )?;
                     }
                     for obj_key in ["intervening_condition", "additional_trigger_source"] {
                         if let Some(obj_raw) = ctx_map.get(obj_key) {
-                            let _ = read_unique_raw_map(obj_raw, &format!("{ctx_path}.{obj_key}"))?;
+                            let obj_map =
+                                read_unique_raw_map(obj_raw, &format!("{ctx_path}.{obj_key}"))?;
+                            if obj_key == "intervening_condition" && !obj_map.is_empty() {
+                                has_intervening_condition = true;
+                            }
                         }
                     }
                 }
@@ -779,6 +897,11 @@ fn read_pending_batch(
                     controller: Some(item_controller),
                     source_object_id,
                     semantic_key,
+                    trigger_limit,
+                    has_intervening_condition,
+                    intervening_condition_controller,
+                    trigger_target_selection_pending,
+                    trigger_family,
                     stock_payload_json: Some(item_raw.get().trim().to_owned()),
                 }
             } else {
@@ -818,6 +941,11 @@ fn read_pending_batch(
                     controller: None,
                     source_object_id: None,
                     semantic_key: None,
+                    trigger_limit: None,
+                    has_intervening_condition: false,
+                    intervening_condition_controller: None,
+                    trigger_target_selection_pending: false,
+                    trigger_family: TriggerFamily::Standard,
                     stock_payload_json: None,
                 }
             };

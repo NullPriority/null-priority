@@ -1,5 +1,6 @@
 //! Follow a completed manual pass through ordinary priority windows.
 
+use crate::priority_authority::{frame_matches_cursor, non_empty_seat};
 use crate::{
     PreparedPriorityPass, PriorityControl, PriorityDecisions, PriorityFrame,
     PriorityWindowPlanError, WindowOutcome, plan_priority_window,
@@ -85,6 +86,7 @@ impl PreparedPriorityPass {
         let pass_event = &self.events[1];
         let mut announcements = Vec::new();
         let mut event_sequence = pass_event.id;
+        let mut expected_epoch = self.priority_epoch;
         while let PriorityFollowup::GivePriority(seat) = &followup {
             let cursor = PriorityReadCursor {
                 seat,
@@ -98,21 +100,32 @@ impl PreparedPriorityPass {
                 offers,
                 controller,
             } = read(cursor).map_err(PriorityContinuationError::Read)?;
-            if frame.seat != *seat
-                || frame.revision != self.revision
-                || frame.event_sequence != event_sequence
-                || frame.opportunity_sequence != opportunity_sequence
-                || frame.turn_sequence != pass_event.turn
-                || frame.phase != pass_event.phase
-                || frame.step != pass_event.step
-                || frame.active_player != pass_event.active_player
-                || frame.stack.is_empty() == round.stack_waiting()
+            if !frame_matches_cursor(
+                &frame,
+                seat,
+                self.revision,
+                event_sequence,
+                opportunity_sequence,
+                pass_event.turn,
+                self.step_occurrence,
+                &pass_event.phase,
+                &pass_event.step,
+                pass_event.active_player.as_deref(),
+                expected_epoch,
+                round.stack_waiting(),
+            ) {
+                return Err(PriorityContinuationError::StaleWindow);
+            }
+            expected_epoch = Some(frame.priority_epoch);
+            let controller = non_empty_seat(controller.as_deref());
+            if controller
+                .is_some_and(|ctrl| !round.active_seats().iter().any(|live| live.as_str() == ctrl))
             {
                 return Err(PriorityContinuationError::StaleWindow);
             }
             let control = PriorityControl {
                 actor_in_game: true,
-                controller: controller.as_deref(),
+                controller: controller.filter(|ctrl| *ctrl != seat.as_str()),
             };
             let plan = plan_priority_window(&frame, &offers, control, &decisions)
                 .map_err(PriorityContinuationError::Plan)?;

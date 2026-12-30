@@ -81,21 +81,29 @@ impl CommandGate {
             }
             let row = serde_json::from_slice::<JournalRow>(&bytes)
                 .map_err(|_| fail(JournalReceiptFailure::InvalidCommand))?;
-            let (Some(principal), Some(command_id), Some(fingerprint), Some(receipt)) = (
-                text_field(row.principal),
-                text_field(row.client_command_id),
-                text_field(row.client_request_fingerprint),
-                row.client_receipt
-                    .filter(|value| is_json_object(value.get())),
-            ) else {
+            if is_absent_or_null(row.client_command_id)
+                && is_absent_or_null(row.client_request_fingerprint)
+                && is_absent_or_null(row.client_receipt)
+            {
                 // Older commands can lack client idempotency metadata.
                 continue;
-            };
-            let fingerprint = RequestFingerprint::from_hex(&fingerprint)
+            }
+            let principal = text_field(row.principal)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| fail(JournalReceiptFailure::InvalidCommand))?;
+            let command_id = text_field(row.client_command_id)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| fail(JournalReceiptFailure::InvalidCommand))?;
+            let fingerprint = text_field(row.client_request_fingerprint)
+                .and_then(|value| RequestFingerprint::from_hex(&value))
                 .ok_or_else(|| fail(JournalReceiptFailure::InvalidFingerprint))?;
+            let receipt = row
+                .client_receipt
+                .filter(|value| is_json_object(value.get()))
+                .ok_or_else(|| fail(JournalReceiptFailure::InvalidReceipt))?;
             let receipt = serde_json::from_str::<CommandReceipt>(receipt.get())
                 .map_err(|_| fail(JournalReceiptFailure::InvalidReceipt))?;
-            if receipt.command_id != command_id {
+            if receipt.command_id != command_id || receipt.replayed {
                 return Err(fail(JournalReceiptFailure::InconsistentReceipt));
             }
             gate.remember(&principal, fingerprint, receipt)
@@ -104,6 +112,147 @@ impl CommandGate {
     }
 }
 
+fn is_absent_or_null(raw: Option<&RawValue>) -> bool {
+    match raw {
+        None => true,
+        Some(value) => value.get().trim() == "null",
+    }
+}
+
 fn text_field(raw: Option<&RawValue>) -> Option<String> {
     serde_json::from_str(raw?.get()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sample_receipt(game_id: &str, command_id: &str, replayed: bool) -> CommandReceipt {
+        CommandReceipt {
+            ok: true,
+            code: "accepted".into(),
+            summary: "ok".into(),
+            game_id: game_id.into(),
+            command_id: command_id.into(),
+            decision_id: Some("D1".into()),
+            state_revision: 1,
+            state_changed: true,
+            event_ids: vec![1],
+            replayed,
+        }
+    }
+
+    #[test]
+    fn skips_legacy_rows_and_deduplicates_identical_receipts() {
+        let fp = "a".repeat(64);
+        let receipt = sample_receipt("g1", "cmd-1", false);
+        let row = json!({
+            "principal": "pilot:A",
+            "client_command_id": "cmd-1",
+            "client_request_fingerprint": fp,
+            "client_receipt": receipt,
+        });
+        let legacy_null = json!({
+            "principal": "pilot:A",
+            "client_command_id": null,
+            "client_request_fingerprint": null,
+            "client_receipt": null,
+        });
+        let data = format!("{{}}\n{legacy_null}\n\n{row}\n{row}\n");
+        let gate = CommandGate::from_verified_journal("g1".into(), data.as_bytes()).unwrap();
+        assert_eq!(gate.committed_receipts().count(), 1);
+    }
+
+    #[test]
+    fn rejects_partial_corrupt_or_inconsistent_rows() {
+        let fp = "b".repeat(64);
+        let receipt = sample_receipt("g1", "cmd-1", false);
+        let cases = [
+            ("[]\n".to_owned(), JournalReceiptFailure::InvalidCommand),
+            (
+                format!("{}\n", json!({"principal": "pilot:A", "client_command_id": "cmd-1"})),
+                JournalReceiptFailure::InvalidFingerprint,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "pilot:A",
+                        "client_command_id": "cmd-1",
+                        "client_request_fingerprint": "not-hex",
+                        "client_receipt": receipt,
+                    })
+                ),
+                JournalReceiptFailure::InvalidFingerprint,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "pilot:A",
+                        "client_command_id": "cmd-1",
+                        "client_request_fingerprint": fp,
+                        "client_receipt": "not-an-object",
+                    })
+                ),
+                JournalReceiptFailure::InvalidReceipt,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "pilot:A",
+                        "client_command_id": "cmd-2",
+                        "client_request_fingerprint": fp,
+                        "client_receipt": receipt,
+                    })
+                ),
+                JournalReceiptFailure::InconsistentReceipt,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "pilot:A",
+                        "client_command_id": "cmd-1",
+                        "client_request_fingerprint": fp,
+                        "client_receipt": sample_receipt("other-game", "cmd-1", false),
+                    })
+                ),
+                JournalReceiptFailure::InconsistentReceipt,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "pilot:A",
+                        "client_command_id": "cmd-1",
+                        "client_request_fingerprint": fp,
+                        "client_receipt": sample_receipt("g1", "cmd-1", true),
+                    })
+                ),
+                JournalReceiptFailure::InconsistentReceipt,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    json!({
+                        "principal": "",
+                        "client_command_id": "cmd-1",
+                        "client_request_fingerprint": fp,
+                        "client_receipt": receipt,
+                    })
+                ),
+                JournalReceiptFailure::InvalidCommand,
+            ),
+        ];
+        for (input, expected) in cases {
+            let err = CommandGate::from_verified_journal("g1".into(), input.as_bytes())
+                .err()
+                .expect("malformed journal row must fail");
+            assert_eq!(err.line, 1, "input: {input}");
+            assert_eq!(err.failure, expected, "input: {input}");
+        }
+    }
 }

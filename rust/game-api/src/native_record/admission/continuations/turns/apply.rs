@@ -6,39 +6,59 @@
 //! fields lacking a `rules-runtime` core owner (`next_player_untap_restrictions`,
 //! step/phase-level `ScheduledTurnSkip`, `TurnEntry.skip_steps`,
 //! `upkeep_completed: true`, and inserted phase/step queues outside the draft layer).
+//! Note: `layers::expire_on_turn_advance` and `layers::expire_on_upkeep` are
+//! already owned in `rules-runtime/src/game/layers/modifiers.rs` (called from
+//! `scheduler/execution.rs`); live `State` agenda setters remain an external
+//! glue seam for `apply_turns`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use _quorune_rules_native::game::state::State;
-use serde::Serialize;
 use serde_json::{Value, json, value::RawValue};
 
-use crate::native_record::admission::read_unique_raw_map;
+use crate::native_record::admission::{
+    read_unique_raw_map, set_or_remove_json, validate_trimmed_id,
+};
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
-    AdditionalBeginningPhases, AdditionalEndStepsSchedule, LegacyTurnEntry, MainPhaseCombatPlan,
-    NextPlayerUntapRestriction, ScheduledTurnSkip, TurnsAdmissionInput, read_turns, wire_step,
+    AdditionalBeginningPhases, AdditionalEndStepsSchedule, KNOWN_STEP_NAMES, LegacyTurnEntry,
+    MAX_REVERSAL_COUNT, MainPhaseCombatPlan, NextPlayerUntapRestriction, ScheduledTurnSkip,
+    SkipBoundary, SkipScope, TurnsAdmissionInput, read_turns, wire_step,
 };
 
 /// Validate all cross-field invariants without mutating any state.
 fn validate_before_apply(input: &TurnsAdmissionInput) -> io::Result<()> {
-    let known: BTreeSet<&str> = input.turn_order.iter().map(String::as_str).collect();
-    if input.turn_order.is_empty() || !known.contains(input.active_player.as_str()) {
+    if input.turn_order.is_empty() {
+        return Err(malformed("state.turn_order"));
+    }
+    let mut known = BTreeSet::new();
+    for seat in &input.turn_order {
+        validate_trimmed_id(seat, "state.turn_order")?;
+        if !known.insert(seat.as_str()) {
+            return Err(malformed("state.turn_order"));
+        }
+    }
+    if !known.contains(input.active_player.as_str()) {
         return Err(malformed("state.active_player"));
     }
     if wire_step(&input.phase, &input.step_name) != Some(input.step) {
         return Err(malformed("state.step"));
     }
+    if input.turn_reversal_count > MAX_REVERSAL_COUNT {
+        return Err(malformed("state.turn_direction"));
+    }
     if let Some(ref cur) = input.current_turn {
+        validate_trimmed_id(&cur.turn_id, "state.current_turn")?;
         if cur.player != input.active_player {
             return Err(malformed("state.current_turn.player"));
         }
         if input.turn_sequence > 0 && cur.created_sequence >= input.turn_sequence {
             return Err(malformed("state.current_turn.created_sequence"));
         }
+        validate_skip_steps(&cur.skip_steps, "state.current_turn.skip_steps")?;
     }
     if let Some(ref last) = input.last_normal_turn_player
         && !known.contains(last.as_str())
@@ -50,13 +70,78 @@ fn validate_before_apply(input: &TurnsAdmissionInput) -> io::Result<()> {
         ids.insert(cur.turn_id.as_str());
     }
     for extra in &input.extra_turns {
-        if extra.turn_id.is_empty()
-            || !ids.insert(extra.turn_id.as_str())
+        validate_trimmed_id(&extra.turn_id, "state.extra_turns")?;
+        if !ids.insert(extra.turn_id.as_str())
             || !known.contains(extra.player.as_str())
             || extra.source.is_none()
+            || extra.extra == Some(false)
             || extra.created_sequence > input.turn_sequence
         {
             return Err(malformed("state.extra_turns"));
+        }
+        validate_skip_steps(&extra.skip_steps, "state.extra_turns.skip_steps")?;
+    }
+    let mut grant_ids = BTreeSet::new();
+    let mut whole_turn_seats = BTreeSet::new();
+    for skip in &input.scheduled_turn_skips {
+        validate_trimmed_id(&skip.grant_id, "state.scheduled_turn_skips")?;
+        if !grant_ids.insert(skip.grant_id.as_str())
+            || !known.contains(skip.player.as_str())
+            || skip.spec.count == 0
+            || (skip.spec.boundary != SkipBoundary::Turn && skip.spec.count != 1)
+        {
+            return Err(malformed("state.scheduled_turn_skips"));
+        }
+        let scope_ok = match skip.spec.scope {
+            SkipScope::Next => {
+                skip.spec.boundary != SkipBoundary::Main && skip.turn_sequence.is_none()
+            }
+            SkipScope::ThisTurn => {
+                skip.spec.boundary == SkipBoundary::Combat && skip.turn_sequence.is_some()
+            }
+            SkipScope::AllOfNextTurn => skip.spec.boundary == SkipBoundary::Combat,
+            SkipScope::AllOfThisTurn => {
+                skip.turn_sequence.is_some()
+                    && matches!(
+                        skip.spec.boundary,
+                        SkipBoundary::Draw | SkipBoundary::Main | SkipBoundary::Combat
+                    )
+            }
+        };
+        if !scope_ok {
+            return Err(malformed("state.scheduled_turn_skips"));
+        }
+        if let Some(bound) = skip.turn_sequence
+            && (bound != input.turn_sequence || skip.player != input.active_player)
+        {
+            return Err(malformed("state.scheduled_turn_skips"));
+        }
+        if skip.spec.boundary == SkipBoundary::Turn
+            && !whole_turn_seats.insert(skip.player.as_str())
+        {
+            return Err(malformed("state.scheduled_turn_skips"));
+        }
+    }
+    let mut prev_untap_player: Option<&str> = None;
+    for item in &input.next_player_untap_restrictions {
+        if item.schema_version != 1 || !known.contains(item.player.as_str()) {
+            return Err(malformed("state.next_player_untap_restrictions"));
+        }
+        if let Some(prev) = prev_untap_player
+            && item.player.as_str() <= prev
+        {
+            return Err(malformed("state.next_player_untap_restrictions"));
+        }
+        prev_untap_player = Some(item.player.as_str());
+    }
+    if let Some(ref history) = input.turn_history
+        && (history.schema_version != 1 || history.turn_sequence > input.turn_sequence)
+    {
+        return Err(malformed("state.turn_history"));
+    }
+    for seat in input.player_last_upkeep_timestamp.keys() {
+        if !known.contains(seat.as_str()) {
+            return Err(malformed("state.players"));
         }
     }
     Ok(())
@@ -116,8 +201,8 @@ pub(crate) fn apply_to_draft(
     draft.set("step", &input.step_name)?;
     draft.set("phase_index", &input.phase_index)?;
 
-    set_or_remove(draft, "current_turn", current_turn_val.as_ref())?;
-    set_or_remove(
+    set_or_remove_json(draft, "current_turn", current_turn_val.as_ref())?;
+    set_or_remove_json(
         draft,
         "last_normal_turn_player",
         input.last_normal_turn_player.as_ref(),
@@ -138,14 +223,14 @@ pub(crate) fn apply_to_draft(
     } else {
         draft.set("inserted_main_phase_count", &input.inserted_main_phase_count)?;
     }
-    set_or_remove(draft, "additional_beginning_phases", beginning_val.as_ref())?;
-    set_or_remove(draft, "additional_end_steps", end_steps_val.as_ref())?;
-    set_or_remove(
+    set_or_remove_json(draft, "additional_beginning_phases", beginning_val.as_ref())?;
+    set_or_remove_json(draft, "additional_end_steps", end_steps_val.as_ref())?;
+    set_or_remove_json(
         draft,
         "main_phase_extra_combats",
         legacy_combats_val.as_ref(),
     )?;
-    set_or_remove(
+    set_or_remove_json(
         draft,
         "main_phase_combat_schedule",
         combat_schedule_val.as_ref(),
@@ -164,7 +249,7 @@ pub(crate) fn apply_to_draft(
         Some(ref raw) => draft.set("turn_history", raw)?,
         None => draft.remove("turn_history")?,
     }
-    set_or_remove(draft, "upkeep_completed", input.upkeep_completed.as_ref())?;
+    set_or_remove_json(draft, "upkeep_completed", input.upkeep_completed.as_ref())?;
     if input.turn_reversal_count == 0 {
         draft.remove("turn_direction")?;
     } else {
@@ -235,15 +320,14 @@ pub(crate) fn verify_round_trip(
     Ok(())
 }
 
-fn set_or_remove(
-    draft: &mut CheckpointDraft<'_>,
-    key: &str,
-    value: Option<&impl Serialize>,
-) -> io::Result<()> {
-    match value {
-        Some(v) => draft.set(key, v),
-        None => draft.remove(key),
+fn validate_skip_steps(steps: &[String], path: &str) -> io::Result<()> {
+    let mut seen = BTreeSet::new();
+    for step in steps {
+        if !KNOWN_STEP_NAMES.contains(&step.as_str()) || !seen.insert(step.as_str()) {
+            return Err(malformed(path));
+        }
     }
+    Ok(())
 }
 
 fn encode_turn_entry(entry: &LegacyTurnEntry) -> Value {
@@ -337,7 +421,7 @@ fn build_updated_players(
     let mut players = read_unique_raw_map(raw, "state.players")?;
     for (seat, &ts) in timestamps {
         let Some(praw) = players.get(seat) else {
-            continue;
+            return Err(malformed("state.players"));
         };
         let mut pmap = read_unique_raw_map(praw, "state.players")?;
         if ts == 0 {

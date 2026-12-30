@@ -853,3 +853,618 @@ fn priority_rejects_noncanonical_direction_before_use() {
         assert!(PriorityWindow::from_checkpoint(&before).is_err());
     }
 }
+
+fn four_player_checkpoint(
+    priority: Option<&str>,
+    passes: &[&str],
+    direction: Option<Value>,
+    players: Value,
+    stack: Value,
+    last_normal_turn_player: Option<&str>,
+) -> null_priority_game_api::VerifiedCheckpoint {
+    use null_priority_game_api::GameRecordDirectory;
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().unwrap();
+    let game = "four-player-001";
+    let directory = temp.path().join(game);
+    fs::create_dir(&directory).unwrap();
+    let mut state = json!({
+        "game_id": game, "revision": 0, "events": [], "capabilities": {},
+        "turn_order": ["A", "B", "C", "D"], "priority_player": priority,
+        "players": players, "priority_passes": passes, "stack": stack,
+        "action_opportunities": []
+    });
+    if let Some(value) = direction {
+        state["turn_direction"] = value;
+    }
+    if let Some(cursor) = last_normal_turn_player {
+        state["last_normal_turn_player"] = json!(cursor);
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(&state).unwrap());
+    let hash: String = digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = json!({"schema_version": 3, "game_id": game, "final_state_hash": hash});
+    let checkpoint = json!({
+        "schema_version": 3, "kind": "authoritative-checkpoint", "state_hash": hash, "state": state,
+    });
+    fs::write(
+        directory.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        directory.join("checkpoint.json"),
+        serde_json::to_vec(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    GameRecordDirectory::open(temp.path(), game)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap()
+}
+
+#[test]
+fn four_player_priority_progression_elimination_mid_window_and_stack() {
+    use _quorune_rules_native::priority::PriorityPassError;
+    use null_priority_game_api::PriorityWindow;
+    use serde_json::json;
+
+    let order = ["A", "B", "C", "D"].map(String::from);
+    let all_live = order.clone();
+
+    // Full 4-player rounds starting from non-first seat C, both empty and waiting stack.
+    for (waiting, terminal) in [
+        (false, PriorityFollowup::AdvanceStep),
+        (true, PriorityFollowup::ResolveStack),
+    ] {
+        let mut round = PriorityRound::new(Some("C".into()), Vec::new());
+        let expected = ["D", "A", "B"];
+        for (idx, (actor, next)) in ["C", "D", "A"].iter().zip(expected).enumerate() {
+            let transition = round
+                .pass(actor, &order, &all_live, waiting, false)
+                .unwrap();
+            assert_eq!(transition.followup, PriorityFollowup::GivePriority(next.into()));
+            assert_eq!(round.seat(), Some(next));
+            assert_eq!(round.passes().len(), idx + 1);
+        }
+        let last = round.pass("B", &order, &all_live, waiting, false).unwrap();
+        assert_eq!(last.followup, terminal);
+        assert_eq!(round.seat(), None);
+        assert!(round.passes().is_empty());
+    }
+
+    // Elimination mid-window: A passed, then B left the game; round skips B.
+    for (waiting, terminal) in [
+        (false, PriorityFollowup::AdvanceStep),
+        (true, PriorityFollowup::ResolveStack),
+    ] {
+        let players = json!({
+            "A": {"in_game": true},
+            "B": {"in_game": false},
+            "C": {"in_game": true},
+            "D": {"in_game": true},
+        });
+        let stack = if waiting {
+            json!([{"ref": "S1"}])
+        } else {
+            json!([])
+        };
+        let checkpoint = four_player_checkpoint(Some("C"), &["A"], None, players, stack, None);
+        let mut window = PriorityWindow::from_checkpoint(&checkpoint).unwrap();
+        assert_eq!(
+            window.pass("C", false).unwrap().followup,
+            PriorityFollowup::GivePriority("D".into())
+        );
+        assert_eq!(window.round().passes(), &["A", "C"][..]);
+        assert_eq!(window.pass("D", false).unwrap().followup, terminal);
+        assert_eq!(window.round().seat(), None);
+        assert!(window.round().passes().is_empty());
+    }
+
+    // Reversed 4-player round with B eliminated mid-window (A -> D -> C).
+    let players = json!({
+        "A": {"in_game": true},
+        "B": {"in_game": false},
+        "C": {"in_game": true},
+        "D": {"in_game": true},
+    });
+    let reversed = four_player_checkpoint(
+        Some("D"),
+        &["A"],
+        Some(json!({"version": 1, "reversals": 1})),
+        players,
+        json!([]),
+        Some("A"),
+    );
+    let mut window = PriorityWindow::from_checkpoint(&reversed).unwrap();
+    assert_eq!(
+        window.pass("D", false).unwrap().followup,
+        PriorityFollowup::GivePriority("C".into())
+    );
+    assert_eq!(
+        window.pass("C", false).unwrap().followup,
+        PriorityFollowup::AdvanceStep
+    );
+
+    // Errors leave PriorityRound completely untouched.
+    let active_no_b = ["A", "C", "D"].map(String::from);
+    let mut round = PriorityRound::new(Some("C".into()), vec!["A".into()]);
+    let saved = round.clone();
+    assert_eq!(
+        round.pass("B", &order, &active_no_b, false, false),
+        Err(PriorityPassError::SeatDoesNotHavePriority)
+    );
+    assert_eq!(round, saved);
+    let mut dup = PriorityRound::new(Some("A".into()), vec!["A".into()]);
+    let dup_saved = dup.clone();
+    assert_eq!(
+        dup.pass("A", &order, &active_no_b, false, false),
+        Err(PriorityPassError::DuplicatePass)
+    );
+    assert_eq!(dup, dup_saved);
+    let mut foreign = PriorityRound::new(Some("Z".into()), Vec::new());
+    let foreign_saved = foreign.clone();
+    assert_eq!(
+        foreign.pass("Z", &order, &active_no_b, false, false),
+        Err(PriorityPassError::InvalidSeat)
+    );
+    assert_eq!(foreign, foreign_saved);
+
+    // Direction checkpoint validation rejects mismatched roster and unknown cursor.
+    let short_players = json!({"A": {}, "B": {}, "C": {}});
+    let bad_roster = four_player_checkpoint(
+        Some("A"),
+        &[],
+        Some(json!({"version": 1, "reversals": 1})),
+        short_players,
+        json!([]),
+        None,
+    );
+    assert!(PriorityWindow::from_checkpoint(&bad_roster).is_err());
+    let bad_cursor = four_player_checkpoint(
+        Some("A"),
+        &[],
+        Some(json!({"version": 1, "reversals": 1})),
+        json!({"A": {}, "B": {}, "C": {}, "D": {}}),
+        json!([]),
+        Some("Z"),
+    );
+    assert!(PriorityWindow::from_checkpoint(&bad_cursor).is_err());
+
+    // Automatic pass announces unspent mana and omits empty-pool event.
+    let mut mana_round = PriorityRound::new(Some("A".into()), Vec::new());
+    let with_mana = mana_round
+        .pass_with_mana("A", &order, &all_live, false, true, [0, 0, 0, 2, 0, 1])
+        .unwrap();
+    let event = with_mana.event.unwrap();
+    assert_eq!(event.importance(), 1);
+    assert_eq!(event.summary(), "A passed priority. Unspent mana: 2 R, 1 C.");
+    let silent = mana_round
+        .pass_with_mana("B", &order, &all_live, false, true, [0; 6])
+        .unwrap();
+    assert!(silent.event.is_none());
+}
+
+#[test]
+fn priority_decisions_scope_delegation_replay_and_revocation() {
+    use null_priority_game_api::{
+        DecisionError, PriorityControl, PriorityDecisions, PriorityIssue,
+    };
+    use serde_json::{json, value::to_raw_value};
+
+    let delegated = PriorityControl {
+        actor_in_game: true,
+        controller: Some("C"),
+    };
+    let hints = to_raw_value(&json!({
+        "stack": [],
+        "legal": {"actions": [
+            {"id": "pass", "action": "pass"},
+            {"id": "concede", "action": "concede"}
+        ]},
+        "yield_modes": ["none"]
+    }))
+    .unwrap();
+    let empty = to_raw_value(&json!({})).unwrap();
+    let mut owner = PriorityDecisions::new(10);
+    owner
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 3,
+            allowed_actions: vec!["pass".into(), "concede".into()],
+            payload: hints.clone(),
+            control: delegated,
+        })
+        .unwrap();
+    assert_eq!(owner.counter(), 11);
+
+    // Double-issue while pending is rejected.
+    assert_eq!(
+        owner
+            .issue(PriorityIssue {
+                actor: "B",
+                revision: 3,
+                allowed_actions: vec!["pass".into()],
+                payload: hints,
+                control: PriorityControl {
+                    actor_in_game: true,
+                    controller: None,
+                },
+            })
+            .unwrap_err(),
+        DecisionError::PendingDecision
+    );
+
+    // Other seats and spectators receive no grants.
+    for principal in ["pilot:B", "pilot:D", "spectator"] {
+        assert!(owner.grant_for(principal, delegated).is_none());
+    }
+    let controller_grant = owner.grant_for("pilot:C", delegated).unwrap();
+    assert_eq!(controller_grant.legal_action_ids, ["pass"]);
+    let controller_token = controller_grant.token.to_owned();
+    let owner_grant = owner.grant_for("pilot:A", delegated).unwrap();
+    assert_eq!(owner_grant.legal_action_ids, ["concede"]);
+    let owner_token = owner_grant.token.to_owned();
+
+    // Controller cannot concede; owner cannot pass; wrong token or stale control fails.
+    assert_eq!(
+        owner
+            .respond_and_close("pilot:C", &controller_token, "concede", &empty, delegated)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+    assert_eq!(
+        owner
+            .respond_and_close("pilot:A", &owner_token, "pass", &empty, delegated)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+    assert_eq!(
+        owner
+            .respond_and_close("pilot:C", "c_wrong", "pass", &empty, delegated)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+    for stale in [
+        PriorityControl {
+            actor_in_game: true,
+            controller: None,
+        },
+        PriorityControl {
+            actor_in_game: true,
+            controller: Some("D"),
+        },
+        PriorityControl {
+            actor_in_game: false,
+            controller: Some("C"),
+        },
+    ] {
+        assert!(owner.grant_for("pilot:C", stale).is_none());
+        assert_eq!(
+            owner
+                .respond_and_close("pilot:C", &controller_token, "pass", &empty, stale)
+                .err(),
+            Some(DecisionError::Unauthorized)
+        );
+    }
+
+    // Valid delegated response closes decision; replaying it fails.
+    let closed = owner
+        .respond_and_close("pilot:C", &controller_token, "pass", &empty, delegated)
+        .unwrap();
+    assert_eq!(closed.id(), "D11");
+    assert!(owner.pending().is_none());
+    assert_eq!(
+        owner
+            .respond_and_close("pilot:C", &controller_token, "pass", &empty, delegated)
+            .err(),
+        Some(DecisionError::Unauthorized)
+    );
+}
+
+#[test]
+fn priority_handoff_save_reopen_eliminates_seat_and_rejects_stale_or_replayed_commands() {
+    use null_priority_game_api::{
+        CommandAdmission, CommandEnvelope, CommandGate, CommandView, GameLifecycle,
+        GameRecordDirectory, PreparedPriorityPass, PriorityControl, PriorityDecisions,
+        PriorityFrame, PriorityIssue, PriorityJournalContext, PrioritySubmissionError,
+        PriorityWindowRead, WindowOutcome,
+    };
+    use serde_json::{json, value::to_raw_value};
+    use std::collections::BTreeMap;
+
+    const GAME: &str = "handoff-4p-001";
+    const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join(GAME);
+    fs::create_dir(&dir).unwrap();
+    let mut decisions = PriorityDecisions::new(0);
+    let hints = to_raw_value(&json!({
+        "stack": [],
+        "legal": {"actions": [{"id": "pass", "action": "pass"}]},
+        "yield_modes": ["none"]
+    }))
+    .unwrap();
+    decisions
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 0,
+            allowed_actions: vec!["pass".into()],
+            payload: hints,
+            control: LIVE,
+        })
+        .unwrap();
+    let state = json!({
+        "game_id": GAME, "revision": 0, "priority_player": "A", "priority_passes": [],
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {
+            "A": {"in_game": true}, "B": {"in_game": true},
+            "C": {"in_game": true}, "D": {"in_game": true}
+        },
+        "event_sequence": 0, "turn_sequence": 1, "active_player": "A",
+        "phase": "precombat_main", "step": "main", "phase_index": 3, "priority_epoch": 1,
+        "combat": {}, "stack": [], "events": [], "capabilities": {},
+        "pending_decision": decisions.pending(), "ref_counters": {"decision": decisions.counter()},
+        "opportunity_sequence": 0, "action_opportunities": [],
+    });
+    let hash: String =
+        ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(&state).unwrap())
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+    let manifest = json!({
+        "schema_version": 3, "game_id": GAME, "final_state_hash": hash,
+        "status": "created", "semantics_fingerprint": FINGERPRINT,
+    });
+    let checkpoint = json!({
+        "schema_version": 3, "kind": "authoritative-checkpoint",
+        "state_hash": hash, "state": state,
+    });
+    fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(
+        dir.join("checkpoint.json"),
+        serde_json::to_vec(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    for journal in [
+        "commands.jsonl",
+        "events.jsonl",
+        "decisions.jsonl",
+        "opportunities.jsonl",
+    ] {
+        fs::write(dir.join(journal), b"").unwrap();
+    }
+
+    let mut record = GameRecordDirectory::open(temp.path(), GAME).unwrap();
+    let before = record.read_verified_checkpoint().unwrap();
+    let token_a = decisions.grant_for("pilot:A", LIVE).unwrap().token.to_owned();
+    let env_a_body = json!({
+        "protocol_version": "3.0", "game_id": GAME, "command_id": "cmd-a-1",
+        "decision_id": "D1", "action_id": "pass", "capability": token_a,
+        "expected_view_revision": 0, "choices": {}
+    });
+    let env_a = CommandEnvelope::decode(&serde_json::to_vec(&env_a_body).unwrap()).unwrap();
+    let prepared_a =
+        PreparedPriorityPass::prepare(&before, &decisions, "pilot:A", &env_a, LIVE).unwrap();
+    let make_read = |seat: &str, rev: u64, ev: u64, opp: u64, held: bool| -> PriorityWindowRead {
+        let frame: PriorityFrame = serde_json::from_value(json!({
+            "seat": seat, "revision": rev, "event_sequence": ev,
+            "opportunity_sequence": opp, "turn_sequence": 1, "step_occurrence": 3, "priority_epoch": 1,
+            "active_player": "A", "phase": "precombat_main", "step": "main",
+            "held": held, "auto_pass_empty": true, "manual_main": false,
+            "special_actions": false, "shared_rooms": false, "land_plays_remaining": 0,
+            "epochs": {"stack": 0, "draw": 0, "action": 0, "public": 0},
+            "stack": [], "yield_policy": {"mode": "none"}, "optimization": {},
+        }))
+        .unwrap();
+        PriorityWindowRead {
+            frame,
+            offers: to_raw_value(&json!({"actions": [{"id": "pass", "action": "pass"}]})).unwrap(),
+            controller: None,
+        }
+    };
+    let cont_a = prepared_a
+        .continue_round(0, |cursor| {
+            Ok(make_read(
+                cursor.seat,
+                cursor.revision,
+                cursor.event_sequence,
+                cursor.opportunity_sequence,
+                true,
+            ))
+        })
+        .unwrap();
+    assert_eq!(cont_a.windows.len(), 1);
+    assert_eq!(cont_a.windows[0].outcome, WindowOutcome::PilotTaskIssued);
+    let pre_reopen_token_b = cont_a
+        .decisions
+        .grant_for("pilot:B", LIVE)
+        .unwrap()
+        .token
+        .to_owned();
+    let stage_a = prepared_a.stage_priority_handoff(&before, &cont_a).unwrap();
+    let journals_a = prepared_a
+        .stage_priority_journals(
+            &before,
+            &stage_a,
+            &PriorityJournalContext {
+                prior_commands: 0,
+                prior_decisions: 0,
+                semantics_fingerprint: FINGERPRINT.into(),
+                priority_window_holds: BTreeMap::new(),
+                rejected_attempts: 0,
+                observation: Default::default(),
+            },
+        )
+        .unwrap();
+    let manifest_a = serde_json::to_vec(&json!({
+        "schema_version": 3, "game_id": GAME,
+        "final_state_hash": stage_a.checkpoint.state_hash,
+        "status": "in_progress", "semantics_fingerprint": FINGERPRINT,
+    }))
+    .unwrap();
+    record
+        .commit_priority_handoff(&stage_a, &journals_a, &manifest_a)
+        .unwrap();
+    drop(record);
+
+    // Reopen from disk: fresh token for B, no grant for A/C/D, replay & stale rejections.
+    let mut reopened_record = GameRecordDirectory::open(temp.path(), GAME).unwrap();
+    let reopened = reopened_record.read_verified_checkpoint().unwrap();
+    assert_eq!(reopened.revision(), 1);
+    let reopened_decisions = PriorityDecisions::from_checkpoint(&reopened, LIVE).unwrap();
+    let fresh_b = reopened_decisions.grant_for("pilot:B", LIVE).unwrap();
+    assert_eq!(fresh_b.decision_id, "D2");
+    assert_ne!(fresh_b.token, pre_reopen_token_b);
+    for other in ["pilot:A", "pilot:C", "pilot:D", "spectator"] {
+        assert!(reopened_decisions.grant_for(other, LIVE).is_none());
+    }
+    let fresh_token_b = fresh_b.token.to_owned();
+
+    let gate = CommandGate::from_verified_journal(
+        GAME.into(),
+        std::io::BufReader::new(fs::File::open(dir.join("commands.jsonl")).unwrap()),
+    )
+    .unwrap();
+    let view_b = CommandView {
+        revision: 1,
+        lifecycle: GameLifecycle::InProgress,
+        player_in_game: Some(true),
+        pending_decision_id: Some("D2"),
+        capability: Some(&fresh_token_b),
+        legal_action_ids: &["pass"],
+    };
+    match gate.admit("pilot:A", &env_a, &view_b) {
+        CommandAdmission::Replay(receipt) => {
+            assert!(receipt.replayed);
+            assert_eq!(receipt.state_revision, 1);
+            assert_eq!(receipt.event_ids, vec![1, 2]);
+        }
+        _ => panic!("expected idempotent replay of committed command"),
+    }
+    let mut conflict_body = env_a_body.clone();
+    conflict_body["decision_id"] = json!("D2");
+    let conflict_env = CommandEnvelope::decode(&serde_json::to_vec(&conflict_body).unwrap()).unwrap();
+    match gate.admit("pilot:A", &conflict_env, &view_b) {
+        CommandAdmission::Reject { receipt, .. } => {
+            assert_eq!(receipt.code, "idempotency_conflict");
+        }
+        _ => panic!("expected idempotency conflict"),
+    }
+    for (cmd_id, decision_id, rev, cap, action, in_game, expected_code) in [
+        ("cmd-stale-dec", "D1", 1, fresh_token_b.as_str(), "pass", true, "stale_decision"),
+        ("cmd-stale-rev", "D2", 0, fresh_token_b.as_str(), "pass", true, "stale_view"),
+        ("cmd-stale-cap", "D2", 1, pre_reopen_token_b.as_str(), "pass", true, "unauthorized_capability"),
+        ("cmd-stale-act", "D2", 1, fresh_token_b.as_str(), "cast:c1", true, "stale_action"),
+        ("cmd-elim-seat", "D2", 1, fresh_token_b.as_str(), "pass", false, "player_not_active"),
+    ] {
+        let env = CommandEnvelope::decode(
+            &serde_json::to_vec(&json!({
+                "protocol_version": "3.0", "game_id": GAME, "command_id": cmd_id,
+                "decision_id": decision_id, "action_id": action, "capability": cap,
+                "expected_view_revision": rev, "choices": {}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let view = CommandView {
+            revision: 1,
+            lifecycle: GameLifecycle::InProgress,
+            player_in_game: Some(in_game),
+            pending_decision_id: Some("D2"),
+            capability: Some(&fresh_token_b),
+            legal_action_ids: &["pass"],
+        };
+        match gate.admit("pilot:B", &env, &view) {
+            CommandAdmission::Reject { receipt, .. } => {
+                assert_eq!(receipt.code, expected_code, "{cmd_id}");
+            }
+            _ => panic!("expected rejection for {cmd_id}"),
+        }
+    }
+
+    // Stale turn and unknown choice rejected before mutation.
+    let stale_turn_env = CommandEnvelope::decode(
+        &serde_json::to_vec(&json!({
+            "protocol_version": "3.0", "game_id": GAME, "command_id": "cmd-b-stale",
+            "decision_id": "D2", "action_id": "pass", "capability": fresh_token_b,
+            "expected_view_revision": 1, "choices": {"pass_turn_sequence": 0}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        PreparedPriorityPass::prepare(&reopened, &reopened_decisions, "pilot:B", &stale_turn_env, LIVE),
+        Err(PrioritySubmissionError::StaleTurn)
+    ));
+
+    // Advance B with C auto-passed to D (D3), commit, and reopen.
+    let env_b = CommandEnvelope::decode(
+        &serde_json::to_vec(&json!({
+            "protocol_version": "3.0", "game_id": GAME, "command_id": "cmd-b-2",
+            "decision_id": "D2", "action_id": "pass", "capability": fresh_token_b,
+            "expected_view_revision": 1, "choices": {}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let prepared_b =
+        PreparedPriorityPass::prepare(&reopened, &reopened_decisions, "pilot:B", &env_b, LIVE)
+            .unwrap();
+    let cont_b = prepared_b
+        .continue_round(1, |cursor| {
+            Ok(make_read(
+                cursor.seat,
+                cursor.revision,
+                cursor.event_sequence,
+                cursor.opportunity_sequence,
+                cursor.seat != "C",
+            ))
+        })
+        .unwrap();
+    assert_eq!(cont_b.windows.len(), 2);
+    assert_eq!(cont_b.windows[0].outcome, WindowOutcome::PassOnlyAutoPass);
+    assert_eq!(cont_b.windows[1].outcome, WindowOutcome::PilotTaskIssued);
+    assert_eq!(cont_b.passes, ["A", "B", "C"]);
+    let stage_b = prepared_b.stage_priority_handoff(&reopened, &cont_b).unwrap();
+    let journals_b = prepared_b
+        .stage_priority_journals(
+            &reopened,
+            &stage_b,
+            &PriorityJournalContext {
+                prior_commands: 1,
+                prior_decisions: 1,
+                semantics_fingerprint: FINGERPRINT.into(),
+                priority_window_holds: BTreeMap::new(),
+                rejected_attempts: 0,
+                observation: Default::default(),
+            },
+        )
+        .unwrap();
+    let manifest_b = serde_json::to_vec(&json!({
+        "schema_version": 3, "game_id": GAME,
+        "final_state_hash": stage_b.checkpoint.state_hash,
+        "status": "in_progress", "semantics_fingerprint": FINGERPRINT,
+    }))
+    .unwrap();
+    reopened_record
+        .commit_priority_handoff(&stage_b, &journals_b, &manifest_b)
+        .unwrap();
+    let final_cp = reopened_record.read_verified_checkpoint().unwrap();
+    assert_eq!(final_cp.revision(), 2);
+    assert_eq!(final_cp.state_member("priority_player").unwrap().get(), "\"D\"");
+    assert_eq!(
+        final_cp.state_member("priority_passes").unwrap().get(),
+        "[\"A\",\"B\",\"C\"]"
+    );
+}

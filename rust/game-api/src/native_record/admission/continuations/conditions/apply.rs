@@ -16,7 +16,9 @@ use crate::native_record::admission::read_unique_raw_map;
 use crate::native_record_state::malformed;
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
-use super::read::{ConditionsAdmission, read_conditions};
+use super::read::{
+    ConditionsAdmission, ValidatedConditionCardFacts, read_condition_card_facts, read_conditions,
+};
 
 /// Immutable, validated checkpoint projection of the 20 `conditions` fields.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,6 +74,26 @@ pub(crate) fn project_conditions(
         .state_member("cards")
         .ok_or_else(|| malformed("state.cards"))?;
     let cards_map = read_unique_raw_map(cards_raw, "state.cards")?;
+    for card_id in admitted.counters.keys() {
+        if !cards_map.contains_key(card_id) {
+            return Err(malformed(&format!("state.cards.{card_id}")));
+        }
+    }
+    for card_id in admitted.last_activation_turns.keys() {
+        if !cards_map.contains_key(card_id) {
+            return Err(malformed(&format!("state.cards.{card_id}")));
+        }
+    }
+    for card_id in admitted.chosen_colors.keys() {
+        if !cards_map.contains_key(card_id) {
+            return Err(malformed(&format!("state.cards.{card_id}")));
+        }
+    }
+    for kw in &admitted.temporary_keywords {
+        if !cards_map.contains_key(&kw.object_id) {
+            return Err(malformed(&format!("state.cards.{}", kw.object_id)));
+        }
+    }
     let mut cards_out: BTreeMap<String, Value> = BTreeMap::new();
 
     for (card_id, raw_card) in cards_map {
@@ -167,6 +189,96 @@ pub(crate) fn round_trip_verify(
     counter_timestamps: &ValidatedCounterTimestamps,
 ) -> io::Result<ConditionsAdmission> {
     read_conditions(verified, counter_timestamps)
+}
+
+/// Restore validated condition-relevant card attributes (`is_commander`,
+/// `mana_value`, `attached_to`, `attachments`) onto `draft` atomically.
+/// Validates all attachment links before mutating `draft` so any error leaves
+/// `draft` completely untouched.
+pub(crate) fn apply_condition_card_facts_to_draft(
+    facts: &BTreeMap<String, ValidatedConditionCardFacts>,
+    draft: &mut CheckpointDraft<'_>,
+) -> io::Result<()> {
+    let cards_raw = draft
+        .state_member("cards")
+        .ok_or_else(|| malformed("state.cards"))?;
+    let cards_map = read_unique_raw_map(cards_raw, "state.cards")?;
+
+    // Validate all cards and attachment links before staging mutation.
+    for (card_id, card_facts) in facts {
+        if !cards_map.contains_key(card_id) {
+            return Err(malformed(&format!("state.cards.{card_id}")));
+        }
+        if let Some(target_id) = card_facts.attached_to.as_deref() {
+            let target = facts
+                .get(target_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{card_id}.attached_to")))?;
+            if target_id == card_id || target.zone != "battlefield" || target.phased_out {
+                return Err(malformed(&format!("state.cards.{card_id}.attached_to")));
+            }
+        }
+        for att_id in &card_facts.attachments {
+            let att = facts
+                .get(att_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{card_id}.attachments")))?;
+            if att_id == card_id || att.zone != "battlefield" || att.phased_out {
+                return Err(malformed(&format!("state.cards.{card_id}.attachments")));
+            }
+        }
+    }
+
+    let mut cards_out: BTreeMap<String, Value> = BTreeMap::new();
+    for (card_id, raw_card) in cards_map {
+        let mut val: Value = serde_json::from_str(raw_card.get())
+            .map_err(|_| malformed(&format!("state.cards.{card_id}")))?;
+        if let Some(card_facts) = facts.get(&card_id) {
+            let obj = val
+                .as_object_mut()
+                .ok_or_else(|| malformed(&format!("state.cards.{card_id}")))?;
+            obj.insert("is_commander".to_owned(), Value::Bool(card_facts.is_commander));
+            if let Some(mv) = card_facts.mana_value {
+                obj.insert("mana_value".to_owned(), Value::from(mv));
+            }
+            obj.insert(
+                "attached_to".to_owned(),
+                match &card_facts.attached_to {
+                    Some(target) => Value::String(target.clone()),
+                    None => Value::Null,
+                },
+            );
+            let att_values: Vec<Value> = card_facts
+                .attachments
+                .iter()
+                .map(|id| Value::String(id.clone()))
+                .collect();
+            obj.insert("attachments".to_owned(), Value::Array(att_values));
+        }
+        cards_out.insert(card_id, val);
+    }
+
+    draft.set("cards", &cards_out)
+}
+
+/// Verify condition-relevant card attributes round-tripped identically after
+/// cold reopen.
+pub(crate) fn verify_restored_condition_facts(
+    reopened: &VerifiedCheckpoint,
+    expected: &BTreeMap<String, ValidatedConditionCardFacts>,
+) -> io::Result<()> {
+    let actual = read_condition_card_facts(reopened)?;
+    for (card_id, exp) in expected {
+        let got = actual
+            .get(card_id)
+            .ok_or_else(|| malformed(&format!("state.cards.{card_id}")))?;
+        if got.is_commander != exp.is_commander
+            || got.mana_value != exp.mana_value
+            || got.attached_to != exp.attached_to
+            || got.attachments != exp.attachments
+        {
+            return Err(malformed(&format!("state.cards.{card_id}")));
+        }
+    }
+    Ok(())
 }
 
 fn mana_color_wire(color: ManaColor) -> &'static str {

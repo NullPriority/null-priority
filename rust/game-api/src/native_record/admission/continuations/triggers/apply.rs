@@ -5,9 +5,10 @@
 //! All validation checks execute before mutating `CheckpointDraft` so any
 //! error leaves the draft unchanged (rollback-on-error).
 
+use std::collections::BTreeSet;
 use std::io;
 
-use _quorune_rules_native::game::events::DelayClock;
+use _quorune_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
 use serde::Serialize;
 use serde_json::value::RawValue;
 
@@ -16,9 +17,16 @@ use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     DELAYED_TRIGGERS_KEY, DelayedTriggerClock, DelayedTriggerInput, PENDING_TRIGGER_BATCHES_KEY,
-    PendingTriggerBatchInput, TriggersAdmissionInput, is_stock_dt_ref, is_stock_hex_uuid,
-    read_triggers,
+    PendingTriggerBatchInput, PendingTriggerItemInput, TriggerFamily, TriggersAdmissionInput,
+    is_stock_dt_ref, is_stock_hex_uuid, read_triggers,
 };
+
+/// Result of rechecking a triggered ability's intervening-if clause (CR 603.4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TriggerRecheckOutcome {
+    Proceed,
+    SkipOnResolution,
+}
 
 /// Live physical object snapshot used for exact incarnation matching.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -122,6 +130,157 @@ pub(crate) fn check_native_runtime_support(input: &TriggersAdmissionInput) -> io
         }
         if !delay.referred_object_ids.is_empty() {
             return Err(unsupported(&format!("{path}.referred_object_ids")));
+        }
+    }
+    Ok(())
+}
+
+/// Gate v6 `DelayedRegistration` capabilities (`Once` / `EachBoundary`,
+/// inclusive `expires_turn_sequence`, and referred LKI objects) against a
+/// native `DelayClock` and valid trigger identity.
+pub(crate) fn check_registered_delay_support(delay: &DelayedTriggerInput) -> io::Result<()> {
+    if delay.native_id.is_none() && !is_stock_hex_uuid(&delay.trigger_id) {
+        return Err(unsupported("state.delayed_triggers.trigger_id"));
+    }
+    if delay.has_ref && !is_stock_dt_ref(&delay.reference) {
+        return Err(unsupported("state.delayed_triggers.ref"));
+    }
+    if matches!(delay.clock, DelayedTriggerClock::UnsupportedWatcher { .. }) {
+        return Err(unsupported("state.delayed_triggers.condition"));
+    }
+    if let Some(expires) = delay.expires_turn_sequence
+        && let Some(clock_turn) = delay.clock_turn()
+        && expires < clock_turn
+    {
+        return Err(malformed("state.delayed_triggers.expires_turn_sequence"));
+    }
+    let _repetition: DelayRepetition = delay.repetition();
+    Ok(())
+}
+
+/// Gate pending trigger items whose specialized mechanics (`Soulbond`, `Echo`,
+/// `Ward`, `BattleZeroDefense`, `SagaFinalChapter`, `trigger_limit`) require
+/// dedicated runtime resume handlers beyond ordinary queued triggers.
+pub(crate) fn check_pending_item_runtime_support(input: &TriggersAdmissionInput) -> io::Result<()> {
+    for (b_idx, batch) in input.pending_trigger_batches.iter().enumerate() {
+        for (g_idx, group) in batch.groups.iter().enumerate() {
+            for (i_idx, item) in group.items.iter().enumerate() {
+                let path =
+                    format!("state.pending_trigger_batches[{b_idx}].groups[{g_idx}].items[{i_idx}]");
+                if item.trigger_limit.is_some() {
+                    return Err(unsupported(&format!("{path}.context.trigger_limit")));
+                }
+                if item.trigger_family != TriggerFamily::Standard {
+                    return Err(unsupported(&format!("{path}.context.trigger_family")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Enforce `UsageLimit` (`OncePerTurnLiveIncarnation` vs
+/// `OncePerTurnEventIncarnation`) without collapsing the two scopes.
+pub(crate) fn check_trigger_limit_live_vs_event(
+    item: &PendingTriggerItemInput,
+    live_incarnation: Option<&str>,
+    event_incarnation: Option<&str>,
+    seen_live: &BTreeSet<String>,
+    seen_event: &BTreeSet<String>,
+) -> io::Result<bool> {
+    let Some(limit) = item.trigger_limit else {
+        return Ok(true);
+    };
+    let semantic = item
+        .semantic_key
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| malformed("pending_trigger.semantic_key required for trigger_limit"))?;
+    match limit {
+        UsageLimit::OncePerTurnLiveIncarnation => {
+            let inc = live_incarnation
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| malformed("live_incarnation required for trigger_limit"))?;
+            Ok(!seen_live.contains(&format!("{semantic}@{inc}")))
+        }
+        UsageLimit::OncePerTurnEventIncarnation => {
+            let inc = event_incarnation
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| malformed("event_incarnation required for trigger_limit"))?;
+            Ok(!seen_event.contains(&format!("{semantic}@{inc}")))
+        }
+    }
+}
+
+/// Recheck an intervening-if clause (CR 603.4) before placing or resolving a
+/// triggered ability, rejecting mismatched evaluating controllers.
+pub(crate) fn recheck_intervening_if(
+    item: &PendingTriggerItemInput,
+    condition_holds: bool,
+    evaluating_controller: &str,
+) -> io::Result<TriggerRecheckOutcome> {
+    if !item.has_intervening_condition {
+        return Ok(TriggerRecheckOutcome::Proceed);
+    }
+    if let Some(expected) = item.intervening_condition_controller.as_deref()
+        && expected != evaluating_controller
+    {
+        return Err(malformed(
+            "pending_trigger.context.intervening_condition_controller mismatch",
+        ));
+    }
+    if condition_holds {
+        Ok(TriggerRecheckOutcome::Proceed)
+    } else {
+        Ok(TriggerRecheckOutcome::SkipOnResolution)
+    }
+}
+
+/// Return true if any waiting trigger occurrence in `pending_trigger_batches`
+/// originated from `source_object_id`.
+pub(crate) fn has_waiting_trigger_for_source(
+    input: &TriggersAdmissionInput,
+    source_object_id: &str,
+) -> bool {
+    input.pending_trigger_batches.iter().any(|batch| {
+        batch.groups.iter().any(|group| {
+            group
+                .items
+                .iter()
+                .any(|item| item.source_object_id.as_deref() == Some(source_object_id))
+        })
+    })
+}
+
+/// CR 704.5w / Saga final-chapter waiting-trigger guard: return true when a
+/// Battle (0 defense) or Saga (final chapter) still has a waiting trigger
+/// queued in `pending_trigger_batches` and must remain on the battlefield.
+pub(crate) fn holds_battle_or_saga_from_sba(
+    input: &TriggersAdmissionInput,
+    source_object_id: &str,
+) -> bool {
+    input.pending_trigger_batches.iter().any(|batch| {
+        batch.groups.iter().any(|group| {
+            group.items.iter().any(|item| {
+                item.source_object_id.as_deref() == Some(source_object_id)
+                    && matches!(
+                        item.trigger_family,
+                        TriggerFamily::BattleZeroDefense | TriggerFamily::SagaFinalChapter
+                    )
+            })
+        })
+    })
+}
+
+/// Validate `referred_object_ids` on a delayed trigger against known live or
+/// last-known-information (LKI) object IDs.
+pub(crate) fn validate_referred_lki_entries(
+    delay: &DelayedTriggerInput,
+    known_lki_ids: &[String],
+) -> io::Result<()> {
+    for id in &delay.referred_object_ids {
+        if id.is_empty() || !known_lki_ids.iter().any(|known| known == id) {
+            return Err(malformed("state.delayed_triggers.referred_object_ids"));
         }
     }
     Ok(())
@@ -345,10 +504,14 @@ pub(crate) fn verify_round_trip(
     reopened: &VerifiedCheckpoint,
 ) -> io::Result<()> {
     let actual = read_triggers(reopened)?;
-    if actual.delayed_triggers != expected.delayed_triggers {
+    if actual.delayed_triggers_present != expected.delayed_triggers_present
+        || actual.delayed_triggers != expected.delayed_triggers
+    {
         return Err(malformed("state.delayed_triggers"));
     }
-    if actual.pending_trigger_batches != expected.pending_trigger_batches {
+    if actual.pending_batches_present != expected.pending_batches_present
+        || actual.pending_trigger_batches != expected.pending_trigger_batches
+    {
         return Err(malformed("state.pending_trigger_batches"));
     }
     Ok(())

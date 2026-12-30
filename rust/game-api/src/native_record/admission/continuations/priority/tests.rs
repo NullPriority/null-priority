@@ -15,13 +15,21 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
+use _quorune_rules_native::priority::window::{
+    Disposition, OfferFact, WindowBoundary, WindowFacts, WindowPolicies, WindowRules, YieldInput,
+};
+use _quorune_rules_native::priority::yield_policy::{
+    ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldWindow,
+};
 use serde_json::{Value, json};
 
 use crate::VerifiedCheckpoint;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
 use super::apply::{
-    apply_priority_fields, apply_to_draft, clear_post_resolution_priority_seat, verify_round_trip,
+    apnap_seats, apply_priority_fields, apply_to_draft, clear_post_resolution_priority_seat,
+    next_seat_after_concession, plan_restored_window, resolve_priority_holder_on_restore,
+    validate_open_priority_grant, verify_round_trip,
 };
 use super::read::{
     AdmittedPriorityFields, LoopWatchFamily, LoopWatchWire, read_priority_fields,
@@ -477,4 +485,237 @@ fn apply_to_draft_rollback_on_error_leaves_draft_unchanged() {
         before_seq
     );
     assert_eq!(config_out, before_config);
+}
+
+fn sample_grant(seat: &'static str, active: &'static str, revision: u64, decision: u64) -> OpenGrant<&'static str, u64> {
+    OpenGrant {
+        scope: ControlScope {
+            seat,
+            actor: seat,
+            timeline_generation: 1,
+            occupant_generation: 1,
+            control_generation: 1,
+        },
+        decision,
+        active_player: Some(active),
+        issued_at: WindowTime {
+            revision,
+            event_sequence: 10,
+            opportunity_sequence: 3,
+            turn: TurnClock {
+                turn_sequence: 2,
+                step_occurrence: 1,
+                step: Step::PrecombatMain,
+            },
+            priority_epoch: 4,
+        },
+    }
+}
+
+#[test]
+fn post_resolution_priority_seat_rejects_departed_seat() {
+    let mut state = neutral_state();
+    state["post_resolution_priority_version"] = json!(1);
+    state["post_resolution_priority_seat"] = json!("p3");
+    let mut players = all_live_players();
+    players.insert("p3".to_owned(), false);
+
+    let err = read_priority_fields(&verified_from_value(&state), &default_seats(), &players)
+        .expect_err("eliminated post-resolution seat must reject");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn open_priority_grant_apnap_concession_and_stale_grant_checks() {
+    let mut live_map: BTreeMap<&str, bool> = BTreeMap::new();
+    live_map.insert("p1", true);
+    live_map.insert("p2", false);
+    live_map.insert("p3", true);
+    live_map.insert("p4", true);
+
+    let current = sample_grant("p1", "p1", 5, 11);
+    validate_open_priority_grant(&current, &current, &live_map).expect("exact grant succeeds");
+
+    // Foreign pilot, stale authority generation, stale revision, stale decision, stale window
+    let foreign = sample_grant("p3", "p1", 5, 11);
+    assert_eq!(
+        validate_open_priority_grant(&current, &foreign, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut stale_auth = current;
+    stale_auth.scope.control_generation = 2;
+    assert_eq!(
+        validate_open_priority_grant(&current, &stale_auth, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let stale_rev = sample_grant("p1", "p1", 4, 11);
+    assert_eq!(
+        validate_open_priority_grant(&current, &stale_rev, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let stale_decision = sample_grant("p1", "p1", 5, 10);
+    assert_eq!(
+        validate_open_priority_grant(&current, &stale_decision, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut stale_step = current;
+    stale_step.issued_at.turn.step_occurrence = 2;
+    assert_eq!(
+        validate_open_priority_grant(&current, &stale_step, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Eliminated holder or active seat rejected
+    let dead_holder = sample_grant("p2", "p1", 5, 11);
+    assert_eq!(
+        validate_open_priority_grant(&dead_holder, &dead_holder, &live_map)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // APNAP wrap-around omitting departed seat
+    let seats = default_seats();
+    let mut players = all_live_players();
+    players.insert("p2".to_owned(), false);
+    assert_eq!(
+        apnap_seats(&seats, "p3", &players).expect("apnap order"),
+        vec!["p3", "p4", "p1"]
+    );
+    assert_eq!(
+        apnap_seats(&seats, "p2", &players).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Mid-priority concession recovery
+    assert_eq!(
+        next_seat_after_concession(&seats, "p2", &players).expect("next after p2"),
+        Some("p3")
+    );
+    assert_eq!(
+        next_seat_after_concession(&seats, "p1", &players)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut only_p2_gone_wrap = all_live_players();
+    only_p2_gone_wrap.insert("p4".to_owned(), false);
+    assert_eq!(
+        next_seat_after_concession(&seats, "p4", &only_p2_gone_wrap).expect("wrap to p1"),
+        Some("p1")
+    );
+
+    // resolve_priority_holder_on_restore selects concession resume seat
+    let mut state = neutral_state();
+    state["priority_concession_stabilization_version"] = json!(1);
+    state["priority_concession_resume_from"] = json!("p2");
+    let admitted = read_priority_fields(&verified_from_value(&state), &seats, &players)
+        .expect("admit concession state");
+    assert_eq!(
+        resolve_priority_holder_on_restore(&admitted, &seats, "p1", &players)
+            .expect("resolve holder"),
+        Some("p3")
+    );
+
+    // plan_restored_window keeps matching pending grant and rejects regressed event_sequence
+    let active_members = ["p1"];
+    let empty_offers: [OfferFact<u64, u64>; 0] = [];
+    let facts = WindowFacts {
+        boundary: WindowBoundary::Pending(&current),
+        position: YieldWindow {
+            scope: current.scope,
+            time: current.issued_at,
+            active_player: current.active_player,
+            holder_on_active_turn: true,
+            epochs: ChangeEpochs::default(),
+            land_plays_remaining: 1,
+            action_signature: &(),
+            stack_signature: &(),
+        },
+        active_turn_members: &active_members,
+        next_turn: _quorune_rules_native::priority::window::NextTurn::NoTurn,
+        stack_waiting: false,
+        offers: &empty_offers,
+    };
+    let plan = plan_restored_window(
+        &facts,
+        WindowPolicies {
+            rules: WindowRules::default(),
+            holds: None,
+            yielded: YieldInput::None,
+        },
+    )
+    .expect("pending grant kept");
+    assert_eq!(plan.outcome, Disposition::KeepDecision(11));
+
+    let mut regressed = facts;
+    regressed.position.time.event_sequence = 9;
+    assert_eq!(
+        plan_restored_window(
+            &regressed,
+            WindowPolicies {
+                rules: WindowRules::default(),
+                holds: None,
+                yielded: YieldInput::None,
+            },
+        )
+        .unwrap_err()
+        .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn apply_to_draft_rejects_missing_prerequisite_marker_with_rollback() {
+    let mut state = neutral_state();
+    state["priority_concession_stabilization_version"] = json!(1);
+    state["priority_concession_resume_from"] = json!("p2");
+    let mut players = all_live_players();
+    players.insert("p2".to_owned(), false);
+
+    let verified = verified_from_value(&state);
+    let fields = read_priority_fields(&verified, &default_seats(), &players)
+        .expect("admit with marker");
+
+    let mut draft = verified.draft();
+    draft
+        .remove("priority_concession_stabilization_version")
+        .expect("drop marker");
+    let before_seq = draft
+        .state_member("opportunity_sequence")
+        .unwrap()
+        .get()
+        .to_owned();
+    let mut config_out = raw_config_map(&state);
+    let before_config = config_out.clone();
+
+    let err = apply_to_draft(&fields, &mut draft, &mut config_out)
+        .expect_err("missing prerequisite marker must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        draft.state_member("opportunity_sequence").unwrap().get(),
+        before_seq
+    );
+    assert_eq!(config_out, before_config);
+}
+
+#[test]
+fn rejects_empty_priority_policy_strings() {
+    for key in ["priority_optimization", "semantic_policy"] {
+        let mut state = neutral_state();
+        state["config"][key] = json!("");
+        let err = read_priority_fields(&verified_from_value(&state), &default_seats(), &all_live_players())
+            .expect_err("empty policy string must fail closed");
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
 }

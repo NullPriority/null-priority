@@ -1,11 +1,13 @@
 //! Retained preparation for the native same-step priority owner.
 
-use crate::checkpoint_io::{invalid, read_member, read_optional_member};
+use crate::checkpoint_io::{active, invalid, read_member, read_optional_member};
+use crate::priority_authority::{
+    is_next_revision, player_is_live, read_eliminated_players, read_priority_epochs,
+};
 use crate::{
     CommandReceipt, GameRecordDirectory, NativePriorityRules, PreparedCardPrograms,
-    PreparedPriorityPass, PriorityCommandContext, PriorityEpochs, PriorityFrame,
-    PriorityHoldSnapshot, PriorityReadCursor, PriorityWindowRead, RequestFingerprint,
-    VerifiedCheckpoint,
+    PreparedPriorityPass, PriorityCommandContext, PriorityFrame, PriorityHoldSnapshot,
+    PriorityReadCursor, PriorityWindowRead, RequestFingerprint, VerifiedCheckpoint,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, value::RawValue};
@@ -106,8 +108,9 @@ impl Preparation {
             || last.before_state_hash != self.before_hash
             || last.after_state_hash != hash
             || !last.client_receipt.ok
+            || !last.client_receipt.state_changed
             || last.client_receipt.game_id != self.game_id
-            || Some(last.client_receipt.state_revision) != self.before_revision.checked_add(1)
+            || !is_next_revision(self.before_revision, last.client_receipt.state_revision)
         {
             return Err(invalid(
                 "Prepared priority checkpoint changed before opening",
@@ -126,7 +129,7 @@ impl NativePriorityRules for PreparedPassRules {
         let hash = checkpoint.state_hash();
         if (hash == self.plan.before_hash && checkpoint.revision() == self.plan.before_revision)
             || (self.successor.as_deref() == Some(hash)
-                && self.plan.before_revision.checked_add(1) == Some(checkpoint.revision()))
+                && is_next_revision(self.plan.before_revision, checkpoint.revision()))
         {
             Ok(())
         } else {
@@ -141,7 +144,7 @@ impl NativePriorityRules for PreparedPassRules {
         cursor: PriorityReadCursor<'_>,
     ) -> io::Result<PriorityWindowRead> {
         if checkpoint.state_hash() != self.plan.before_hash
-            || self.plan.before_revision.checked_add(1) != Some(cursor.revision)
+            || !is_next_revision(self.plan.before_revision, cursor.revision)
         {
             return Err(invalid("The priority preparation is stale"));
         }
@@ -153,10 +156,23 @@ impl NativePriorityRules for PreparedPassRules {
         let config: Configuration = read(checkpoint, "config")?;
         let counters: BTreeMap<String, u64> = read(checkpoint, "ref_counters")?;
         let players: BTreeMap<String, Player> = read(checkpoint, "players")?;
+        let eliminated = read_eliminated_players(checkpoint)?;
         let player = players
             .get(cursor.seat)
             .ok_or_else(|| invalid("The priority seat is missing"))?;
-        let epoch = |key: &str| counters.get(key).copied().unwrap_or_default();
+        if !player_is_live(cursor.seat, player.in_game, &eliminated) {
+            return Err(invalid("The priority seat is not active"));
+        }
+        if let Some(controller) = window.controller.as_deref() {
+            let controller_state = players
+                .get(controller)
+                .ok_or_else(|| invalid("The priority controller is missing"))?;
+            if controller.is_empty()
+                || !player_is_live(controller, controller_state.in_game, &eliminated)
+            {
+                return Err(invalid("The priority controller is not active"));
+            }
+        }
         let rooms: Option<u64> =
             read_optional_member::<Option<u64>>(checkpoint, "split_permanent_face_values_version")?
                 .flatten();
@@ -166,6 +182,7 @@ impl NativePriorityRules for PreparedPassRules {
             event_sequence: cursor.event_sequence,
             opportunity_sequence: cursor.opportunity_sequence,
             turn_sequence: read(checkpoint, "turn_sequence")?,
+            step_occurrence: read(checkpoint, "phase_index")?,
             priority_epoch: read(checkpoint, "priority_epoch")?,
             active_player: read(checkpoint, "active_player")?,
             phase: read(checkpoint, "phase")?,
@@ -176,12 +193,7 @@ impl NativePriorityRules for PreparedPassRules {
             special_actions: config.priority_special_actions_version == Some(1),
             shared_rooms: rooms == Some(2),
             land_plays_remaining: window.lands,
-            epochs: PriorityEpochs {
-                stack: epoch("yield_change:stack"),
-                draw: epoch(&format!("yield_change:draw:{}", cursor.seat)),
-                action: epoch(&format!("yield_change:action:{}", cursor.seat)),
-                public: epoch("yield_change:public"),
-            },
+            epochs: read_priority_epochs(&counters, cursor.seat),
             stack: read(checkpoint, "stack")?,
             yield_policy: player.yield_policy.clone(),
             optimization: window.optimization.clone(),
@@ -210,6 +222,8 @@ struct Configuration {
 
 #[derive(Deserialize)]
 struct Player {
+    #[serde(default = "active")]
+    in_game: bool,
     yield_policy: Box<RawValue>,
 }
 

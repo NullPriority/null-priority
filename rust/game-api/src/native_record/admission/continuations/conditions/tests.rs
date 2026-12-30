@@ -1,14 +1,28 @@
 use std::io;
 
-use _quorune_rules_native::game::artifacts::{Keyword, ManaColor};
-use _quorune_rules_native::game::events::PreventionAmount;
+use _quorune_rules_native::game::artifacts::object_predicate::{
+    ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound,
+};
+use _quorune_rules_native::game::artifacts::quantity::{
+    ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+};
+use _quorune_rules_native::game::artifacts::{CardType, CounterKind, Keyword, ManaColor};
+use _quorune_rules_native::game::events::{InterveningCondition, PreventionAmount};
 use _quorune_rules_native::game::layers::Duration;
+use _quorune_rules_native::game::state::Zone;
 
 use crate::native_record::admission::characteristics::read::ValidatedCounterTimestamps;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
-use super::apply::{apply_to_draft, from_verified, round_trip_verify};
-use super::read::read_conditions;
+use super::apply::{
+    apply_condition_card_facts_to_draft, apply_to_draft, from_verified, round_trip_verify,
+    verify_restored_condition_facts,
+};
+use super::read::{
+    counter_is_absent, evaluate_restored_public_condition, matches_mana_value,
+    read_condition_card_facts, read_conditions, validate_intervening_condition,
+    validate_public_condition,
+};
 
 fn base_state_json(extra_top: &str, player_extra: &str, card_extra: &str) -> String {
     format!(
@@ -678,5 +692,356 @@ fn apply_to_draft_rolls_back_on_error() {
             .expect("redirs unchanged")
             .get(),
         before_redirs
+    );
+}
+
+#[test]
+fn apply_to_draft_rolls_back_when_admitted_card_disappears() {
+    let verified = test_verified_from_json(&base_state_json(
+        r#", "damage_redirections": []"#,
+        r#", "dungeon_journey": null"#,
+        r#", "counters": {"+1/+1": 2}"#,
+    ));
+    let admitted = read_conditions(&verified, &empty_timestamps()).expect("read valid");
+    let projection = from_verified(admitted);
+
+    let mut draft = verified.draft();
+    draft
+        .set("cards", &serde_json::json!({}))
+        .expect("drop cards");
+    let before_players = draft
+        .state_member("players")
+        .expect("players present")
+        .get()
+        .to_owned();
+
+    let err = apply_to_draft(&projection, &mut draft)
+        .expect_err("missing card with counters must fail before committing edits");
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(
+        draft.state_member("players").expect("players unchanged").get(),
+        before_players
+    );
+}
+
+#[test]
+fn public_source_counter_commander_attached_counter_absence_and_mana_value_conditions() {
+    let state_json = r#"{
+  "game_id": "g-cond-eval",
+  "revision": 2,
+  "players": {
+    "p1": {"seat": "p1", "life": 40},
+    "p2": {"seat": "p2", "life": 40}
+  },
+  "cards": {
+    "cmd": {
+      "object_id": "cmd",
+      "zone": "battlefield",
+      "controller": "p1",
+      "owner": "p1",
+      "phased_out": false,
+      "is_commander": true,
+      "is_token": false,
+      "tapped": false,
+      "mana_value": 3,
+      "card_types": ["creature"],
+      "subtypes": ["elf"],
+      "counters": {"+1/+1": 2},
+      "attachments": ["eq1", "au1"]
+    },
+    "eq1": {
+      "object_id": "eq1",
+      "zone": "battlefield",
+      "controller": "p1",
+      "owner": "p1",
+      "phased_out": false,
+      "mana_value": 2,
+      "card_types": ["artifact"],
+      "subtypes": ["equipment"],
+      "attached_to": "cmd"
+    },
+    "au1": {
+      "object_id": "au1",
+      "zone": "battlefield",
+      "controller": "p1",
+      "owner": "p1",
+      "phased_out": false,
+      "mana_value": 1,
+      "card_types": ["enchantment"],
+      "subtypes": ["aura"],
+      "attached_to": "cmd"
+    }
+  }
+}"#;
+    let verified = test_verified_from_json(state_json);
+    let admitted = read_conditions(&verified, &empty_timestamps()).expect("read conditions");
+    let facts = read_condition_card_facts(&verified).expect("read condition facts");
+    assert!(facts["cmd"].is_equipped(&facts));
+    assert!(facts["cmd"].is_enchanted(&facts));
+    assert!(!facts["eq1"].is_equipped(&facts));
+
+    // SourceCounterAtLeast
+    let enough_counters = PublicCondition::SourceCounterAtLeast {
+        counter: CounterKind::PlusOnePlusOne,
+        minimum: 2,
+    };
+    let too_many_counters = PublicCondition::SourceCounterAtLeast {
+        counter: CounterKind::PlusOnePlusOne,
+        minimum: 3,
+    };
+    assert!(
+        evaluate_restored_public_condition(&enough_counters, &admitted, &facts, "cmd", None, None)
+            .expect("eval >= 2")
+    );
+    assert!(
+        !evaluate_restored_public_condition(
+            &too_many_counters,
+            &admitted,
+            &facts,
+            "cmd",
+            None,
+            None
+        )
+        .expect("eval >= 3")
+    );
+    assert_eq!(
+        validate_public_condition(&PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::PlusOnePlusOne,
+            minimum: 0,
+        })
+        .unwrap_err()
+        .kind(),
+        io::ErrorKind::Unsupported
+    );
+
+    // ControllerControlsOwnCommander
+    assert!(
+        evaluate_restored_public_condition(
+            &PublicCondition::ControllerControlsOwnCommander,
+            &admitted,
+            &facts,
+            "cmd",
+            None,
+            None
+        )
+        .expect("controls own commander")
+    );
+
+    // Counter absence (present -> false, absent -> true, bad token -> InvalidData)
+    assert!(!counter_is_absent(&admitted, "cmd", "+1/+1").expect("check present"));
+    assert!(counter_is_absent(&admitted, "cmd", "stun").expect("check absent"));
+    assert_eq!(
+        counter_is_absent(&admitted, "cmd", "Stun")
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // ManaValueFilter strict matching & absent rejection
+    assert!(matches_mana_value(ManaValueFilter::Equal(3), facts["cmd"].mana_value, "mv").unwrap());
+    assert!(matches_mana_value(ManaValueFilter::AtMost(3), facts["cmd"].mana_value, "mv").unwrap());
+    assert!(!matches_mana_value(ManaValueFilter::AtLeast(4), facts["cmd"].mana_value, "mv").unwrap());
+    assert_eq!(
+        matches_mana_value(ManaValueFilter::Equal(0), None, "state.cards.x.mana_value")
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // ObjectMatches with equipped + enchanted + counter_absence + mana_value
+    let equipped_cond = PublicCondition::ObjectMatches {
+        subject: ConditionSubject::Source,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            mana_value: Some(ManaValueFilter::Equal(3)),
+            counter_absence: Some("stun".to_owned()),
+            state_predicate: Some(ObjectStatePredicate {
+                equipped: Some(true),
+                enchanted: Some(true),
+                has_any_counter: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        },
+    };
+    assert!(
+        evaluate_restored_public_condition(&equipped_cond, &admitted, &facts, "cmd", None, None)
+            .expect("equipped+enchanted creature matches")
+    );
+
+    // QueryDomain::AttachedToSource count
+    let attached_count = PublicCondition::QuantityAtLeast {
+        subject: ConditionSubject::Source,
+        quantity: QueryQuantity {
+            domain: QueryDomain::AttachedToSource,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        },
+        minimum: 2,
+    };
+    assert!(
+        evaluate_restored_public_condition(&attached_count, &admitted, &facts, "cmd", None, None)
+            .expect("2 attachments match")
+    );
+
+    // Unsupported predicate axis (`power`) and unmodeled `goaded` fail closed
+    let power_cond = PublicCondition::ObjectMatches {
+        subject: ConditionSubject::Source,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            power: Some(PowerBound::AtLeast(2)),
+            ..ObjectPredicate::default()
+        },
+    };
+    assert_eq!(
+        evaluate_restored_public_condition(&power_cond, &admitted, &facts, "cmd", None, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+
+    let goaded_cond = PublicCondition::ObjectMatches {
+        subject: ConditionSubject::Source,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                goaded: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        },
+    };
+    assert_eq!(
+        evaluate_restored_public_condition(&goaded_cond, &admitted, &facts, "cmd", None, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+
+    // Cold reopen round-trip of condition card facts
+    let mut draft = verified.draft();
+    apply_condition_card_facts_to_draft(&facts, &mut draft).expect("apply facts");
+    let encoded = draft.encode().expect("encode facts");
+    let reopened = test_reopen_encoded(&encoded, "g-cond-eval").expect("reopen facts");
+    verify_restored_condition_facts(&reopened, &facts).expect("verify facts round-trip");
+}
+
+#[test]
+fn condition_card_facts_reject_self_attach_dangling_and_mismatch_and_intervening_checks() {
+    let self_attach = test_verified_from_json(&base_state_json(
+        "",
+        "",
+        r#", "attached_to": "c1""#,
+    ));
+    assert_eq!(
+        read_condition_card_facts(&self_attach).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    let dangling = test_verified_from_json(&base_state_json(
+        "",
+        "",
+        r#", "attached_to": "missing-card""#,
+    ));
+    assert_eq!(
+        read_condition_card_facts(&dangling).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    let bad_mv = test_verified_from_json(&base_state_json("", "", r#", "mana_value": -1"#));
+    assert_eq!(
+        read_condition_card_facts(&bad_mv).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    let mismatch = test_verified_from_json(
+        r#"{
+  "game_id": "g-cond-mismatch",
+  "revision": 1,
+  "players": {"p1": {"seat": "p1", "life": 40}},
+  "cards": {
+    "a": {"object_id": "a", "zone": "battlefield", "phased_out": false, "attached_to": "b"},
+    "b": {"object_id": "b", "zone": "battlefield", "phased_out": false, "attachments": []}
+  }
+}"#,
+    );
+    assert_eq!(
+        read_condition_card_facts(&mismatch).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // InterveningCondition validation
+    let valid_intervening = InterveningCondition::BattlefieldCountAtLeast {
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        },
+        minimum: 1,
+    };
+    validate_intervening_condition(&valid_intervening).expect("valid intervening");
+    validate_intervening_condition(&InterveningCondition::OpponentHasMoreLands)
+        .expect("opponent has more lands valid");
+    validate_intervening_condition(&InterveningCondition::EntrantNameAbsent)
+        .expect("entrant name absent valid");
+    validate_intervening_condition(&InterveningCondition::SourceCounterAtLeast {
+        counter: "+1/+1".to_owned(),
+        minimum: 1,
+    })
+    .expect("valid source counter at least");
+    validate_intervening_condition(&InterveningCondition::SourceCounterAbsent {
+        counter: "stun".to_owned(),
+    })
+    .expect("valid source counter absent");
+
+    for bad in [
+        InterveningCondition::SourceCounterAtLeast {
+            counter: "+1/+1".to_owned(),
+            minimum: 0,
+        },
+        InterveningCondition::SourceCounterAtLeast {
+            counter: "Charge".to_owned(),
+            minimum: 1,
+        },
+        InterveningCondition::SourceCounterAbsent {
+            counter: "  ".to_owned(),
+        },
+        InterveningCondition::SourceCounterAbsent {
+            counter: "Stun".to_owned(),
+        },
+        InterveningCondition::SourceCounterAbsent {
+            counter: "a".repeat(65),
+        },
+    ] {
+        assert_eq!(
+            validate_intervening_condition(&bad).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    let negative_bound = InterveningCondition::BattlefieldCountAtLeast {
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        },
+        minimum: -1,
+    };
+    assert_eq!(
+        validate_intervening_condition(&negative_bound)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
     );
 }

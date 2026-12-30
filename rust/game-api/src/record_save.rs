@@ -3,16 +3,19 @@
 //! The serialized game owner prepares the record bytes and is the sole writer
 //! for its directory. Returning successfully marks the save committed.
 
-use crate::checkpoint_io::{invalid, is_lowercase_hex_sha256};
+use crate::checkpoint_io::{
+    atomic_replace_file, atomic_write_file, invalid, is_alias, is_lowercase_hex_sha256,
+    regular_file, retain_file, sha256_reader, sync_parent_dir, write_new_synced,
+};
 use crate::record_layout::{
     GAME_ID_LENGTH, IN_PLACE_RECORD_FILES, JOURNAL_PREFIX_SIZES, RECORD_JOURNALS,
     RECORD_SCHEMA_VERSION, RECOVERY_DIRECTORY, REPLACED_RECORD_FILES,
 };
-use ring::digest::{Context, Digest, SHA256};
+use ring::digest::Digest;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 use tempfile::Builder;
 
@@ -136,7 +139,9 @@ impl GameRecordDirectory {
             .truncate(false)
             .open(path)?;
         file.try_lock().map_err(io::Error::from)?;
-        if !fs::symlink_metadata(&self.directory)?.is_dir()
+        let dir_meta = fs::symlink_metadata(&self.directory)?;
+        if !dir_meta.is_dir()
+            || is_alias(&dir_meta)
             || self.directory.canonicalize()? != self.directory
         {
             return Err(invalid(
@@ -208,13 +213,14 @@ impl GameRecordDirectory {
             let current_exists = regular_file(&current)?.is_some();
             if regular_file(&backup)?.is_some() {
                 let staged = scratch.path().join(name);
-                retain(&backup, &staged, false)?;
+                retain_file(&backup, &staged, false)?;
                 fs::rename(staged, current)?;
             } else if current_exists {
                 fs::remove_file(current)?;
             }
         }
-        fs::rename(pending, scratch.path().join("restored"))
+        fs::rename(pending, scratch.path().join("restored"))?;
+        sync_parent_dir(&self.directory)
     }
 
     /// Read a committed checkpoint and verify its state hash before use.
@@ -302,17 +308,8 @@ impl GameRecordDirectory {
             return Err(invalid("The saved opportunity journal is missing"));
         }
         let mut reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
-        let mut digest = Context::new(&SHA256);
-        loop {
-            let bytes = reader.fill_buf()?;
-            if bytes.is_empty() {
-                break;
-            }
-            digest.update(bytes);
-            let consumed = bytes.len();
-            reader.consume(consumed);
-        }
-        if digest.finish().as_ref() != expected.as_ref() {
+        let actual = sha256_reader(&mut reader)?;
+        if actual.as_ref() != expected.as_ref() {
             return Err(invalid(
                 "The opportunity journal differs from its verified prefix and suffix",
             ));
@@ -382,8 +379,7 @@ impl GameRecordDirectory {
         }
         let bytes = serde_json::to_vec(next).map_err(io::Error::other)?;
         self.check_manifest(&bytes, "Game Record manifest belongs to a different game")?;
-        let staged = Builder::new().prefix(".record-lifecycle-").tempdir_in(&self.directory)?;
-        replace(staged.path(), &self.directory, "manifest.json", &bytes)
+        atomic_write_file(&self.directory.join("manifest.json"), &bytes)
     }
 
     /// Save checkpoint, journals and manifest under the same commit point as
@@ -409,7 +405,7 @@ impl GameRecordDirectory {
         for name in saved_files() {
             let current = self.directory.join(name);
             if regular_file(&current)?.is_some() {
-                retain(
+                retain_file(
                     &current,
                     &before.join(name),
                     IN_PLACE_RECORD_FILES.contains(&name),
@@ -422,7 +418,7 @@ impl GameRecordDirectory {
                 sizes.insert(name, file.len());
             }
         }
-        write_new(
+        write_new_synced(
             &before.join(JOURNAL_PREFIX_SIZES),
             &serde_json::to_vec(&sizes).map_err(io::Error::other)?,
         )?;
@@ -432,6 +428,7 @@ impl GameRecordDirectory {
             self.write_update(scratch.path(), update)?;
             let verified = verify(self, checkpoint, state_hash)?;
             fs::rename(&pending, &before)?;
+            sync_parent_dir(&self.directory)?;
             Ok::<_, io::Error>(verified)
         })();
         match saved {
@@ -477,7 +474,7 @@ impl GameRecordDirectory {
     }
 
     fn write_update(&self, scratch: &Path, update: RecordUpdate<'_>) -> io::Result<()> {
-        replace(
+        atomic_replace_file(
             scratch,
             &self.directory,
             "checkpoint.json",
@@ -486,7 +483,9 @@ impl GameRecordDirectory {
         for (name, journal) in RECORD_JOURNALS.into_iter().zip(update.journals) {
             match journal {
                 JournalUpdate::Unchanged => {}
-                JournalUpdate::Replace(bytes) => replace(scratch, &self.directory, name, bytes)?,
+                JournalUpdate::Replace(bytes) => {
+                    atomic_replace_file(scratch, &self.directory, name, bytes)?
+                }
                 JournalUpdate::Append {
                     previous_bytes,
                     suffix,
@@ -506,7 +505,7 @@ impl GameRecordDirectory {
                 }
             }
         }
-        replace(scratch, &self.directory, "manifest.json", update.manifest)
+        atomic_replace_file(scratch, &self.directory, "manifest.json", update.manifest)
     }
 
     fn check_manifest<'a>(
@@ -550,49 +549,230 @@ fn saved_files() -> impl Iterator<Item = &'static str> {
         .chain(IN_PLACE_RECORD_FILES)
 }
 
-fn regular_file(path: &Path) -> io::Result<Option<Metadata>> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() && !is_alias(&metadata) => Ok(Some(metadata)),
-        Ok(_) => Err(invalid("A Game Record component is not a regular file")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checkpoint_io::{sha256_hex, write_canonical_json};
+    use serde_json::{Value, json, value::RawValue};
+
+    fn encode_manifest_and_checkpoint(game_id: &str, state: &Value) -> (String, Vec<u8>, Vec<u8>) {
+        let raw_state = serde_json::to_string(state).expect("state json");
+        let raw_val: &RawValue = serde_json::from_str(&raw_state).expect("raw state");
+        let mut canonical = String::new();
+        write_canonical_json(&mut canonical, raw_val).expect("canonical state");
+        let state_hash = sha256_hex(canonical.as_bytes());
+        let manifest = serde_json::to_vec(&json!({
+            "game_id": game_id,
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "final_state_hash": state_hash,
+        }))
+        .expect("manifest json");
+        let checkpoint = serde_json::to_vec(&json!({
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "kind": "authoritative-checkpoint",
+            "state_hash": state_hash,
+            "active_capabilities": [],
+            "state": state,
+        }))
+        .expect("checkpoint json");
+        (state_hash, manifest, checkpoint)
     }
-}
 
-#[cfg(windows)]
-fn is_alias(metadata: &Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-#[cfg(not(windows))]
-fn is_alias(metadata: &Metadata) -> bool {
-    metadata.file_type().is_symlink()
-}
-
-fn retain(source: &Path, destination: &Path, copy: bool) -> io::Result<()> {
-    if !copy && fs::hard_link(source, destination).is_ok() {
-        return Ok(());
+    fn seed_directory(game_id: &str, state: &Value) -> (tempfile::TempDir, GameRecordDirectory, String) {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join(game_id);
+        fs::create_dir(&dir).expect("create game dir");
+        let (hash, manifest, checkpoint) = encode_manifest_and_checkpoint(game_id, state);
+        atomic_write_file(&dir.join("manifest.json"), &manifest).expect("write manifest");
+        atomic_write_file(&dir.join("checkpoint.json"), &checkpoint).expect("write checkpoint");
+        atomic_write_file(&dir.join("commands.jsonl"), b"{\"seq\":1}\n").expect("write commands");
+        let opened = GameRecordDirectory::open(root.path(), game_id).expect("open record");
+        (root, opened, hash)
     }
-    let mut target = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(destination)?;
-    io::copy(&mut File::open(source)?, &mut target)?;
-    target.sync_all()
-}
 
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new().create_new(true).write(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
+    #[test]
+    fn atomic_commit_and_reload_preserve_eliminated_players() {
+        let game_id = "record-save-01";
+        let initial = json!({
+            "game_id": game_id,
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+            "eliminated_players": [],
+        });
+        let (_root, mut record, hash1) = seed_directory(game_id, &initial);
+        let next = json!({
+            "game_id": game_id,
+            "revision": 2,
+            "events": [],
+            "capabilities": {},
+            "eliminated_players": ["p2"],
+            "departed_life": {"p2": -2},
+        });
+        let (hash2, manifest2, checkpoint2) = encode_manifest_and_checkpoint(game_id, &next);
+        let mut journals = std::array::from_fn(|_| JournalUpdate::Unchanged);
+        journals[0] = JournalUpdate::Append {
+            previous_bytes: b"{\"seq\":1}\n".len() as u64,
+            suffix: b"{\"seq\":2}\n",
+        };
+        record
+            .commit(RecordUpdate {
+                previous_state_hash: &hash1,
+                manifest: &manifest2,
+                checkpoint: &checkpoint2,
+                journals,
+            })
+            .expect("commit rev 2");
 
-fn replace(scratch: &Path, directory: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
-    let staged = scratch.join(name);
-    let current = directory.join(name);
-    regular_file(&current)?;
-    write_new(&staged, bytes)?;
-    fs::rename(staged, current)
+        let reloaded = record.read_verified_checkpoint().expect("reload rev 2");
+        assert_eq!(reloaded.revision(), 2);
+        assert_eq!(reloaded.state_hash(), hash2);
+        assert_eq!(
+            serde_json::from_str::<Value>(reloaded.state_member("eliminated_players").unwrap().get()).unwrap(),
+            json!(["p2"])
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reloaded.state_member("departed_life").unwrap().get()).unwrap(),
+            json!({"p2": -2})
+        );
+        assert_eq!(
+            fs::read(record.directory.join("commands.jsonl")).expect("read journal"),
+            b"{\"seq\":1}\n{\"seq\":2}\n"
+        );
+    }
+
+    #[test]
+    fn tamper_and_hash_mismatch_fail_closed_and_rollback() {
+        let game_id = "record-tamper-01";
+        let initial = json!({
+            "game_id": game_id,
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+        });
+        let (_root, mut record, hash1) = seed_directory(game_id, &initial);
+        let bogus_hash = "0".repeat(64);
+        let bad_manifest = serde_json::to_vec(&json!({
+            "game_id": game_id,
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "final_state_hash": bogus_hash,
+        }))
+        .expect("bad manifest");
+        let bad_checkpoint = serde_json::to_vec(&json!({
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "kind": "authoritative-checkpoint",
+            "state_hash": bogus_hash,
+            "active_capabilities": [],
+            "state": {
+                "game_id": game_id,
+                "revision": 2,
+                "events": [],
+                "capabilities": {},
+            },
+        }))
+        .expect("bad checkpoint");
+        let err = record
+            .commit(RecordUpdate {
+                previous_state_hash: &hash1,
+                manifest: &bad_manifest,
+                checkpoint: &bad_checkpoint,
+                journals: std::array::from_fn(|_| JournalUpdate::Unchanged),
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+        let after_rollback = record
+            .read_verified_checkpoint()
+            .expect("prior committed rev 1 preserved");
+        assert_eq!(after_rollback.revision(), 1);
+        assert_eq!(after_rollback.state_hash(), hash1);
+
+        let tampered = fs::read_to_string(record.directory.join("checkpoint.json"))
+            .expect("read checkpoint")
+            .replace("\"revision\":1", "\"revision\":9");
+        atomic_write_file(&record.directory.join("checkpoint.json"), tampered.as_bytes())
+            .expect("write tampered");
+        assert_eq!(
+            record.read_verified_checkpoint().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn recover_interrupted_save_restores_backup_and_truncates_journal() {
+        let game_id = "record-recover-01";
+        let initial = json!({
+            "game_id": game_id,
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+        });
+        let (_root, mut record, hash1) = seed_directory(game_id, &initial);
+        let pending = record.directory.join(RECOVERY_DIRECTORY);
+        fs::create_dir(&pending).expect("pending dir");
+        fs::copy(
+            record.directory.join("manifest.json"),
+            pending.join("manifest.json"),
+        )
+        .expect("backup manifest");
+        fs::copy(
+            record.directory.join("checkpoint.json"),
+            pending.join("checkpoint.json"),
+        )
+        .expect("backup checkpoint");
+        fs::write(
+            pending.join("commands.jsonl"),
+            b"{\"seq\":1}\n{\"seq\":partial",
+        )
+        .expect("backup oversized journal");
+        fs::write(
+            pending.join(JOURNAL_PREFIX_SIZES),
+            br#"{"commands.jsonl":10}"#,
+        )
+        .expect("prefix sizes");
+        fs::write(record.directory.join("checkpoint.json"), b"corrupted").expect("corrupt live");
+
+        assert!(record.read_verified_checkpoint().is_err());
+        record.recover_interrupted_save().expect("recover");
+
+        let restored = record.read_verified_checkpoint().expect("reload restored");
+        assert_eq!(restored.state_hash(), hash1);
+        assert_eq!(
+            fs::read(record.directory.join("commands.jsonl")).expect("read truncated journal"),
+            b"{\"seq\":1}\n"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_game_ids_and_stale_base_hash() {
+        let root = tempfile::tempdir().expect("tempdir");
+        for bad in ["short", "../escape12", "bad id 1234", "-leadingdash"] {
+            assert_eq!(
+                GameRecordDirectory::open(root.path(), bad)
+                    .err()
+                    .expect("invalid game id rejected")
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        let game_id = "record-stale-01";
+        let initial = json!({
+            "game_id": game_id,
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+        });
+        let (_dir, mut record, _hash1) = seed_directory(game_id, &initial);
+        let stale = "a".repeat(64);
+        let (_, manifest, checkpoint) = encode_manifest_and_checkpoint(game_id, &initial);
+        let err = record
+            .commit(RecordUpdate {
+                previous_state_hash: &stale,
+                manifest: &manifest,
+                checkpoint: &checkpoint,
+                journals: std::array::from_fn(|_| JournalUpdate::Unchanged),
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
 }

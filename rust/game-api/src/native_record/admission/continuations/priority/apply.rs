@@ -11,9 +11,19 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use _quorune_rules_native::priority::window::{
+    RequestError, WindowError, WindowFacts, WindowPlan, WindowPolicies, plan_window,
+    validate_request,
+};
+use _quorune_rules_native::priority::yield_policy::OpenGrant;
 use serde_json::{Value, value::RawValue};
 
-use crate::native_record::admission::parse_exact_string;
+use crate::native_record::admission::schedule::read::{
+    POST_RESOLUTION_PRIORITY_VERSION_SPEC, PRIORITY_CONCESSION_STABILIZATION_VERSION_SPEC,
+};
+use crate::native_record::admission::{
+    parse_exact_bool, parse_exact_string, parse_exact_u64, read_unique_raw_map,
+};
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
@@ -112,7 +122,7 @@ pub(crate) fn apply_to_draft(
                 return Err(malformed("state.action_opportunities"));
             }
             for (idx, existing) in rows.iter().enumerate() {
-                if existing.get() != fields.action_opportunities[idx].get() {
+                if existing.get().trim() != fields.action_opportunities[idx].get().trim() {
                     return Err(malformed("state.action_opportunities"));
                 }
             }
@@ -167,6 +177,147 @@ pub(crate) fn clear_post_resolution_priority_seat(draft: &mut CheckpointDraft<'_
     draft.remove(POST_RESOLUTION_PRIORITY_SEAT_FIELD)
 }
 
+/// Validate an incoming request grant against the open priority window grant,
+/// rejecting departed holders/active seats and delegating scope, authority,
+/// revision, decision, and window-clock checks directly to
+/// `_quorune_rules_native::priority::window::validate_request`.
+pub(crate) fn validate_open_priority_grant<S: Copy + Eq + Ord, D: Copy + Eq>(
+    current: &OpenGrant<S, D>,
+    request: &OpenGrant<S, D>,
+    players_in_game: &BTreeMap<S, bool>,
+) -> io::Result<()> {
+    if players_in_game.get(&current.scope.seat) == Some(&false) {
+        return Err(malformed("priority.grant (seat eliminated)"));
+    }
+    if let Some(active) = current.active_player
+        && players_in_game.get(&active) == Some(&false)
+    {
+        return Err(malformed("priority.grant (active player eliminated)"));
+    }
+    validate_request(current, request).map_err(|err| map_request_error(err))
+}
+
+/// Compute CR 101.4 APNAP seat order starting at `active_player` and omitting
+/// eliminated/conceded seats (`players_in_game[seat] == false`).
+pub(crate) fn apnap_seats<'a>(
+    turn_order: &'a [String],
+    active_player: &str,
+    players_in_game: &BTreeMap<String, bool>,
+) -> io::Result<Vec<&'a str>> {
+    validate_turn_order_unique(turn_order)?;
+    let start_idx = turn_order
+        .iter()
+        .position(|s| s == active_player)
+        .ok_or_else(|| malformed("state.active_player"))?;
+    if players_in_game.get(active_player) == Some(&false) {
+        return Err(malformed("state.active_player"));
+    }
+    let mut order = Vec::with_capacity(turn_order.len());
+    for offset in 0..turn_order.len() {
+        let seat = turn_order[(start_idx + offset) % turn_order.len()].as_str();
+        if players_in_game.get(seat) != Some(&false) {
+            order.push(seat);
+        }
+    }
+    Ok(order)
+}
+
+/// Compute the next live seat in clockwise turn order after a mid-priority
+/// concession or elimination (`priority_concession_resume_from`).
+/// Returns `Ok(None)` if no living seats remain.
+pub(crate) fn next_seat_after_concession<'a>(
+    turn_order: &'a [String],
+    resume_from: &str,
+    players_in_game: &BTreeMap<String, bool>,
+) -> io::Result<Option<&'a str>> {
+    validate_turn_order_unique(turn_order)?;
+    let start_idx = turn_order
+        .iter()
+        .position(|s| s == resume_from)
+        .ok_or_else(|| malformed("state.priority_concession_resume_from"))?;
+    if players_in_game.get(resume_from) != Some(&false) {
+        return Err(malformed("state.priority_concession_resume_from"));
+    }
+    for offset in 1..turn_order.len() {
+        let seat = turn_order[(start_idx + offset) % turn_order.len()].as_str();
+        if players_in_game.get(seat) != Some(&false) {
+            return Ok(Some(seat));
+        }
+    }
+    Ok(None)
+}
+
+/// Resolve the expected priority holder on checkpoint restore across
+/// mid-priority concession recovery, post-resolution overrides, and default
+/// APNAP active-seat priority.
+pub(crate) fn resolve_priority_holder_on_restore<'a>(
+    fields: &'a AdmittedPriorityFields,
+    turn_order: &'a [String],
+    active_player: &str,
+    players_in_game: &BTreeMap<String, bool>,
+) -> io::Result<Option<&'a str>> {
+    validate_turn_order_unique(turn_order)?;
+    if !turn_order.iter().any(|s| s == active_player) {
+        return Err(malformed("state.active_player"));
+    }
+    if let Some(resume_from) = fields.priority_concession_resume_from.as_deref() {
+        return next_seat_after_concession(turn_order, resume_from, players_in_game);
+    }
+    if let Some(post_res) = fields.post_resolution_priority_seat.as_deref() {
+        if !turn_order.iter().any(|s| s == post_res)
+            || players_in_game.get(post_res) == Some(&false)
+        {
+            return Err(malformed("state.post_resolution_priority_seat"));
+        }
+        return Ok(Some(post_res));
+    }
+    if players_in_game.get(active_player) == Some(&false) {
+        return next_seat_after_concession(turn_order, active_player, players_in_game);
+    }
+    Ok(apnap_seats(turn_order, active_player, players_in_game)?
+        .into_iter()
+        .next())
+}
+
+/// Delegate window arbitration (including stale-grant rejection for pending
+/// boundaries) directly to `_quorune_rules_native::priority::window::plan_window`.
+pub(crate) fn plan_restored_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
+    facts: &WindowFacts<'_, S, D, O, I, A, T>,
+    policies: WindowPolicies<'_, S, D, I, A, T>,
+) -> io::Result<WindowPlan<D>> {
+    plan_window(facts, policies).map_err(|err| match err {
+        WindowError::StaleGrant(req) => map_request_error(req),
+        WindowError::InvalidRoster => malformed("priority.window (invalid_roster)"),
+        WindowError::InvalidBoundary => malformed("priority.window (invalid_boundary)"),
+        WindowError::InvalidOffers => malformed("priority.window (invalid_offers)"),
+        WindowError::StaleHoldScope => malformed("priority.window (stale_hold_scope)"),
+        WindowError::InvalidHolds => malformed("priority.window (invalid_holds)"),
+    })
+}
+
+fn validate_turn_order_unique(turn_order: &[String]) -> io::Result<()> {
+    if turn_order.is_empty() {
+        return Err(malformed("state.turn_order"));
+    }
+    for (idx, seat) in turn_order.iter().enumerate() {
+        if seat.is_empty() || seat.trim() != seat || turn_order[..idx].contains(seat) {
+            return Err(malformed("state.turn_order"));
+        }
+    }
+    Ok(())
+}
+
+fn map_request_error(err: RequestError) -> io::Error {
+    let reason = match err {
+        RequestError::ForeignPilot => "foreign_pilot",
+        RequestError::StaleAuthority => "stale_authority",
+        RequestError::StaleRevision => "stale_revision",
+        RequestError::StaleDecision => "stale_decision",
+        RequestError::StaleWindow => "stale_window",
+    };
+    malformed(&format!("priority.grant ({reason})"))
+}
+
 /// Cold-reopen verification confirming exact parity across all 10 `priority`
 /// fields (including lossless historical `action_opportunities` rows).
 pub(crate) fn verify_round_trip(
@@ -217,13 +368,34 @@ fn validate_for_draft(
         || fields.post_resolution_priority_seat.is_some()
     {
         let turn_order = read_draft_turn_order(draft)?;
+        let players_in_game = read_draft_players_in_game(draft)?;
         if let Some(seat) = fields.priority_concession_resume_from.as_deref() {
+            require_draft_binary_marker(
+                draft,
+                PRIORITY_CONCESSION_STABILIZATION_VERSION_SPEC.wire_name,
+                PRIORITY_CONCESSION_STABILIZATION_VERSION_SPEC.path,
+            )?;
             if !turn_order.iter().any(|s| s == seat) {
+                return Err(malformed("state.priority_concession_resume_from"));
+            }
+            if let Some(ref map) = players_in_game
+                && map.get(seat) != Some(&false)
+            {
                 return Err(malformed("state.priority_concession_resume_from"));
             }
         }
         if let Some(seat) = fields.post_resolution_priority_seat.as_deref() {
+            require_draft_binary_marker(
+                draft,
+                POST_RESOLUTION_PRIORITY_VERSION_SPEC.wire_name,
+                POST_RESOLUTION_PRIORITY_VERSION_SPEC.path,
+            )?;
             if !turn_order.iter().any(|s| s == seat) {
+                return Err(malformed("state.post_resolution_priority_seat"));
+            }
+            if let Some(ref map) = players_in_game
+                && map.get(seat) == Some(&false)
+            {
                 return Err(malformed("state.post_resolution_priority_seat"));
             }
         }
@@ -257,4 +429,35 @@ fn read_draft_turn_order(draft: &CheckpointDraft<'_>) -> io::Result<Vec<String>>
         out.push(parse_exact_string(&element, "state.turn_order")?);
     }
     Ok(out)
+}
+
+fn read_draft_players_in_game(
+    draft: &CheckpointDraft<'_>,
+) -> io::Result<Option<BTreeMap<String, bool>>> {
+    let Some(raw) = draft.state_member("players") else {
+        return Ok(None);
+    };
+    let players = read_unique_raw_map(raw, "state.players")?;
+    let mut out = BTreeMap::new();
+    for (seat, praw) in players {
+        let pmap = read_unique_raw_map(&praw, "state.players")?;
+        if let Some(ig_raw) = pmap.get("in_game") {
+            let in_game = parse_exact_bool(ig_raw, "state.players.in_game")?;
+            out.insert(seat, in_game);
+        }
+    }
+    Ok(Some(out))
+}
+
+fn require_draft_binary_marker(
+    draft: &CheckpointDraft<'_>,
+    wire_name: &str,
+    path: &str,
+) -> io::Result<()> {
+    let raw = draft.state_member(wire_name).ok_or_else(|| malformed(path))?;
+    let version = parse_exact_u64(raw, path)?;
+    if version != 1 {
+        return Err(malformed(path));
+    }
+    Ok(())
 }

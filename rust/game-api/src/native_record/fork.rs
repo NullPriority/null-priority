@@ -16,7 +16,11 @@ use _quorune_rules_native::game::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{decode, malformed, money_map, raw_member, unsupported};
+use super::{
+    decode, malformed, money_map, raw_member, require_not_eliminated_label, unsupported,
+    verify_manifest_hash_and_game_id, verify_no_hidden_card_leakage,
+    verify_ordinary_card_invariants,
+};
 use crate::{
     GameRecordDirectory, VerifiedCheckpoint,
     native_record_state::{PLAYER_ZONES, logical_object_id, player_label},
@@ -85,9 +89,19 @@ pub fn fork_verified_scry(
     let registry = ready_manifest["semantics_fingerprint"]
         .as_str()
         .ok_or_else(|| malformed("native fork stock registry"))?;
-    if ready_manifest["final_state_hash"] != request.ready_hash
-        || held_manifest["final_state_hash"] != request.held_hash
-        || held_manifest["semantics_fingerprint"] != registry
+    verify_manifest_hash_and_game_id(
+        &ready_manifest,
+        &ancestor_id,
+        request.ready_hash,
+        "native fork ready manifest binding",
+    )?;
+    verify_manifest_hash_and_game_id(
+        &held_manifest,
+        &ancestor_id,
+        request.held_hash,
+        "native fork held manifest binding",
+    )?;
+    if held_manifest["semantics_fingerprint"] != registry
         || ready_manifest["card_programs"] != held_manifest["card_programs"]
         || ready_manifest["runtime_trust"] != held_manifest["runtime_trust"]
     {
@@ -117,6 +131,11 @@ pub fn fork_verified_scry(
     verify_frame_scope(&ready_cp, &held_cp)?;
 
     let actor_name: String = raw_member(&ready_cp, "priority_player")?;
+    require_not_eliminated_label(
+        &ready_cp,
+        &actor_name,
+        "native fork actor has been eliminated",
+    )?;
     let source_ref = cast["normalized_payload"]["card"]
         .as_str()
         .ok_or_else(|| malformed("native fork's exact announced stock source"))?;
@@ -622,6 +641,11 @@ fn verify_held(
     {
         return Err(malformed("stock and native held private membership differ"));
     }
+    verify_no_hidden_card_leakage(
+        &stock_cards[&identity.object_id],
+        actor_name,
+        "native fork inspected library card",
+    )?;
     verify_exact_stock_member_changes(
         ready,
         held,
@@ -858,6 +882,7 @@ fn verify_native_material_state(
         }
     }
     for card in state.cards() {
+        verify_ordinary_card_invariants(state, card.reference(), "native fork card state")?;
         let identity = card
             .legacy_identity()
             .ok_or_else(|| malformed("native fork card source identity"))?;
@@ -885,4 +910,75 @@ fn verify_native_material_state(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_ancestry_allows_only_gzip_header_timestamp_drift() {
+        let mut a = b"\x1f\x8b\x08\x08\x01\x02\x03\x04\x00\x03initial-checkpoint.json.gz.tmp\0body-bytes".to_vec();
+        let mut b = a.clone();
+        b[4] = 0x99;
+        b[5] = 0x88;
+        assert!(verify_initial_ancestry(&a, &b).is_ok());
+
+        let last = b.len() - 1;
+        b[last] ^= 0xff;
+        assert_eq!(
+            verify_initial_ancestry(&a, &b).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        a[0] = 0x00;
+        assert_eq!(
+            verify_initial_ancestry(&a, &a).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn same_members_except_detects_unauthorized_mutations() {
+        let before = json!({"a": 1, "b": 2});
+        let ok_after = json!({"a": 1, "b": 99});
+        let bad_after = json!({"a": 2, "b": 99});
+        assert!(same_members_except(&before, &ok_after, &["b"]));
+        assert!(!same_members_except(&before, &bad_after, &["b"]));
+        assert!(!same_members_except(&before, &json!({"a": 1, "b": 2, "c": 3}), &["b"]));
+    }
+
+    #[test]
+    fn scry_fork_receipt_contains_no_hidden_card_identity_fields() {
+        let receipt = NativeScryForkReceipt {
+            schema_version: 1,
+            ancestor_game_id: "g-old".into(),
+            ancestor_ready_hash: "r".into(),
+            ancestor_held_hash: "h".into(),
+            ancestor_semantics: "s".into(),
+            ancestor_held_revision: 3,
+            ancestor_held_decision: "D4".into(),
+            ancestor_event_sequence: 12,
+            ancestor_commands: 5,
+            native_game_id: "g-new".into(),
+            native_catalog: "c".into(),
+            native_revision: 3,
+            native_decision: 4,
+            timeline_generation: 1,
+            actor: SeatId(0),
+        };
+        let encoded = serde_json::to_value(&receipt).unwrap();
+        let map = encoded.as_object().unwrap();
+        for forbidden in [
+            "known_to",
+            "revealed_to",
+            "library",
+            "hand",
+            "looked_refs",
+            "looked_incarnations",
+            "card_object_id",
+        ] {
+            assert!(!map.contains_key(forbidden), "receipt leaked {forbidden}");
+        }
+    }
 }

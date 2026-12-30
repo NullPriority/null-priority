@@ -1,8 +1,9 @@
 //! Canonical checkpoint hashing and verified opportunity journal history.
 
 use super::invalid;
-use crate::checkpoint_io::{hex_encode, is_json_object, raw_empty_array, raw_empty_object};
-use crate::fingerprint::write_value;
+use crate::checkpoint_io::{
+    hex_encode, is_json_object, raw_empty_array, raw_empty_object, write_canonical_json,
+};
 use _quorune_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
 use serde_json::value::RawValue;
@@ -139,8 +140,8 @@ pub(super) fn authoritative_hash(
 fn write_member(output: &mut String, name: &str, value: &RawValue) -> io::Result<()> {
     write_string(output, name);
     output.push(':');
-    write_value(output, value)
-        .map_err(|_| invalid("Checkpoint contains an invalid canonical value"))
+    write_canonical_json(output, value)
+        .map_err(|()| invalid("Checkpoint contains an invalid canonical value"))
 }
 
 fn build_opportunity_prefix(
@@ -157,7 +158,8 @@ fn build_opportunity_prefix(
         if !first {
             digest.update(b",");
         }
-        write_value(&mut buffer, row).map_err(|_| invalid("Invalid canonical opportunity row"))?;
+        write_canonical_json(&mut buffer, row)
+            .map_err(|()| invalid("Invalid canonical opportunity row"))?;
         digest.update(buffer.as_bytes());
         buffer.clear();
         Ok::<_, io::Error>(())

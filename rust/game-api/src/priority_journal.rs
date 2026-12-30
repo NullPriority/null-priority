@@ -1,6 +1,7 @@
 //! The browser's accepted manual pass journal rows in Game Record v3.
 
 use crate::checkpoint_io::invalid;
+use crate::priority_authority::is_next_revision;
 use crate::priority_handoff::append_jsonl;
 use crate::{PreparedPriorityPass, RequestFingerprint, StagedPriorityHandoff, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize};
@@ -53,9 +54,14 @@ impl PreparedPriorityPass {
         context: &PriorityJournalContext,
     ) -> io::Result<StagedPriorityJournals> {
         if before.state_hash() != self.base_state_hash
+            || !staged.receipt.ok
+            || !staged.receipt.state_changed
+            || staged.receipt.game_id != self.game_id
             || staged.receipt.command_id != self.command_id
             || staged.receipt.decision_id.as_deref() != Some(self.completed_decision.id())
             || staged.receipt.state_revision != self.revision
+            || !is_next_revision(before.revision(), staged.receipt.state_revision)
+            || staged.checkpoint.state_hash == before.state_hash()
             || RequestFingerprint::from_hex(&context.semantics_fingerprint).is_none()
         {
             return Err(invalid(

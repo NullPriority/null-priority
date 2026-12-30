@@ -24,6 +24,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+use _quorune_rules_native::game::events::{
+    Event, EventId, EventKind, EventTimePhase, EventTimeStamp,
+};
+use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
 use serde_json::{Map, Value, value::RawValue};
 
 use crate::VerifiedCheckpoint;
@@ -165,8 +169,9 @@ pub(crate) fn validate_event_receipt(
 }
 
 /// Validate an ordered sequence of `GameEvent` receipts: strict monotonic
-/// `id > 0`, monotonic non-decreasing `revision`, and per-event audience/seat
-/// invariants. Returns the last `event_id` if non-empty.
+/// `id > 0`, monotonic non-decreasing `revision` and `turn`, consistent
+/// `(phase, step)` labels, and per-event audience/seat invariants. Returns the
+/// last `event_id` if non-empty.
 pub(crate) fn validate_event_receipt_sequence(
     events: &[GameEvent],
     expected_prev_id: Option<u64>,
@@ -174,17 +179,157 @@ pub(crate) fn validate_event_receipt_sequence(
 ) -> io::Result<Option<u64>> {
     let mut prev_id = expected_prev_id;
     let mut prev_revision: Option<u64> = None;
+    let mut prev_turn: Option<u64> = None;
     for event in events {
         validate_event_receipt(event, prev_id, seats)?;
+        validate_event_phase_step(&event.phase, &event.step, "state.events.step")?;
         if let Some(rev) = prev_revision
             && event.revision < rev
         {
             return Err(malformed("state.events.revision"));
         }
+        if let Some(turn) = prev_turn
+            && event.turn < turn
+        {
+            return Err(malformed("state.events.turn"));
+        }
         prev_id = Some(event.id);
         prev_revision = Some(event.revision);
+        prev_turn = Some(event.turn);
     }
     Ok(prev_id)
+}
+
+/// Validate a non-empty `(phase, step)` pair against the closed turn structure,
+/// accepting legacy `"main"` / `"end_step"` / `"first_strike_damage"` wire aliases.
+pub(crate) fn validate_event_phase_step(phase: &str, step: &str, path: &str) -> io::Result<()> {
+    if phase.is_empty() && step.is_empty() {
+        return Ok(());
+    }
+    if phase.is_empty() || step.is_empty() {
+        return Err(malformed(path));
+    }
+    let valid = match phase {
+        "opening" => step == "opening",
+        "beginning" => matches!(step, "untap" | "upkeep" | "draw"),
+        "precombat_main" => matches!(step, "precombat_main" | "main"),
+        "combat" => matches!(
+            step,
+            "beginning_combat"
+                | "declare_attackers"
+                | "declare_blockers"
+                | "first_strike_damage"
+                | "combat_damage"
+                | "end_combat"
+        ),
+        "postcombat_main" => matches!(step, "postcombat_main" | "main"),
+        "ending" => matches!(step, "end" | "end_step" | "cleanup"),
+        _ => false,
+    };
+    if !valid {
+        return Err(malformed(path));
+    }
+    Ok(())
+}
+
+/// Map a native `scheduler::Step` to its authoritative `EventTimePhase`,
+/// matching `rules-runtime::game::events::event_time_index`.
+pub(crate) const fn expected_event_time_phase(step: SchedulerStep) -> EventTimePhase {
+    match step {
+        SchedulerStep::Opening => EventTimePhase::Setup,
+        SchedulerStep::Untap | SchedulerStep::Upkeep | SchedulerStep::Draw => {
+            EventTimePhase::Beginning
+        }
+        SchedulerStep::PrecombatMain => EventTimePhase::PrecombatMain,
+        SchedulerStep::BeginningCombat
+        | SchedulerStep::DeclareAttackers
+        | SchedulerStep::DeclareBlockers
+        | SchedulerStep::CombatDamage
+        | SchedulerStep::EndCombat => EventTimePhase::Combat,
+        SchedulerStep::PostcombatMain => EventTimePhase::PostcombatMain,
+        SchedulerStep::End | SchedulerStep::Cleanup => EventTimePhase::Ending,
+    }
+}
+
+/// Strictly validate `event_time_index` turn/step/occurrence consistency across
+/// a native event journal:
+/// - Every journal row has an exact matching stamp in `stamps`, and no orphan
+///   stamps exist outside `events`.
+/// - `stamp.phase` equals `expected_event_time_phase(stamp.step)`.
+/// - `stamp.revision` is monotonically non-decreasing.
+/// - `TurnBegan` increments `turn` strictly by 1 and sets `active_player`.
+/// - `StepBegan` matches the active turn, forbids `Step::Opening`, and
+///   increments `step_occurrence` strictly by 1.
+/// - The final accumulated `step_occurrence` equals `final_step_occurrence`.
+pub(crate) fn validate_event_time_index_consistency(
+    events: &[Event],
+    stamps: &BTreeMap<EventId, EventTimeStamp>,
+    final_step_occurrence: u64,
+) -> io::Result<()> {
+    if stamps.len() != events.len() {
+        return Err(malformed("state.event_time_index"));
+    }
+
+    let mut seen_ids = BTreeSet::new();
+    let mut turn = 0_u64;
+    let mut active = None;
+    let mut step = SchedulerStep::Opening;
+    let mut occurrence = 0_u64;
+    let mut prev_revision: Option<u64> = None;
+
+    for row in events {
+        if row.id.0 == 0 || !seen_ids.insert(row.id) {
+            return Err(malformed("state.events.id"));
+        }
+        let stamp = stamps
+            .get(&row.id)
+            .ok_or_else(|| malformed("state.event_time_index"))?;
+        if stamp.phase != expected_event_time_phase(stamp.step) {
+            return Err(malformed("state.event_time_index.phase"));
+        }
+        if let Some(prev_rev) = prev_revision
+            && stamp.revision < prev_rev
+        {
+            return Err(malformed("state.event_time_index.revision"));
+        }
+        match row.kind {
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active: owner, number }) => {
+                if turn.checked_add(1) != Some(number) {
+                    return Err(malformed("state.event_time_index.turn"));
+                }
+                turn = number;
+                active = Some(owner);
+            }
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: owner,
+                step: entered,
+            }) => {
+                if active != Some(owner) || entered == SchedulerStep::Opening {
+                    return Err(malformed("state.event_time_index.step"));
+                }
+                step = entered;
+                occurrence = occurrence
+                    .checked_add(1)
+                    .ok_or_else(|| malformed("state.event_time_index.step_occurrence"))?;
+            }
+            _ => {}
+        }
+        if (
+            stamp.turn_sequence,
+            stamp.active_player,
+            stamp.step,
+            stamp.step_occurrence,
+        ) != (turn, active, step, occurrence)
+        {
+            return Err(malformed("state.event_time_index"));
+        }
+        prev_revision = Some(stamp.revision);
+    }
+
+    if occurrence != final_step_occurrence {
+        return Err(malformed("state.event_time_index.step_occurrence"));
+    }
+    Ok(())
 }
 
 /// Audience check for a `GameEvent`. Empty `visibility` is public (visible to

@@ -1,11 +1,11 @@
 //! Game Record v3-compatible idempotency fingerprints.
 
 use crate::CommandEnvelope;
-use crate::envelope::{is_integer, python_decimal};
+use crate::checkpoint_io::{
+    hex_decode_sha256, hex_encode, sha256_bytes, write_canonical_json,
+};
 use _quorune_rules_native::canonical_wire::write_string;
-use ring::digest::{Context, SHA256};
 use serde_json::value::RawValue;
-use std::collections::BTreeMap;
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,33 +16,13 @@ pub struct FingerprintError;
 
 impl fmt::Display for RequestFingerprint {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 {
-            write!(out, "{byte:02x}")?;
-        }
-        Ok(())
+        out.write_str(&hex_encode(&self.0))
     }
 }
 
 impl RequestFingerprint {
     pub fn from_hex(text: &str) -> Option<Self> {
-        let text = text.as_bytes();
-        let pairs: &[[u8; 2]; 32] = text.as_chunks::<2>().0.try_into().ok()?;
-        if text.len() != 64 {
-            return None;
-        }
-        let mut bytes = [0; 32];
-        for (pair, byte) in pairs.iter().zip(&mut bytes) {
-            *byte = hex_digit(pair[0])? << 4 | hex_digit(pair[1])?;
-        }
-        Some(Self(bytes))
-    }
-}
-
-fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
+        hex_decode_sha256(text).map(Self)
     }
 }
 
@@ -73,59 +53,85 @@ impl CommandEnvelope {
         }
         normalized.push('}');
 
-        let mut digest = Context::new(&SHA256);
-        digest.update(normalized.as_bytes());
-        Ok(RequestFingerprint(
-            digest
-                .finish()
-                .as_ref()
-                .try_into()
-                .expect("SHA-256 is 32 bytes"),
-        ))
+        Ok(RequestFingerprint(sha256_bytes(normalized.as_bytes())))
     }
 }
 
 pub(crate) fn write_value(output: &mut String, value: &RawValue) -> Result<(), FingerprintError> {
-    let raw = value.get();
-    match raw.as_bytes()[0] {
-        b'{' => {
-            let fields: BTreeMap<String, &RawValue> =
-                serde_json::from_str(raw).map_err(|_| FingerprintError)?;
-            output.push('{');
-            for (index, (key, value)) in fields.into_iter().enumerate() {
-                if index != 0 {
-                    output.push(',');
-                }
-                write_string(output, &key);
-                output.push(':');
-                write_value(output, value)?;
-            }
-            output.push('}');
-        }
-        b'[' => {
-            let items: Vec<&RawValue> = serde_json::from_str(raw).map_err(|_| FingerprintError)?;
-            output.push('[');
-            for (index, item) in items.into_iter().enumerate() {
-                if index != 0 {
-                    output.push(',');
-                }
-                write_value(output, item)?;
-            }
-            output.push(']');
-        }
-        b'"' => {
-            let text: String = serde_json::from_str(raw).map_err(|_| FingerprintError)?;
-            write_string(output, &text);
-        }
-        _ if matches!(raw, "true" | "false" | "null") => output.push_str(raw),
-        _ if is_integer(raw) => output.push_str(if raw == "-0" { "0" } else { raw }),
-        _ => {
-            let number = raw.parse::<f64>().map_err(|_| FingerprintError)?;
-            if !number.is_finite() {
-                return Err(FingerprintError);
-            }
-            output.push_str(&python_decimal(number).ok_or(FingerprintError)?);
-        }
+    write_canonical_json(output, value).map_err(|()| FingerprintError)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checkpoint_io::sha256_hex;
+
+    fn raw(text: &str) -> &RawValue {
+        serde_json::from_str(text).expect("valid raw JSON")
     }
-    Ok(())
+
+    #[test]
+    fn hex_round_trip_and_rejection() {
+        let digest = sha256_hex(b"null-priority");
+        let parsed = RequestFingerprint::from_hex(&digest).expect("lowercase 64-hex digest");
+        assert_eq!(parsed.to_string(), digest);
+        assert!(RequestFingerprint::from_hex(&digest.to_ascii_uppercase()).is_none());
+        assert!(RequestFingerprint::from_hex(&digest[..63]).is_none());
+        assert!(RequestFingerprint::from_hex(&format!("{digest}00")).is_none());
+        assert!(RequestFingerprint::from_hex(&format!("{}z", &digest[..63])).is_none());
+    }
+
+    #[test]
+    fn canonical_json_sorts_keys_normalizes_neg_zero_and_rejects_non_finite() {
+        let mut out = String::new();
+        write_value(
+            &mut out,
+            raw(r#"{"z": [true, false, null, -0, 1.5], "a": {"d": 2, "b": "hi"}}"#),
+        )
+        .expect("canonical value");
+        assert_eq!(
+            out,
+            r#"{"a":{"b":"hi","d":2},"z":[true,false,null,0,1.5]}"#
+        );
+
+        let mut overflow = String::new();
+        assert_eq!(
+            write_value(&mut overflow, raw("1e999")),
+            Err(FingerprintError)
+        );
+    }
+
+    #[test]
+    fn request_fingerprint_is_key_order_invariant() {
+        let first = CommandEnvelope::decode(
+            br#"{
+                "protocol_version": "3.0",
+                "game_id": "game-1234",
+                "command_id": "cmd-1",
+                "decision_id": "dec-1",
+                "action_id": "pass",
+                "capability": "secret-cap-a",
+                "expected_view_revision": 4,
+                "choices": {"b": 2, "a": -0}
+            }"#,
+        )
+        .expect("valid first envelope");
+        let second = CommandEnvelope::decode(
+            br#"{
+                "choices": {"a": 0, "b": 2},
+                "expected_view_revision": 4,
+                "capability": "secret-cap-b",
+                "action_id": "pass",
+                "decision_id": "dec-1",
+                "command_id": "cmd-1",
+                "game_id": "game-1234",
+                "protocol_version": "3.0"
+            }"#,
+        )
+        .expect("valid second envelope");
+        assert_eq!(
+            first.request_fingerprint().unwrap(),
+            second.request_fingerprint().unwrap()
+        );
+    }
 }

@@ -15,8 +15,9 @@ use crate::VerifiedCheckpoint;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
 use super::apply::{
-    apply_to_draft, apply_yield_policy, evaluate_invalidation, validate_restored_consent,
-    verify_round_trip,
+    apply_to_draft, apply_yield_policy, evaluate_extended_lifetime_invalidation,
+    evaluate_invalidation, evaluate_restored_consent_invalidation,
+    validate_monotonic_step_occurrence, validate_restored_consent, verify_round_trip,
 };
 use super::read::{
     decode_signature_hex, parse_legacy_yield_policy, read_all_yield_policies,
@@ -569,4 +570,226 @@ fn real_stock_neutral_yield_policy_shape_admits_without_carryover() {
         assert!(parsed.policy.expires_on_battlefield_change);
         apply_yield_policy(seat, parsed).expect("stock neutral yield policy applies cleanly");
     }
+}
+
+#[test]
+fn rejects_opening_stop_phase_even_without_step_and_bad_expiry_turn() {
+    let mut opening_phase = active_yield_json("until_public_change");
+    opening_phase["stop_phase"] = json!("opening");
+    opening_phase["stop_step"] = Value::Null;
+    assert_eq!(
+        parse_legacy_yield_policy(&raw_from_value(&opening_phase), "p")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut bad_expiry = active_yield_json("until_public_change");
+    bad_expiry["expires_turn_sequence"] = json!(2);
+    let parsed_bad_expiry =
+        parse_legacy_yield_policy(&raw_from_value(&bad_expiry), "players.p2.yield_policy")
+            .expect("wire parses");
+    assert_eq!(
+        apply_yield_policy("p2", &parsed_bad_expiry)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn monotonic_step_occurrence_and_all_restored_invalidation_variants() {
+    let action_sig = decode_signature_hex(ACTION_SIG).expect("valid action sig");
+    let stack_sig = decode_signature_hex(STACK_SIG).expect("valid stack sig");
+    let stack_sig_2 = decode_signature_hex(STACK_SIG_2).expect("valid stack sig 2");
+    let raw = raw_from_value(&active_yield_json("until_public_change"));
+    let parsed = parse_legacy_yield_policy(&raw, "players.p2.yield_policy").expect("parse active");
+
+    let installed_at = WindowTime {
+        revision: 10,
+        event_sequence: 25,
+        opportunity_sequence: 12,
+        turn: TurnClock {
+            turn_sequence: 2,
+            step_occurrence: 3,
+            step: Step::PrecombatMain,
+        },
+        priority_epoch: 7,
+    };
+    let mut grant = base_grant();
+    grant.issued_at = WindowTime {
+        revision: 9,
+        event_sequence: 24,
+        opportunity_sequence: 12,
+        turn: installed_at.turn,
+        priority_epoch: 7,
+    };
+
+    // Monotonic step_occurrence checks
+    let mut same_turn_forward = installed_at;
+    same_turn_forward.turn.step_occurrence = 4;
+    same_turn_forward.turn.step = Step::BeginningCombat;
+    validate_monotonic_step_occurrence(&installed_at, &same_turn_forward, "w")
+        .expect("forward step_occurrence allowed");
+
+    let mut same_turn_regressed = installed_at;
+    same_turn_regressed.turn.step_occurrence = 2;
+    assert_eq!(
+        validate_monotonic_step_occurrence(&installed_at, &same_turn_regressed, "w")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut same_occ_diff_step = installed_at;
+    same_occ_diff_step.turn.step = Step::BeginningCombat;
+    assert_eq!(
+        validate_monotonic_step_occurrence(&installed_at, &same_occ_diff_step, "w")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut next_turn_reset = installed_at;
+    next_turn_reset.turn.turn_sequence = 3;
+    next_turn_reset.turn.step_occurrence = 0;
+    next_turn_reset.turn.step = Step::Upkeep;
+    validate_monotonic_step_occurrence(&installed_at, &next_turn_reset, "w")
+        .expect("next turn resets step_occurrence");
+
+    let mut window = base_window(&action_sig, &stack_sig);
+    window.time = installed_at;
+    let consent = validate_restored_consent("p2", &parsed, grant, installed_at, &window)
+        .expect("valid restored consent");
+
+    // Step occurrence regression triggers Authority invalidation on restored consent
+    let mut regressed_window = base_window(&action_sig, &stack_sig);
+    regressed_window.time = same_turn_regressed;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &regressed_window, false),
+        Some(YieldInvalidation::Authority)
+    );
+
+    // EitherCombatDamage triggers Phase on both FirstStrikeDamage and CombatDamage
+    let mut fs_window = base_window(&action_sig, &stack_sig);
+    fs_window.time = same_turn_forward;
+    fs_window.time.turn.step = Step::FirstStrikeDamage;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &fs_window, false),
+        Some(YieldInvalidation::Phase)
+    );
+    let mut cd_window = fs_window;
+    cd_window.time.turn.step = Step::CombatDamage;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &cd_window, false),
+        Some(YieldInvalidation::Phase)
+    );
+
+    // Upkeep exact stop round-trips and invalidates only at Upkeep
+    let mut upkeep_json = active_yield_json("until_public_change");
+    upkeep_json["stop_phase"] = json!("beginning");
+    upkeep_json["stop_step"] = json!("upkeep");
+    let upkeep_parsed = parse_legacy_yield_policy(&raw_from_value(&upkeep_json), "p")
+        .expect("upkeep stop parses");
+    assert_eq!(
+        upkeep_parsed.policy.stop_step,
+        Some(YieldStopStep::Exact(Step::Upkeep))
+    );
+    let upkeep_consent =
+        validate_restored_consent("p2", &upkeep_parsed, grant, installed_at, &window)
+            .expect("upkeep consent valid");
+    let mut upkeep_win = base_window(&action_sig, &stack_sig);
+    upkeep_win.time = next_turn_reset;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&upkeep_consent, &upkeep_win, false),
+        Some(YieldInvalidation::Phase)
+    );
+    upkeep_win.time.turn.step = Step::Draw;
+    upkeep_win.time.turn.step_occurrence = 1;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&upkeep_consent, &upkeep_win, false),
+        None
+    );
+
+    // Stack / Draw / PublicChange on restored consent
+    let mut stack_win = base_window(&action_sig, &stack_sig_2);
+    stack_win.time = installed_at;
+    stack_win.epochs.stack += 1;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &stack_win, false),
+        Some(YieldInvalidation::Stack)
+    );
+    let mut draw_win = base_window(&action_sig, &stack_sig);
+    draw_win.time = installed_at;
+    draw_win.epochs.draw += 1;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &draw_win, false),
+        Some(YieldInvalidation::Draw)
+    );
+    let mut public_win = base_window(&action_sig, &stack_sig);
+    public_win.time = installed_at;
+    public_win.epochs.public += 1;
+    assert_eq!(
+        evaluate_restored_consent_invalidation(&consent, &public_win, false),
+        Some(YieldInvalidation::PublicChange)
+    );
+
+    // Extended lifetime terms: TurnExpired and HandChange
+    let mut turn_expired_win = base_window(&action_sig, &stack_sig);
+    turn_expired_win.time = installed_at;
+    turn_expired_win.time.turn.turn_sequence = 9;
+    assert_eq!(
+        evaluate_extended_lifetime_invalidation(&parsed, &turn_expired_win, false, false),
+        Some(YieldInvalidation::TurnExpired)
+    );
+    // Active policy with expires_on_hand_change: false ignores hand_changed
+    assert_eq!(
+        evaluate_extended_lifetime_invalidation(&parsed, &window, true, false),
+        None
+    );
+    let mut hand_json = active_yield_json("until_public_change");
+    hand_json["expires_on_hand_change"] = json!(true);
+    let hand_parsed =
+        parse_legacy_yield_policy(&raw_from_value(&hand_json), "p").expect("hand policy parses");
+    assert_eq!(
+        evaluate_extended_lifetime_invalidation(&hand_parsed, &window, true, false),
+        Some(YieldInvalidation::HandChange)
+    );
+
+    // Round-trip of first_strike_damage stop_step alias
+    let mut fs_stop_json = active_yield_json("until_public_change");
+    fs_stop_json["stop_phase"] = json!("combat");
+    fs_stop_json["stop_step"] = json!("first_strike_damage");
+    let fs_parsed = parse_legacy_yield_policy(&raw_from_value(&fs_stop_json), "p")
+        .expect("first_strike_damage stop parses");
+    assert_eq!(
+        fs_parsed.policy.stop_step,
+        Some(YieldStopStep::Exact(Step::FirstStrikeDamage))
+    );
+    assert_eq!(fs_parsed.to_json_value(), fs_stop_json);
+}
+
+#[test]
+fn apply_to_draft_rejects_mismatched_created_phase_step() {
+    let state = json!({
+        "game_id": GAME_ID,
+        "revision": 1,
+        "events": [],
+        "capabilities": {},
+        "players": {
+            "p1": { "yield_policy": neutral_yield_json() },
+            "p2": { "yield_policy": neutral_yield_json() }
+        }
+    });
+    let verified = verified_from_value(&state);
+    let mut parsed = read_player_yield_policy(&verified, "p1").expect("neutral policy reads");
+    parsed.policy.created_phase = Some(Phase::Beginning);
+    parsed.policy.created_step = Some(Step::PrecombatMain);
+    let mut draft = verified.draft();
+    assert_eq!(
+        apply_to_draft("p1", &parsed, &mut draft)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
 }

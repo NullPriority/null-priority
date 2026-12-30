@@ -14,11 +14,13 @@ use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;
 use crate::native_record::admission::{
-    is_json_null, parse_exact_bool, parse_exact_string, parse_exact_u64, read_unique_raw_map,
+    NullPolicy, is_json_null, parse_exact_bool, parse_exact_string, parse_exact_u64,
+    read_optional_u64_strict, read_raw_array, read_required_string, read_required_u64,
+    read_unique_raw_map, read_unique_seat_order, validate_closed_keys, validate_trimmed_id,
 };
 use crate::native_record_state::malformed;
 
-const MAX_REVERSAL_COUNT: u64 = (1u64 << 63) - 1;
+pub(crate) const MAX_REVERSAL_COUNT: u64 = (1u64 << 63) - 1;
 
 const TURN_STEP_WIRE: &[(&str, &str, Step)] = &[
     ("beginning", "untap", Step::Untap),
@@ -35,7 +37,7 @@ const TURN_STEP_WIRE: &[(&str, &str, Step)] = &[
     ("ending", "cleanup", Step::Cleanup),
 ];
 
-const KNOWN_STEP_NAMES: &[&str] = &[
+pub(crate) const KNOWN_STEP_NAMES: &[&str] = &[
     "untap",
     "upkeep",
     "draw",
@@ -447,7 +449,7 @@ pub(crate) fn read_turns(verified: &VerifiedCheckpoint) -> io::Result<TurnsAdmis
         &known_seats,
     )?;
 
-    let turn_history = read_turn_history(verified.state_member("turn_history"))?;
+    let turn_history = read_turn_history(verified.state_member("turn_history"), turn_sequence)?;
 
     let upkeep_completed = match verified.state_member("upkeep_completed") {
         None => None,
@@ -456,8 +458,16 @@ pub(crate) fn read_turns(verified: &VerifiedCheckpoint) -> io::Result<TurnsAdmis
 
     let turn_reversal_count = read_turn_direction(verified.state_member("turn_direction"))?;
 
-    let player_last_upkeep_timestamp =
-        read_player_upkeep_timestamps(verified.state_member("players"), &known_seats)?;
+    let timestamp_sequence = read_optional_u64_strict(
+        verified.state_member("timestamp_sequence"),
+        "state.timestamp_sequence",
+        NullPolicy::RejectMalformed,
+    )?;
+    let player_last_upkeep_timestamp = read_player_upkeep_timestamps(
+        verified.state_member("players"),
+        &known_seats,
+        timestamp_sequence,
+    )?;
 
     Ok(TurnsAdmissionInput {
         turn_order,
@@ -485,59 +495,11 @@ pub(crate) fn read_turns(verified: &VerifiedCheckpoint) -> io::Result<TurnsAdmis
     })
 }
 
-fn read_raw_array<'a>(raw: &'a RawValue, path: &str) -> io::Result<Vec<&'a RawValue>> {
-    let trimmed = raw.get().trim();
-    if !trimmed.starts_with('[') {
-        return Err(malformed(path));
-    }
-    serde_json::from_str::<Vec<&'a RawValue>>(trimmed).map_err(|_| malformed(path))
-}
-
-fn read_required_string(raw: Option<&RawValue>, path: &str) -> io::Result<String> {
-    let raw = raw.ok_or_else(|| malformed(path))?;
-    let s = parse_exact_string(raw, path)?;
-    if s.is_empty() {
-        return Err(malformed(path));
-    }
-    Ok(s)
-}
-
-fn read_required_u64(raw: Option<&RawValue>, path: &str) -> io::Result<u64> {
-    let raw = raw.ok_or_else(|| malformed(path))?;
-    parse_exact_u64(raw, path)
-}
-
 fn read_turn_order(verified: &VerifiedCheckpoint) -> io::Result<Vec<String>> {
     let raw = verified
         .state_member("turn_order")
         .ok_or_else(|| malformed("state.turn_order"))?;
-    let items = read_raw_array(raw, "state.turn_order")?;
-    let mut out = Vec::with_capacity(items.len());
-    let mut seen = BTreeSet::new();
-    for item in items {
-        let seat = parse_exact_string(item, "state.turn_order")?;
-        if seat.is_empty() || !seen.insert(seat.clone()) {
-            return Err(malformed("state.turn_order"));
-        }
-        out.push(seat);
-    }
-    if out.is_empty() {
-        return Err(malformed("state.turn_order"));
-    }
-    Ok(out)
-}
-
-fn validate_closed_keys(
-    map: &BTreeMap<String, Box<RawValue>>,
-    allowed: &[&str],
-    path: &str,
-) -> io::Result<()> {
-    for key in map.keys() {
-        if !allowed.contains(&key.as_str()) {
-            return Err(malformed(path));
-        }
-    }
-    Ok(())
+    read_unique_seat_order(raw, "state.turn_order")
 }
 
 fn read_optional_turn_entry(
@@ -583,6 +545,7 @@ fn read_turn_entry(
         path,
     )?;
     let turn_id = read_required_string(map.get("turn_id").map(Box::as_ref), path)?;
+    validate_trimmed_id(&turn_id, path)?;
     if !seen_turn_ids.insert(turn_id.clone()) {
         return Err(malformed(path));
     }
@@ -620,9 +583,10 @@ fn read_turn_entry(
         Some(sraw) => {
             let items = read_raw_array(sraw, path)?;
             let mut out = Vec::with_capacity(items.len());
+            let mut seen_steps = BTreeSet::new();
             for item in items {
                 let name = parse_exact_string(item, path)?;
-                if !KNOWN_STEP_NAMES.contains(&name.as_str()) {
+                if !KNOWN_STEP_NAMES.contains(&name.as_str()) || !seen_steps.insert(name.clone()) {
                     return Err(malformed(path));
                 }
                 out.push(name);
@@ -978,7 +942,10 @@ fn read_untap_restrictions(
     Ok(out)
 }
 
-fn read_turn_history(raw: Option<&RawValue>) -> io::Result<Option<TurnHistoryEnvelope>> {
+fn read_turn_history(
+    raw: Option<&RawValue>,
+    state_turn_sequence: u64,
+) -> io::Result<Option<TurnHistoryEnvelope>> {
     let Some(raw) = raw else {
         return Ok(None);
     };
@@ -992,6 +959,9 @@ fn read_turn_history(raw: Option<&RawValue>) -> io::Result<Option<TurnHistoryEnv
         return Err(malformed(path));
     }
     let turn_sequence = read_required_u64(map.get("turn_sequence").map(Box::as_ref), path)?;
+    if turn_sequence > state_turn_sequence {
+        return Err(malformed(path));
+    }
     Ok(Some(TurnHistoryEnvelope {
         schema_version,
         turn_sequence,
@@ -1017,6 +987,7 @@ fn read_turn_direction(raw: Option<&RawValue>) -> io::Result<u64> {
 fn read_player_upkeep_timestamps(
     raw: Option<&RawValue>,
     known_seats: &BTreeSet<&str>,
+    timestamp_sequence: Option<u64>,
 ) -> io::Result<BTreeMap<String, u64>> {
     let mut out = BTreeMap::new();
     let Some(raw) = raw else {
@@ -1026,11 +997,16 @@ fn read_player_upkeep_timestamps(
     let players = read_unique_raw_map(raw, path)?;
     for (seat, praw) in players {
         if !known_seats.contains(seat.as_str()) {
-            continue;
+            return Err(malformed(path));
         }
         let pmap = read_unique_raw_map(&praw, path)?;
         if let Some(ts_raw) = pmap.get("last_upkeep_timestamp").map(Box::as_ref) {
             let ts = parse_exact_u64(ts_raw, "state.players.last_upkeep_timestamp")?;
+            if let Some(max_ts) = timestamp_sequence
+                && ts > max_ts
+            {
+                return Err(malformed("state.players.last_upkeep_timestamp"));
+            }
             out.insert(seat, ts);
         } else {
             out.insert(seat, 0);

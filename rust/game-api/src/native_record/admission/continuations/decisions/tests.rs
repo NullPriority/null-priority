@@ -6,17 +6,21 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use _quorune_rules_native::game::events::ReplacementResumeKind;
 use serde_json::{Value, value::to_raw_value};
 
 use crate::decision::PriorityControl;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
 use super::apply::{
-    apply_decisions, apply_to_draft, assert_no_secret_leakage, validate_concede_authority,
+    apply_decisions, apply_to_draft, assert_no_cross_actor_payload_leak, assert_no_secret_leakage,
+    validate_concede_authority, validate_held_decision_reply, validate_held_decision_restore,
+    validate_library_partition_reply, validate_replacement_order_resume,
 };
 use super::read::{
-    CAPABILITIES_KEY, HIDDEN_INFORMATION_MODE_KEY, PENDING_DECISION_KEY, read_capability_meta,
-    read_decisions,
+    CAPABILITIES_KEY, HIDDEN_INFORMATION_MODE_KEY, HeldDecisionFamily, LibraryPartitionKind,
+    PENDING_DECISION_KEY, ReplacementOrderKind, classify_held_decision_kind,
+    project_decision_payload_for_viewer, read_capability_meta, read_decisions, read_held_decision,
 };
 
 fn seats() -> Vec<String> {
@@ -412,6 +416,230 @@ fn reject_malformed_duplicate_keys_and_preserve_draft_on_error() {
 }
 
 #[test]
+fn held_decision_families_replacement_resumes_replies_and_privacy() {
+    let s = seats();
+    // All 12 ReplacementResumeKind tags classify round-trip via rules-runtime.
+    for resume in ReplacementResumeKind::ALL {
+        let kind = format!("replacement.order.{}", resume.tag());
+        assert_eq!(
+            classify_held_decision_kind(&kind).expect("resume tag classifies"),
+            HeldDecisionFamily::ReplacementOrder(ReplacementOrderKind::Resume(resume))
+        );
+    }
+
+    // Surveil / Explore / Scry / Search partition invariants.
+    let inspected = vec!["c1".to_owned(), "c2".to_owned()];
+    let mut surveil_ok = BTreeMap::new();
+    surveil_ok.insert("top".to_owned(), vec!["c1".to_owned()]);
+    surveil_ok.insert("graveyard".to_owned(), vec!["c2".to_owned()]);
+    validate_library_partition_reply(LibraryPartitionKind::Surveil, &inspected, &surveil_ok)
+        .expect("surveil bijection");
+    validate_library_partition_reply(LibraryPartitionKind::Explore, &inspected, &surveil_ok)
+        .expect("explore bijection");
+    assert_eq!(
+        validate_library_partition_reply(LibraryPartitionKind::Scry, &inspected, &surveil_ok)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    let mut missing_card = BTreeMap::new();
+    missing_card.insert("top".to_owned(), vec!["c1".to_owned()]);
+    assert_eq!(
+        validate_library_partition_reply(LibraryPartitionKind::Surveil, &inspected, &missing_card)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    let mut search_ok = BTreeMap::new();
+    search_ok.insert("battlefield".to_owned(), vec!["c2".to_owned()]);
+    validate_library_partition_reply(LibraryPartitionKind::Search, &inspected, &search_ok)
+        .expect("search subset");
+
+    // Replacement resume continuation validation.
+    let repl_raw = to_raw_value(&serde_json::json!({
+        "decision_id": "D4",
+        "kind": "replacement.order.draw_dredge_mill",
+        "role": "pilot",
+        "actors": ["p1"],
+        "allowed_actions": ["apply", "decline"],
+        "payload_by_actor": {"p1": {"note": "p1-only-marker"}},
+        "simultaneous": false,
+        "responses": {},
+        "continuation": {
+            "resume_kind": "draw_dredge_mill",
+            "root_event": 7,
+            "actor": "p1",
+            "accepted": []
+        },
+        "created_revision": 4
+    }))
+    .expect("raw");
+    let (fam, view) = read_held_decision(&repl_raw, &s, 4, 4).expect("held replacement");
+    assert_eq!(
+        fam,
+        HeldDecisionFamily::ReplacementOrder(ReplacementOrderKind::Resume(
+            ReplacementResumeKind::DrawDredgeMill
+        ))
+    );
+    validate_held_decision_restore(&view, fam, &s, 4, 4).expect("restore validates");
+    let resumed_kind =
+        validate_replacement_order_resume(&view.continuation, &s).expect("resume kind");
+    assert_eq!(
+        resumed_kind,
+        ReplacementOrderKind::Resume(ReplacementResumeKind::DrawDredgeMill)
+    );
+    // Privacy: p2 cannot view p1's payload; p1's payload does not contain foreign secrets.
+    assert!(project_decision_payload_for_viewer(&view, "p2").is_none());
+    assert!(project_decision_payload_for_viewer(&view, "p1").is_some());
+    assert_no_cross_actor_payload_leak(&view, "p1", &["p2-secret"]).expect("isolated");
+    assert_eq!(
+        assert_no_cross_actor_payload_leak(&view, "p1", &["p1-only-marker"])
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // Choose cards APNAP + hidden info isolation.
+    let apnap_raw = to_raw_value(&serde_json::json!({
+        "decision_id": "D5",
+        "kind": "choose_cards_apnap",
+        "role": "pilot",
+        "actors": ["p1", "p2"],
+        "allowed_actions": ["choose"],
+        "payload_by_actor": {
+            "p1": {"hand_hint": "p1-private"},
+            "p2": {"hand_hint": "p2-private"}
+        },
+        "simultaneous": true,
+        "responses": {},
+        "continuation": {"apnap_order": ["p1", "p2"], "min": 1, "max": 1},
+        "created_revision": 5
+    }))
+    .expect("raw");
+    let (apnap_fam, apnap_view) = read_held_decision(&apnap_raw, &s, 5, 5).expect("apnap parses");
+    validate_held_decision_restore(&apnap_view, apnap_fam, &s, 5, 5).expect("apnap valid");
+    assert_no_cross_actor_payload_leak(&apnap_view, "p1", &["p2-private"]).expect("p1 isolated");
+    assert_no_cross_actor_payload_leak(&apnap_view, "p2", &["p1-private"]).expect("p2 isolated");
+
+    // Battle protector: self-protection rejected on reply and restore.
+    let bp_raw = to_raw_value(&serde_json::json!({
+        "decision_id": "D6",
+        "kind": "battle_protector",
+        "role": "pilot",
+        "actors": ["p1"],
+        "allowed_actions": ["choose"],
+        "payload_by_actor": {},
+        "simultaneous": false,
+        "responses": {},
+        "continuation": {"battle_object_id": "battle-1", "protector_candidates": ["p2"]},
+        "created_revision": 6
+    }))
+    .expect("raw");
+    let (bp_fam, bp_view) = read_held_decision(&bp_raw, &s, 6, 6).expect("bp parses");
+    validate_held_decision_restore(&bp_view, bp_fam, &s, 6, 6).expect("bp valid");
+    let self_reply = to_raw_value(&serde_json::json!({"protector": "p1"})).expect("raw");
+    assert_eq!(
+        validate_held_decision_reply(&bp_view, bp_fam, 6, 6, "p1", "choose", &self_reply)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    let ok_bp_reply = to_raw_value(&serde_json::json!({"protector": "p2"})).expect("raw");
+    validate_held_decision_reply(&bp_view, bp_fam, 6, 6, "p1", "choose", &ok_bp_reply)
+        .expect("valid protector reply");
+
+    // Madness, controlled attachment set, attack tax, optional effect, optional mana.
+    for (raw_json, rev, actor, action, bad_reply, good_reply) in [
+        (
+            serde_json::json!({
+                "decision_id": "D7", "kind": "madness_cast_choice", "role": "pilot",
+                "actors": ["p1"], "allowed_actions": ["cast", "decline"],
+                "payload_by_actor": {}, "simultaneous": false, "responses": {},
+                "continuation": {"card_object_id": "mad-1"}, "created_revision": 7
+            }),
+            7u64,
+            "p1",
+            "cast",
+            serde_json::json!({"card_object_id": "wrong-card"}),
+            serde_json::json!({"card_object_id": "mad-1"}),
+        ),
+        (
+            serde_json::json!({
+                "decision_id": "D8", "kind": "controlled_attachment_set", "role": "pilot",
+                "actors": ["p1"], "allowed_actions": ["choose"],
+                "payload_by_actor": {}, "simultaneous": false, "responses": {},
+                "continuation": {"recipient": "c1", "candidates": ["eq-1", "eq-2"]}, "created_revision": 8
+            }),
+            8u64,
+            "p1",
+            "choose",
+            serde_json::json!({"selected": ["foreign-aura"]}),
+            serde_json::json!({"selected": ["eq-2"]}),
+        ),
+        (
+            serde_json::json!({
+                "decision_id": "D9", "kind": "attack_tax", "role": "pilot",
+                "actors": ["p1"], "allowed_actions": ["pay", "decline"],
+                "payload_by_actor": {}, "simultaneous": false, "responses": {},
+                "continuation": {"tax_amount": 2}, "created_revision": 9
+            }),
+            9u64,
+            "p1",
+            "pay",
+            serde_json::json!({"paid_amount": 1}),
+            serde_json::json!({"paid_amount": 2}),
+        ),
+        (
+            serde_json::json!({
+                "decision_id": "D10", "kind": "optional_effect", "role": "pilot",
+                "actors": ["p1"], "allowed_actions": ["apply", "decline"],
+                "payload_by_actor": {}, "simultaneous": false, "responses": {},
+                "continuation": {}, "created_revision": 10
+            }),
+            10u64,
+            "p1",
+            "apply",
+            serde_json::json!({"decision_id": "D999"}),
+            serde_json::json!({"decision_id": "D10"}),
+        ),
+        (
+            serde_json::json!({
+                "decision_id": "D11", "kind": "optional_mana_payment", "role": "pilot",
+                "actors": ["p1"], "allowed_actions": ["pay", "decline"],
+                "payload_by_actor": {}, "simultaneous": false, "responses": {},
+                "continuation": {"payer": "p1"}, "created_revision": 11
+            }),
+            11u64,
+            "p1",
+            "pay",
+            serde_json::json!({"decision_id": "D1"}),
+            serde_json::json!({"decision_id": "D11"}),
+        ),
+    ] {
+        let raw = to_raw_value(&raw_json).expect("raw");
+        let (fam, view) = read_held_decision(&raw, &s, rev, rev).expect("held parses");
+        validate_held_decision_restore(&view, fam, &s, rev, rev).expect("restore valid");
+        let bad = to_raw_value(&bad_reply).expect("raw");
+        assert_eq!(
+            validate_held_decision_reply(&view, fam, rev, rev, actor, action, &bad)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let good = to_raw_value(&good_reply).expect("raw");
+        validate_held_decision_reply(&view, fam, rev, rev, actor, action, &good)
+            .expect("good reply accepted");
+        // Stale revision rejected.
+        assert_eq!(
+            validate_held_decision_reply(&view, fam, rev + 1, rev, actor, action, &good)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
 fn accepts_stock_initial_mulligan_declare_and_rejects_malformed_continuation() {
     let mulligan_json = r#"{
         "game_id": "g-sram-init",
@@ -475,4 +703,156 @@ fn accepts_stock_initial_mulligan_declare_and_rejects_malformed_continuation() {
         let err = read_decisions(&v, &ab).expect_err("malformed mulligan.declare rejected");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData, "case: {bad}");
     }
+}
+
+#[test]
+fn rejects_stale_resume_mismatch_duplicate_actions_and_missing_reply_fields() {
+    let s = seats();
+    // Newly aligned Sweep #1/#2 prompt families classify cleanly.
+    for (tag, expected) in [
+        ("choose_siege_mode", HeldDecisionFamily::ChooseSiegeMode),
+        ("madness_discard", HeldDecisionFamily::MadnessDiscard),
+        ("draw.library_bottom", HeldDecisionFamily::DrawReplacement),
+        ("sba.legend", HeldDecisionFamily::SbaChoice),
+        ("zone.entry_color", HeldDecisionFamily::ZoneChoice),
+        ("replacement.choice", HeldDecisionFamily::ReplacementChoice),
+        ("mode_selection", HeldDecisionFamily::ModeSelection),
+        ("cost_slots", HeldDecisionFamily::CostSlots),
+        ("allocated_amounts", HeldDecisionFamily::AllocatedAmounts),
+        ("equip_grant", HeldDecisionFamily::EquipGrant),
+        ("block_only", HeldDecisionFamily::BlockOnly),
+        ("attack_aim", HeldDecisionFamily::AttackAim),
+        ("combat.attackers", HeldDecisionFamily::CombatPrompt),
+    ] {
+        assert_eq!(
+            classify_held_decision_kind(tag).expect("prompt family classifies"),
+            expected,
+            "tag: {tag}"
+        );
+    }
+
+    // Forged replacement resume_kind mismatch fails closed on restore.
+    let mismatch_raw = to_raw_value(&serde_json::json!({
+        "decision_id": "D4",
+        "kind": "replacement.order.draw_dredge_mill",
+        "role": "pilot",
+        "actors": ["p1"],
+        "allowed_actions": ["apply", "decline"],
+        "payload_by_actor": {},
+        "simultaneous": false,
+        "responses": {},
+        "continuation": {
+            "resume_kind": "turn_start_skip",
+            "root_event": 7,
+            "actor": "p1",
+            "accepted": []
+        },
+        "created_revision": 4
+    }))
+    .expect("raw");
+    let (fam, view) = read_held_decision(&mismatch_raw, &s, 4, 4).expect("parses header");
+    assert_eq!(
+        validate_held_decision_restore(&view, fam, &s, 4, 4)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // Duplicate allowed_actions rejected on read.
+    let dup_action = to_raw_value(&serde_json::json!({
+        "decision_id": "D2",
+        "kind": "optional_effect",
+        "role": "pilot",
+        "actors": ["p1"],
+        "allowed_actions": ["apply", "apply"],
+        "payload_by_actor": {},
+        "simultaneous": false,
+        "responses": {},
+        "continuation": {},
+        "created_revision": 2
+    }))
+    .expect("raw");
+    assert_eq!(
+        read_held_decision(&dup_action, &s, 2, 2)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // LibraryPartition reply omitting buckets fails closed.
+    let surveil_raw = to_raw_value(&serde_json::json!({
+        "decision_id": "D3",
+        "kind": "library.surveil",
+        "role": "pilot",
+        "actors": ["p1"],
+        "allowed_actions": ["choose"],
+        "payload_by_actor": {},
+        "simultaneous": false,
+        "responses": {},
+        "continuation": {"inspected": ["c1"]},
+        "created_revision": 3
+    }))
+    .expect("raw");
+    let (sfam, sview) = read_held_decision(&surveil_raw, &s, 3, 3).expect("surveil parses");
+    let empty_reply = to_raw_value(&serde_json::json!({})).expect("raw");
+    assert_eq!(
+        validate_held_decision_reply(&sview, sfam, 3, 3, "p1", "choose", &empty_reply)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // ChooseCardsApnap requires min/max and validates operation + selected bounds.
+    let apnap_missing = to_raw_value(&serde_json::json!({
+        "decision_id": "D5",
+        "kind": "choose_cards_apnap",
+        "role": "pilot",
+        "actors": ["p1", "p2"],
+        "allowed_actions": ["choose"],
+        "payload_by_actor": {},
+        "simultaneous": true,
+        "responses": {},
+        "continuation": {"apnap_order": ["p1", "p2"]},
+        "created_revision": 5
+    }))
+    .expect("raw");
+    let (afam, aview) = read_held_decision(&apnap_missing, &s, 5, 5).expect("apnap header");
+    assert_eq!(
+        validate_held_decision_restore(&aview, afam, &s, 5, 5)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    let apnap_ok = to_raw_value(&serde_json::json!({
+        "decision_id": "D5",
+        "kind": "choose_cards_apnap",
+        "role": "pilot",
+        "actors": ["p1", "p2"],
+        "allowed_actions": ["choose"],
+        "payload_by_actor": {},
+        "simultaneous": true,
+        "responses": {},
+        "continuation": {
+            "apnap_order": ["p1", "p2"],
+            "operation": "discard",
+            "min": 1,
+            "max": 1,
+            "candidates": ["c1", "c2"]
+        },
+        "created_revision": 5
+    }))
+    .expect("raw");
+    let (afam2, aview2) = read_held_decision(&apnap_ok, &s, 5, 5).expect("apnap ok");
+    validate_held_decision_restore(&aview2, afam2, &s, 5, 5).expect("apnap restore ok");
+    let bad_sel = to_raw_value(&serde_json::json!({"selected": []})).expect("raw");
+    assert_eq!(
+        validate_held_decision_reply(&aview2, afam2, 5, 5, "p1", "choose", &bad_sel)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    let good_sel = to_raw_value(&serde_json::json!({"selected": ["c1"]})).expect("raw");
+    validate_held_decision_reply(&aview2, afam2, 5, 5, "p1", "choose", &good_sel)
+        .expect("apnap reply ok");
 }

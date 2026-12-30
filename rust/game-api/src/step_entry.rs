@@ -73,7 +73,7 @@ struct SkipGrant {
     grant_id: String,
     player: String,
     spec: SkipSpec,
-    #[serde(deserialize_with = "declared_turn_binding")]
+    #[serde(deserialize_with = "crate::turn_schedule::declared_optional")]
     turn_sequence: Option<u64>,
 }
 
@@ -214,14 +214,8 @@ impl StepIdentity {
             let players: BTreeMap<String, Player> = field(draft, "players")?;
             let eliminated: BTreeSet<String> =
                 optional(draft, "eliminated_players")?.unwrap_or_default();
-            let defending_players = seats
-                .into_iter()
-                .filter(|seat| {
-                    seat != &self.active_player
-                        && !eliminated.contains(seat)
-                        && players.get(seat).is_some_and(|player| player.in_game)
-                })
-                .collect();
+            let defending_players =
+                defending_players(&seats, &players, &eliminated, &self.active_player);
             let counter = bump_ref_counter(draft, "CD", "Combat sequence counter overflow")?;
             let previous = draft
                 .state_member("combat")
@@ -543,17 +537,7 @@ fn skipped_combat_history(draft: &CheckpointDraft<'_>, turn: u64) -> io::Result<
 fn apply_skipped_step(draft: &mut CheckpointDraft<'_>) -> io::Result<()> {
     let plan: TurnAdvancePlan = TurnAdvanceState::read_draft(draft)?.skip_entry()?;
     if let Some(grant) = &plan.cancel_combat_grant {
-        let mut rows: Vec<Value> = optional(draft, "delayed_triggers")?.unwrap_or_default();
-        for row in &mut rows {
-            if row["active"] == true
-                && row["condition"]["main_phase_combat_grant"].as_str() == Some(grant)
-            {
-                row["active"] = json!(false);
-            }
-        }
-        if !rows.is_empty() {
-            draft.set("delayed_triggers", &rows)?;
-        }
+        crate::combat_end::cancel_combat_grant_triggers(draft, grant)?;
     }
     plan.apply_schedule(draft)
 }
@@ -617,9 +601,7 @@ fn boundary_event(
     let sequence: u64 = field(draft, "event_sequence")?;
     let turn_order: Vec<String> = field(draft, "turn_order")?;
     Ok(GameEvent {
-        id: sequence
-            .checked_add(1)
-            .ok_or_else(|| invalid("Turn event sequence overflow"))?,
+        id: crate::combat_end::next_event_id(sequence, "Turn event sequence overflow")?,
         revision: field(draft, "revision")?,
         turn: field(draft, "turn_sequence")?,
         active_player: field(draft, "active_player")?,
@@ -629,20 +611,28 @@ fn boundary_event(
         code: code.into(),
         summary,
         details: details.as_object().cloned().unwrap_or_default(),
-        visibility: turn_order
-            .into_iter()
-            .chain(["arbiter".into(), "analyst".into(), "spectator".into()])
-            .collect(),
+        visibility: crate::combat_end::event_visibility(&turn_order),
         importance,
         changed_objects: Vec::new(),
         changed_players,
     })
 }
 
-fn declared_turn_binding<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Option<u64>, D::Error> {
-    Option::<u64>::deserialize(input)
+fn defending_players(
+    seats: &[String],
+    players: &BTreeMap<String, Player>,
+    eliminated: &BTreeSet<String>,
+    active_player: &str,
+) -> Vec<String> {
+    seats
+        .iter()
+        .filter(|seat| {
+            seat.as_str() != active_player
+                && !eliminated.contains(seat.as_str())
+                && players.get(seat.as_str()).is_some_and(|player| player.in_game)
+        })
+        .cloned()
+        .collect()
 }
 
 fn bump_ref_counter(
@@ -661,4 +651,152 @@ fn bump_ref_counter(
 
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<T> {
     read_draft_field(draft, name, "A required step-entry field is missing")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::GameRecordDirectory;
+    use crate::checkpoint_io::sha256_hex;
+    use std::fs;
+
+    fn load_checkpoint(state: &Value) -> VerifiedCheckpoint {
+        let root = tempfile::tempdir().unwrap();
+        let game_id = state["game_id"].as_str().unwrap();
+        let directory = root.path().join(game_id);
+        fs::create_dir_all(&directory).unwrap();
+        let hash = sha256_hex(&serde_json::to_vec(state).unwrap());
+        fs::write(
+            directory.join("manifest.json"),
+            json!({
+                "schema_version": 3,
+                "game_id": game_id,
+                "final_state_hash": hash
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            directory.join("checkpoint.json"),
+            json!({
+                "schema_version": 3,
+                "kind": "authoritative-checkpoint",
+                "state_hash": hash,
+                "state": state
+            })
+            .to_string(),
+        )
+        .unwrap();
+        GameRecordDirectory::open(root.path(), game_id)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap()
+    }
+
+    #[test]
+    fn defending_players_excludes_active_departed_and_eliminated_seats() {
+        let seats = vec!["A".into(), "B".into(), "C".into(), "D".into()];
+        let players = BTreeMap::from([
+            ("A".into(), Player { in_game: true }),
+            ("B".into(), Player { in_game: false }),
+            ("C".into(), Player { in_game: true }),
+            ("D".into(), Player { in_game: true }),
+        ]);
+        let eliminated = BTreeSet::from(["C".into()]);
+        assert_eq!(
+            defending_players(&seats, &players, &eliminated, "A"),
+            vec!["D"]
+        );
+    }
+
+    #[test]
+    fn inactive_active_player_skips_grants_and_rejects_contradictory_eliminated_flag() {
+        let state = json!({
+            "game_id": "step-entry-eliminated",
+            "revision": 3,
+            "turn_sequence": 4,
+            "event_sequence": 10,
+            "phase": "beginning",
+            "step": "untap",
+            "phase_index": 0,
+            "active_player": "A",
+            "turn_order": ["A", "B"],
+            "players": { "A": { "in_game": false }, "B": { "in_game": true } },
+            "combat": {},
+            "events": [],
+            "capabilities": {},
+            "stack": [],
+            "annotations": [],
+            "scheduled_turn_skips": [{
+                "grant_id": "skip-untap",
+                "player": "A",
+                "turn_sequence": null,
+                "spec": { "boundary": "untap", "scope": "next", "count": 1 }
+            }]
+        });
+        let before = load_checkpoint(&state);
+        let mut draft = before.draft();
+        let prep = prepare_step_entry(&before, &mut draft, &[], None).unwrap();
+        assert!(matches!(prep, StepEntryPreparation::Enter(_)));
+
+        let mut bad = state.clone();
+        bad["players"]["A"]["in_game"] = json!(true);
+        bad["eliminated_players"] = json!(["A"]);
+        let bad_before = load_checkpoint(&bad);
+        let mut bad_draft = bad_before.draft();
+        assert!(prepare_step_entry(&bad_before, &mut bad_draft, &[], None).is_err());
+    }
+
+    #[test]
+    fn skipped_extra_combat_cancels_matching_delayed_triggers_without_touching_others() {
+        let state = json!({
+            "game_id": "step-entry-combat-cancel",
+            "revision": 4,
+            "turn_sequence": 7,
+            "event_sequence": 20,
+            "phase": "precombat_main",
+            "step": "main",
+            "phase_index": 4,
+            "active_player": "A",
+            "turn_order": ["A", "B"],
+            "players": { "A": { "in_game": true }, "B": { "in_game": true } },
+            "combat": {},
+            "main_phase_extra_combats": {
+                "schema_version": 1,
+                "after_phase": "precombat_main",
+                "turn_sequence": 7,
+                "pending": [],
+                "engaged": true,
+                "combat_grant": "grant-1"
+            },
+            "delayed_triggers": [
+                { "active": true, "condition": { "main_phase_combat_grant": "grant-1" } },
+                { "active": true, "condition": { "main_phase_combat_grant": "grant-2" } }
+            ],
+            "scheduled_turn_skips": [{
+                "grant_id": "skip-c",
+                "player": "A",
+                "turn_sequence": null,
+                "spec": { "boundary": "combat", "scope": "next", "count": 1 }
+            }],
+            "events": [],
+            "capabilities": {},
+            "stack": [],
+            "annotations": []
+        });
+        let before = load_checkpoint(&state);
+        let mut draft = before.draft();
+        let StepEntryPreparation::Skipped { events } =
+            prepare_step_entry(&before, &mut draft, &[], None).unwrap()
+        else {
+            panic!("expected skipped combat");
+        };
+        assert_eq!(events.len(), 1);
+        let encoded: Value = serde_json::from_slice(&draft.encode().unwrap().bytes).unwrap();
+        let after = &encoded["state"];
+        assert_eq!(after["delayed_triggers"][0]["active"], false);
+        assert_eq!(after["delayed_triggers"][1]["active"], true);
+        assert_eq!(after["phase_index"], 4);
+        assert!(after.get("main_phase_extra_combats").is_none());
+    }
 }

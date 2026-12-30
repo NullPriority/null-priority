@@ -8,12 +8,10 @@
 //!
 //! Note on `ConfigMarker::MulliganBottomOnKeepVersion`:
 //! `_quorune_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
-//! currently pins `supported_value() == None` while its `stock_wire_probe()`
-//! records `accepted_small_integers == &[1]` and `native_record::opening`
-//! requires `config.mulligan_bottom_on_keep_version == 1`. Until `rules_profile.rs`
-//! is updated to `Some(1)`, `LegacyDialect::decode` (`ReadScope::Established`)
-//! remains strictly fail-closed on that marker, while `admission::read_marker_strict`
-//! validates Vanguard's codec value `1` through the explicit caller `MarkerSpec`.
+//! pins `supported_value() == Some(1)`, matching `stock_wire_probe()`
+//! (`accepted_small_integers == &[1]`) and `native_record::opening`'s requirement
+//! that `config.mulligan_bottom_on_keep_version == 1`. All 78 registered markers
+//! (72 `StateMarker` + 6 `ConfigMarker`) now share one strict decode contract.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -253,6 +251,58 @@ impl LegacyDialect {
             );
         }
     }
+
+    pub(crate) fn state_marker_version_or_zero(&self, marker: StateMarker) -> u64 {
+        match self.state_marker(marker) {
+            MarkerPresence::Absent | MarkerPresence::Null => 0,
+            MarkerPresence::Version(value) => value,
+        }
+    }
+
+    pub(crate) fn require_state_version(&self, marker: StateMarker, expected: u64) -> io::Result<()> {
+        if self.state_marker(marker) == MarkerPresence::Version(expected) {
+            Ok(())
+        } else {
+            Err(unsupported(&format!("state.{}", marker.wire_name())))
+        }
+    }
+
+    pub(crate) fn require_config_version(&self, marker: ConfigMarker, expected: u64) -> io::Result<()> {
+        if self.config_marker(marker) == MarkerPresence::Version(expected) {
+            Ok(())
+        } else {
+            Err(unsupported(&format!("config.{}", marker.wire_name())))
+        }
+    }
+
+    /// Verify `manifest.format` parity for a set of registered state markers.
+    /// Absent and explicit `null` checkpoint markers normalize to `0`, while
+    /// `manifest.format.<key>: null` is rejected unless the marker appears in
+    /// `manifest_null_as_zero`.
+    pub(crate) fn verify_manifest_format_markers(
+        &self,
+        manifest_format: &serde_json::Map<String, Value>,
+        markers: &[StateMarker],
+        manifest_null_as_zero: &[StateMarker],
+    ) -> io::Result<()> {
+        for &marker in markers {
+            let key = marker.wire_name();
+            let represented = self.state_marker_version_or_zero(marker);
+            let declared = match manifest_format.get(key) {
+                None => 0,
+                Some(Value::Null) if manifest_null_as_zero.contains(&marker) => 0,
+                Some(value) => value
+                    .as_u64()
+                    .ok_or_else(|| malformed(&format!("manifest.format.{key}")))?,
+            };
+            if represented != declared {
+                return Err(malformed(&format!(
+                    "manifest.format.{key} differs from the checkpoint",
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn decode_marker_table<'a, M: Copy + Ord>(
@@ -487,5 +537,112 @@ mod tests {
                 Some(marker)
             );
         }
+    }
+
+    #[test]
+    fn mulligan_bottom_on_keep_and_manifest_parity_stay_aligned() {
+        assert_eq!(
+            ConfigMarker::MulliganBottomOnKeepVersion.supported_value(),
+            Some(1)
+        );
+        let mut dialect = LegacyDialect {
+            state: BTreeMap::new(),
+            config: BTreeMap::new(),
+        };
+        dialect
+            .state
+            .insert(StateMarker::ControlHistoryVersion, MarkerPresence::Version(2));
+        dialect
+            .state
+            .insert(StateMarker::RegisteredIdentityVersion, MarkerPresence::Absent);
+        dialect.config.insert(
+            ConfigMarker::MulliganBottomOnKeepVersion,
+            MarkerPresence::Version(1),
+        );
+        assert!(dialect.require_state_version(StateMarker::ControlHistoryVersion, 2).is_ok());
+        assert_eq!(
+            dialect
+                .require_state_version(StateMarker::ControlHistoryVersion, 1)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert!(
+            dialect
+                .require_config_version(ConfigMarker::MulliganBottomOnKeepVersion, 1)
+                .is_ok()
+        );
+        let ok_format = serde_json::json!({
+            "control_history_version": 2,
+            "registered_identity_version": null,
+        });
+        assert!(
+            dialect
+                .verify_manifest_format_markers(
+                    ok_format.as_object().unwrap(),
+                    &[
+                        StateMarker::ControlHistoryVersion,
+                        StateMarker::RegisteredIdentityVersion,
+                    ],
+                    &[StateMarker::RegisteredIdentityVersion],
+                )
+                .is_ok()
+        );
+        // Without explicit null allowance, `null` in manifest.format is malformed.
+        assert_eq!(
+            dialect
+                .verify_manifest_format_markers(
+                    ok_format.as_object().unwrap(),
+                    &[StateMarker::RegisteredIdentityVersion],
+                    &[],
+                )
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // Mismatched integer between checkpoint and manifest.format is malformed.
+        let bad_format = serde_json::json!({"control_history_version": 1});
+        assert_eq!(
+            dialect
+                .verify_manifest_format_markers(
+                    bad_format.as_object().unwrap(),
+                    &[StateMarker::ControlHistoryVersion],
+                    &[],
+                )
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // Ordinary cast dialect fails closed when required markers are missing.
+        assert_eq!(
+            dialect.ordinary_cast().err().map(|err| err.kind()),
+            Some(io::ErrorKind::Unsupported)
+        );
+    }
+
+    #[test]
+    fn decode_rejects_unknown_version_markers() {
+        let verified = crate::native_record::admission::test_verified_from_json(
+            r#"{"game_id":"g-unk","revision":1,"events":[],"capabilities":{},"future_unknown_version":1}"#,
+        );
+        let empty_cfg = BTreeMap::new();
+        assert_eq!(
+            LegacyDialect::decode(&verified, &empty_cfg)
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::Unsupported)
+        );
+
+        let clean = crate::native_record::admission::test_verified_from_json(
+            r#"{"game_id":"g-clean","revision":1,"events":[],"capabilities":{}}"#,
+        );
+        let mut bad_cfg = BTreeMap::new();
+        bad_cfg.insert("mystery_rule_version".to_owned(), raw("1"));
+        assert_eq!(
+            LegacyDialect::decode(&clean, &bad_cfg)
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::Unsupported)
+        );
     }
 }

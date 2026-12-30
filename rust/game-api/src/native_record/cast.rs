@@ -6,7 +6,7 @@
 use std::io;
 
 use _quorune_rules_native::game::{
-    artifacts::{CardType, Catalog},
+    artifacts::{CardType, CastMethod, CastPermission, Catalog, cost::PaidCostReceipt},
     events::{EventId, EventKind},
     scheduler::stack as native_stack,
     state::{ObjectRef, SeatId, State, Zone},
@@ -15,7 +15,9 @@ use _quorune_rules_native::game::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    dialect::LegacyDialect, legacy_ref, malformed, mana_symbol, money_map, raw_member, unsupported,
+    bump_stat_counter, dialect::LegacyDialect, legacy_ref, malformed, mana_symbol, money_map,
+    raw_member, read_player_row_mut, require_live_seat_label, require_not_eliminated_label,
+    unsupported, verify_card_row_occurrence, verify_ordinary_card_invariants,
 };
 use crate::{
     CheckpointDraft, VerifiedCheckpoint,
@@ -24,6 +26,242 @@ use crate::{
         strip_offer_envelope,
     },
 };
+
+/// Closed classification of printed and alternate cast routes recognized at the
+/// legacy v3 boundary. The ordinary hand writer only commits `Printed` casts;
+/// alternate routes are identified explicitly so none can silently downgrade
+/// to `normal` or bypass origin/destination/cost receipts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CastPath {
+    Printed,
+    Flashback,
+    Escape,
+    Overload,
+    Evoke,
+    Bestow,
+    Madness,
+    Spectacle,
+    Foretell,
+    Plot,
+    Warp,
+    AlternativeFixedMana,
+    WithoutManaCost,
+}
+
+impl CastPath {
+    pub(super) fn from_cast_method(method: CastMethod) -> Self {
+        match method {
+            CastMethod::Printed => Self::Printed,
+            CastMethod::Flashback => Self::Flashback,
+            CastMethod::Escape => Self::Escape,
+            CastMethod::Overload => Self::Overload,
+            CastMethod::Evoke => Self::Evoke,
+            CastMethod::Bestow => Self::Bestow,
+            CastMethod::Madness => Self::Madness,
+            CastMethod::Spectacle => Self::Spectacle,
+            CastMethod::Foretell => Self::Foretell,
+            CastMethod::Plot => Self::Plot,
+            CastMethod::Warp => Self::Warp,
+            CastMethod::AlternativeFixedMana => Self::AlternativeFixedMana,
+            CastMethod::WithoutManaCost => Self::WithoutManaCost,
+        }
+    }
+
+    pub(super) fn from_wire_option(option: &str) -> Option<Self> {
+        match option {
+            "normal" | "printed" => Some(Self::Printed),
+            "flashback" => Some(Self::Flashback),
+            "escape" => Some(Self::Escape),
+            "overload" => Some(Self::Overload),
+            "evoke" => Some(Self::Evoke),
+            "bestow" => Some(Self::Bestow),
+            "madness" => Some(Self::Madness),
+            "spectacle" => Some(Self::Spectacle),
+            "foretell" => Some(Self::Foretell),
+            "plot" => Some(Self::Plot),
+            "warp" => Some(Self::Warp),
+            "alternative_fixed_mana" => Some(Self::AlternativeFixedMana),
+            "without_mana_cost" => Some(Self::WithoutManaCost),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Printed => "normal",
+            Self::Flashback => "flashback",
+            Self::Escape => "escape",
+            Self::Overload => "overload",
+            Self::Evoke => "evoke",
+            Self::Bestow => "bestow",
+            Self::Madness => "madness",
+            Self::Spectacle => "spectacle",
+            Self::Foretell => "foretell",
+            Self::Plot => "plot",
+            Self::Warp => "warp",
+            Self::AlternativeFixedMana => "alternative_fixed_mana",
+            Self::WithoutManaCost => "without_mana_cost",
+        }
+    }
+
+    pub(super) const fn expected_origin(self) -> Option<Zone> {
+        match self {
+            Self::Flashback | Self::Escape => Some(Zone::Graveyard),
+            Self::Madness | Self::Foretell | Self::Plot => Some(Zone::Exile),
+            Self::Printed
+            | Self::Overload
+            | Self::Evoke
+            | Self::Bestow
+            | Self::Spectacle
+            | Self::Warp
+            | Self::AlternativeFixedMana
+            | Self::WithoutManaCost => None,
+        }
+    }
+
+    pub(super) const fn requires_exile_other_cost(self) -> bool {
+        matches!(self, Self::Escape)
+    }
+
+    pub(super) const fn requires_play_permission(self) -> bool {
+        matches!(self, Self::WithoutManaCost)
+    }
+
+    pub(super) const fn requires_exile_designation(self) -> bool {
+        matches!(self, Self::Madness | Self::Foretell | Self::Plot)
+    }
+
+    pub(super) const fn is_turn_scoped_exile(self) -> bool {
+        matches!(self, Self::Warp)
+    }
+}
+
+/// Exhaustive wire classification for printed `CastPermission` variants so
+/// `Madness`/`Warp`/`Plot`/`Foretell` and every other alternate-cast route fail
+/// closed with an explicit label instead of collapsing into a generic error.
+pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'static str {
+    match permission {
+        CastPermission::PrintedFlash => "flash",
+        CastPermission::FlashWithCondition { .. } => "flash_with_condition",
+        CastPermission::CannotBeCountered => "cannot_be_countered",
+        CastPermission::Flashback { .. } => "flashback",
+        CastPermission::Escape { .. } => "escape",
+        CastPermission::Evoke { .. } => "evoke",
+        CastPermission::Bestow { .. } => "bestow",
+        CastPermission::Madness { .. } => "madness",
+        CastPermission::Spectacle { .. } => "spectacle",
+        CastPermission::Foretell { .. } => "foretell",
+        CastPermission::Plot { .. } => "plot",
+        CastPermission::Warp { .. } => "warp",
+        CastPermission::Suspend { .. } => "suspend",
+        CastPermission::Buyback { .. } => "buyback",
+        CastPermission::Dash { .. } => "dash",
+        CastPermission::Blitz { .. } => "blitz",
+        CastPermission::Retrace => "retrace",
+        CastPermission::JumpStart => "jump_start",
+        CastPermission::Rebound => "rebound",
+        CastPermission::Aftermath => "aftermath",
+        CastPermission::Mayhem { .. } => "mayhem",
+        CastPermission::Convoke => "convoke",
+        CastPermission::Delve => "delve",
+        CastPermission::Improvise => "improvise",
+        CastPermission::Assist => "assist",
+        CastPermission::Affinity { .. } => "affinity",
+        CastPermission::Emerge { .. } => "emerge",
+        CastPermission::Morph { .. } => "morph",
+        CastPermission::Megamorph { .. } => "megamorph",
+        CastPermission::Disguise { .. } => "disguise",
+        CastPermission::Cloak { .. } => "cloak",
+        CastPermission::PlayFromTopOfLibrary { .. } => "play_from_top_of_library",
+        CastPermission::CastFromExile { .. } => "cast_from_exile",
+        CastPermission::AlternativeFixedMana { .. } => "alternative_fixed_mana",
+        CastPermission::AlternateCostWithObjectCost { .. } => "alternate_cost_with_object_cost",
+        CastPermission::PrintedPublicZones { .. } => "printed_public_zones",
+        CastPermission::RestrictedWindow { .. } => "restricted_window",
+    }
+}
+
+/// Alternate cost-reduction / funding keywords recognized at the v3 cast wire
+/// boundary so none are silently ignored on a `normal` cast record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CastFundingKeyword {
+    Convoke,
+    Delve,
+    Improvise,
+}
+
+impl CastFundingKeyword {
+    pub(super) fn from_wire_option(option: &str) -> Option<Self> {
+        match option {
+            "convoke" => Some(Self::Convoke),
+            "delve" => Some(Self::Delve),
+            "improvise" => Some(Self::Improvise),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Convoke => "convoke",
+            Self::Delve => "delve",
+            Self::Improvise => "improvise",
+        }
+    }
+}
+
+/// Reject alternate cast methods, modal multi-selection, allocated damage
+/// shares, or extra object payments at the single-target ordinary hand cast
+/// boundary with exact, auditable diagnostics.
+pub(super) fn validate_ordinary_paid_receipt(
+    paid: &PaidCostReceipt,
+    origin: Zone,
+) -> io::Result<()> {
+    let decl = &paid.declaration;
+    let path = CastPath::from_cast_method(decl.cast_method);
+    if path != CastPath::Printed {
+        return Err(unsupported(&format!(
+            "legacy ordinary cast writer does not admit cast_method {}",
+            path.wire_name()
+        )));
+    }
+    if origin != Zone::Hand {
+        return Err(unsupported("legacy ordinary cast requires hand origin"));
+    }
+    if decl.play_permission.is_some() {
+        return Err(unsupported("legacy ordinary cast does not admit play_permission"));
+    }
+    if decl.kicker_paid || !decl.addons.is_empty() || decl.announced_x.is_some() {
+        return Err(unsupported("legacy ordinary cast does not admit kicker, X, or addons"));
+    }
+    if decl.mode.is_some() || decl.declared_modes.len() > 1 || !decl.declared_modes.is_empty() {
+        return Err(unsupported("legacy ordinary cast does not admit modal selection"));
+    }
+    if !decl.damage_shares.is_empty() {
+        return Err(unsupported("legacy ordinary cast does not admit allocated damage shares"));
+    }
+    if !decl.objects.is_empty() || !paid.objects.is_empty() || paid.source_payment.is_some() {
+        return Err(unsupported("legacy ordinary cast does not admit additional object costs"));
+    }
+    Ok(())
+}
+
+/// Returns true for dual-role permanent card types that may be targeted/attacked
+/// alongside players (Planeswalkers and Battles).
+pub(super) fn is_dual_role_target_type(types: &[CardType]) -> bool {
+    types
+        .iter()
+        .any(|card_type| matches!(card_type, CardType::Planeswalker | CardType::Battle))
+}
+
+pub(super) fn dual_role_type_label(types: &[CardType]) -> Option<&'static str> {
+    if types.contains(&CardType::Planeswalker) {
+        Some("planeswalker")
+    } else if types.contains(&CardType::Battle) {
+        Some("battle")
+    } else {
+        None
+    }
+}
 
 pub(super) struct CommittedCast {
     cards: Map<String, Value>,
@@ -160,6 +398,10 @@ impl CastBoundary<'_> {
                 "legacy cast emitted new stack work outside the ordinary writer",
             ));
         }
+        if let Some(paid) = entry.paid_cost.as_ref() {
+            validate_ordinary_paid_receipt(paid, Zone::Hand)?;
+        }
+        verify_ordinary_card_invariants(state, post_source, "ordinary cast stack object")?;
         let mut stack = prior_stack.to_vec();
         let game_id = state.game_id();
         let row = super::stack::project_committed_damage_spell(
@@ -185,28 +427,35 @@ impl CastBoundary<'_> {
             .legacy_identity()
             .ok_or_else(|| malformed("historical cast physical card"))?;
         let source_name = &wire.public_ref;
-        let actor = player_label(state, acting_seat)?;
-        let target = player_label(state, target)?;
+        let actor = require_live_seat_label(state, acting_seat, "cast actor is eliminated")?;
+        let target = require_live_seat_label(state, target, "cast target is eliminated")?;
+        require_not_eliminated_label(verified, actor, "cast actor listed in eliminated_players")?;
+        require_not_eliminated_label(verified, target, "cast target listed in eliminated_players")?;
         let definition = catalog
             .card(&card.definition)
             .ok_or_else(|| malformed("cast definition"))?;
+        if definition.world {
+            return Err(unsupported("legacy ordinary cast does not admit World supertype"));
+        }
+        if definition.subtypes.iter().any(|subtype| subtype == "Saga") {
+            return Err(unsupported("legacy ordinary cast does not admit Saga spells"));
+        }
         let mut cards: Map<String, Value> = raw_member(verified, "cards")?;
         let old_card = cards
             .get_mut(&wire.object_id)
             .ok_or_else(|| malformed("previous physical card"))?;
-        if old_card["zone"] != "hand"
-            || old_card["ref"] != *source_name
-            || old_card["zone_change_counter"].as_u64() != Some(u64::from(original.incarnation))
-        {
-            return Err(malformed("cast origin identity changed"));
-        }
+        verify_card_row_occurrence(
+            old_card,
+            "hand",
+            original.incarnation,
+            Some(source_name.as_str()),
+            "cast origin identity changed",
+        )?;
         old_card["zone"] = json!("stack");
         old_card["zone_change_counter"] = json!(post_source.incarnation);
         old_card["zone_timestamp"] = json!(card.timestamp);
 
-        let player = players
-            .get_mut(actor)
-            .ok_or_else(|| malformed("cast player"))?;
+        let player = read_player_row_mut(players, actor, "cast player")?;
         let hand = player["zones"]["hand"]
             .as_array_mut()
             .ok_or_else(|| malformed("cast hand"))?;
@@ -241,22 +490,21 @@ impl CastBoundary<'_> {
             .ok_or_else(|| malformed("legacy player stats"))?;
         stats.remove("mana_provenance_v1");
         stats.remove("reversible_mana_activations");
-        let count = stats["decision_optimization"]["target_candidates_generated"]
-            .as_u64()
-            .unwrap_or(0);
         // Stock validates the announced target domain during proposal and
         // its later live authorization. The ordinary form has one slot.
         let additions = (announced.len() as u64)
             .checked_mul(2)
             .ok_or_else(|| malformed("legacy target work exhausted"))?;
-        stats
+        let diag = stats
             .get_mut("decision_optimization")
             .and_then(Value::as_object_mut)
-            .ok_or_else(|| malformed("target diagnostics"))?
-            .insert(
-                "target_candidates_generated".into(),
-                json!(bump_u64(count, additions, "legacy target work exhausted")?),
-            );
+            .ok_or_else(|| malformed("target diagnostics"))?;
+        bump_stat_counter(
+            diag,
+            "target_candidates_generated",
+            additions,
+            "legacy target work exhausted",
+        )?;
 
         let mut turn_history: Value = raw_member(verified, "turn_history")?;
         let history = turn_history["events"]
@@ -333,9 +581,168 @@ impl CastBoundary<'_> {
 }
 
 pub(super) fn cast_types(types: &[CardType]) -> io::Result<Vec<&'static str>> {
+    if types.contains(&CardType::Kindred) {
+        return Err(unsupported("legacy ordinary cast does not admit CardType::Kindred"));
+    }
     match types {
         [CardType::Instant] => Ok(vec!["instant"]),
         [CardType::Sorcery] => Ok(vec!["sorcery"]),
         _ => Err(unsupported("legacy ordinary cast type")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use _quorune_rules_native::game::artifacts::{
+        action_targets::{DamageShare, TargetGroupId},
+        cost::{CostDeclaration, ModeId},
+    };
+
+    #[test]
+    fn cast_path_covers_all_alternate_and_funding_routes() {
+        let cases = [
+            (CastMethod::Printed, "normal", None),
+            (CastMethod::Flashback, "flashback", Some(Zone::Graveyard)),
+            (CastMethod::Escape, "escape", Some(Zone::Graveyard)),
+            (CastMethod::Overload, "overload", None),
+            (CastMethod::Evoke, "evoke", None),
+            (CastMethod::Bestow, "bestow", None),
+            (CastMethod::Madness, "madness", Some(Zone::Exile)),
+            (CastMethod::Spectacle, "spectacle", None),
+            (CastMethod::Foretell, "foretell", Some(Zone::Exile)),
+            (CastMethod::Plot, "plot", Some(Zone::Exile)),
+            (CastMethod::Warp, "warp", None),
+            (CastMethod::AlternativeFixedMana, "alternative_fixed_mana", None),
+            (CastMethod::WithoutManaCost, "without_mana_cost", None),
+        ];
+        for (method, wire, origin) in cases {
+            let path = CastPath::from_cast_method(method);
+            assert_eq!(path.wire_name(), wire);
+            assert_eq!(CastPath::from_wire_option(wire), Some(path));
+            assert_eq!(path.expected_origin(), origin);
+        }
+        assert!(CastPath::Escape.requires_exile_other_cost());
+        assert!(!CastPath::Flashback.requires_exile_other_cost());
+        assert!(CastPath::WithoutManaCost.requires_play_permission());
+        assert!(!CastPath::Printed.requires_play_permission());
+        assert!(CastPath::Madness.requires_exile_designation());
+        assert!(CastPath::Foretell.requires_exile_designation());
+        assert!(CastPath::Plot.requires_exile_designation());
+        assert!(!CastPath::Warp.requires_exile_designation());
+        assert!(CastPath::Warp.is_turn_scoped_exile());
+        assert_eq!(CastPath::from_wire_option("unknown_cost"), None);
+
+        let zero_mana = _quorune_rules_native::game::artifacts::ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        assert_eq!(
+            classify_cast_permission(&CastPermission::Madness { mana: zero_mana }),
+            "madness"
+        );
+        assert_eq!(
+            classify_cast_permission(&CastPermission::Warp { mana: zero_mana }),
+            "warp"
+        );
+        assert_eq!(
+            classify_cast_permission(&CastPermission::Plot { mana: zero_mana }),
+            "plot"
+        );
+        assert_eq!(
+            classify_cast_permission(&CastPermission::Foretell { mana: zero_mana }),
+            "foretell"
+        );
+
+        for (keyword, wire) in [
+            (CastFundingKeyword::Convoke, "convoke"),
+            (CastFundingKeyword::Delve, "delve"),
+            (CastFundingKeyword::Improvise, "improvise"),
+        ] {
+            assert_eq!(CastFundingKeyword::from_wire_option(wire), Some(keyword));
+            assert_eq!(keyword.wire_name(), wire);
+        }
+    }
+
+    #[test]
+    fn ordinary_paid_receipt_rejects_alternate_modal_and_allocated_shapes() {
+        let base_receipt = |declaration: CostDeclaration| -> PaidCostReceipt {
+            serde_json::from_value(json!({
+                "payer": 0,
+                "announced_source": {"id": 1, "incarnation": 1},
+                "ability": "card:spell",
+                "declaration": declaration,
+                "mana_spent": [0, 0, 0, 1, 0, 0],
+                "default_destination": "graveyard",
+                "objects": [],
+            }))
+            .expect("valid test PaidCostReceipt")
+        };
+        assert!(validate_ordinary_paid_receipt(&base_receipt(CostDeclaration::default()), Zone::Hand).is_ok());
+        assert_eq!(
+            validate_ordinary_paid_receipt(&base_receipt(CostDeclaration::default()), Zone::Graveyard)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        let escape_decl = CostDeclaration {
+            cast_method: CastMethod::Escape,
+            ..CostDeclaration::default()
+        };
+        assert_eq!(
+            validate_ordinary_paid_receipt(&base_receipt(escape_decl), Zone::Hand)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        let modal_decl = CostDeclaration {
+            declared_modes: vec![ModeId(0), ModeId(1)],
+            ..CostDeclaration::default()
+        };
+        assert_eq!(
+            validate_ordinary_paid_receipt(&base_receipt(modal_decl), Zone::Hand)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        let allocated_decl = CostDeclaration {
+            damage_shares: vec![DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 2,
+            }],
+            ..CostDeclaration::default()
+        };
+        assert_eq!(
+            validate_ordinary_paid_receipt(&base_receipt(allocated_decl), Zone::Hand)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn dual_role_target_types_and_cast_types_match_contract() {
+        assert!(is_dual_role_target_type(&[CardType::Planeswalker]));
+        assert!(is_dual_role_target_type(&[CardType::Battle]));
+        assert!(!is_dual_role_target_type(&[CardType::Creature]));
+        assert_eq!(dual_role_type_label(&[CardType::Planeswalker]), Some("planeswalker"));
+        assert_eq!(dual_role_type_label(&[CardType::Battle]), Some("battle"));
+        assert_eq!(dual_role_type_label(&[CardType::Instant]), None);
+        assert_eq!(cast_types(&[CardType::Instant]).unwrap(), vec!["instant"]);
+        assert_eq!(cast_types(&[CardType::Sorcery]).unwrap(), vec!["sorcery"]);
+        assert_eq!(
+            cast_types(&[CardType::Planeswalker]).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            cast_types(&[CardType::Kindred, CardType::Instant])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
     }
 }

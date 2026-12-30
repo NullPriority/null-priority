@@ -106,6 +106,7 @@ pub struct CommandResponse {
     pub receipt: CommandReceipt,
 }
 
+#[derive(Debug)]
 pub struct HttpFailure {
     pub status: u16,
     pub detail: String,

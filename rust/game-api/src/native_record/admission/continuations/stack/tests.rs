@@ -2,6 +2,7 @@
 
 use std::io::ErrorKind;
 
+use _quorune_rules_native::game::artifacts::CastMethod;
 use _quorune_rules_native::game::scheduler::StackKind;
 use _quorune_rules_native::game::state::Zone;
 use serde_json::value::RawValue;
@@ -10,12 +11,15 @@ use crate::native_record::admission::{test_reopen_encoded, test_verified_from_js
 
 use super::apply::{
     TargetBinding, TargetResolutionOutcome, apply_stack_continuation,
-    check_target_revalidation_boundary, from_stack_entry_kind, verify_stack_roundtrip,
+    check_grouped_target_revalidation, check_target_revalidation_boundary,
+    classify_unsupported_stack_features, from_stack_entry_kind, validate_damage_allocations_sum,
+    verify_stack_roundtrip,
 };
 use super::read::{
-    LedgerPresence, StackFrameKind, read_stack_continuation, redact_stack_frame_for_viewer,
-    validate_mana_colors_spent, validate_mana_spent_counts, validate_referred_object_ids,
-    validate_spell_resolution_name_ledger, validate_xy,
+    LedgerPresence, StackFrameKind, classify_cast_method, read_stack_continuation,
+    redact_stack_frame_for_viewer, validate_mana_colors_spent, validate_mana_spent_counts,
+    validate_modes, validate_referred_object_ids, validate_spell_resolution_name_ledger,
+    validate_xy,
 };
 
 fn seats() -> Vec<String> {
@@ -529,6 +533,203 @@ fn card_incarnation_validated_against_mana_spent_counts_from_frame_and_state_car
         test_verified_from_json(&checkpoint_json(&format!("[{frame_conflict}]"), cards_conflict));
     assert_eq!(
         read_stack_continuation(&cp_conflict, &s).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn alternate_cast_routes_payment_keywords_multikicker_and_allocations() {
+    let s = seats();
+    // Every supported CastMethod wire option maps cleanly.
+    for (wire, expected) in [
+        ("normal", Some(CastMethod::Printed)),
+        ("printed", Some(CastMethod::Printed)),
+        ("overload", Some(CastMethod::Overload)),
+        ("flashback", Some(CastMethod::Flashback)),
+        ("escape", Some(CastMethod::Escape)),
+        ("evoke", Some(CastMethod::Evoke)),
+        ("bestow", Some(CastMethod::Bestow)),
+        ("madness", Some(CastMethod::Madness)),
+        ("spectacle", Some(CastMethod::Spectacle)),
+        ("foretell", Some(CastMethod::Foretell)),
+        ("plot", Some(CastMethod::Plot)),
+        ("warp", Some(CastMethod::Warp)),
+        ("alternative_fixed_mana", Some(CastMethod::AlternativeFixedMana)),
+        ("without_mana_cost", Some(CastMethod::WithoutManaCost)),
+        ("kicker", None),
+        ("multikicker", None),
+    ] {
+        assert_eq!(
+            classify_cast_method(Some(wire), "context.cost_option").expect(wire),
+            expected
+        );
+    }
+    assert_eq!(
+        classify_cast_method(Some("bogus_route"), "context.cost_option")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Escape from graveyard with exiled cards parses, classifies, and gates cleanly.
+    let escape_item = r#"[{
+        "stack_id": "55555555-5555-5555-8555-555555555555",
+        "ref": "S1",
+        "kind": "spell",
+        "controller": "p1",
+        "label": "Escape Spell",
+        "targets": [],
+        "modes": [],
+        "notes": "",
+        "default_destination": "graveyard",
+        "visibility": ["p1", "p2"],
+        "context": {
+            "cast_origin": "graveyard",
+            "cost_option": "escape",
+            "escape_exiled_ids": ["ex1", "ex2", "ex3"]
+        },
+        "mana_colors_spent": [],
+        "referred_object_ids": []
+    }]"#;
+    let esc_cp = test_verified_from_json(&checkpoint_json(escape_item, ""));
+    let esc_input = read_stack_continuation(&esc_cp, &s).expect("escape spell parses");
+    assert_eq!(esc_input.entries[0].cast_method, Some(CastMethod::Escape));
+    assert_eq!(esc_input.entries[0].cast_origin, Some(Zone::Graveyard));
+    assert_eq!(esc_input.entries[0].escape_exiled_ids.len(), 3);
+    let reasons = classify_unsupported_stack_features(&esc_input, &s);
+    assert!(reasons.contains(&"escape"));
+    assert!(reasons.contains(&"escape_exiled_ids"));
+    let mut esc_draft = esc_cp.draft();
+    assert_eq!(
+        apply_stack_continuation(&mut esc_draft, &esc_input, &s)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Unsupported
+    );
+
+    // Negative: escape from hand rejected, non-escape with escape_exiled_ids rejected,
+    // non-zero X on alternate route rejected, multikicker without kicked rejected.
+    let bad_route_cases = [
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadEscapeOrigin","visibility":["p1","p2"],"context":{"cast_origin":"hand","cost_option":"escape"}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadForetellOrigin","visibility":["p1","p2"],"context":{"cast_origin":"graveyard","cost_option":"foretell"}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadEscIds","visibility":["p1","p2"],"context":{"cost_option":"normal","escape_exiled_ids":["e1"]}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadAltX","visibility":["p1","p2"],"x_value":3,"context":{"cast_origin":"exile","cost_option":"plot"}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadMultikick","visibility":["p1","p2"],"context":{"kicked":false,"multikicker_count":2}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"DupMode","modes":["m1","m1"],"visibility":["p1","p2"]}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"ZeroAlloc","targets":["p2"],"visibility":["p1","p2"],"context":{"damage_allocations":{"p2":0}}}]"#,
+        r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"ForeignAlloc","targets":["p2"],"visibility":["p1","p2"],"context":{"damage_allocations":{"c9":2}}}]"#,
+    ];
+    for case in bad_route_cases {
+        let cp = test_verified_from_json(&checkpoint_json(case, ""));
+        assert_eq!(
+            read_stack_continuation(&cp, &s).unwrap_err().kind(),
+            ErrorKind::InvalidData,
+            "case must fail closed: {case}"
+        );
+    }
+
+    // Valid payment keywords + multikicker + allocated targets + grouped revalidation.
+    assert!(validate_modes(&["m1".to_owned(), "m2".to_owned()]).is_ok());
+    let rich_item = r#"[{
+        "stack_id": "66666666-6666-5666-8666-666666666666",
+        "ref": "S1",
+        "kind": "spell",
+        "controller": "p1",
+        "label": "Grouped Allocated Spell",
+        "targets": ["p2", "c1"],
+        "modes": ["m1", "m2"],
+        "x_value": 4,
+        "notes": "",
+        "default_destination": "graveyard",
+        "visibility": ["p1", "p2"],
+        "context": {
+            "cast_origin": "hand",
+            "cost_option": "multikicker",
+            "kicked": true,
+            "multikicker_count": 2,
+            "convoke": true,
+            "delve": true,
+            "improvise": true,
+            "target_groups": {"g_player": ["p2"], "g_perm": ["c1"]},
+            "target_snapshots": {
+                "p2": {"ref": "p2", "category": "player"},
+                "c1": {"ref": "c1", "category": "permanent", "object_id": "obj_c1", "zone_change_counter": 1, "zone": "battlefield"}
+            },
+            "damage_allocations": {"p2": 3, "c1": 1}
+        },
+        "mana_colors_spent": [],
+        "referred_object_ids": []
+    }]"#;
+    let rich_cp = test_verified_from_json(&checkpoint_json(rich_item, ""));
+    let rich_input = read_stack_continuation(&rich_cp, &s).expect("rich item parses");
+    let rich_frame = &rich_input.entries[0];
+    validate_damage_allocations_sum(rich_frame, 4).expect("sum matches 4");
+    assert_eq!(
+        validate_damage_allocations_sum(rich_frame, 5)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let grouped = check_grouped_target_revalidation(
+        rich_frame,
+        &[
+            TargetBinding::Player {
+                label: "p2".to_owned(),
+            },
+            TargetBinding::Permanent {
+                public_ref: "c1".to_owned(),
+                object_id: "obj_c1".to_owned(),
+                zone_change_counter: 2,
+                zone: Zone::Battlefield,
+            },
+        ],
+    )
+    .expect("grouped revalidation runs");
+    assert_eq!(grouped.get("g_player"), Some(&TargetResolutionOutcome::AllLegal));
+    assert_eq!(
+        grouped.get("g_perm"),
+        Some(&TargetResolutionOutcome::AllIllegalFizzle {
+            stale_refs: vec!["c1".to_owned()],
+        })
+    );
+    let rich_reasons = classify_unsupported_stack_features(&rich_input, &s);
+    assert!(rich_reasons.contains(&"multi_mode"));
+    assert!(rich_reasons.contains(&"multikicker"));
+    assert!(rich_reasons.contains(&"payment_keyword"));
+    assert!(rich_reasons.contains(&"damage_allocations"));
+}
+
+#[test]
+fn rejects_undeclared_target_group_when_targets_empty_and_malformed_ledger_pending() {
+    let s = seats();
+    let bad_group_item = r#"[{"stack_id":"id1","ref":"S1","kind":"spell","controller":"p1","label":"BadGroup","targets":[],"visibility":["p1","p2"],"context":{"target_groups":{"g0":["p2"]}}}]"#;
+    let bad_group_cp = test_verified_from_json(&checkpoint_json(bad_group_item, ""));
+    assert_eq!(
+        read_stack_continuation(&bad_group_cp, &s)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let bad_pending_ledger: Box<RawValue> = RawValue::from_string(
+        r#"{"schema_version":1,"history":{"schema_version":1,"names_by_controller":{}},"pending":[123]}"#.to_owned(),
+    )
+    .expect("raw");
+    assert_eq!(
+        validate_spell_resolution_name_ledger(Some(bad_pending_ledger.as_ref()), &s)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let ok_cp = test_verified_from_json(&checkpoint_json(&format!("[{}]", ordinary_spell_item_json("")), ""));
+    let mut input = read_stack_continuation(&ok_cp, &s).expect("ok spell");
+    input.entries[0].damage_allocations.insert("p2".to_owned(), 2);
+    input.entries[0].damage_allocations.insert("ghost".to_owned(), 1);
+    assert_eq!(
+        validate_damage_allocations_sum(&input.entries[0], 3)
+            .unwrap_err()
+            .kind(),
         ErrorKind::InvalidData
     );
 }

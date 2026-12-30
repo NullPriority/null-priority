@@ -2,7 +2,7 @@
 
 use std::io;
 
-use _quorune_rules_native::game::artifacts::Catalog;
+use _quorune_rules_native::game::artifacts::{CardType, Catalog};
 use serde_json::{Value, json, value::to_raw_value};
 
 use super::{malformed, unsupported};
@@ -51,6 +51,15 @@ pub(super) fn resolved_fixed_damage(
     let source = catalog
         .card(&actual.card)
         .ok_or_else(|| malformed("native resolved definition"))?;
+    if source.has_type(CardType::Kindred)
+        || source.world
+        || source.snow
+        || source.subtypes.iter().any(|subtype| subtype == "Saga")
+    {
+        return Err(unsupported(
+            "stock provenance does not admit Kindred, World, Snow, or Saga sources",
+        ));
+    }
     let semantics = load_verified_semantics(directory, manifest)?;
     let verified_ability = semantics.prepared.ability(&actual.ability).ok_or_else(|| {
         unsupported("resolved ability is absent from the verified stock card program")
@@ -161,11 +170,35 @@ pub(super) fn resolved_fixed_damage(
         "semantic_handler_ids":[handler_id],"runtime_component_ids":[],
         "legacy_compatibility":false,"builtin":false,"key":actual.ability,"oracle_id":actual.card,"version":version,
     });
+    verify_no_hidden_provenance_leak(&execution)?;
     Ok(ProgramUse {
         card: actual.card.clone(),
         card_fingerprint: card_fingerprint.to_owned(),
         execution,
     })
+}
+
+/// Fail-closed check ensuring provenance metadata never embeds private zone
+/// contents, viewer lists, or inspected library identities.
+pub(super) fn verify_no_hidden_provenance_leak(execution: &Value) -> io::Result<()> {
+    let Some(map) = execution.as_object() else {
+        return Err(malformed("stock execution provenance object"));
+    };
+    for forbidden in [
+        "known_to",
+        "revealed_to",
+        "hand",
+        "library",
+        "looked_refs",
+        "looked_incarnations",
+    ] {
+        if map.contains_key(forbidden) {
+            return Err(malformed(&format!(
+                "stock execution provenance leaked hidden field {forbidden}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn verify_inventory<'a>(
@@ -175,6 +208,7 @@ fn verify_inventory<'a>(
 ) -> io::Result<(&'a str, &'a [Value])> {
     let claimed = trust[fingerprint]
         .as_str()
+        .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| malformed("stock runtime inventory fingerprint"))?;
     let handlers = trust[list]
         .as_array()
@@ -190,4 +224,77 @@ fn canonical_digest(value: &Value) -> io::Result<String> {
     let mut canonical = String::new();
     write_value(&mut canonical, &raw).map_err(|_| malformed("stock canonical runtime metadata"))?;
     Ok(sha256_hex(canonical.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_inventory_rejects_empty_and_tampered_checksums() {
+        let handlers = json!([{"handler_id": "h.damage", "operation": "damage"}]);
+        let digest = canonical_digest(&json!({"schema_version": 1, "handlers": handlers})).unwrap();
+        let trust = json!({
+            "semantic_handler_inventory": handlers,
+            "semantic_handler_registry_fingerprint": digest,
+        });
+        let (claimed, list) = verify_inventory(
+            &trust,
+            "semantic_handler_inventory",
+            "semantic_handler_registry_fingerprint",
+        )
+        .unwrap();
+        assert_eq!(claimed, digest);
+        assert_eq!(list.len(), 1);
+
+        let tampered = json!({
+            "semantic_handler_inventory": [{"handler_id": "h.evil", "operation": "damage"}],
+            "semantic_handler_registry_fingerprint": digest,
+        });
+        assert_eq!(
+            verify_inventory(
+                &tampered,
+                "semantic_handler_inventory",
+                "semantic_handler_registry_fingerprint",
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let empty_fp = json!({
+            "semantic_handler_inventory": [],
+            "semantic_handler_registry_fingerprint": "  ",
+        });
+        assert_eq!(
+            verify_inventory(
+                &empty_fp,
+                "semantic_handler_inventory",
+                "semantic_handler_registry_fingerprint",
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn provenance_leak_guard_rejects_private_zone_fields() {
+        assert!(verify_no_hidden_provenance_leak(&json!({"key": "bolt:spell"})).is_ok());
+        for leaked in [
+            json!({"known_to": ["p1"]}),
+            json!({"revealed_to": ["p2"]}),
+            json!({"library": ["C1"]}),
+            json!({"hand": ["C2"]}),
+            json!({"looked_refs": ["C3"]}),
+            json!({"looked_incarnations": [["o1", "o1@1"]]}),
+        ] {
+            assert_eq!(
+                verify_no_hidden_provenance_leak(&leaked)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
 }

@@ -1,15 +1,21 @@
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::events::DelayClock;
+use _quorune_rules_native::game::events::{DelayClock, DelayRepetition, UsageLimit};
 use _quorune_rules_native::game::state::SeatId;
 
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
 use super::apply::{
-    LiveObjectIncarnation, apply_to_draft, check_native_runtime_support, fire_due_delays,
-    prune_inactive_and_expired, validate_sources_and_incarnations, verify_round_trip,
+    LiveObjectIncarnation, TriggerRecheckOutcome, apply_to_draft, check_native_runtime_support,
+    check_pending_item_runtime_support, check_registered_delay_support,
+    check_trigger_limit_live_vs_event, fire_due_delays, has_waiting_trigger_for_source,
+    holds_battle_or_saga_from_sba, prune_inactive_and_expired, recheck_intervening_if,
+    validate_referred_lki_entries, validate_sources_and_incarnations, verify_round_trip,
 };
-use super::read::{DELAYED_TRIGGERS_KEY, PENDING_TRIGGER_BATCHES_KEY, read_triggers};
+use super::read::{
+    DELAYED_TRIGGERS_KEY, PENDING_TRIGGER_BATCHES_KEY, TriggerFamily, read_triggers,
+};
 
 fn base_state_json(delayed_json: &str, batches_json: &str) -> String {
     format!(
@@ -368,6 +374,202 @@ fn rollback_on_error_leaves_draft_unchanged() {
 }
 
 #[test]
+fn trigger_limits_intervening_if_lki_and_specialized_families() {
+    // EachBoundary repeating delayed trigger + LKI referred IDs pass registered support.
+    let delayed = r#"[{
+        "trigger_id": "1",
+        "controller": "p1",
+        "event_kind": "end_step",
+        "condition": {"turn": 4},
+        "stack_template": {"card": "c1", "ability": "a1"},
+        "once": false,
+        "created_turn_sequence": 2,
+        "expires_turn_sequence": 6,
+        "active": true,
+        "referred_object_ids": ["lki-obj-9"]
+    }]"#;
+    let batches = r#"[{
+        "batch_id": "b-fam-1",
+        "ref": "TB1",
+        "apnap_order": ["p1", "p2"],
+        "groups": [
+            {
+                "controller": "p1",
+                "items": [
+                    {
+                        "stack_id": "occ-battle",
+                        "ref": "S1",
+                        "kind": "triggered_ability",
+                        "controller": "p1",
+                        "label": "Battle Zero Defense",
+                        "source_object_id": "battle-1",
+                        "semantic_key": "battle.defeated",
+                        "context": {
+                            "trigger_family": "battle_zero_defense",
+                            "trigger_limit": "once_per_turn_live_incarnation",
+                            "intervening_condition_controller": "p1",
+                            "intervening_condition": {"kind": "controls_artifact"}
+                        }
+                    },
+                    {
+                        "stack_id": "occ-saga",
+                        "ref": "S2",
+                        "kind": "triggered_ability",
+                        "controller": "p1",
+                        "label": "Saga Final Chapter",
+                        "source_object_id": "saga-1",
+                        "semantic_key": "saga.final",
+                        "context": {
+                            "trigger_family": "saga_final_chapter",
+                            "trigger_limit": "once_per_turn_event_incarnation"
+                        }
+                    },
+                    {
+                        "stack_id": "occ-echo",
+                        "ref": "S3",
+                        "kind": "triggered_ability",
+                        "controller": "p1",
+                        "label": "Echo",
+                        "context": {"trigger_family": "echo"}
+                    },
+                    {
+                        "stack_id": "occ-ward",
+                        "ref": "S4",
+                        "kind": "triggered_ability",
+                        "controller": "p1",
+                        "label": "Ward",
+                        "context": {"trigger_family": "ward"}
+                    },
+                    {
+                        "stack_id": "occ-soulbond",
+                        "ref": "S5",
+                        "kind": "triggered_ability",
+                        "controller": "p1",
+                        "label": "Soulbond",
+                        "context": {"trigger_family": "soulbond"}
+                    }
+                ]
+            }
+        ],
+        "turn_sequence": 4,
+        "priority_epoch": 1,
+        "placement_started": false,
+        "schema_version": 1
+    }]"#;
+
+    let verified = test_verified_from_json(&base_state_json(delayed, batches));
+    let input = read_triggers(&verified).expect("specialized trigger checkpoint decodes");
+    let delay = &input.delayed_triggers[0];
+    assert_eq!(delay.repetition(), DelayRepetition::EachBoundary);
+    check_registered_delay_support(delay).expect("v6 registered delay validates");
+    validate_referred_lki_entries(delay, &["lki-obj-9".to_owned()]).expect("LKI present");
+    assert_eq!(
+        validate_referred_lki_entries(delay, &["other".to_owned()])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let items = &input.pending_trigger_batches[0].groups[0].items;
+    assert_eq!(items[0].trigger_family, TriggerFamily::BattleZeroDefense);
+    assert_eq!(
+        items[0].trigger_limit,
+        Some(UsageLimit::OncePerTurnLiveIncarnation)
+    );
+    assert_eq!(items[1].trigger_family, TriggerFamily::SagaFinalChapter);
+    assert_eq!(
+        items[1].trigger_limit,
+        Some(UsageLimit::OncePerTurnEventIncarnation)
+    );
+    assert_eq!(items[2].trigger_family, TriggerFamily::Echo);
+    assert_eq!(items[3].trigger_family, TriggerFamily::Ward);
+    assert_eq!(items[4].trigger_family, TriggerFamily::Soulbond);
+
+    // Live vs event incarnation limit separation.
+    let mut seen_live = BTreeSet::new();
+    seen_live.insert("battle.defeated@live-1".to_owned());
+    let seen_event = BTreeSet::new();
+    assert!(
+        !check_trigger_limit_live_vs_event(
+            &items[0],
+            Some("live-1"),
+            Some("ev-1"),
+            &seen_live,
+            &seen_event,
+        )
+        .expect("live check")
+    );
+    assert!(
+        check_trigger_limit_live_vs_event(
+            &items[0],
+            Some("live-2"),
+            Some("ev-1"),
+            &seen_live,
+            &seen_event,
+        )
+        .expect("new live incarnation permitted")
+    );
+    assert!(
+        check_trigger_limit_live_vs_event(
+            &items[1],
+            Some("live-1"),
+            Some("ev-1"),
+            &seen_live,
+            &seen_event,
+        )
+        .expect("event scope independent of live scope")
+    );
+
+    // Intervening-if recheck and foreign controller rejection.
+    assert_eq!(
+        recheck_intervening_if(&items[0], true, "p1").expect("holds"),
+        TriggerRecheckOutcome::Proceed
+    );
+    assert_eq!(
+        recheck_intervening_if(&items[0], false, "p1").expect("fails"),
+        TriggerRecheckOutcome::SkipOnResolution
+    );
+    assert_eq!(
+        recheck_intervening_if(&items[0], true, "p2")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // CR 704.5w Battle 0-defense and Saga final-chapter waiting-trigger SBA hold.
+    assert!(has_waiting_trigger_for_source(&input, "battle-1"));
+    assert!(holds_battle_or_saga_from_sba(&input, "battle-1"));
+    assert!(holds_battle_or_saga_from_sba(&input, "saga-1"));
+    assert!(!holds_battle_or_saga_from_sba(&input, "other-perm"));
+
+    // Specialized pending trigger mechanics stay explicitly gated until runtime wiring lands.
+    assert_eq!(
+        check_pending_item_runtime_support(&input)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Unsupported
+    );
+
+    // Expiry before scheduled clock turn fails closed as malformed.
+    let bad_expiry = r#"[{"trigger_id":"1","controller":"p1","event_kind":"end_step","condition":{"turn":5},"stack_template":{},"created_turn_sequence":2,"expires_turn_sequence":4}]"#;
+    assert_eq!(
+        read_triggers(&test_verified_from_json(&base_state_json(bad_expiry, "[]")))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Unknown intervening_condition_controller fails closed as malformed.
+    let bad_ctrl = r#"[{"batch_id":"b1","ref":"TB1","apnap_order":["p1","p2"],"groups":[{"controller":"p1","items":[{"stack_id":"occ-1","ref":"S1","kind":"triggered_ability","controller":"p1","label":"Bad IC","context":{"intervening_condition_controller":"p9"}}]}],"turn_sequence":4,"priority_epoch":1,"placement_started":false,"schema_version":1}]"#;
+    assert_eq!(
+        read_triggers(&test_verified_from_json(&base_state_json("[]", bad_ctrl)))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
 fn rejects_malformed_pending_batches_and_delayed_bounds() {
     let malformed_batches = [
         r#"[{"batch_id":"b1","ref":"TB1","apnap_order":["p1","p2"],"groups":[],"turn_sequence":4,"priority_epoch":1,"placement_started":false,"schema_version":1}]"#,
@@ -395,4 +597,19 @@ fn rejects_malformed_pending_batches_and_delayed_bounds() {
         let err = read_triggers(&verified).expect_err("malformed delayed trigger must fail");
         assert_eq!(err.kind(), ErrorKind::InvalidData);
     }
+}
+
+#[test]
+fn rejects_foreign_controller_delayed_trigger_and_presence_mismatch_roundtrip() {
+    let foreign_delay = r#"[{"trigger_id":"1","controller":"p99","event_kind":"end_step","condition":{"turn":4},"stack_template":{}}]"#;
+    let err = read_triggers(&test_verified_from_json(&base_state_json(foreign_delay, "[]")))
+        .expect_err("foreign controller delayed trigger must fail closed");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    let verified = test_verified_from_json(&base_state_json("[]", "[]"));
+    let mut expected = read_triggers(&verified).expect("empty triggers admit");
+    expected.delayed_triggers_present = false;
+    let err = verify_round_trip(&expected, &verified)
+        .expect_err("absent vs [] presence mismatch must fail closed");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

@@ -25,14 +25,14 @@ use _quorune_rules_native::{
     game::{
         Game,
         artifacts::{
-            AbilityKind, ActivationResult, Catalog, ManaColor, ManaCost, ManaOutput,
+            AbilityKind, ActivationResult, CardType, Catalog, ManaColor, ManaCost, ManaOutput,
             TargetRequirement,
         },
         rules_profile::{MarkerPresence, RulesProfile, StateMarker, VerifiedStockRuleModes},
         state::{
-            ControlHistoryMode, CounterTimestampSemantics, LibraryKnowledgeMode, ObjectRef,
-            PermanentEntryIdentityMode, SeatId, Snapshot, State, StateRuleModes, StockImportOrigin,
-            Zone, legacy::LegacyPriorityCandidate,
+            ControlHistoryMode, CounterTimestampSemantics, LibraryKnowledgeMode, ObjectKind,
+            ObjectRef, PermanentEntryIdentityMode, SeatId, Snapshot, State, StateRuleModes,
+            StockImportOrigin, Zone, legacy::LegacyPriorityCandidate,
         },
         wire::{
             Action, ChoiceInput, ChoiceValue, Command, Decision, DecisionId, DecisionKind, Offer,
@@ -240,7 +240,7 @@ fn manifest_format_map(
     )?))
 }
 
-fn verify_manifest_and_revision(
+pub(super) fn verify_manifest_and_revision(
     verified: &VerifiedCheckpoint,
     manifest: &Value,
     expected_revision: u64,
@@ -252,6 +252,205 @@ fn verify_manifest_and_revision(
         return Err(malformed("stale checkpoint revision"));
     }
     Ok(())
+}
+
+pub(super) fn verify_manifest_hash_and_game_id(
+    manifest: &Value,
+    expected_game_id: &str,
+    expected_final_hash: &str,
+    context: &str,
+) -> io::Result<()> {
+    if manifest.get("game_id").and_then(Value::as_str) != Some(expected_game_id)
+        || manifest.get("final_state_hash").and_then(Value::as_str) != Some(expected_final_hash)
+    {
+        return Err(malformed(context));
+    }
+    Ok(())
+}
+
+pub(super) fn require_live_seat_label<'a>(
+    state: &'a State,
+    seat: SeatId,
+    context: &str,
+) -> io::Result<&'a str> {
+    let player = state.player(seat).map_err(io::Error::other)?;
+    if !player.in_game {
+        return Err(malformed(context));
+    }
+    Ok(player.label.as_str())
+}
+
+pub(super) fn require_not_eliminated_label(
+    verified: &VerifiedCheckpoint,
+    seat_label: &str,
+    context: &str,
+) -> io::Result<()> {
+    if optional_member::<Vec<String>>(verified, "eliminated_players")?
+        .is_some_and(|players| players.iter().any(|seat| seat == seat_label))
+    {
+        return Err(malformed(context));
+    }
+    Ok(())
+}
+
+pub(super) fn verify_card_custody(
+    state: &State,
+    object: ObjectRef,
+    expected_owner: Option<SeatId>,
+    expected_controller: Option<SeatId>,
+    expected_zone: Option<Zone>,
+    context: &str,
+) -> io::Result<()> {
+    let card = state.object(object).map_err(io::Error::other)?;
+    if expected_owner.is_some_and(|owner| card.owner != owner)
+        || expected_controller.is_some_and(|controller| card.controller != controller)
+        || expected_zone.is_some_and(|zone| card.zone != zone)
+    {
+        return Err(malformed(context));
+    }
+    Ok(())
+}
+
+pub(super) fn verify_face_down_boundary(
+    state: &State,
+    object: ObjectRef,
+    context: &str,
+) -> io::Result<()> {
+    let card = state.object(object).map_err(io::Error::other)?;
+    if card.face_down {
+        let form = state.face_down_form(object);
+        let has_turn_face_up_cost = state.turn_face_up_cost(object).is_some();
+        return Err(unsupported(&format!(
+            "{context} (face-down {form:?}, turn_face_up_cost={has_turn_face_up_cost})"
+        )));
+    }
+    Ok(())
+}
+
+/// Fail-closed check ensuring an object carries no non-ordinary state
+/// (non-card `ObjectKind`, face-down status/metadata, phasing, continuity,
+/// `battle_protector`, `world_supertype_timestamp`, goad designations,
+/// permanent statuses, entry designations including
+/// `chosen_creature_type`/`chosen_player`/`chosen_opponent`, or Saga `lore`
+/// counters) before the ordinary v3 codec reads or writes it.
+pub(super) fn verify_ordinary_card_invariants(
+    state: &State,
+    object: ObjectRef,
+    context: &str,
+) -> io::Result<()> {
+    let card = state.object(object).map_err(io::Error::other)?;
+    if card.kind != ObjectKind::Card {
+        return Err(unsupported(&format!(
+            "{context} (object_kind={:?})",
+            card.kind
+        )));
+    }
+    verify_face_down_boundary(state, object, context)?;
+    if card.phased_out || card.phasing_record.is_some() {
+        return Err(unsupported(&format!("{context} (phasing state)")));
+    }
+    if card.source_continuity.is_some() {
+        return Err(unsupported(&format!("{context} (source_continuity)")));
+    }
+    if card.battle_protector.is_some() {
+        return Err(unsupported(&format!("{context} (battle_protector)")));
+    }
+    if card.world_supertype_timestamp().is_some() {
+        return Err(unsupported(&format!(
+            "{context} (world_supertype_timestamp)"
+        )));
+    }
+    if !card.goad_designations().is_empty() {
+        return Err(unsupported(&format!("{context} (goad_designations)")));
+    }
+    if !card.permanent_statuses().is_empty() {
+        return Err(unsupported(&format!("{context} (permanent_statuses)")));
+    }
+    if state.chosen_color(object).is_some() {
+        return Err(unsupported(&format!("{context} (chosen_color)")));
+    }
+    if state.chosen_creature_type(object).is_some() {
+        return Err(unsupported(&format!("{context} (chosen_creature_type)")));
+    }
+    if state.chosen_player(object).is_some() {
+        return Err(unsupported(&format!("{context} (chosen_player)")));
+    }
+    if state.chosen_opponent(object).is_some() {
+        return Err(unsupported(&format!("{context} (chosen_opponent)")));
+    }
+    if state.chosen_siege_mode(object).is_some() {
+        return Err(unsupported(&format!("{context} (chosen_siege_mode)")));
+    }
+    if card.counters.get("lore").copied().unwrap_or(0) > 0 {
+        return Err(unsupported(&format!("{context} (Saga lore counters)")));
+    }
+    Ok(())
+}
+
+pub(super) fn verify_card_row_occurrence(
+    row: &Value,
+    expected_zone: &str,
+    expected_incarnation: u32,
+    expected_ref: Option<&str>,
+    context: &str,
+) -> io::Result<()> {
+    if row["zone"].as_str() != Some(expected_zone)
+        || row["zone_change_counter"].as_u64() != Some(u64::from(expected_incarnation))
+        || expected_ref.is_some_and(|public_ref| row["ref"].as_str() != Some(public_ref))
+    {
+        return Err(malformed(context));
+    }
+    Ok(())
+}
+
+pub(super) fn verify_no_hidden_card_leakage(
+    row: &Value,
+    owner_label: &str,
+    context: &str,
+) -> io::Result<()> {
+    for field in ["known_to", "revealed_to"] {
+        let Some(value) = row.get(field) else {
+            continue;
+        };
+        let Some(viewers) = value.as_array() else {
+            return Err(malformed(context));
+        };
+        if viewers.iter().any(|viewer| viewer.as_str() != Some(owner_label)) {
+            return Err(malformed(&format!("{context}.{field} leaked hidden object")));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn read_player_row<'a>(
+    players: &'a serde_json::Map<String, Value>,
+    label: &str,
+    context: &str,
+) -> io::Result<&'a Value> {
+    players.get(label).ok_or_else(|| malformed(context))
+}
+
+pub(super) fn read_player_row_mut<'a>(
+    players: &'a mut serde_json::Map<String, Value>,
+    label: &str,
+    context: &str,
+) -> io::Result<&'a mut Value> {
+    players.get_mut(label).ok_or_else(|| malformed(context))
+}
+
+pub(super) fn bump_stat_counter(
+    container: &mut serde_json::Map<String, Value>,
+    key: &str,
+    delta: u64,
+    overflow_msg: &str,
+) -> io::Result<u64> {
+    let before = match container.get(key) {
+        None | Some(Value::Null) => 0,
+        Some(value) => value.as_u64().ok_or_else(|| malformed(key))?,
+    };
+    let next = crate::native_record_state::bump_u64(before, delta, overflow_msg)?;
+    container.insert(key.to_owned(), json!(next));
+    Ok(next)
 }
 
 fn bind_verified_priority_record(
@@ -270,15 +469,22 @@ fn bind_verified_priority_record(
         decode(&verified, catalog)?
     };
     let priority = candidate.authority.actor;
-    if candidate
-        .players
-        .get(usize::from(priority.0))
-        .map(|player| player.label.as_str())
-        != Some(actor)
-    {
+    let Some(pilot) = candidate.players.get(usize::from(priority.0)) else {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "priority belongs to another authenticated pilot",
+        ));
+    };
+    if pilot.label != actor {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "priority belongs to another authenticated pilot",
+        ));
+    }
+    if !pilot.in_game {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "priority belongs to an eliminated pilot",
         ));
     }
     if config.get("trace_level").and_then(Value::as_str) != Some("standard") {
@@ -305,31 +511,17 @@ fn ordinary_stock_modes(
         .get("format")
         .and_then(Value::as_object)
         .ok_or_else(|| malformed("manifest.format"))?;
-    for marker in [
-        StateMarker::ControlHistoryVersion,
-        StateMarker::LibrarySelectionKnowledgeVersion,
-        StateMarker::PermanentEntryIdentityVersion,
-        StateMarker::KeywordCounterTimestampVersion,
-        StateMarker::RegisteredIdentityVersion,
-    ] {
-        let key = marker.wire_name();
-        let represented = match record.dialect.state_marker(marker) {
-            MarkerPresence::Absent | MarkerPresence::Null => 0,
-            MarkerPresence::Version(value) => value,
-        };
-        let declared = match format.get(key) {
-            None => 0,
-            Some(Value::Null) if marker == StateMarker::RegisteredIdentityVersion => 0,
-            Some(value) => value
-                .as_u64()
-                .ok_or_else(|| malformed(&format!("manifest.format.{key}")))?,
-        };
-        if represented != declared {
-            return Err(malformed(&format!(
-                "manifest.format.{key} differs from the checkpoint",
-            )));
-        }
-    }
+    record.dialect.verify_manifest_format_markers(
+        format,
+        &[
+            StateMarker::ControlHistoryVersion,
+            StateMarker::LibrarySelectionKnowledgeVersion,
+            StateMarker::PermanentEntryIdentityVersion,
+            StateMarker::KeywordCounterTimestampVersion,
+            StateMarker::RegisteredIdentityVersion,
+        ],
+        &[StateMarker::RegisteredIdentityVersion],
+    )?;
     let control_history = match record
         .dialect
         .state_marker(StateMarker::ControlHistoryVersion)
@@ -458,6 +650,9 @@ fn bind_ordinary_command(
                 .iter()
                 .find(|player| player.label == target)
                 .ok_or_else(|| malformed("legacy cast target is outside the active roster"))?;
+            if !target.in_game {
+                return Err(malformed("legacy cast target has been eliminated"));
+            }
             let offer = decision.offers.iter().find(|offer| match offer.action {
                 Action::Cast { source: object, .. } => {
                     legacy_ref(predecessor, object).ok() == Some(source)
@@ -465,6 +660,9 @@ fn bind_ordinary_command(
                 _ => false,
             });
             if let Some(offer) = offer {
+                if let Action::Cast { source: object, .. } = offer.action {
+                    verify_ordinary_card_invariants(predecessor, object, "ordinary cast source")?;
+                }
                 let slot = offer
                     .choices
                     .iter()
@@ -480,12 +678,18 @@ fn bind_ordinary_command(
             offer
         }
         NativeRecordAction::ActivateMana { source } => {
-            decision.offers.iter().find(|offer| match offer.action {
+            let offer = decision.offers.iter().find(|offer| match offer.action {
                 Action::Activate { source: object, .. } => {
                     legacy_ref(predecessor, object).ok() == Some(source) && offer.choices.is_empty()
                 }
                 _ => false,
-            })
+            });
+            if let Some(offer) = offer
+                && let Action::Activate { source: object, .. } = offer.action
+            {
+                verify_ordinary_card_invariants(predecessor, object, "ordinary mana source")?;
+            }
+            offer
         }
     }
     .ok_or_else(|| malformed("historical request is not a current native offer"))?;
@@ -773,6 +977,7 @@ fn write_ordinary(
     let mut frame: PriorityFrame = serde_json::from_value(json!({
         "seat": next_name, "revision": revision, "event_sequence": event_sequence,
         "opportunity_sequence": previous_opportunities, "turn_sequence": state.turn_sequence(),
+        "step_occurrence": clock.turn.step_occurrence,
         "priority_epoch": clock.priority_epoch,
         "active_player": raw_member::<String>(verified,"active_player")?,
         "phase": phase,
@@ -1227,7 +1432,25 @@ fn project_offers(
                 let card = state.object(*source).map_err(io::Error::other)?;
                 let definition = catalog.card(&card.definition).ok_or_else(|| malformed("cast definition"))?;
                 let program = catalog.ability(ability).ok_or_else(|| malformed("cast ability"))?;
-                if card.zone != Zone::Hand || program.targets.as_slice() != [TargetRequirement::AnyTarget] {
+                if card.kind != ObjectKind::Card {
+                    return Err(unsupported("legacy projection for non-card cast object"));
+                }
+                if definition.has_type(CardType::Kindred) {
+                    return Err(unsupported("legacy projection for CardType::Kindred cast offer"));
+                }
+                if definition.world {
+                    return Err(unsupported("legacy projection for World supertype cast offer"));
+                }
+                if definition.subtypes.iter().any(|subtype| subtype == "Saga") {
+                    return Err(unsupported("legacy projection for Saga cast offer"));
+                }
+                if card.zone != Zone::Hand {
+                    return Err(unsupported(&format!(
+                        "legacy projection for non-hand cast offer from {:?}",
+                        card.zone
+                    )));
+                }
+                if program.targets.as_slice() != [TargetRequirement::AnyTarget] {
                     return Err(unsupported("legacy projection for this cast offer"));
                 }
                 let cost = definition.mana_cost.ok_or_else(|| malformed("cast cost"))?;
@@ -1445,4 +1668,118 @@ fn preserve_reopened_command_diagnostic(
             .insert(0, confirmed.clone());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_hash_and_game_id_helper_rejects_mismatches() {
+        let manifest = json!({
+            "game_id": "g-1",
+            "final_state_hash": "abc123",
+        });
+        assert!(verify_manifest_hash_and_game_id(&manifest, "g-1", "abc123", "ctx").is_ok());
+        assert_eq!(
+            verify_manifest_hash_and_game_id(&manifest, "g-2", "abc123", "ctx")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            verify_manifest_hash_and_game_id(&manifest, "g-1", "zzz", "ctx")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            verify_manifest_hash_and_game_id(&json!({}), "g-1", "abc123", "ctx")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn card_row_occurrence_and_hidden_leakage_guards_are_strict() {
+        let ok_row = json!({
+            "zone": "hand",
+            "zone_change_counter": 2,
+            "ref": "C7",
+            "known_to": ["p1"],
+            "revealed_to": [],
+        });
+        assert!(verify_card_row_occurrence(&ok_row, "hand", 2, Some("C7"), "card").is_ok());
+        assert!(verify_card_row_occurrence(&ok_row, "stack", 2, Some("C7"), "card").is_err());
+        assert!(verify_card_row_occurrence(&ok_row, "hand", 1, Some("C7"), "card").is_err());
+        assert!(verify_card_row_occurrence(&ok_row, "hand", 2, Some("C8"), "card").is_err());
+        assert!(verify_no_hidden_card_leakage(&ok_row, "p1", "card").is_ok());
+
+        let leaked_known = json!({"known_to": ["p1", "p2"], "revealed_to": []});
+        assert_eq!(
+            verify_no_hidden_card_leakage(&leaked_known, "p1", "card")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let leaked_revealed = json!({"known_to": ["p1"], "revealed_to": ["spectator"]});
+        assert_eq!(
+            verify_no_hidden_card_leakage(&leaked_revealed, "p1", "card")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let bad_type = json!({"known_to": "p1"});
+        assert_eq!(
+            verify_no_hidden_card_leakage(&bad_type, "p1", "card")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn stat_counter_and_player_row_helpers_reject_bad_inputs() {
+        let mut stats = serde_json::Map::new();
+        assert_eq!(bump_stat_counter(&mut stats, "casts", 2, "overflow").unwrap(), 2);
+        assert_eq!(bump_stat_counter(&mut stats, "casts", 3, "overflow").unwrap(), 5);
+        assert_eq!(
+            bump_stat_counter(&mut stats, "casts", u64::MAX, "overflow")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        stats.insert("bad".into(), json!("not-a-number"));
+        assert_eq!(
+            bump_stat_counter(&mut stats, "bad", 1, "overflow")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut players = serde_json::Map::new();
+        players.insert("p1".into(), json!({"life": 40}));
+        assert_eq!(read_player_row(&players, "p1", "p").unwrap()["life"], 40);
+        assert_eq!(
+            read_player_row(&players, "p2", "p").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        read_player_row_mut(&mut players, "p1", "p").unwrap()["life"] = json!(37);
+        assert_eq!(players["p1"]["life"], 37);
+    }
+
+    #[test]
+    fn eliminated_label_guard_blocks_departed_seats() {
+        let verified = admission::test_verified_from_json(
+            r#"{"game_id":"g-elim","revision":1,"events":[],"capabilities":{},"eliminated_players":["p2"]}"#,
+        );
+        assert!(require_not_eliminated_label(&verified, "p1", "seat").is_ok());
+        assert_eq!(
+            require_not_eliminated_label(&verified, "p2", "seat")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 }

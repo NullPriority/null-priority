@@ -470,3 +470,257 @@ fn delayed_riders_and_stale_combat_history_do_not_partially_apply() {
     assert!(prepare_step_entry(&before, &mut draft, &[], None).is_err());
     assert_eq!(current(&draft), state);
 }
+
+#[test]
+fn step_entry_static_skips_cover_untap_upkeep_draw_and_reject_invalid_sources() {
+    let source = [StepSkipSource {
+        logical_object_id: "perm.0".into(),
+        reference: "p1".into(),
+        program_key: "static_skip".into(),
+        handler_index: 0,
+    }];
+    // Untap (0), Upkeep (1), Draw (2) advance cleanly on static-only skips.
+    for (index, next) in [(0, 1), (1, 2), (2, 3)] {
+        let mut state = skip_state(index, "draw");
+        state["scheduled_turn_skips"] = json!([]);
+        let before = skip_checkpoint(&state);
+        let mut draft = before.draft();
+        let StepEntryPreparation::Skipped { events } =
+            prepare_step_entry(&before, &mut draft, &source, None).unwrap()
+        else {
+            panic!("expected static skip at phase_index {index}");
+        };
+        assert!(events.is_empty());
+        assert_eq!(current(&draft)["phase_index"], next);
+    }
+
+    // Static skips outside beginning steps are rejected without mutation.
+    for index in [3, 4, 10, 11] {
+        let mut state = skip_state(index, "draw");
+        state["scheduled_turn_skips"] = json!([]);
+        let before = skip_checkpoint(&state);
+        let mut draft = before.draft();
+        assert!(prepare_step_entry(&before, &mut draft, &source, None).is_err());
+        assert_eq!(current(&draft), state);
+    }
+
+    // Empty source identity and duplicate static skip IDs fail when combined with a grant.
+    let state = skip_state(2, "draw");
+    let before = skip_checkpoint(&state);
+    let bad_empty = [StepSkipSource {
+        logical_object_id: "".into(),
+        reference: "p1".into(),
+        program_key: "static_skip".into(),
+        handler_index: 0,
+    }];
+    let mut draft = before.draft();
+    assert!(prepare_step_entry(&before, &mut draft, &bad_empty, None).is_err());
+    assert_eq!(current(&draft), state);
+
+    let duplicate = [
+        StepSkipSource {
+            logical_object_id: "perm.0".into(),
+            reference: "p1".into(),
+            program_key: "static_skip".into(),
+            handler_index: 0,
+        },
+        StepSkipSource {
+            logical_object_id: "perm.0".into(),
+            reference: "p1".into(),
+            program_key: "static_skip".into(),
+            handler_index: 0,
+        },
+    ];
+    let mut draft = before.draft();
+    assert!(prepare_step_entry(&before, &mut draft, &duplicate, None).is_err());
+    assert_eq!(current(&draft), state);
+}
+
+#[test]
+fn step_entry_cleanup_pending_resumes_turn_end_and_supersedes_held_offer() {
+    let mut state = skip_state(2, "draw");
+    let source = [StepSkipSource {
+        logical_object_id: "perm.0".into(),
+        reference: "p1".into(),
+        program_key: "static_draw".into(),
+        handler_index: 0,
+    }];
+    let before = skip_checkpoint(&state);
+    let mut draft = before.draft();
+    let held = prepare_step_entry(&before, &mut draft, &source, None).unwrap();
+    assert!(matches!(held, StepEntryPreparation::ChooseSkip { .. }));
+
+    state["annotations"] = json!([{"kind": "end_turn_cleanup_pending"}]);
+    let pending = skip_checkpoint(&state);
+    let mut pending_draft = pending.draft();
+    assert!(matches!(
+        prepare_step_entry(&pending, &mut pending_draft, &source, None).unwrap(),
+        StepEntryPreparation::ResumeTurnEnd
+    ));
+    assert!(
+        held.resume_skip(&pending, &mut pending_draft, &source, "grant")
+            .is_err()
+    );
+}
+
+#[test]
+fn step_entry_cleanup_strips_end_steps_and_beginning_combat_excludes_inactive_seats() {
+    // Entering end_step records end_step_instance details.
+    let mut end_state = skip_state(10, "draw");
+    end_state["scheduled_turn_skips"] = json!([]);
+    end_state["additional_end_steps"] = json!({
+        "schema_version": 1, "turn_sequence": 12,
+        "entered": [0, 1], "pending": [2]
+    });
+    let before_end = skip_checkpoint(&end_state);
+    let mut draft_end = before_end.draft();
+    let StepEntryPreparation::Enter(end_id) =
+        prepare_step_entry(&before_end, &mut draft_end, &[], None).unwrap()
+    else {
+        panic!("expected end_step entry");
+    };
+    let end_event = end_id.apply(&mut draft_end).unwrap().finish(&mut draft_end).unwrap();
+    assert_eq!(end_event.code, "step.begin");
+    assert_eq!(
+        end_event.details["end_step_instance"],
+        json!({"turn_sequence": 12, "ordinal": 2, "insertion_id": 1})
+    );
+
+    // Entering cleanup removes additional_end_steps.
+    let mut cleanup_state = end_state;
+    cleanup_state["phase_index"] = json!(11);
+    let before_cleanup = skip_checkpoint(&cleanup_state);
+    let mut draft_cleanup = before_cleanup.draft();
+    let StepEntryPreparation::Enter(cleanup_id) =
+        prepare_step_entry(&before_cleanup, &mut draft_cleanup, &[], None).unwrap()
+    else {
+        panic!("expected cleanup entry");
+    };
+    cleanup_id.apply(&mut draft_cleanup).unwrap();
+    let after_cleanup = current(&draft_cleanup);
+    assert_eq!(after_cleanup["phase"], "ending");
+    assert_eq!(after_cleanup["step"], "cleanup");
+    assert!(after_cleanup.get("additional_end_steps").is_none());
+
+    // Entering beginning_combat excludes active, in_game: false, and eliminated seats.
+    let combat_state = json!({
+        "game_id": "skip-checkpoint", "revision": 7, "turn_sequence": 12, "event_sequence": 40,
+        "phase": "precombat_main", "step": "main", "phase_index": 4, "active_player": "A",
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {
+            "A": {"in_game": true}, "B": {"in_game": false},
+            "C": {"in_game": false}, "D": {"in_game": true}
+        },
+        "eliminated_players": ["C"],
+        "combat": {}, "events": [], "capabilities": {}, "stack": [], "annotations": []
+    });
+    let before_combat = skip_checkpoint(&combat_state);
+    let mut draft_combat = before_combat.draft();
+    let StepEntryPreparation::Enter(combat_id) =
+        prepare_step_entry(&before_combat, &mut draft_combat, &[], None).unwrap()
+    else {
+        panic!("expected beginning_combat entry");
+    };
+    let combat_event = combat_id
+        .apply(&mut draft_combat)
+        .unwrap()
+        .finish(&mut draft_combat)
+        .unwrap();
+    assert_eq!(combat_event.step, "beginning_combat");
+    let after_combat = current(&draft_combat);
+    assert_eq!(after_combat["combat"]["damage_sequence_id"], "CD1");
+    assert_eq!(after_combat["combat"]["defending_players"], json!(["D"]));
+
+    // Active player both in_game: true and listed in eliminated_players is rejected.
+    let mut bad_elim = combat_state;
+    bad_elim["eliminated_players"] = json!(["A"]);
+    let bad_before = skip_checkpoint(&bad_elim);
+    let mut bad_draft = bad_before.draft();
+    assert!(prepare_step_entry(&bad_before, &mut bad_draft, &[], None).is_err());
+
+    // Stale StepIdentity fails when draft changes before apply.
+    let valid_state = skip_state(1, "draw");
+    let valid_before = skip_checkpoint(&valid_state);
+    let mut valid_draft = valid_before.draft();
+    let StepEntryPreparation::Enter(identity) =
+        prepare_step_entry(&valid_before, &mut valid_draft, &[], None).unwrap()
+    else {
+        panic!("expected upkeep entry");
+    };
+    valid_draft.set("phase_index", &2_usize).unwrap();
+    assert!(identity.apply(&mut valid_draft).is_err());
+}
+
+#[cfg(feature = "native-game")]
+#[test]
+fn native_step_identities_and_phasing_record_invariants() {
+    use _quorune_rules_native::game::{
+        layers::{PhaseReturn, PhasingLifecycle, PhasingRecord},
+        rules_profile::MarkerPresence,
+        scheduler::Step,
+        state::{AttachmentTarget, ObjectId, ObjectRef, SeatId},
+    };
+
+    assert_eq!((Step::Untap.phase_index(), Step::Untap.successor()), (0, Some(Step::Upkeep)));
+    assert_eq!((Step::Upkeep.phase_index(), Step::Upkeep.successor()), (1, Some(Step::Draw)));
+    assert_eq!((Step::Draw.phase_index(), Step::Draw.successor()), (2, Some(Step::PrecombatMain)));
+    assert_eq!((Step::Cleanup.phase_index(), Step::Cleanup.successor()), (11, None));
+
+    assert!(!PhasingLifecycle::Original.observes_phasing());
+    assert!(PhasingLifecycle::TriggerObservers.observes_phasing());
+    assert!(!PhasingLifecycle::TriggerObservers.prepares_phase_ins());
+    assert!(PhasingLifecycle::PreparedPhaseIn.prepares_phase_ins());
+    assert_eq!(
+        PhasingLifecycle::from_marker(MarkerPresence::Version(3)).unwrap(),
+        Some(PhasingLifecycle::PreparedPhaseIn)
+    );
+    assert!(PhasingLifecycle::from_marker(MarkerPresence::Version(99)).is_err());
+
+    let host = ObjectRef {
+        id: ObjectId(1),
+        incarnation: 1,
+    };
+    assert!(
+        PhasingRecord {
+            return_seat: SeatId(0),
+            remembered_attachment: None,
+            return_rule: PhaseReturn::Untap,
+            departed_ready: false,
+        }
+        .validate()
+        .is_ok()
+    );
+    assert!(
+        PhasingRecord {
+            return_seat: SeatId(0),
+            remembered_attachment: Some(AttachmentTarget::Object(host)),
+            return_rule: PhaseReturn::FollowHost,
+            departed_ready: false,
+        }
+        .validate()
+        .is_ok()
+    );
+    assert!(
+        PhasingRecord {
+            return_seat: SeatId(0),
+            remembered_attachment: None,
+            return_rule: PhaseReturn::FollowHost,
+            departed_ready: false,
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        PhasingRecord {
+            return_seat: SeatId(0),
+            remembered_attachment: None,
+            return_rule: PhaseReturn::UntilSourceLeaves {
+                source: host,
+                tapped: false,
+            },
+            departed_ready: true,
+        }
+        .validate()
+        .is_err()
+    );
+}

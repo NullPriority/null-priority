@@ -29,7 +29,7 @@ enum Retention {
 struct ManaLot {
     bundle: BTreeMap<String, i64>,
     snow: bool,
-    #[serde(deserialize_with = "declared_restriction")]
+    #[serde(deserialize_with = "crate::turn_schedule::declared_optional")]
     restriction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retention: Option<Retention>,
@@ -208,12 +208,7 @@ pub fn prepare_step_mana(
     let mut sequence = boundary.event_sequence;
     let mut updated = Vec::with_capacity(players.len());
     let mut events = Vec::new();
-    let visibility: Vec<_> = boundary
-        .turn_order
-        .iter()
-        .cloned()
-        .chain(["arbiter".into(), "analyst".into(), "spectator".into()])
-        .collect();
+    let visibility = crate::combat_end::event_visibility(&boundary.turn_order);
     for (seat, original) in players {
         let mut player = original.clone();
         let scope = retained_colors
@@ -222,9 +217,10 @@ pub fn prepare_step_mana(
             .unwrap_or_default();
         let lost = clear_player(boundary, &mut player, scope)?;
         if !lost.is_empty() {
-            sequence = sequence
-                .checked_add(1)
-                .ok_or_else(|| invalid("Mana loss event sequence overflow"))?;
+            sequence = crate::combat_end::next_event_id(
+                sequence,
+                "Mana loss event sequence overflow",
+            )?;
             events.push(GameEvent {
                 id: sequence,
                 revision: boundary.revision,
@@ -510,6 +506,146 @@ mod restriction_tests {
             assert!(validate_restriction(&format!("{wire}|dragon")).is_err());
         }
     }
+
+    #[test]
+    fn mana_pool_drains_completely_including_snow_and_eliminated_seats() {
+        let boundary = super::StepManaBoundary {
+            phase: "precombat_main".into(),
+            step: "main".into(),
+            turn_sequence: 4,
+            revision: 9,
+            event_sequence: 12,
+            active_player: Some("A".into()),
+            turn_order: vec!["A".into(), "B".into(), "C".into()],
+            reason: "step or phase ended".into(),
+        };
+        let players = vec![
+            (
+                "A".into(),
+                serde_json::json!({
+                    "in_game": true,
+                    "mana_pool": { "W": 1, "U": 2, "C": 1 },
+                    "stats": {
+                        "mana_provenance_v1": [
+                            { "bundle": { "U": 1, "C": 1 }, "snow": true, "restriction": null }
+                        ],
+                        "reversible_mana_activations": [{}],
+                        "retain_red_through_turn": 3
+                    }
+                }),
+            ),
+            (
+                "B".into(),
+                serde_json::json!({
+                    "in_game": false,
+                    "mana_pool": { "G": 2 },
+                    "stats": {
+                        "mana_provenance_v1": [
+                            { "bundle": { "G": 1 }, "snow": true, "restriction": null, "treasure": true }
+                        ]
+                    }
+                }),
+            ),
+            (
+                "C".into(),
+                serde_json::json!({
+                    "in_game": true,
+                    "mana_pool": {},
+                    "stats": {}
+                }),
+            ),
+        ];
+        let change = super::prepare_step_mana(&boundary, &players, &Default::default()).unwrap();
+        assert_eq!(change.event_sequence, 14);
+        assert_eq!(change.events.len(), 2);
+        assert_eq!(change.events[0].actor.as_deref(), Some("A"));
+        assert_eq!(change.events[1].actor.as_deref(), Some("B"));
+        for (_, player) in &change.players {
+            assert_eq!(
+                player["mana_pool"],
+                serde_json::json!({ "B": 0, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0 })
+            );
+            assert!(player["stats"].get(contract::PROVENANCE_KEY).is_none());
+            assert!(player["stats"].get(contract::RESTRICTED_KEY).is_none());
+            assert!(player["stats"].get(contract::UNDO_KEY).is_none());
+        }
+        assert!(change.players[0].1["stats"].get(contract::TURN_RED_KEY).is_none());
+    }
+
+    #[test]
+    fn snow_provenance_persists_only_for_retained_colors_and_scopes() {
+        let mut retained = std::collections::BTreeMap::new();
+        retained.insert("A".into(), vec!["U".into()]);
+        let players = vec![(
+            "A".into(),
+            serde_json::json!({
+                "in_game": true,
+                "mana_pool": { "U": 2, "B": 1, "R": 1 },
+                "stats": {
+                    "mana_provenance_v1": [
+                        { "bundle": { "U": 1, "B": 1 }, "snow": true, "restriction": null },
+                        { "bundle": { "R": 1 }, "snow": true, "restriction": null, "retention": "end_of_combat" }
+                    ]
+                }
+            }),
+        )];
+
+        // Inside combat (before end_combat): U retained by static effect, R retained by end_of_combat, B drained.
+        let mid_combat = super::StepManaBoundary {
+            phase: "combat".into(),
+            step: "combat_damage".into(),
+            turn_sequence: 6,
+            revision: 10,
+            event_sequence: 20,
+            active_player: Some("A".into()),
+            turn_order: vec!["A".into()],
+            reason: "step or phase ended".into(),
+        };
+        let after_mid = super::prepare_step_mana(&mid_combat, &players, &retained).unwrap();
+        assert_eq!(
+            after_mid.players[0].1["mana_pool"],
+            serde_json::json!({ "B": 0, "C": 0, "G": 0, "R": 1, "U": 2, "W": 0 })
+        );
+        assert_eq!(
+            after_mid.players[0].1["stats"][contract::PROVENANCE_KEY],
+            serde_json::json!([
+                { "bundle": { "U": 1 }, "snow": true, "restriction": null },
+                { "bundle": { "R": 1 }, "snow": true, "restriction": null, "retention": "end_of_combat" }
+            ])
+        );
+
+        // Exiting combat (end_combat): end_of_combat snow R expires and drains; static snow U survives.
+        let end_combat = super::StepManaBoundary {
+            step: "end_combat".into(),
+            ..mid_combat
+        };
+        let after_end = super::prepare_step_mana(&end_combat, &players, &retained).unwrap();
+        assert_eq!(
+            after_end.players[0].1["mana_pool"],
+            serde_json::json!({ "B": 0, "C": 0, "G": 0, "R": 0, "U": 2, "W": 0 })
+        );
+        assert_eq!(
+            after_end.players[0].1["stats"][contract::PROVENANCE_KEY],
+            serde_json::json!([
+                { "bundle": { "U": 1 }, "snow": true, "restriction": null }
+            ])
+        );
+
+        // Unrestricted expired retention lot must fail closed when color is still preserved (pinned parity contract).
+        let bad_players = vec![(
+            "A".into(),
+            serde_json::json!({
+                "in_game": true,
+                "mana_pool": { "U": 1 },
+                "stats": {
+                    "mana_provenance_v1": [
+                        { "bundle": { "U": 1 }, "snow": false, "restriction": null, "retention": "end_of_combat" }
+                    ]
+                }
+            }),
+        )];
+        assert!(super::prepare_step_mana(&end_combat, &bad_players, &retained).is_err());
+    }
 }
 
 fn canonical_ascii(fields: &[String; 3]) -> io::Result<String> {
@@ -587,10 +723,4 @@ fn add(target: &mut i64, amount: i64) -> io::Result<()> {
         .checked_add(amount)
         .ok_or_else(|| invalid("Mana amount overflow"))?;
     Ok(())
-}
-
-fn declared_restriction<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Option<String>, D::Error> {
-    Option::<String>::deserialize(input)
 }

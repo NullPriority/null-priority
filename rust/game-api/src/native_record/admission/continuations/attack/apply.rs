@@ -1,6 +1,6 @@
 //! Write-side checkpoint projection, `rules-runtime` boundary enforcement,
-//! inverse receipt verification, and cold-reopen round-trip checks for the 15
-//! saved-game v3 `attack` continuation fields.
+//! inverse receipt verification, goad state parity checks, and cold-reopen
+//! round-trip checks for the `attack` continuation fields.
 //!
 //! All validations run before mutating `draft` so any error leaves `draft`
 //! untouched (rollback-on-error). Core gaps not yet owned by `rules-runtime`
@@ -13,7 +13,7 @@ use _quorune_rules_native::game::artifacts::Catalog;
 use _quorune_rules_native::game::combat::{
     self, AttackAssignment, AttackDeclaration, AttackRecipient, CombatEvent,
 };
-use _quorune_rules_native::game::state::{ObjectRef, SeatId, State};
+use _quorune_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
 use serde_json::{Map, Value};
 
 use crate::native_record::admission::read_unique_raw_map;
@@ -21,8 +21,9 @@ use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
-    AttackContinuationInput, AttackTargetKind, CARDS_KEY, COMBAT_KEY, read_attack_continuation,
-    validate_attack_read_invariants,
+    AttackContinuationInput, AttackTargetKind, CARDS_KEY, COMBAT_KEY, CardCombatMirror,
+    CardGoadWire, GoadExpiryWire, card_wire_id, copy_raw_object_to_value_map,
+    read_attack_continuation, validate_attack_read_invariants, validate_characteristic_facts_ref,
 };
 
 /// Apply `input` onto `draft`, restoring dropped or mutated `attack` fields
@@ -49,14 +50,7 @@ pub(crate) fn apply_to_draft(
 
 /// Validate `input` against `rules_runtime::game::combat` without constructing
 /// a parallel combat state model. Returns `io::ErrorKind::Unsupported`
-/// explicitly for every gap listed in `SPEC.md`:
-/// - Battle / Planeswalker attack targets (`AttackRecipient` only has `Player`)
-/// - `CardInstance.battle_protector`
-/// - `CombatState.declared_player_attacks`
-/// - `CombatState.detached_blocker_ids`
-/// - `CombatState.last_attacks`
-/// - Full `defending_players` differing from live attacked defenders, or
-///   nonzero `blocker_cursor` not directly representable in `CombatState`.
+/// explicitly for every gap not directly represented on live `State`.
 pub(crate) fn apply_attack_continuation(
     input: &AttackContinuationInput,
     catalog: &Catalog,
@@ -77,6 +71,18 @@ pub(crate) fn validate_attack_apply_support(input: &AttackContinuationInput) -> 
     }
     if !input.last_attacks.is_empty() {
         return Err(unsupported("state.combat.last_attacks"));
+    }
+    if !input.attack_taxes.is_empty() {
+        return Err(unsupported("state.combat.attack_taxes"));
+    }
+    if !input.card_goads.is_empty() {
+        return Err(unsupported("state.cards.goad_designations"));
+    }
+    if input.exalted_count.is_some() {
+        return Err(unsupported("state.combat.exalted_count"));
+    }
+    if !input.required_attackers.is_empty() {
+        return Err(unsupported("state.combat.required_attackers"));
     }
     for (card_id, mirror) in &input.card_combat_mirrors {
         if mirror.battle_protector.is_some() {
@@ -103,8 +109,14 @@ pub(crate) fn validate_attack_apply_support(input: &AttackContinuationInput) -> 
         {
             return Err(unsupported("state.combat.detached_blocker_ids"));
         }
+        if !participation.bands.is_empty() {
+            return Err(unsupported("state.combat.attack_bands"));
+        }
         if input.blocker_cursor != 0 {
             return Err(unsupported("state.combat.blocker_cursor"));
+        }
+        if input.has_eliminated_live_target() {
+            return Err(unsupported("state.combat.attackers.eliminated_defender"));
         }
         let attacked_targets: BTreeSet<&str> = participation
             .attackers
@@ -125,16 +137,17 @@ pub(crate) fn validate_attack_apply_support(input: &AttackContinuationInput) -> 
 }
 
 /// Verify an inverse receipt from `CombatEvent::AttackersDeclared` against
-/// declared `AttackAssignment` entries and live `ObjectRef` incarnations.
+/// declared `AttackAssignment` entries (including dual-role `Planeswalker` /
+/// `Battle` recipients), `CharacteristicFacts`, and live `ObjectRef` incarnations.
 pub(crate) fn verify_attack_declaration_receipt(
     event: &CombatEvent,
     expected_assignments: &[AttackAssignment],
     expected_incarnations: &BTreeMap<ObjectRef, SeatId>,
 ) -> io::Result<()> {
     let CombatEvent::AttackersDeclared {
+        player,
         attackers,
         declaration,
-        ..
     } = event
     else {
         return Err(malformed("state.events.combat"));
@@ -148,15 +161,23 @@ pub(crate) fn verify_attack_declaration_receipt(
             _ => return Err(malformed("state.events.combat.attackers.incarnation")),
         }
     }
-    let Some(AttackDeclaration { members, .. }) = declaration else {
+    let Some(AttackDeclaration { active, members }) = declaration else {
         return Err(malformed("state.events.combat.declaration"));
     };
+    if active != player {
+        return Err(malformed("state.events.combat.declaration.active"));
+    }
     if members.len() != attackers.len() {
         return Err(malformed("state.events.combat.declaration.members"));
     }
     for (member, assignment) in members.iter().zip(attackers.iter()) {
-        if member.facts.reference != assignment.attacker {
-            return Err(malformed("state.events.combat.declaration.attacker"));
+        validate_characteristic_facts_ref(
+            &member.facts,
+            assignment.attacker,
+            "state.events.combat.declaration.attacker",
+        )?;
+        if member.facts.zone != Zone::Battlefield || member.facts.controller != *player {
+            return Err(malformed("state.events.combat.declaration.facts"));
         }
         match member.recipient {
             AttackRecipient::Player(seat) => {
@@ -170,13 +191,90 @@ pub(crate) fn verify_attack_declaration_receipt(
                 {
                     return Err(malformed("state.events.combat.declaration.recipient"));
                 }
+                if let Some(incarnation_target) = expected_incarnations.get(&object.permanent.object)
+                    && *incarnation_target != object.defending_player
+                {
+                    return Err(malformed("state.events.combat.declaration.recipient"));
+                }
             }
         }
     }
     Ok(())
 }
 
-/// Re-decode all 15 `attack` fields from a cold-reopened checkpoint and confirm
+/// Read-only parity check verifying live `Card::goad_designations()` against
+/// admitted wire `card_goads`.
+pub(crate) fn verify_goad_state_parity(
+    state: &State,
+    card_goads: &BTreeMap<String, Vec<CardGoadWire>>,
+) -> io::Result<()> {
+    let seat_labels: BTreeMap<SeatId, &str> = state
+        .players()
+        .iter()
+        .map(|p| (p.id, p.label.as_str()))
+        .collect();
+
+    for card in state.cards() {
+        let oid = card_wire_id(card);
+        let actual: Vec<(&str, GoadExpiryWire)> = card
+            .goad_designations()
+            .iter()
+            .filter_map(|g| {
+                seat_labels
+                    .get(&g.goader)
+                    .map(|&label| (label, GoadExpiryWire::from_native_expiry(g.expiry)))
+            })
+            .collect();
+        let expected: Vec<(&str, GoadExpiryWire)> = card_goads
+            .get(oid)
+            .map(|rows| rows.iter().map(|r| (r.goader.as_str(), r.expiry)).collect())
+            .unwrap_or_default();
+        if actual != expected {
+            return Err(malformed(&format!("cards.{oid}.goad_designations")));
+        }
+    }
+    Ok(())
+}
+
+/// Read-only parity check verifying live `Card::battle_protector` against
+/// admitted wire `card_combat_mirrors`, enforcing `state/objects.rs` live-opponent
+/// and non-self invariants.
+#[allow(dead_code)]
+pub(crate) fn verify_battle_protector_state_parity(
+    state: &State,
+    card_combat_mirrors: &BTreeMap<String, CardCombatMirror>,
+) -> io::Result<()> {
+    let seat_info: BTreeMap<SeatId, (&str, bool)> = state
+        .players()
+        .iter()
+        .map(|p| (p.id, (p.label.as_str(), p.in_game)))
+        .collect();
+
+    for card in state.cards() {
+        let oid = card_wire_id(card);
+        let actual = match card.battle_protector {
+            None => None,
+            Some(seat) => {
+                let &(label, in_game) = seat_info
+                    .get(&seat)
+                    .ok_or_else(|| malformed(&format!("cards.{oid}.battle_protector")))?;
+                if seat == card.controller || !in_game || card.zone != Zone::Battlefield {
+                    return Err(malformed(&format!("cards.{oid}.battle_protector")));
+                }
+                Some(label)
+            }
+        };
+        let expected = card_combat_mirrors
+            .get(oid)
+            .and_then(|m| m.battle_protector.as_deref());
+        if actual != expected {
+            return Err(malformed(&format!("cards.{oid}.battle_protector")));
+        }
+    }
+    Ok(())
+}
+
+/// Re-decode all `attack` fields from a cold-reopened checkpoint and confirm
 /// exact parity with `expected`.
 pub(crate) fn verify_attack_round_trip(
     expected: &AttackContinuationInput,
@@ -200,16 +298,7 @@ fn build_combat_value(
     let mut obj = match draft.state_member(COMBAT_KEY) {
         None => Map::new(),
         Some(raw) if raw.get().trim() == "null" => Map::new(),
-        Some(raw) => {
-            let existing = read_unique_raw_map(raw, "state.combat")?;
-            let mut out = Map::new();
-            for (k, v) in existing {
-                let parsed: Value = serde_json::from_str(v.get())
-                    .map_err(|_| malformed(&format!("state.combat.{k}")))?;
-                out.insert(k, parsed);
-            }
-            out
-        }
+        Some(raw) => copy_raw_object_to_value_map(raw, "state.combat")?,
     };
 
     obj.insert(
@@ -249,6 +338,37 @@ fn build_combat_value(
             .map_err(|_| malformed("state.combat.attack_target_context"))?,
     );
 
+    if participation.bands.is_empty() {
+        obj.remove("attack_bands");
+    } else {
+        let bands_json: Vec<Value> = participation
+            .bands
+            .iter()
+            .map(|band| {
+                let members: Vec<Value> = band
+                    .members
+                    .iter()
+                    .map(|member| {
+                        let mut m = Map::new();
+                        m.insert(
+                            "object_id".to_owned(),
+                            Value::String(member.object_id.clone()),
+                        );
+                        m.insert(
+                            "logical_object_id".to_owned(),
+                            Value::String(member.logical_object_id.clone()),
+                        );
+                        Value::Object(m)
+                    })
+                    .collect();
+                let mut b = Map::new();
+                b.insert("members".to_owned(), Value::Array(members));
+                Value::Object(b)
+            })
+            .collect();
+        obj.insert("attack_bands".to_owned(), Value::Array(bands_json));
+    }
+
     match &participation.detached_blocker_ids {
         None => {
             obj.remove("detached_blocker_ids");
@@ -285,6 +405,35 @@ fn build_combat_value(
         );
     }
 
+    if input.attack_taxes.is_empty() {
+        obj.remove("attack_taxes");
+    } else {
+        obj.insert(
+            "attack_taxes".to_owned(),
+            serde_json::to_value(&input.attack_taxes)
+                .map_err(|_| malformed("state.combat.attack_taxes"))?,
+        );
+    }
+
+    match input.exalted_count {
+        None => {
+            obj.remove("exalted_count");
+        }
+        Some(count) => {
+            obj.insert("exalted_count".to_owned(), Value::from(count));
+        }
+    }
+
+    if input.required_attackers.is_empty() {
+        obj.remove("required_attackers");
+    } else {
+        obj.insert(
+            "required_attackers".to_owned(),
+            serde_json::to_value(&input.required_attackers)
+                .map_err(|_| malformed("state.combat.required_attackers"))?,
+        );
+    }
+
     Ok(Some(Value::Object(obj)))
 }
 
@@ -293,14 +442,18 @@ fn build_updated_cards(
     draft: &CheckpointDraft<'_>,
 ) -> io::Result<Option<BTreeMap<String, Value>>> {
     let Some(cards_raw) = draft.state_member(CARDS_KEY) else {
-        if input.card_combat_mirrors.is_empty() {
+        if input.card_combat_mirrors.is_empty() && input.card_goads.is_empty() {
             return Ok(None);
         }
         return Err(malformed("cards"));
     };
     let cards_map = read_unique_raw_map(cards_raw, "cards")?;
 
-    for card_id in input.card_combat_mirrors.keys() {
+    for card_id in input
+        .card_combat_mirrors
+        .keys()
+        .chain(input.card_goads.keys())
+    {
         if !cards_map.contains_key(card_id) {
             return Err(malformed(&format!("cards.{card_id}")));
         }
@@ -309,13 +462,7 @@ fn build_updated_cards(
     let mut updated = BTreeMap::new();
     for (card_id, raw_card) in cards_map {
         let card_path = format!("cards.{card_id}");
-        let raw_fields = read_unique_raw_map(raw_card.as_ref(), &card_path)?;
-        let mut obj = Map::new();
-        for (field, raw_val) in raw_fields {
-            let value: Value = serde_json::from_str(raw_val.get())
-                .map_err(|_| malformed(&format!("{card_path}.{field}")))?;
-            obj.insert(field, value);
-        }
+        let mut obj = copy_raw_object_to_value_map(raw_card.as_ref(), &card_path)?;
         let mirror = input.card_combat_mirrors.get(&card_id);
         match mirror.and_then(|m| m.attacking.as_ref()) {
             None => {
@@ -341,6 +488,21 @@ fn build_updated_cards(
                 obj.insert(
                     "battle_protector".to_owned(),
                     Value::String(protector.clone()),
+                );
+            }
+        }
+        match input.card_goads.get(&card_id) {
+            None => {
+                obj.remove("goad_designations");
+            }
+            Some(rows) if rows.is_empty() => {
+                obj.remove("goad_designations");
+            }
+            Some(rows) => {
+                obj.insert(
+                    "goad_designations".to_owned(),
+                    serde_json::to_value(rows)
+                        .map_err(|_| malformed(&format!("{card_path}.goad_designations")))?,
                 );
             }
         }

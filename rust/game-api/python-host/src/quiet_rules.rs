@@ -50,6 +50,78 @@ impl fmt::Display for NonEmptyRegistryError {
 
 impl std::error::Error for NonEmptyRegistryError {}
 
+/// Typed reason an empty-table [`QuietRules`] operation failed closed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum QuietRulesRejection {
+    UnknownPrioritySeat { seat: String },
+    NonEmptyTable,
+    UnsupportedRuleField { field: String },
+    AutoPassEnabled,
+    UnsupportedSeatConfiguration,
+    UnsupportedPhase { phase: String, step: String },
+    UnsupportedStep { step: String },
+    MissingStateField { field: String },
+    InvalidStateText { field: String },
+    InvalidStateCounter { field: String },
+}
+
+/// Typed `io::ErrorKind::Unsupported` diagnostic for [`QuietRules`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuietRulesError {
+    pub rejection: QuietRulesRejection,
+}
+
+impl QuietRulesError {
+    pub const fn new(rejection: QuietRulesRejection) -> Self {
+        Self { rejection }
+    }
+
+    pub fn into_io_error(self) -> io::Error {
+        io::Error::new(io::ErrorKind::Unsupported, self)
+    }
+}
+
+impl fmt::Display for QuietRulesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.rejection {
+            QuietRulesRejection::UnknownPrioritySeat { seat } => {
+                write!(f, "No such priority seat '{seat}'")
+            }
+            QuietRulesRejection::NonEmptyTable => f.write_str(
+                "Only an empty live table is represented by the resident prototype",
+            ),
+            QuietRulesRejection::UnsupportedRuleField { field } => write!(
+                f,
+                "This record contains a rule outside the empty table profile ('{field}')"
+            ),
+            QuietRulesRejection::AutoPassEnabled => {
+                f.write_str("The resident prototype represents manual priority only")
+            }
+            QuietRulesRejection::UnsupportedSeatConfiguration => {
+                f.write_str("The resident prototype requires ordinary manual seats")
+            }
+            QuietRulesRejection::UnsupportedPhase { phase, step } => write!(
+                f,
+                "The saved phase '{phase}/{step}' is outside the represented resident turn"
+            ),
+            QuietRulesRejection::UnsupportedStep { step } => {
+                write!(f, "The upcoming step '{step}' needs more native rules")
+            }
+            QuietRulesRejection::MissingStateField { field } => {
+                write!(f, "Missing required resident state field '{field}'")
+            }
+            QuietRulesRejection::InvalidStateText { field } => {
+                write!(f, "Invalid resident state text field '{field}'")
+            }
+            QuietRulesRejection::InvalidStateCounter { field } => {
+                write!(f, "Invalid resident state counter field '{field}'")
+            }
+        }
+    }
+}
+
+impl std::error::Error for QuietRulesError {}
+
 pub struct QuietRules {
     catalog: PreparedCardPrograms,
 }
@@ -157,9 +229,11 @@ fn frame<'a>(
 ) -> io::Result<PriorityWindowRead> {
     validate_state(&member)?;
     let players = value(&member, "players")?;
-    let player = players
-        .get(cursor.seat)
-        .ok_or_else(|| unsupported("No such priority seat"))?;
+    let player = players.get(cursor.seat).ok_or_else(|| {
+        unsupported(QuietRulesRejection::UnknownPrioritySeat {
+            seat: cursor.seat.to_owned(),
+        })
+    })?;
     let stats = player
         .get("stats")
         .and_then(|stats| stats.get("decision_optimization"))
@@ -176,6 +250,7 @@ fn frame<'a>(
         event_sequence: cursor.event_sequence,
         opportunity_sequence: cursor.opportunity_sequence,
         turn_sequence: integer(&member, "turn_sequence")?,
+        step_occurrence: integer(&member, "phase_index")?,
         priority_epoch: integer(&member, "priority_epoch")?,
         active_player,
         phase,
@@ -216,9 +291,7 @@ fn validate_state<'a>(member: impl Fn(&str) -> Option<&'a RawValue>) -> io::Resu
             .is_some_and(|stack| stack.is_empty())
         || member("game_over").is_some_and(|raw| raw.get() != "false")
     {
-        return Err(unsupported(
-            "Only an empty live table is represented by the resident prototype",
-        ));
+        return Err(unsupported(QuietRulesRejection::NonEmptyTable));
     }
     for field in [
         "pending_trigger_batches",
@@ -241,17 +314,15 @@ fn validate_state<'a>(member: impl Fn(&str) -> Option<&'a RawValue>) -> io::Resu
         if let Some(raw) = member(field) {
             let value: Value = serde_json::from_str(raw.get()).map_err(io::Error::other)?;
             if !(value.is_null() || value == 0 || value.as_array().is_some_and(Vec::is_empty)) {
-                return Err(unsupported(
-                    "This record contains a rule outside the empty table profile",
-                ));
+                return Err(unsupported(QuietRulesRejection::UnsupportedRuleField {
+                    field: field.to_owned(),
+                }));
             }
         }
     }
     let config = value(&member, "config")?;
     if config["auto_pass_empty_priority"].as_bool() != Some(false) {
-        return Err(unsupported(
-            "The resident prototype represents manual priority only",
-        ));
+        return Err(unsupported(QuietRulesRejection::AutoPassEnabled));
     }
     let players = value(&member, "players")?;
     if players.as_object().is_none_or(|seats| {
@@ -266,7 +337,7 @@ fn validate_state<'a>(member: impl Fn(&str) -> Option<&'a RawValue>) -> io::Resu
             })
     }) {
         return Err(unsupported(
-            "The resident prototype requires ordinary manual seats",
+            QuietRulesRejection::UnsupportedSeatConfiguration,
         ));
     }
     let phase = text(&member, "phase")?;
@@ -275,22 +346,29 @@ fn validate_state<'a>(member: impl Fn(&str) -> Option<&'a RawValue>) -> io::Resu
         (phase.as_str(), step.as_str()),
         ("precombat_main", "main") | ("combat", "beginning_combat")
     ) {
-        return Err(unsupported(
-            "The saved phase is outside the represented resident turn",
-        ));
+        return Err(unsupported(QuietRulesRejection::UnsupportedPhase {
+            phase,
+            step,
+        }));
     }
     Ok(())
 }
 
 fn require_beginning_combat(step: &str) -> io::Result<()> {
     if step != "beginning_combat" {
-        return Err(unsupported("The upcoming step needs more native rules"));
+        return Err(unsupported(QuietRulesRejection::UnsupportedStep {
+            step: step.to_owned(),
+        }));
     }
     Ok(())
 }
 
 fn value<'a>(member: &impl Fn(&str) -> Option<&'a RawValue>, name: &str) -> io::Result<Value> {
-    let raw = member(name).ok_or_else(|| unsupported("Missing required resident state"))?;
+    let raw = member(name).ok_or_else(|| {
+        unsupported(QuietRulesRejection::MissingStateField {
+            field: name.to_owned(),
+        })
+    })?;
     serde_json::from_str(raw.get()).map_err(io::Error::other)
 }
 
@@ -298,15 +376,136 @@ fn text<'a>(member: &impl Fn(&str) -> Option<&'a RawValue>, name: &str) -> io::R
     value(member, name)?
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| unsupported("Invalid resident state text"))
+        .ok_or_else(|| {
+            unsupported(QuietRulesRejection::InvalidStateText {
+                field: name.to_owned(),
+            })
+        })
 }
 
 fn integer<'a>(member: &impl Fn(&str) -> Option<&'a RawValue>, name: &str) -> io::Result<u64> {
-    value(member, name)?
-        .as_u64()
-        .ok_or_else(|| unsupported("Invalid resident state counter"))
+    value(member, name)?.as_u64().ok_or_else(|| {
+        unsupported(QuietRulesRejection::InvalidStateCounter {
+            field: name.to_owned(),
+        })
+    })
 }
 
-fn unsupported(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, detail)
+fn unsupported(rejection: QuietRulesRejection) -> io::Error {
+    QuietRulesError::new(rejection).into_io_error()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_state() -> BTreeMap<&'static str, Box<RawValue>> {
+        let mut map = BTreeMap::new();
+        map.insert("cards", to_raw_value(&json!({})).unwrap());
+        map.insert("stack", to_raw_value(&json!([])).unwrap());
+        map.insert("game_over", to_raw_value(&json!(false)).unwrap());
+        map.insert(
+            "config",
+            to_raw_value(&json!({"auto_pass_empty_priority": false})).unwrap(),
+        );
+        map.insert(
+            "players",
+            to_raw_value(&json!({
+                "p1": {"stats": {}, "yield_policy": {"mode": "none"}, "rad": 0},
+                "p2": {"stats": {}, "yield_policy": {"mode": "none"}, "rad": 0}
+            }))
+            .unwrap(),
+        );
+        map.insert("phase", to_raw_value(&json!("precombat_main")).unwrap());
+        map.insert("step", to_raw_value(&json!("main")).unwrap());
+        map
+    }
+
+    fn rejection_of(err: io::Error) -> QuietRulesRejection {
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        err.get_ref()
+            .and_then(|inner| inner.downcast_ref::<QuietRulesError>())
+            .expect("quiet_rules error must be typed")
+            .rejection
+            .clone()
+    }
+
+    #[test]
+    fn non_empty_registry_error_identifies_full_card_authority() {
+        let err = NonEmptyRegistryError {
+            semantics_fingerprint: "abc123".to_owned(),
+            card_count: 2,
+            ability_count: 5,
+        };
+        let rendered = err.to_string();
+        assert!(rendered.contains("abc123"));
+        assert!(rendered.contains("card_count=2"));
+        assert!(rendered.contains("ability_count=5"));
+        assert!(rendered.contains(NonEmptyRegistryError::FULL_CARD_AUTHORITY));
+    }
+
+    #[test]
+    fn validate_state_accepts_empty_manual_table_and_rejects_rules_typed() {
+        let valid = empty_state();
+        assert!(validate_state(|k| valid.get(k).map(|v| &**v)).is_ok());
+
+        let mut with_card = empty_state();
+        with_card.insert("cards", to_raw_value(&json!({"c1": {}})).unwrap());
+        assert_eq!(
+            rejection_of(validate_state(|k| with_card.get(k).map(|v| &**v)).unwrap_err()),
+            QuietRulesRejection::NonEmptyTable
+        );
+
+        let mut with_monarch = empty_state();
+        with_monarch.insert("monarch", to_raw_value(&json!("p1")).unwrap());
+        assert_eq!(
+            rejection_of(validate_state(|k| with_monarch.get(k).map(|v| &**v)).unwrap_err()),
+            QuietRulesRejection::UnsupportedRuleField {
+                field: "monarch".to_owned()
+            }
+        );
+
+        let mut auto_pass = empty_state();
+        auto_pass.insert(
+            "config",
+            to_raw_value(&json!({"auto_pass_empty_priority": true})).unwrap(),
+        );
+        assert_eq!(
+            rejection_of(validate_state(|k| auto_pass.get(k).map(|v| &**v)).unwrap_err()),
+            QuietRulesRejection::AutoPassEnabled
+        );
+
+        let mut controlled = empty_state();
+        controlled.insert(
+            "players",
+            to_raw_value(&json!({
+                "p1": {"stats": {"turn_controlled_by": "p2"}},
+                "p2": {"stats": {}}
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            rejection_of(validate_state(|k| controlled.get(k).map(|v| &**v)).unwrap_err()),
+            QuietRulesRejection::UnsupportedSeatConfiguration
+        );
+
+        let mut bad_phase = empty_state();
+        bad_phase.insert("phase", to_raw_value(&json!("ending")).unwrap());
+        bad_phase.insert("step", to_raw_value(&json!("end")).unwrap());
+        assert_eq!(
+            rejection_of(validate_state(|k| bad_phase.get(k).map(|v| &**v)).unwrap_err()),
+            QuietRulesRejection::UnsupportedPhase {
+                phase: "ending".to_owned(),
+                step: "end".to_owned()
+            }
+        );
+
+        assert!(require_beginning_combat("beginning_combat").is_ok());
+        assert_eq!(
+            rejection_of(require_beginning_combat("declare_attackers").unwrap_err()),
+            QuietRulesRejection::UnsupportedStep {
+                step: "declare_attackers".to_owned()
+            }
+        );
+    }
 }

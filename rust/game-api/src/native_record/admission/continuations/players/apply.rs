@@ -10,16 +10,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+use _quorune_rules_native::game::state::PlayerCounterName;
 use serde_json::{Map, Value};
 
-use crate::native_record::admission::read_unique_raw_map;
+use crate::native_record::admission::{
+    raw_object_to_value_map, read_draft_object, validate_trimmed_id,
+};
 use crate::native_record::dialect::MarkerPresence;
 use crate::native_record_state::malformed;
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     AdmittedPlayerResources, AdmittedPlayersState, CLOSED_STATS_KEYS, CLOSED_ZONE_KEYS,
-    normalize_counter_name, read_players_state,
+    read_players_state,
 };
 
 /// Seat-projected view of a player's continuation fields that strictly redacts
@@ -29,6 +32,9 @@ use super::read::{
 pub(crate) struct ViewerPlayerProjection {
     pub(crate) seat: String,
     pub(crate) in_game: bool,
+    pub(crate) life: Option<i32>,
+    pub(crate) conceded: Option<bool>,
+    pub(crate) eliminated: Option<bool>,
     pub(crate) poison: u32,
     pub(crate) energy: u32,
     pub(crate) counters: BTreeMap<String, u32>,
@@ -57,6 +63,9 @@ pub(crate) fn project_player_for_viewer(
     Some(ViewerPlayerProjection {
         seat: player.seat.clone(),
         in_game: player.in_game,
+        life: player.life,
+        conceded: player.conceded,
+        eliminated: player.eliminated,
         poison: player.poison,
         energy: player.energy,
         counters: player.counters.clone(),
@@ -89,8 +98,12 @@ pub(crate) fn validate_players_state(state: &AdmittedPlayersState) -> io::Result
 
     for (key, player) in &state.players {
         let path = format!("state.players.{key}");
-        if key.is_empty() || key.trim() != key || key != &player.seat {
+        validate_trimmed_id(key, &path)?;
+        if key != &player.seat {
             return Err(malformed(&path));
+        }
+        if player.in_game && (player.conceded == Some(true) || player.eliminated == Some(true)) {
+            return Err(malformed(&format!("{path}.in_game")));
         }
         if !player.in_game {
             departed_seats.insert(key.clone());
@@ -98,11 +111,11 @@ pub(crate) fn validate_players_state(state: &AdmittedPlayersState) -> io::Result
 
         let mut seen_counters = BTreeSet::new();
         for (name, &amount) in &player.counters {
-            let norm = normalize_counter_name(name);
-            if norm.is_empty()
-                || norm != *name
-                || norm == "poison"
-                || norm == "energy"
+            let canonical = PlayerCounterName::new(name)
+                .map_err(|_| malformed(&format!("{path}.counters")))?;
+            let norm = canonical.as_str().to_owned();
+            if norm != *name
+                || canonical.is_dedicated_field()
                 || amount == 0
                 || !seen_counters.insert(norm)
             {
@@ -112,10 +125,10 @@ pub(crate) fn validate_players_state(state: &AdmittedPlayersState) -> io::Result
 
         let mut snapshot = BTreeMap::new();
         if player.poison > 0 {
-            snapshot.insert("poison".to_owned(), u64::from(player.poison));
+            snapshot.insert(PlayerCounterName::POISON.to_owned(), u64::from(player.poison));
         }
         if player.energy > 0 {
-            snapshot.insert("energy".to_owned(), u64::from(player.energy));
+            snapshot.insert(PlayerCounterName::ENERGY.to_owned(), u64::from(player.energy));
         }
         for (name, &amount) in &player.counters {
             snapshot.insert(name.clone(), u64::from(amount));
@@ -191,8 +204,26 @@ pub(crate) fn validate_players_state(state: &AdmittedPlayersState) -> io::Result
         }
     }
 
-    for seat in state.departed_life.keys() {
+    if let Some(ref eliminated) = state.eliminated_players {
+        let mut seen = BTreeSet::new();
+        for seat in eliminated {
+            validate_trimmed_id(seat, "state.eliminated_players")?;
+            if !state.players.contains_key(seat) || !seen.insert(seat.clone()) {
+                return Err(malformed("state.eliminated_players"));
+            }
+        }
+        if seen != departed_seats {
+            return Err(malformed("state.eliminated_players"));
+        }
+    }
+
+    for (seat, &departed_total) in &state.departed_life {
         if !departed_seats.contains(seat) {
+            return Err(malformed(&format!("state.departed_life.{seat}")));
+        }
+        if let Some(life) = state.players.get(seat).and_then(|p| p.life)
+            && i64::from(life) != departed_total
+        {
             return Err(malformed(&format!("state.departed_life.{seat}")));
         }
     }
@@ -211,10 +242,7 @@ pub(crate) fn apply_to_draft(
 ) -> io::Result<()> {
     validate_players_state(state)?;
 
-    let players_raw = draft
-        .state_member("players")
-        .ok_or_else(|| malformed("state.players"))?;
-    let existing_players = read_unique_raw_map(players_raw, "state.players")?;
+    let existing_players = read_draft_object(draft, "players")?;
     if existing_players.len() != state.players.len() {
         return Err(malformed("state.players"));
     }
@@ -235,6 +263,10 @@ pub(crate) fn apply_to_draft(
         draft.remove("departed_life")?;
     } else {
         draft.set("departed_life", &state.departed_life)?;
+    }
+    match state.eliminated_players {
+        Some(ref eliminated) => draft.set("eliminated_players", eliminated)?,
+        None => draft.remove("eliminated_players")?,
     }
 
     Ok(())
@@ -270,15 +302,18 @@ fn merge_player_object(
     let path = format!("state.players.{seat}");
     let raw_value: Box<serde_json::value::RawValue> =
         serde_json::from_str(existing_json).map_err(|_| malformed(&path))?;
-    let existing_fields = read_unique_raw_map(&raw_value, &path)?;
-    let mut obj = Map::new();
-    for (field, raw_val) in existing_fields {
-        let value: Value = serde_json::from_str(raw_val.get())
-            .map_err(|_| malformed(&format!("{path}.{field}")))?;
-        obj.insert(field, value);
-    }
+    let mut obj = raw_object_to_value_map(&raw_value, &path)?;
 
     obj.insert("in_game".to_owned(), Value::from(resource.in_game));
+    if let Some(life) = resource.life {
+        obj.insert("life".to_owned(), Value::from(life));
+    }
+    if let Some(conceded) = resource.conceded {
+        obj.insert("conceded".to_owned(), Value::from(conceded));
+    }
+    if let Some(eliminated) = resource.eliminated {
+        obj.insert("eliminated".to_owned(), Value::from(eliminated));
+    }
     obj.insert("poison".to_owned(), Value::from(resource.poison));
     obj.insert("energy".to_owned(), Value::from(resource.energy));
 

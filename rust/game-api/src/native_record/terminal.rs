@@ -10,7 +10,11 @@ use _quorune_rules_native::game::{
 };
 use serde_json::{Map, Value, json};
 
-use super::{malformed, raw_member, shuffle_counts, unsupported};
+use super::{
+    bump_stat_counter, malformed, raw_member, read_player_row, read_player_row_mut,
+    require_live_seat_label, require_not_eliminated_label, shuffle_counts, unsupported,
+    verify_no_hidden_card_leakage, verify_ordinary_card_invariants,
+};
 use crate::{
     EncodedCheckpoint, VerifiedCheckpoint,
     native_record_state::{
@@ -53,9 +57,7 @@ pub(super) fn encode_concession(
         ));
     }
     let quitter = state.player(leaving).map_err(io::Error::other)?;
-    let survivor = state.player(winner_seat).map_err(io::Error::other)?;
     if quitter.in_game
-        || !survivor.in_game
         || quitter.mana != [0; 6]
         || state.active_player() != leaving
     {
@@ -63,6 +65,18 @@ pub(super) fn encode_concession(
             "terminal concession did not commit its actual departing active player",
         ));
     }
+    let winner = require_live_seat_label(state, winner_seat, "terminal winner is eliminated")?;
+    let actor = &quitter.label;
+    require_not_eliminated_label(
+        verified,
+        actor,
+        "departing seat already listed in eliminated_players",
+    )?;
+    require_not_eliminated_label(
+        verified,
+        winner,
+        "winning seat listed in eliminated_players",
+    )?;
     if !optional_member::<Vec<String>>(verified, "eliminated_players")?
         .unwrap_or_default()
         .is_empty()
@@ -78,20 +92,14 @@ pub(super) fn encode_concession(
             "terminal v3 concession requires a single departing pilot from a live roster",
         ));
     }
-    let actor = &quitter.label;
-    let winner = &survivor.label;
     let mut players: Map<String, Value> = raw_member(verified, "players")?;
     let mut cards: Map<String, Value> = raw_member(verified, "cards")?;
     let mut history: Value = raw_member(verified, "turn_history")?;
     let mut refs: Map<String, Value> = raw_member(verified, "ref_counters")?;
     let cursor: u64 = raw_member(verified, "event_sequence")?;
     let stamp: u64 = raw_member(verified, "timestamp_sequence")?;
-    let departing_row = players
-        .get(actor)
-        .ok_or_else(|| malformed("departing seat row"))?;
-    let winning_row = players
-        .get(winner)
-        .ok_or_else(|| malformed("winning seat row"))?;
+    let departing_row = read_player_row(&players, actor, "departing seat row")?;
+    let winning_row = read_player_row(&players, winner, "winning seat row")?;
     if departing_row["in_game"] != true || winning_row["in_game"] != true {
         return Err(malformed(
             "terminal seat roster is not live before concession",
@@ -120,15 +128,9 @@ pub(super) fn encode_concession(
         let Some(kind @ ("spell_cast" | "land_played")) = event["kind"].as_str() else {
             continue;
         };
-        let count = action_counts.get(kind).and_then(Value::as_u64).unwrap_or(0);
-        action_counts.insert(
-            kind.into(),
-            json!(bump_u64(count, 1, "departed turn count")?),
-        );
+        bump_stat_counter(&mut action_counts, kind, 1, "departed turn count")?;
     }
-    let rows = players
-        .get_mut(actor)
-        .ok_or_else(|| malformed("departing seat row"))?;
+    let rows = read_player_row_mut(&mut players, actor, "departing seat row")?;
     rows["in_game"] = json!(false);
     for members in rows["zones"]
         .as_object_mut()
@@ -153,12 +155,16 @@ pub(super) fn encode_concession(
     // Verify every such row against the actual native successor before writing.
     let mut departures = Vec::new();
     for card in state.cards() {
+        verify_ordinary_card_invariants(state, card.reference(), "terminal card projection")?;
         let wire = card
             .legacy_identity()
             .ok_or_else(|| malformed("terminal physical identity"))?;
         let before = cards
             .get(&wire.object_id)
             .ok_or_else(|| malformed("terminal original object"))?;
+        if before.get("face_down") == Some(&Value::Bool(true)) {
+            return Err(unsupported("terminal v3 projection of face-down object"));
+        }
         let old_zone: Zone =
             serde_json::from_value(before["zone"].clone()).map_err(io::Error::other)?;
         let old_incarnation = before["zone_change_counter"]
@@ -206,6 +212,7 @@ pub(super) fn encode_concession(
         row["annotations"] = if matches!(old_zone, Zone::Library | Zone::Hand) {
             row["known_to"] = json!([actor]);
             row["revealed_to"] = json!([]);
+            verify_no_hidden_card_leakage(row, actor, "terminal departed hidden card")?;
             json!({"hidden_after_owner_left":true})
         } else {
             json!({})
@@ -235,16 +242,14 @@ pub(super) fn encode_concession(
         ));
     }
     let event = bump_u64(cursor, 3, "terminal event id exhausted")?;
-    let public_epoch = refs
-        .get("yield_change:public")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
     // The committed elimination changes stock public yield state. The
     // following win is logged separately without advancing this epoch.
-    refs.insert(
-        "yield_change:public".into(),
-        json!(bump_u64(public_epoch, 1, "terminal public epoch exhausted")?),
-    );
+    bump_stat_counter(
+        &mut refs,
+        "yield_change:public",
+        1,
+        "terminal public epoch exhausted",
+    )?;
     let (phase, step) = phase_step(verified)?;
     let visibility = public_event_visibility(state);
     let trace = vec![
@@ -274,12 +279,45 @@ pub(super) fn encode_concession(
     draft.set("revision", &transition.revision)?;
     draft.set("timestamp_sequence", &final_stamp)?;
     draft.set("turn_history", &history)?;
-    draft.set("winner", winner)?;
+    draft.set("winner", &winner)?;
     Ok(ConcessionProjection {
         checkpoint: draft.encode()?,
         payload: offered,
         trace,
         shuffle_counts: shuffle_counts(&players),
-        winner: winner.clone(),
+        winner: winner.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_hidden_departure_scrub_never_leaks_to_other_seats() {
+        let mut row = json!({
+            "zone": "outside",
+            "known_to": ["p1"],
+            "revealed_to": [],
+            "annotations": {"hidden_after_owner_left": true},
+        });
+        assert!(verify_no_hidden_card_leakage(&row, "p1", "terminal").is_ok());
+
+        row["revealed_to"] = json!(["p2"]);
+        assert_eq!(
+            verify_no_hidden_card_leakage(&row, "p1", "terminal")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        row["revealed_to"] = json!([]);
+        row["known_to"] = json!(["p1", "spectator"]);
+        assert_eq!(
+            verify_no_hidden_card_leakage(&row, "p1", "terminal")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 }

@@ -12,16 +12,20 @@
 //! and all integer/boolean/string fields are parsed strictly under `serde_json`'s
 //! `arbitrary_precision` feature.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use _quorune_rules_native::game::state::GameConfig;
 use serde_json::value::RawValue;
 
 use crate::VerifiedCheckpoint;
+use crate::native_record::admission::schedule::read::MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC;
 use crate::native_record::admission::{
-    is_json_null, parse_exact_bool, parse_exact_string, parse_exact_u64, read_unique_raw_map,
+    NullPolicy, is_json_null, parse_exact_string, read_checkpoint_object, read_map_marker,
+    read_optional_bool_strict, read_optional_u32_strict, read_optional_u64_strict,
+    read_unique_raw_map, read_unique_seat_order, validate_trimmed_id,
 };
+use crate::native_record::dialect::MarkerPresence;
 use crate::native_record_state::{malformed, unsupported};
 
 /// Private opening-setup keys that must never appear on the saved-game wire.
@@ -102,6 +106,7 @@ pub(crate) struct PlayerMulliganState {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct AdmittedOpening {
+    pub(crate) turn_order: Vec<String>,
     pub(crate) mulligan_round: u64,
     pub(crate) policy: OpeningPolicy,
     pub(crate) players: BTreeMap<String, PlayerMulliganState>,
@@ -119,12 +124,15 @@ pub(crate) fn effective_free_mulligans(free_mulligans: Option<u32>, player_count
     config.effective_free_mulligans(player_count)
 }
 
-/// Validate `config.giant_order` shape (`[[seat, seat], [seat, seat]]`).
+/// Validate `config.giant_order` shape (`[[seat, seat], [seat, seat]]`) with
+/// non-empty, trimmed, unique seats.
 pub(crate) fn validate_giant_order_shape(raw: &RawValue, path: &str) -> io::Result<()> {
     let parsed: [[String; 2]; 2] = serde_json::from_str(raw.get()).map_err(|_| malformed(path))?;
+    let mut seen = BTreeSet::new();
     for team in &parsed {
         for seat in team {
-            if seat.is_empty() {
+            validate_trimmed_id(seat, path)?;
+            if !seen.insert(seat.as_str()) {
                 return Err(malformed(path));
             }
         }
@@ -133,76 +141,89 @@ pub(crate) fn validate_giant_order_shape(raw: &RawValue, path: &str) -> io::Resu
 }
 
 /// Read and strictly validate all 14 `opening` continuation fields from a
-/// `VerifiedCheckpoint`.
+/// `VerifiedCheckpoint`, plus `state.turn_order` parity and per-seat identity.
 pub(crate) fn read_opening(verified: &VerifiedCheckpoint) -> io::Result<AdmittedOpening> {
     reject_private_state_keys(verified)?;
 
-    let mulligan_round = match verified.state_member(MULLIGAN_ROUND_KEY) {
-        None => 0,
-        Some(raw) if is_json_null(raw) => return Err(malformed("state.mulligan_round")),
-        Some(raw) => parse_exact_u64(raw, "state.mulligan_round")?,
-    };
+    let turn_order_raw = verified
+        .state_member("turn_order")
+        .ok_or_else(|| malformed("state.turn_order"))?;
+    let turn_order = read_unique_seat_order(turn_order_raw, "state.turn_order")?;
 
-    let config_raw = verified
-        .state_member("config")
-        .ok_or_else(|| malformed("config"))?;
-    let config_map = read_unique_raw_map(config_raw, "config")?;
+    let mulligan_round = read_optional_u64_strict(
+        verified.state_member(MULLIGAN_ROUND_KEY),
+        "state.mulligan_round",
+        NullPolicy::RejectMalformed,
+    )?
+    .unwrap_or(0);
+
+    let config_map = read_checkpoint_object(verified, "config")?;
 
     reject_unsupported_variants(&config_map)?;
 
     let policy = OpeningPolicy {
-        auto_untap: read_bool_default_true(&config_map, AUTO_UNTAP_KEY, "config.auto_untap")?,
-        auto_draw: read_bool_default_true(&config_map, AUTO_DRAW_KEY, "config.auto_draw")?,
-        realistic_mulligan_guard: read_bool_default_true(
-            &config_map,
-            REALISTIC_MULLIGAN_GUARD_KEY,
+        auto_untap: read_optional_bool_strict(
+            config_map.get(AUTO_UNTAP_KEY).map(Box::as_ref),
+            "config.auto_untap",
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(true),
+        auto_draw: read_optional_bool_strict(
+            config_map.get(AUTO_DRAW_KEY).map(Box::as_ref),
+            "config.auto_draw",
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(true),
+        realistic_mulligan_guard: read_optional_bool_strict(
+            config_map
+                .get(REALISTIC_MULLIGAN_GUARD_KEY)
+                .map(Box::as_ref),
             "config.realistic_mulligan_guard",
-        )?,
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(true),
     };
 
-    let opening_hand_size = match config_map.get(OPENING_HAND_SIZE_KEY).map(Box::as_ref) {
+    let opening_hand_size = match read_optional_u64_strict(
+        config_map.get(OPENING_HAND_SIZE_KEY).map(Box::as_ref),
+        "config.opening_hand_size",
+        NullPolicy::RejectMalformed,
+    )? {
         None => GameConfig::default().opening_hand_size,
-        Some(raw) if is_json_null(raw) => return Err(malformed("config.opening_hand_size")),
-        Some(raw) => {
-            let value = parse_exact_u64(raw, "config.opening_hand_size")?;
+        Some(value) => {
+            if value >= 100 {
+                return Err(malformed("config.opening_hand_size"));
+            }
             usize::try_from(value).map_err(|_| malformed("config.opening_hand_size"))?
         }
     };
 
-    let free_mulligans = match config_map.get(FREE_MULLIGANS_KEY).map(Box::as_ref) {
-        None => None,
-        Some(raw) if is_json_null(raw) => None,
-        Some(raw) => {
-            let value = parse_exact_u64(raw, "config.free_mulligans")?;
-            Some(u32::try_from(value).map_err(|_| malformed("config.free_mulligans"))?)
-        }
-    };
+    let free_mulligans = read_optional_u32_strict(
+        config_map.get(FREE_MULLIGANS_KEY).map(Box::as_ref),
+        "config.free_mulligans",
+        NullPolicy::AcceptAsNone,
+    )?;
 
     let mulligan_bottom_on_keep_version =
-        match config_map
-            .get(MULLIGAN_BOTTOM_ON_KEEP_VERSION_KEY)
-            .map(Box::as_ref)
-        {
-            None => None,
-            Some(raw) if is_json_null(raw) => {
-                return Err(malformed("config.mulligan_bottom_on_keep_version"));
+        match read_map_marker(&config_map, MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC)? {
+            MarkerPresence::Absent => None,
+            MarkerPresence::Null => {
+                return Err(malformed(MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC.path));
             }
-            Some(raw) => {
-                let value = parse_exact_u64(raw, "config.mulligan_bottom_on_keep_version")?;
-                if value == 1 {
-                    Some(1)
-                } else {
-                    return Err(unsupported("config.mulligan_bottom_on_keep_version"));
-                }
+            MarkerPresence::Version(1) => Some(1),
+            MarkerPresence::Version(_) => {
+                return Err(unsupported(MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC.path));
             }
         };
 
-    let players_raw = verified
-        .state_member("players")
-        .ok_or_else(|| malformed("players"))?;
-    let players_map = read_unique_raw_map(players_raw, "players")?;
+    let players_map = read_checkpoint_object(verified, "players")?;
     if players_map.is_empty() {
         return Err(malformed("players"));
+    }
+    if turn_order.len() != players_map.len()
+        || !turn_order.iter().all(|seat| players_map.contains_key(seat))
+    {
+        return Err(malformed("state.turn_order"));
     }
 
     let free = effective_free_mulligans(free_mulligans, players_map.len());
@@ -210,14 +231,31 @@ pub(crate) fn read_opening(verified: &VerifiedCheckpoint) -> io::Result<Admitted
 
     for (seat, raw_player) in &players_map {
         let player_path = format!("players.{seat}");
+        validate_trimmed_id(seat, &player_path)?;
         let player_map = read_unique_raw_map(raw_player, &player_path)?;
 
+        if let Some(raw_seat) = player_map.get("seat").map(Box::as_ref) {
+            let declared = parse_exact_string(raw_seat, &format!("{player_path}.seat"))?;
+            if declared != *seat {
+                return Err(malformed(&format!("{player_path}.seat")));
+            }
+        }
+
         let taken_path = format!("players.{seat}.mulligans_taken");
-        let mulligans_taken = read_u32_default_zero(&player_map, "mulligans_taken", &taken_path)?;
+        let mulligans_taken = read_optional_u32_strict(
+            player_map.get("mulligans_taken").map(Box::as_ref),
+            &taken_path,
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(0);
 
         let penalty_path = format!("players.{seat}.mulligan_penalty");
-        let mulligan_penalty =
-            read_u32_default_zero(&player_map, "mulligan_penalty", &penalty_path)?;
+        let mulligan_penalty = read_optional_u32_strict(
+            player_map.get("mulligan_penalty").map(Box::as_ref),
+            &penalty_path,
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(0);
 
         let status_path = format!("players.{seat}.mulligan_status");
         let mulligan_status = match player_map.get("mulligan_status").map(Box::as_ref) {
@@ -230,11 +268,12 @@ pub(crate) fn read_opening(verified: &VerifiedCheckpoint) -> io::Result<Admitted
         };
 
         let kept_path = format!("players.{seat}.kept_hand");
-        let kept_hand = match player_map.get("kept_hand").map(Box::as_ref) {
-            None => false,
-            Some(raw) if is_json_null(raw) => return Err(malformed(&kept_path)),
-            Some(raw) => parse_exact_bool(raw, &kept_path)?,
-        };
+        let kept_hand = read_optional_bool_strict(
+            player_map.get("kept_hand").map(Box::as_ref),
+            &kept_path,
+            NullPolicy::RejectMalformed,
+        )?
+        .unwrap_or(false);
 
         let expected_penalty = mulligans_taken.saturating_sub(free);
         if mulligan_penalty != expected_penalty {
@@ -268,6 +307,7 @@ pub(crate) fn read_opening(verified: &VerifiedCheckpoint) -> io::Result<Admitted
     }
 
     Ok(AdmittedOpening {
+        turn_order,
         mulligan_round,
         policy,
         players,
@@ -301,31 +341,4 @@ fn reject_unsupported_variants(config_map: &BTreeMap<String, Box<RawValue>>) -> 
         return Err(unsupported(&path));
     }
     Ok(())
-}
-
-fn read_bool_default_true(
-    map: &BTreeMap<String, Box<RawValue>>,
-    key: &str,
-    path: &str,
-) -> io::Result<bool> {
-    match map.get(key).map(Box::as_ref) {
-        None => Ok(true),
-        Some(raw) if is_json_null(raw) => Err(malformed(path)),
-        Some(raw) => parse_exact_bool(raw, path),
-    }
-}
-
-fn read_u32_default_zero(
-    map: &BTreeMap<String, Box<RawValue>>,
-    key: &str,
-    path: &str,
-) -> io::Result<u32> {
-    match map.get(key).map(Box::as_ref) {
-        None => Ok(0),
-        Some(raw) if is_json_null(raw) => Err(malformed(path)),
-        Some(raw) => {
-            let value = parse_exact_u64(raw, path)?;
-            u32::try_from(value).map_err(|_| malformed(path))
-        }
-    }
 }

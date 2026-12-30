@@ -122,11 +122,11 @@ pub(crate) fn is_json_null(raw: &RawValue) -> bool {
 ///
 /// Marker decoding is owned once inside `LegacyDialect::decode_marker_raw` /
 /// `LegacyDialect::decode_marker_for_spec` and routed through
-/// `LegacyDialect::state_marker` and `LegacyDialect::config_marker`. The one
-/// remaining upstream table mismatch is
-/// `rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`, which still pins
-/// `supported_value() == None` while its `stock_wire_probe()` records
-/// `accepted_small_integers == &[1]` and `native_record::opening` requires `1`.
+/// `LegacyDialect::state_marker` and `LegacyDialect::config_marker`.
+/// `rules_profile::ConfigMarker::MulliganBottomOnKeepVersion` pins `Some(1)`
+/// in `rules-runtime/src/game/rules_profile.rs` and matches
+/// `schedule::read::MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC` and
+/// `native_record::opening`.
 ///
 /// Error classification contract:
 /// - `io::ErrorKind::InvalidData` (`malformed`): wrong JSON type, leading zero,
@@ -368,6 +368,295 @@ pub(crate) fn read_typed_field<T: DeserializeOwned>(
     serde_json::from_str(raw.get()).map_err(|_| malformed(path))
 }
 
+/// Validate a non-empty, whitespace-trimmed identifier (seat ID, object ID,
+/// turn ID, counter name, or action key).
+pub(crate) fn validate_trimmed_id(value: &str, path: &str) -> io::Result<()> {
+    if value.is_empty() || value.trim() != value {
+        return Err(malformed(path));
+    }
+    Ok(())
+}
+
+/// Validate that every key in `map` belongs to the closed `allowed` set.
+pub(crate) fn validate_closed_keys(
+    map: &BTreeMap<String, Box<RawValue>>,
+    allowed: &[&str],
+    path: &str,
+) -> io::Result<()> {
+    for key in map.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(malformed(path));
+        }
+    }
+    Ok(())
+}
+
+/// Parse an exact non-empty JSON string literal.
+pub(crate) fn parse_exact_nonempty_string(raw: &RawValue, path: &str) -> io::Result<String> {
+    let value = parse_exact_string(raw, path)?;
+    if value.is_empty() {
+        return Err(malformed(path));
+    }
+    Ok(value)
+}
+
+/// Read a required non-empty JSON string from an optional raw member.
+pub(crate) fn read_required_string(raw: Option<&RawValue>, path: &str) -> io::Result<String> {
+    let raw = raw.ok_or_else(|| malformed(path))?;
+    parse_exact_nonempty_string(raw, path)
+}
+
+/// Read a required exact JSON `u64` from an optional raw member.
+pub(crate) fn read_required_u64(raw: Option<&RawValue>, path: &str) -> io::Result<u64> {
+    let raw = raw.ok_or_else(|| malformed(path))?;
+    parse_exact_u64(raw, path)
+}
+
+/// Read an optional exact JSON `bool` with an explicit `null` policy.
+pub(crate) fn read_optional_bool_strict(
+    raw: Option<&RawValue>,
+    path: &str,
+    null: NullPolicy,
+) -> io::Result<Option<bool>> {
+    match raw {
+        None => Ok(None),
+        Some(raw) if is_json_null(raw) => match null {
+            NullPolicy::AcceptAsNone => Ok(None),
+            NullPolicy::RejectMalformed => Err(malformed(path)),
+        },
+        Some(raw) => parse_exact_bool(raw, path).map(Some),
+    }
+}
+
+/// Read an optional exact JSON `u64` with an explicit `null` policy.
+pub(crate) fn read_optional_u64_strict(
+    raw: Option<&RawValue>,
+    path: &str,
+    null: NullPolicy,
+) -> io::Result<Option<u64>> {
+    match raw {
+        None => Ok(None),
+        Some(raw) if is_json_null(raw) => match null {
+            NullPolicy::AcceptAsNone => Ok(None),
+            NullPolicy::RejectMalformed => Err(malformed(path)),
+        },
+        Some(raw) => parse_exact_u64(raw, path).map(Some),
+    }
+}
+
+/// Read an optional exact JSON `u32` with an explicit `null` policy.
+pub(crate) fn read_optional_u32_strict(
+    raw: Option<&RawValue>,
+    path: &str,
+    null: NullPolicy,
+) -> io::Result<Option<u32>> {
+    let Some(value) = read_optional_u64_strict(raw, path, null)? else {
+        return Ok(None);
+    };
+    u32::try_from(value).map(Some).map_err(|_| malformed(path))
+}
+
+/// Read an optional exact JSON `i32` with an explicit `null` policy.
+pub(crate) fn read_optional_i32_strict(
+    raw: Option<&RawValue>,
+    path: &str,
+    null: NullPolicy,
+) -> io::Result<Option<i32>> {
+    match raw {
+        None => Ok(None),
+        Some(raw) if is_json_null(raw) => match null {
+            NullPolicy::AcceptAsNone => Ok(None),
+            NullPolicy::RejectMalformed => Err(malformed(path)),
+        },
+        Some(raw) => {
+            let value = parse_exact_i64(raw, path)?;
+            i32::try_from(value).map(Some).map_err(|_| malformed(path))
+        }
+    }
+}
+
+/// Read an optional exact non-empty JSON string with an explicit `null` policy.
+pub(crate) fn read_optional_nonempty_string(
+    raw: Option<&RawValue>,
+    path: &str,
+    null: NullPolicy,
+) -> io::Result<Option<String>> {
+    match raw {
+        None => Ok(None),
+        Some(raw) if is_json_null(raw) => match null {
+            NullPolicy::AcceptAsNone => Ok(None),
+            NullPolicy::RejectMalformed => Err(malformed(path)),
+        },
+        Some(raw) => parse_exact_nonempty_string(raw, path).map(Some),
+    }
+}
+
+/// Strictly parse a JSON array into borrowed `&RawValue` elements, rejecting
+/// non-arrays and trailing garbage.
+pub(crate) fn read_raw_array<'a>(raw: &'a RawValue, path: &str) -> io::Result<Vec<&'a RawValue>> {
+    let trimmed = raw.get().trim();
+    if !trimmed.starts_with('[') {
+        return Err(malformed(path));
+    }
+    serde_json::from_str::<Vec<&'a RawValue>>(trimmed).map_err(|_| malformed(path))
+}
+
+/// Strictly parse a JSON array of exact strings.
+pub(crate) fn read_string_array(raw: &RawValue, path: &str) -> io::Result<Vec<String>> {
+    let items = read_raw_array(raw, path)?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        out.push(parse_exact_string(item, path)?);
+    }
+    Ok(out)
+}
+
+/// Strictly parse a non-empty JSON array of unique, trimmed, non-empty seat IDs.
+pub(crate) fn read_unique_seat_order(raw: &RawValue, path: &str) -> io::Result<Vec<String>> {
+    let items = read_raw_array(raw, path)?;
+    let mut out = Vec::with_capacity(items.len());
+    let mut seen = BTreeSet::new();
+    for item in items {
+        let seat = parse_exact_string(item, path)?;
+        validate_trimmed_id(&seat, path)?;
+        if !seen.insert(seat.clone()) {
+            return Err(malformed(path));
+        }
+        out.push(seat);
+    }
+    if out.is_empty() {
+        return Err(malformed(path));
+    }
+    Ok(out)
+}
+
+/// Strictly parse an optional JSON array of objects, rejecting duplicate keys
+/// within each element via `read_unique_raw_map`.
+pub(crate) fn read_object_array_raw(
+    raw: Option<&RawValue>,
+    path: &str,
+) -> io::Result<Vec<String>> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let items = read_raw_array(raw, path)?;
+    let mut out = Vec::with_capacity(items.len());
+    for (idx, item) in items.iter().enumerate() {
+        let item_path = format!("{path}[{idx}]");
+        let _ = read_unique_raw_map(item, &item_path)?;
+        out.push(item.get().to_owned());
+    }
+    Ok(out)
+}
+
+/// Strictly validate a counter-timestamp map against `timestamp_sequence` and
+/// the positive counter snapshot.
+pub(crate) fn read_counter_stamp_map_strict(
+    raw_stamps: Option<&RawValue>,
+    path: &str,
+    timestamp_sequence: u64,
+    snapshot: &BTreeMap<String, u64>,
+) -> io::Result<BTreeMap<String, u64>> {
+    let mut out = BTreeMap::new();
+    let Some(raw) = raw_stamps else {
+        return Ok(out);
+    };
+    if is_json_null(raw) {
+        return Err(malformed(path));
+    }
+    let map = read_unique_raw_map(raw, path)?;
+    for (name, raw_stamp) in map {
+        validate_trimmed_id(&name, path)?;
+        let stamp_path = format!("{path}.{name}");
+        let stamp = parse_exact_u64(&raw_stamp, &stamp_path)?;
+        if stamp == 0 || stamp > timestamp_sequence {
+            return Err(malformed(&stamp_path));
+        }
+        let amount = snapshot.get(&name).copied().unwrap_or(0);
+        if amount == 0 {
+            return Err(malformed(&stamp_path));
+        }
+        out.insert(name, stamp);
+    }
+    Ok(out)
+}
+
+/// Validate `state.departed_life` against the set of departed (`!in_game`) seats.
+pub(crate) fn read_departed_life_map(
+    verified: &VerifiedCheckpoint,
+    departed_seats: &BTreeSet<String>,
+) -> io::Result<BTreeMap<String, i64>> {
+    let Some(raw) = verified.state_member("departed_life") else {
+        return Ok(BTreeMap::new());
+    };
+    let raw_map = read_unique_raw_map(raw, "state.departed_life")?;
+    let mut departed_life = BTreeMap::new();
+    for (seat, raw_total) in raw_map {
+        let path = format!("state.departed_life.{seat}");
+        if !departed_seats.contains(&seat) {
+            return Err(malformed(&path));
+        }
+        let life = parse_exact_i64(&raw_total, &path)?;
+        departed_life.insert(seat, life);
+    }
+    Ok(departed_life)
+}
+
+/// Read a required JSON object member from a `CheckpointDraft` with
+/// duplicate-key rejection.
+pub(crate) fn read_draft_object(
+    draft: &CheckpointDraft<'_>,
+    key: &str,
+) -> io::Result<BTreeMap<String, Box<RawValue>>> {
+    let raw = draft.state_member(key).ok_or_else(|| malformed(key))?;
+    read_unique_raw_map(raw, key)
+}
+
+/// Decode a raw JSON object into `serde_json::Map<String, Value>` after
+/// rejecting duplicate keys via `read_unique_raw_map`.
+pub(crate) fn raw_object_to_value_map(
+    raw: &RawValue,
+    path: &str,
+) -> io::Result<serde_json::Map<String, Value>> {
+    let fields = read_unique_raw_map(raw, path)?;
+    let mut obj = serde_json::Map::with_capacity(fields.len());
+    for (field, raw_val) in fields {
+        let value: Value = serde_json::from_str(raw_val.get())
+            .map_err(|_| malformed(&format!("{path}.{field}")))?;
+        obj.insert(field, value);
+    }
+    Ok(obj)
+}
+
+/// Write `Some(value)` to `draft`, or remove `key` when `None`.
+pub(crate) fn set_or_remove_json<T: serde::Serialize>(
+    draft: &mut CheckpointDraft<'_>,
+    key: &str,
+    value: Option<&T>,
+) -> io::Result<()> {
+    match value {
+        Some(v) => draft.set(key, v),
+        None => draft.remove(key),
+    }
+}
+
+/// Validate a `{ "<decimal_turn>": <u64> }` map (rejecting duplicate keys,
+/// leading zeros on multi-digit turn keys, and non-exact unsigned counts).
+pub(crate) fn validate_turn_count_map(raw: &RawValue, path: &str) -> io::Result<()> {
+    let turns_map = read_unique_raw_map(raw, path)?;
+    for (turn_key, count_raw) in turns_map {
+        let count_path = format!("{path}.{turn_key}");
+        if turn_key.is_empty()
+            || !turn_key.bytes().all(|b| b.is_ascii_digit())
+            || (turn_key.len() > 1 && turn_key.starts_with('0'))
+        {
+            return Err(malformed(&count_path));
+        }
+        let _ = parse_exact_u64(&count_raw, &count_path)?;
+    }
+    Ok(())
+}
+
 /// Build an in-memory `VerifiedCheckpoint` from a raw JSON object of state members
 /// by computing its canonical authoritative hash and running `record_state::decode_verified`.
 #[cfg(test)]
@@ -602,8 +891,11 @@ impl FullRecordAdmission {
 /// Run all 10 Cohort 1 admission validators and all 13 Cohort 2 continuation
 /// validators in dependency order over `verified` with zero silent fallbacks.
 ///
-/// Cross-cohort consistency checks enforce that `config` has unique keys and
-/// that `turns.turn_order` matches `schedule.turn_order`. Borrowed
+/// Cross-cohort consistency checks enforce that `config` has unique keys,
+/// `opening.turn_order` and `turns.turn_order` match `schedule.turn_order`,
+/// `opening.mulligan_bottom_on_keep_version` matches `schedule.config_markers`,
+/// `players` matches `schedule` liveness/elimination/departed-life rosters, and
+/// `registration` commander/pairing seats exist in `players`. Borrowed
 /// `characteristics` data feeds directly into `battlefield` and `conditions`,
 /// and `players.in_game` feeds directly into `priority` without re-parsing.
 #[allow(dead_code)]
@@ -629,11 +921,47 @@ pub(crate) fn admit_full_record_snapshot(
 
     // Cohort 2 (13 continuation modules)
     let opening = continuations::opening::read::read_opening(verified)?;
+    if opening.turn_order != schedule.turn_order {
+        return Err(malformed("state.turn_order"));
+    }
+    let schedule_bottom_version = match schedule.config_markers.mulligan_bottom_on_keep {
+        schedule::read::BinaryVersion::Absent => None,
+        schedule::read::BinaryVersion::V1 => Some(1),
+    };
+    if opening.mulligan_bottom_on_keep_version != schedule_bottom_version {
+        return Err(malformed("config.mulligan_bottom_on_keep_version"));
+    }
     let turns = continuations::turns::read::read_turns(verified)?;
     if turns.turn_order != schedule.turn_order {
         return Err(malformed("state.turn_order"));
     }
     let players = continuations::players::read::read_players_state(verified)?;
+    if opening.players.len() != players.players.len()
+        || !opening
+            .players
+            .keys()
+            .all(|seat| players.players.contains_key(seat))
+    {
+        return Err(malformed("state.players"));
+    }
+    if players.departed_life != schedule.departed_life {
+        return Err(malformed("state.departed_life"));
+    }
+    if let Some(ref eliminated) = players.eliminated_players
+        && eliminated != &schedule.eliminated_players
+    {
+        return Err(malformed("state.eliminated_players"));
+    }
+    for seat in registration.commander_oracle_ids.keys() {
+        if !players.players.contains_key(seat) {
+            return Err(malformed(&format!("state.commander_oracle_ids.{seat}")));
+        }
+    }
+    for seat in registration.commander_pairings.keys() {
+        if !players.players.contains_key(seat) {
+            return Err(malformed(&format!("state.players.{seat}.commander_pairing")));
+        }
+    }
     let players_in_game: BTreeMap<String, bool> = players
         .players
         .iter()

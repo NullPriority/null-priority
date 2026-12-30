@@ -2,7 +2,9 @@
 
 mod history;
 
-use crate::checkpoint_io::{invalid, is_json_object, raw_empty_array, raw_empty_object};
+use crate::checkpoint_io::{
+    invalid, is_json_object, is_lowercase_hex_sha256, raw_empty_array, raw_empty_object,
+};
 use crate::{decision::CheckpointCapability, record_layout::RECORD_SCHEMA_VERSION};
 use history::{
     OPPORTUNITIES, OpportunityHistory, OpportunityInput, OpportunityPrefix, authoritative_hash,
@@ -40,12 +42,30 @@ pub struct VerifiedCheckpoint {
     opportunities: Option<OpportunityHistory>,
 }
 
+impl std::fmt::Debug for VerifiedCheckpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifiedCheckpoint")
+            .field("revision", &self.revision)
+            .field("state_hash", &self.state_hash)
+            .finish()
+    }
+}
+
 pub(crate) struct ResidentCheckpointUpdate {
     checkpoint: Checkpoint,
     revision: u64,
     added: Vec<Box<RawValue>>,
     prefix: OpportunityPrefix,
     journal_digest: Context,
+}
+
+impl std::fmt::Debug for ResidentCheckpointUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResidentCheckpointUpdate")
+            .field("revision", &self.revision)
+            .field("added_len", &self.added.len())
+            .finish()
+    }
 }
 
 impl ResidentCheckpointUpdate {
@@ -123,6 +143,11 @@ impl VerifiedCheckpoint {
         else {
             return Ok(None);
         };
+        if !opportunity_suffix.is_empty() && !opportunity_suffix.ends_with(b"\n") {
+            return Err(invalid(
+                "Opportunity journal suffix must end on a line boundary",
+            ));
+        }
         let (checkpoint, revision) = parse_checkpoint(&staged.bytes, game_id, &staged.state_hash)?;
         let expected = checkpoint
             .opportunity_journal_rows
@@ -364,6 +389,7 @@ fn parse_checkpoint(
         serde_json::from_slice(bytes).map_err(|_| invalid("Invalid Game Record checkpoint"))?;
     if checkpoint.schema_version != RECORD_SCHEMA_VERSION
         || checkpoint.kind != "authoritative-checkpoint"
+        || !is_lowercase_hex_sha256(manifest_hash)
         || checkpoint.state_hash != manifest_hash
     {
         return Err(invalid(
@@ -408,4 +434,217 @@ fn state_member<T: serde::de::DeserializeOwned>(
         .get(name)
         .and_then(|value| serde_json::from_str(value.get()).ok())
         .ok_or_else(|| invalid("Checkpoint is missing a typed state identity"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn wrap_state(state: &Value) -> (String, Vec<u8>) {
+        let encoded_state = serde_json::to_vec(state).expect("state JSON");
+        let members_owned: StateMembers =
+            serde_json::from_slice(&encoded_state).expect("state object");
+        let refs = member_refs(&members_owned);
+        let (state_hash, _) = authoritative_hash(&refs, None).expect("authoritative hash");
+        let envelope = json!({
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "kind": "authoritative-checkpoint",
+            "state_hash": state_hash,
+            "active_capabilities": [],
+            "state": state,
+        });
+        let bytes = serde_json::to_vec(&envelope).expect("envelope JSON");
+        (state_hash, bytes)
+    }
+
+    fn base_state(game_id: &str) -> Value {
+        json!({
+            "game_id": game_id,
+            "revision": 3,
+            "events": [{"id": 1, "code": "card.draw.private"}],
+            "capabilities": {"p1": "secret-cap-token"},
+            "eliminated_players": ["p2"],
+            "departed_life": {"p2": -4},
+            "exile_links": [{
+                "source": {"id": 10, "incarnation": 1},
+                "subject": {"id": 11, "incarnation": 2},
+                "arrival_event": 7,
+                "lifetime": "return_on_source_departure"
+            }],
+            "event_time_index": {
+                "version": "v1",
+                "segments": [{"first": 1, "time": {"revision": 1, "turn_sequence": 1, "active_player": 0, "step": "precombat_main", "step_occurrence": 1}}]
+            },
+            "players": {
+                "p1": {
+                    "in_game": true,
+                    "life": 35,
+                    "counters": {"experience": 2, "rad": 1},
+                    "commander_damage_received": {"commander:p2:1": 7},
+                    "last_upkeep_timestamp": 5
+                },
+                "p2": {
+                    "in_game": false,
+                    "life": 0,
+                    "counters": {},
+                    "commander_damage_received": {},
+                    "last_upkeep_timestamp": 2
+                }
+            },
+            "cards": {
+                "c1": {"face_down_form": "manifest", "chosen_color": "blue"},
+                "c2": {"face_down_form": "morph", "turn_face_up_cost": {"generic": 3}, "chosen_siege_mode": "khans"},
+                "c3": {"face_down_form": "disguise", "turn_face_up_cost": {"generic": 2}, "goaded_by": [{"goader": 0, "expiry": {"kind": "rest_of_game"}}]},
+                "c4": {"face_down_form": "cloak", "discard_actor": 1},
+                "c5": {"face_down_form": "megamorph", "turn_face_up_cost": {"generic": 4}, "madness_redirect": {"mana": {"generic": 1}, "entry_ability": "m1"}},
+                "c6": {"object_kind": "card_copy", "types": ["kindred", "enchantment"], "subtypes": ["saga"], "supertypes": ["world"], "keywords": ["ward", "battle_cry"], "counters": {"lore": 2}},
+                "c7": {"object_kind": "spell_copy", "types": ["battle"], "battle_protector": "p2", "counters": {"defense": 5}, "alternate_cast": {"cost_option": "escape", "cast_origin": "graveyard", "escape_exiled_ids": ["e1", "e2"]}}
+            },
+            "action_opportunities": [{"seq": 1}]
+        })
+    }
+
+    #[test]
+    fn inline_round_trip_preserves_extended_fields_and_strips_capabilities() {
+        let game_id = "game-state-test";
+        let state = base_state(game_id);
+        let (hash, bytes) = wrap_state(&state);
+        let verified = decode_verified(&bytes, game_id, &hash, || Ok(None::<Cursor<&[u8]>>))
+            .expect("verified checkpoint");
+        assert_eq!(verified.revision(), 3);
+        assert_eq!(verified.state_hash(), hash);
+
+        let mut draft = verified.draft();
+        assert!(draft.set("capabilities", &json!({"p1": "x"})).is_err());
+        assert!(draft.set("game_id", &json!("other")).is_err());
+        assert!(draft.remove("revision").is_err());
+        draft.set("revision", &4_u64).expect("bump revision");
+        let encoded = draft.encode().expect("encode draft");
+        let encoded_text = std::str::from_utf8(&encoded.bytes).expect("utf8");
+        assert!(!encoded_text.contains("secret-cap-token"));
+
+        let reopened = decode_verified(
+            &encoded.bytes,
+            game_id,
+            &encoded.state_hash,
+            || Ok(None::<Cursor<&[u8]>>),
+        )
+        .expect("cold reopen");
+        assert_eq!(reopened.revision(), 4);
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("eliminated_players").unwrap().get()).unwrap(),
+            json!(["p2"])
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("departed_life").unwrap().get()).unwrap(),
+            json!({"p2": -4})
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("exile_links").unwrap().get()).unwrap(),
+            state["exile_links"]
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("event_time_index").unwrap().get()).unwrap(),
+            state["event_time_index"]
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("cards").unwrap().get()).unwrap(),
+            state["cards"]
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(reopened.state_member("players").unwrap().get()).unwrap(),
+            state["players"]
+        );
+        assert_eq!(
+            reopened.state_member("capabilities").unwrap().get(),
+            "{}"
+        );
+        assert_eq!(reopened.state_member("events").unwrap().get(), "[]");
+    }
+
+    #[test]
+    fn tampered_payload_uppercase_hash_and_duplicate_opportunities_rejected() {
+        let game_id = "game-state-bad";
+        let state = base_state(game_id);
+        let (hash, bytes) = wrap_state(&state);
+        assert_eq!(
+            decode_verified(
+                &bytes,
+                game_id,
+                &hash.to_ascii_uppercase(),
+                || Ok(None::<Cursor<&[u8]>>)
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let tampered = String::from_utf8(bytes)
+            .expect("utf8")
+            .replace("\"life\":35", "\"life\":99");
+        assert_eq!(
+            decode_verified(tampered.as_bytes(), game_id, &hash, || Ok(None::<Cursor<&[u8]>>))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let collision = json!({
+            "schema_version": RECORD_SCHEMA_VERSION,
+            "kind": "authoritative-checkpoint",
+            "state_hash": hash,
+            "opportunity_journal_rows": 1,
+            "state": state,
+        });
+        let collision_bytes = serde_json::to_vec(&collision).expect("json");
+        assert_eq!(
+            decode_verified(&collision_bytes, game_id, &hash, || Ok(None::<Cursor<&[u8]>>))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn journal_backed_opportunities_round_trip_and_check_line_boundary() {
+        let game_id = "game-journal-01";
+        let state = base_state(game_id);
+        let (hash, bytes) = wrap_state(&state);
+        let mut verified = decode_verified(&bytes, game_id, &hash, || Ok(None::<Cursor<&[u8]>>))
+            .expect("inline load");
+        let initial_journal = b"{\"seq\":1}\n";
+        verified
+            .use_matching_opportunity_journal(|| Ok(Some(Cursor::new(initial_journal.as_slice()))))
+            .expect("switch to external journal");
+
+        let mut draft = verified.draft();
+        draft.set("revision", &4_u64).expect("revision");
+        draft
+            .append_opportunity(&json!({"seq": 2}))
+            .expect("append opportunity");
+        let encoded = draft.encode().expect("encode journal-backed draft");
+
+        assert_eq!(
+            verified
+                .prepare_resident_update(&encoded, game_id, br#"{"seq":2}"#)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let update = verified
+            .prepare_resident_update(&encoded, game_id, b"{\"seq\":2}\n")
+            .expect("prepare resident update")
+            .expect("external journal active");
+        verified.apply_resident_update(update);
+        assert_eq!(verified.revision(), 4);
+        assert_eq!(
+            serde_json::from_str::<Value>(
+                verified.state_member(OPPORTUNITIES).unwrap().get()
+            )
+            .unwrap(),
+            json!([{"seq": 1}, {"seq": 2}])
+        );
+    }
 }

@@ -2,6 +2,9 @@
 
 use crate::checkpoint_io::{read_member, read_optional_member};
 use crate::decision::PriorityJournalDecision;
+use crate::priority_authority::{
+    grant_matches_envelope, player_is_live, raw_player_in_game, read_eliminated_players,
+};
 use crate::{
     CommandEnvelope, CommandReceipt, DecisionError, GameEvent, PriorityControl, PriorityDecision,
     PriorityDecisions, PriorityWindow, RequestFingerprint, VerifiedCheckpoint,
@@ -41,13 +44,15 @@ pub struct PreparedPriorityPass {
     pub events: [GameEvent; 2],
     pub(crate) round: PriorityWindow,
     starting_event_id: u64,
-    game_id: String,
+    pub(crate) game_id: String,
     pub(crate) command_id: String,
     pub(crate) base_state_hash: String,
     pub(crate) journal_decision: PriorityJournalDecision,
     pub(crate) principal: String,
     pub(crate) action_id: String,
     pub(crate) fingerprint: crate::RequestFingerprint,
+    pub(crate) priority_epoch: Option<u64>,
+    pub(crate) step_occurrence: Option<u64>,
     decision_id: String,
 }
 
@@ -87,13 +92,47 @@ impl PreparedPriorityPass {
                     DecisionError::Unauthorized,
                 ))?;
         let game_id: String = field(checkpoint, "game_id")?;
-        if grant.decision_id != envelope.decision_id
-            || envelope.expected_view_revision.as_u64() != Some(checkpoint.revision())
-            || game_id != envelope.game_id
-        {
+        if !grant_matches_envelope(&grant, envelope, &game_id, checkpoint.revision()) {
             return Err(PrioritySubmissionError::Decision(
                 DecisionError::Unauthorized,
             ));
+        }
+        let actor = grant.actor.to_owned();
+        let players: BTreeMap<String, Box<RawValue>> = field(checkpoint, "players")?;
+        let eliminated = read_eliminated_players(checkpoint)
+            .map_err(|_| PrioritySubmissionError::Checkpoint("eliminated_players"))?;
+        let mut actor_state: PlayerFields = players
+            .get(&actor)
+            .and_then(|value| serde_json::from_str(value.get()).ok())
+            .ok_or(PrioritySubmissionError::Checkpoint("active player state"))?;
+        let in_game = match actor_state.get("in_game") {
+            Some(raw_in_game) => serde_json::from_str(raw_in_game.get())
+                .map_err(|_| PrioritySubmissionError::Checkpoint("active player in_game"))?,
+            None => true,
+        };
+        if !player_is_live(&actor, in_game, &eliminated) {
+            return Err(PrioritySubmissionError::Decision(
+                DecisionError::Unauthorized,
+            ));
+        }
+        if let Some(controller) = control.controller {
+            if controller.is_empty() {
+                return Err(PrioritySubmissionError::Decision(
+                    DecisionError::Unauthorized,
+                ));
+            }
+            let controller_state = players
+                .get(controller)
+                .ok_or(PrioritySubmissionError::Decision(
+                    DecisionError::Unauthorized,
+                ))?;
+            let controller_in_game = raw_player_in_game(controller_state.as_ref())
+                .map_err(|_| PrioritySubmissionError::Checkpoint("controller in_game"))?;
+            if !player_is_live(controller, controller_in_game, &eliminated) {
+                return Err(PrioritySubmissionError::Decision(
+                    DecisionError::Unauthorized,
+                ));
+            }
         }
         let turn = field(checkpoint, "turn_sequence")?;
         let choices: BTreeMap<String, Value> = serde_json::from_str(envelope.choices.get())
@@ -131,9 +170,14 @@ impl PreparedPriorityPass {
             )
             .map_err(PrioritySubmissionError::Decision)?;
 
-        let actor = grant.actor.to_owned();
         let revision = advance(checkpoint.revision(), 1, "revision")?;
         let starting_event_id = field(checkpoint, "event_sequence")?;
+        let priority_epoch = read_optional_member::<Option<u64>>(checkpoint, "priority_epoch")
+            .map_err(|_| PrioritySubmissionError::Checkpoint("priority_epoch"))?
+            .flatten();
+        let step_occurrence = read_optional_member::<Option<u64>>(checkpoint, "phase_index")
+            .map_err(|_| PrioritySubmissionError::Checkpoint("phase_index"))?
+            .flatten();
         let active_player: Option<String> = field(checkpoint, "active_player")?;
         let phase: String = field(checkpoint, "phase")?;
         let step: String = field(checkpoint, "step")?;
@@ -173,28 +217,6 @@ impl PreparedPriorityPass {
             &response_event, advance(starting_event_id, 2, "event_sequence")?, visibility, pass,
         );
 
-        let players: BTreeMap<String, Box<RawValue>> = field(checkpoint, "players")?;
-        let eliminated: BTreeSet<String> = read_optional_member(checkpoint, "eliminated_players")
-            .map_err(|_| PrioritySubmissionError::Checkpoint("eliminated_players"))?
-            .unwrap_or_default();
-        if eliminated.contains(&actor) {
-            return Err(PrioritySubmissionError::Decision(
-                DecisionError::Unauthorized,
-            ));
-        }
-        let mut actor_state: PlayerFields = players
-            .get(&actor)
-            .and_then(|value| serde_json::from_str(value.get()).ok())
-            .ok_or(PrioritySubmissionError::Checkpoint("active player state"))?;
-        if let Some(raw_in_game) = actor_state.get("in_game") {
-            let in_game: bool = serde_json::from_str(raw_in_game.get())
-                .map_err(|_| PrioritySubmissionError::Checkpoint("active player in_game"))?;
-            if !in_game {
-                return Err(PrioritySubmissionError::Decision(
-                    DecisionError::Unauthorized,
-                ));
-            }
-        }
         let mut stats: PlayerFields = actor_state
             .get("stats")
             .map(|value| serde_json::from_str(value.get()))
@@ -227,6 +249,8 @@ impl PreparedPriorityPass {
             principal: principal.into(),
             action_id: envelope.action_id.clone(),
             fingerprint,
+            priority_epoch,
+            step_occurrence,
             decision_id: envelope.decision_id.clone(),
         })
     }
@@ -369,4 +393,173 @@ fn advance(value: u64, offset: u64, name: &'static str) -> Result<u64, PriorityS
 fn raw(value: &impl serde::Serialize) -> Result<Box<RawValue>, PrioritySubmissionError> {
     serde_json::value::to_raw_value(value)
         .map_err(|_| PrioritySubmissionError::Checkpoint("pass state"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checkpoint_io::sha256_hex;
+    use crate::{GameRecordDirectory, PriorityIssue};
+    use serde_json::json;
+    use std::fs;
+
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    fn make_checkpoint(
+        game_id: &str,
+        in_game: bool,
+        eliminated: Vec<&str>,
+    ) -> (VerifiedCheckpoint, PriorityDecisions, String) {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join(game_id);
+        fs::create_dir(&dir).unwrap();
+        let mut decisions = PriorityDecisions::new(5);
+        decisions
+            .issue(PriorityIssue {
+                actor: "A",
+                revision: 1,
+                allowed_actions: vec!["pass".into(), "concede".into()],
+                payload: serde_json::value::to_raw_value(&json!({
+                    "stack": [],
+                    "legal": {"actions": [{"id": "pass", "action": "pass"}]},
+                    "yield_modes": ["none"],
+                }))
+                .unwrap(),
+                control: LIVE,
+            })
+            .unwrap();
+        let token = decisions
+            .grant_for("pilot:A", LIVE)
+            .unwrap()
+            .token
+            .to_owned();
+        let state = json!({
+            "game_id": game_id,
+            "revision": 1,
+            "event_sequence": 10,
+            "turn_sequence": 2,
+            "priority_epoch": 3,
+            "active_player": "A",
+            "phase": "precombat_main",
+            "step": "main",
+            "phase_index": 3,
+            "priority_player": "A",
+            "priority_passes": [],
+            "turn_order": ["A", "B", "C", "D"],
+            "eliminated_players": eliminated,
+            "players": {
+                "A": {"in_game": in_game},
+                "B": {"in_game": true},
+                "C": {"in_game": true},
+                "D": {"in_game": true},
+            },
+            "stack": [],
+            "events": [],
+            "capabilities": {},
+            "pending_decision": decisions.pending(),
+            "ref_counters": {"decision": decisions.counter()},
+            "action_opportunities": [],
+        });
+        let hash = sha256_hex(&serde_json::to_vec(&state).unwrap());
+        let manifest = json!({"schema_version": 3, "game_id": game_id, "final_state_hash": hash});
+        let checkpoint = json!({
+            "schema_version": 3,
+            "kind": "authoritative-checkpoint",
+            "state_hash": hash,
+            "state": state,
+        });
+        fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        fs::write(dir.join("checkpoint.json"), serde_json::to_vec(&checkpoint).unwrap()).unwrap();
+        let verified = GameRecordDirectory::open(temp.path(), game_id)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap();
+        (verified, decisions, token)
+    }
+
+    fn envelope(game_id: &str, cmd: &str, dec: &str, tok: &str, rev: u64) -> CommandEnvelope {
+        CommandEnvelope::decode(
+            &serde_json::to_vec(&json!({
+                "protocol_version": "3.0",
+                "game_id": game_id,
+                "command_id": cmd,
+                "decision_id": dec,
+                "action_id": "pass",
+                "capability": tok,
+                "expected_view_revision": rev,
+                "choices": {},
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn rejects_stale_decision_revision_game_capability_and_eliminated_actor() {
+        let (cp, decisions, tok) = make_checkpoint("sub-game-1", true, Vec::new());
+        let dec = decisions.pending().unwrap().id().to_owned();
+        for bad in [
+            envelope("sub-game-1", "c1", "D999", &tok, 1),
+            envelope("sub-game-1", "c2", &dec, &tok, 0),
+            envelope("other-game", "c3", &dec, &tok, 1),
+            envelope("sub-game-1", "c4", &dec, "c_stale_token", 1),
+        ] {
+            assert!(matches!(
+                PreparedPriorityPass::prepare(&cp, &decisions, "pilot:A", &bad, LIVE),
+                Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+            ));
+        }
+
+        // Eliminated via eliminated_players even with actor_in_game=true.
+        let (elim_cp, elim_decisions, elim_tok) = make_checkpoint("sub-game-2", true, vec!["A"]);
+        let elim_dec = elim_decisions.pending().unwrap().id().to_owned();
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &elim_cp,
+                &elim_decisions,
+                "pilot:A",
+                &envelope("sub-game-2", "c5", &elim_dec, &elim_tok, 1),
+                LIVE,
+            ),
+            Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+        ));
+
+        // Marked in_game: false even with actor_in_game=true.
+        let (out_cp, out_decisions, out_tok) = make_checkpoint("sub-game-3", false, Vec::new());
+        let out_dec = out_decisions.pending().unwrap().id().to_owned();
+        assert!(matches!(
+            PreparedPriorityPass::prepare(
+                &out_cp,
+                &out_decisions,
+                "pilot:A",
+                &envelope("sub-game-3", "c6", &out_dec, &out_tok, 1),
+                LIVE,
+            ),
+            Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+        ));
+    }
+
+    #[test]
+    fn valid_pass_consumes_decision_and_rejects_replay() {
+        let (cp, decisions, tok) = make_checkpoint("sub-game-ok", true, Vec::new());
+        let dec = decisions.pending().unwrap().id().to_owned();
+        let env = envelope("sub-game-ok", "c-ok", &dec, &tok, 1);
+        let prepared =
+            PreparedPriorityPass::prepare(&cp, &decisions, "pilot:A", &env, LIVE).unwrap();
+        assert_eq!(prepared.priority_epoch, Some(3));
+        assert_eq!(prepared.step_occurrence, Some(3));
+        assert_eq!(prepared.revision, 2);
+        let receipt = prepared.receipt(2, 12).unwrap();
+        assert!(receipt.ok);
+        assert_eq!(receipt.event_ids, vec![11, 12]);
+        assert!(prepared.decisions.pending().is_none());
+
+        assert!(matches!(
+            PreparedPriorityPass::prepare(&cp, &prepared.decisions, "pilot:A", &env, LIVE),
+            Err(PrioritySubmissionError::Decision(DecisionError::Unauthorized))
+        ));
+    }
 }

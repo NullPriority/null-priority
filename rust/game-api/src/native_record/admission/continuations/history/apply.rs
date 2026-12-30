@@ -6,19 +6,25 @@
 //! reuses `crate::record_event::{GameEvent, TraceLevel}` without creating a
 //! parallel event store.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::events::{self as native_events, EventId};
-use _quorune_rules_native::game::state::State;
+use _quorune_rules_native::game::combat::CombatEvent;
+use _quorune_rules_native::game::events::{
+    self as native_events, DamageTarget, DepartureReceipt, EventId, EventKind, EventTimeStamp,
+};
+use _quorune_rules_native::game::state::{ObjectRef, SeatId, State, Zone};
 use serde_json::{Map, Value};
 
+use crate::native_record::admission::read_unique_raw_map;
 use crate::native_record_state::malformed;
 use crate::record_event::{GameEvent, TraceLevel};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     HistoryAdmissionInput, PRIVATE_EVENT_CODES, read_history, should_keep_summary,
-    trace_level_as_str, validate_event_receipt_sequence, visible_to,
+    trace_level_as_str, validate_event_receipt_sequence, validate_event_time_index_consistency,
+    visible_to,
 };
 
 /// Lossless projection of the validated `history` admission state.
@@ -53,7 +59,11 @@ pub(crate) fn check_no_double_replay(
     imported_tail: EventId,
 ) -> io::Result<()> {
     let Some(first) = journal.first() else {
-        return Ok(());
+        return if imported_tail == EventId(0) {
+            Ok(())
+        } else {
+            Err(malformed("state.event_sequence"))
+        };
     };
     if first.id.0 == 0 {
         return Err(malformed("state.events.id"));
@@ -105,6 +115,168 @@ pub(crate) fn verify_state_events_after(
 /// native `game::events::event_at`.
 pub(crate) fn lookup_state_event(state: &State, id: EventId) -> Option<&native_events::Event> {
     native_events::event_at(state, id)
+}
+
+/// Delegate tail + `event_time` inspection for all events after `cursor` to
+/// native `game::events`.
+pub(crate) fn verify_native_event_time_state(
+    state: &State,
+    cursor: EventId,
+    expected_tail: EventId,
+) -> io::Result<Vec<(EventId, Option<EventTimeStamp>)>> {
+    let rows = verify_state_events_after(state, cursor, expected_tail)?;
+    Ok(rows
+        .iter()
+        .map(|row| (row.id, native_events::event_time(state, row.id)))
+        .collect())
+}
+
+/// Pure turn-scoped history summary derived exclusively from committed native
+/// journal rows and validated `EventTimeStamp` entries (no shadow state).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct TurnHistoryFacts {
+    pub(crate) turn_sequence: u64,
+    pub(crate) spells_cast_by_seat: BTreeMap<SeatId, u64>,
+    pub(crate) damage_dealt_by_source_controller: BTreeMap<SeatId, u64>,
+    pub(crate) damage_dealt_to_player: BTreeMap<SeatId, u64>,
+    pub(crate) life_lost_by_seat: BTreeMap<SeatId, u64>,
+    pub(crate) life_gained_by_seat: BTreeMap<SeatId, u64>,
+    pub(crate) opponents_attacked_by_seat: BTreeMap<SeatId, BTreeSet<SeatId>>,
+    pub(crate) cards_drawn_by_seat: BTreeMap<SeatId, u64>,
+    pub(crate) cards_discarded_by_seat: BTreeMap<SeatId, u64>,
+    pub(crate) effect_discard_events: Vec<EventId>,
+    pub(crate) permanents_entered_battlefield: Vec<EventId>,
+    pub(crate) permanents_left_battlefield: Vec<EventId>,
+}
+
+/// Derive per-turn gameplay counters and transitions from a validated native
+/// event journal without introducing a persisted shadow history store.
+pub(crate) fn derive_turn_history_facts(
+    events: &[native_events::Event],
+    stamps: &BTreeMap<EventId, EventTimeStamp>,
+    final_step_occurrence: u64,
+    turn_sequence: u64,
+    seat_owner: impl Fn(ObjectRef) -> Option<SeatId>,
+) -> io::Result<TurnHistoryFacts> {
+    validate_event_time_index_consistency(events, stamps, final_step_occurrence)?;
+    let mut facts = TurnHistoryFacts {
+        turn_sequence,
+        ..TurnHistoryFacts::default()
+    };
+    for row in events {
+        let stamp = stamps
+            .get(&row.id)
+            .ok_or_else(|| malformed("state.event_time_index"))?;
+        if stamp.turn_sequence != turn_sequence {
+            continue;
+        }
+        match &row.kind {
+            EventKind::SpellCast { seat, .. } => {
+                *facts.spells_cast_by_seat.entry(*seat).or_default() += 1;
+            }
+            EventKind::Damage {
+                source,
+                target,
+                dealt,
+                ..
+            } => {
+                let amount = u64::from(*dealt);
+                if amount > 0 {
+                    *facts
+                        .damage_dealt_by_source_controller
+                        .entry(source.controller)
+                        .or_default() += amount;
+                    if let DamageTarget::Player(seat) = target {
+                        *facts.damage_dealt_to_player.entry(*seat).or_default() += amount;
+                    }
+                }
+            }
+            EventKind::LifeLost { seat, amount, .. } => {
+                *facts.life_lost_by_seat.entry(*seat).or_default() += u64::from(*amount);
+            }
+            EventKind::LifeGained { seat, amount, .. } => {
+                *facts.life_gained_by_seat.entry(*seat).or_default() += u64::from(*amount);
+            }
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player, attackers, ..
+            }) => {
+                let entry = facts.opponents_attacked_by_seat.entry(*player).or_default();
+                for assignment in attackers {
+                    if assignment.defender != *player {
+                        entry.insert(assignment.defender);
+                    }
+                }
+            }
+            EventKind::CardDrawn { seat, .. } => {
+                *facts.cards_drawn_by_seat.entry(*seat).or_default() += 1;
+            }
+            EventKind::EffectDiscarded { .. } => {
+                facts.effect_discard_events.push(row.id);
+            }
+            EventKind::ZoneChanged {
+                from,
+                origin,
+                to,
+                destination,
+                ..
+            } => {
+                if *origin == Zone::Hand
+                    && *destination == Zone::Graveyard
+                    && let Some(obj) = *from
+                    && let Some(owner) = seat_owner(obj)
+                {
+                    *facts.cards_discarded_by_seat.entry(owner).or_default() += 1;
+                }
+                if *destination == Zone::Battlefield && to.is_some() {
+                    facts.permanents_entered_battlefield.push(row.id);
+                }
+                if *origin == Zone::Battlefield && from.is_some() {
+                    facts.permanents_left_battlefield.push(row.id);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(facts)
+}
+
+/// Validate that every LKI `DepartureReceipt` references a unique, committed
+/// `EventKind::ZoneChanged` row in `events` with matching destination.
+pub(crate) fn validate_lki_departure_links(
+    events: &[native_events::Event],
+    receipts: &[DepartureReceipt],
+) -> io::Result<BTreeSet<EventId>> {
+    let mut by_id: BTreeMap<EventId, &native_events::Event> = BTreeMap::new();
+    for event in events {
+        if event.id.0 == 0 || by_id.insert(event.id, event).is_some() {
+            return Err(malformed("state.events.id"));
+        }
+    }
+
+    let mut seen_pairs: BTreeSet<(ObjectRef, EventId)> = BTreeSet::new();
+    let mut linked_events: BTreeSet<EventId> = BTreeSet::new();
+    for receipt in receipts {
+        if receipt.event.0 == 0 {
+            return Err(malformed("state.departures.event"));
+        }
+        if !seen_pairs.insert((receipt.arrival, receipt.event)) {
+            return Err(malformed("state.departures"));
+        }
+        let event = by_id
+            .get(&receipt.event)
+            .ok_or_else(|| malformed("state.departures.event"))?;
+        match &event.kind {
+            EventKind::ZoneChanged {
+                origin,
+                destination,
+                ..
+            } if *origin == receipt.before.origin && *destination == receipt.destination => {
+                linked_events.insert(receipt.event);
+            }
+            _ => return Err(malformed("state.departures.event")),
+        }
+    }
+    Ok(linked_events)
 }
 
 /// Project `events` for a specific `viewer` at `level`:
@@ -159,8 +331,11 @@ pub(crate) fn apply_to_draft(
 
     let mut config_map = match draft.state_member("config") {
         None => Map::new(),
-        Some(raw) => serde_json::from_str::<Map<String, Value>>(raw.get())
-            .map_err(|_| malformed("state.config"))?,
+        Some(raw) => {
+            let _ = read_unique_raw_map(raw, "state.config")?;
+            serde_json::from_str::<Map<String, Value>>(raw.get())
+                .map_err(|_| malformed("state.config"))?
+        }
     };
     config_map.insert(
         "trace_level".to_owned(),

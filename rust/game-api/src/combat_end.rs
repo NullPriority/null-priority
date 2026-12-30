@@ -1,6 +1,6 @@
 //! CR 511.3 combat cleanup before the next step begins.
 
-use crate::checkpoint_io::{invalid, read_member, read_optional_member};
+use crate::checkpoint_io::{invalid, read_draft_optional, read_member, read_optional_member};
 use crate::combat_end_contract as contract;
 use crate::{CheckpointDraft, GameEvent, StepManaBoundary, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -39,7 +39,9 @@ struct CardRole<'a> {
     object_id: &'a str,
     #[serde(rename = "ref")]
     reference: &'a str,
+    #[serde(default)]
     attacking: Option<&'a str>,
+    #[serde(default)]
     blocking: Option<&'a str>,
 }
 
@@ -63,18 +65,7 @@ pub fn prepare_combat_end(
     sequence: u64,
     expiring_grant: Option<&str>,
 ) -> io::Result<PreparedCombatEnd> {
-    if (boundary.phase.as_str(), boundary.step.as_str()) != ("combat", "end_combat")
-        || member::<String>(before, "phase")? != boundary.phase
-        || member::<String>(before, "step")? != boundary.step
-        || member::<u64>(before, "turn_sequence")? != boundary.turn_sequence
-        || member::<Option<String>>(before, "active_player")? != boundary.active_player
-        || member::<Vec<String>>(before, "turn_order")? != boundary.turn_order
-        || sequence < boundary.event_sequence
-    {
-        return Err(invalid(
-            "The checkpoint is outside its combat exit boundary",
-        ));
-    }
+    validate_combat_boundary(before, boundary, sequence)?;
     let scheduled: Option<ActiveCombatGrant> =
         read_optional_member(before, "main_phase_extra_combats")?;
     let scheduled = scheduled
@@ -118,13 +109,7 @@ pub fn prepare_combat_end(
         for (index, row) in rows.into_iter().enumerate() {
             let trigger: TriggerGrant =
                 serde_json::from_str(row.get()).map_err(io::Error::other)?;
-            if trigger.active
-                && trigger
-                    .condition
-                    .get(contract::COMBAT_GRANT)
-                    .and_then(Value::as_str)
-                    == Some(grant)
-            {
+            if trigger.active && combat_grant_matches(&trigger.condition, grant) {
                 let mut fields: BTreeMap<String, &RawValue> =
                     serde_json::from_str(row.get()).map_err(io::Error::other)?;
                 fields.insert("active".into(), inactive);
@@ -145,16 +130,9 @@ pub fn prepare_combat_end(
             }
         }
     }
-    let visibility = boundary
-        .turn_order
-        .iter()
-        .cloned()
-        .chain(["arbiter".into(), "analyst".into(), "spectator".into()])
-        .collect();
+    let visibility = event_visibility(&boundary.turn_order);
     let event = GameEvent {
-        id: sequence
-            .checked_add(1)
-            .ok_or_else(|| invalid("Combat event sequence overflow"))?,
+        id: next_event_id(sequence, "Combat event sequence overflow")?,
         revision: boundary.revision,
         turn: boundary.turn_sequence,
         active_player: boundary.active_player.clone(),
@@ -184,6 +162,66 @@ pub fn prepare_combat_end(
         cleared_overencumbered_players,
         checkpoint_hash: before.state_hash().into(),
     })
+}
+
+pub(crate) fn event_visibility(turn_order: &[String]) -> Vec<String> {
+    turn_order
+        .iter()
+        .cloned()
+        .chain(["arbiter".into(), "analyst".into(), "spectator".into()])
+        .collect()
+}
+
+pub(crate) fn next_event_id(sequence: u64, context: &'static str) -> io::Result<u64> {
+    sequence.checked_add(1).ok_or_else(|| invalid(context))
+}
+
+pub(crate) fn combat_grant_matches(condition: &Map<String, Value>, grant: &str) -> bool {
+    condition
+        .get(contract::COMBAT_GRANT)
+        .and_then(Value::as_str)
+        == Some(grant)
+}
+
+pub(crate) fn cancel_combat_grant_triggers(
+    draft: &mut CheckpointDraft<'_>,
+    grant: &str,
+) -> io::Result<()> {
+    let mut rows: Vec<Value> = read_draft_optional(draft, "delayed_triggers")?.unwrap_or_default();
+    let mut changed = false;
+    for row in &mut rows {
+        if row["active"] == true
+            && row["condition"][contract::COMBAT_GRANT].as_str() == Some(grant)
+        {
+            row["active"] = json!(false);
+            changed = true;
+        }
+    }
+    if changed {
+        draft.set("delayed_triggers", &rows)?;
+    }
+    Ok(())
+}
+
+fn validate_combat_boundary(
+    before: &VerifiedCheckpoint,
+    boundary: &StepManaBoundary,
+    sequence: u64,
+) -> io::Result<()> {
+    if (boundary.phase.as_str(), boundary.step.as_str()) != ("combat", "end_combat")
+        || member::<String>(before, "phase")? != boundary.phase
+        || member::<String>(before, "step")? != boundary.step
+        || member::<u64>(before, "turn_sequence")? != boundary.turn_sequence
+        || member::<u64>(before, "revision")? > boundary.revision
+        || member::<Option<String>>(before, "active_player")? != boundary.active_player
+        || member::<Vec<String>>(before, "turn_order")? != boundary.turn_order
+        || sequence < boundary.event_sequence
+    {
+        return Err(invalid(
+            "The checkpoint is outside its combat exit boundary",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn fresh_combat(
@@ -331,6 +369,108 @@ fn remove_overencumbered_stat(raw_player: &RawValue) -> io::Result<Option<Box<Ra
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GameRecordDirectory;
+    use crate::checkpoint_io::sha256_hex;
+    use std::fs;
+
+    fn load_checkpoint(state: &Value) -> VerifiedCheckpoint {
+        let root = tempfile::tempdir().unwrap();
+        let game_id = state["game_id"].as_str().unwrap();
+        let directory = root.path().join(game_id);
+        fs::create_dir_all(&directory).unwrap();
+        let hash = sha256_hex(&serde_json::to_vec(state).unwrap());
+        fs::write(
+            directory.join("manifest.json"),
+            json!({
+                "schema_version": 3,
+                "game_id": game_id,
+                "final_state_hash": hash
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            directory.join("checkpoint.json"),
+            json!({
+                "schema_version": 3,
+                "kind": "authoritative-checkpoint",
+                "state_hash": hash,
+                "state": state
+            })
+            .to_string(),
+        )
+        .unwrap();
+        GameRecordDirectory::open(root.path(), game_id)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap()
+    }
+
+    fn base_combat_state() -> Value {
+        json!({
+            "game_id": "combat-unit-test",
+            "phase": "combat",
+            "step": "end_combat",
+            "turn_sequence": 5,
+            "revision": 12,
+            "event_sequence": 30,
+            "active_player": "A",
+            "turn_order": ["A", "B", "C"],
+            "eliminated_players": ["C"],
+            "players": {
+                "A": { "in_game": true, "mana_pool": { "R": 2 }, "stats": { "p2_b1_16_overencumbered_no_attacks": { "turn_sequence": 5 }, "keep": 1 } },
+                "B": { "in_game": true, "mana_pool": {}, "stats": {} },
+                "C": { "in_game": false, "mana_pool": {}, "stats": { "p2_b1_16_overencumbered_no_attacks": { "turn_sequence": 5 } } }
+            },
+            "cards": {
+                "atk": { "object_id": "atk", "ref": "p1", "attacking": "B", "blocking": null, "damage": 2, "tapped": true },
+                "blk": { "object_id": "blk", "ref": "p2", "attacking": null, "blocking": "atk", "damage": 1 },
+                "pw": { "object_id": "pw", "ref": "p3", "attacking": null, "blocking": null, "loyalty": 3 },
+                "battle": { "object_id": "battle", "ref": "p4", "attacking": null, "blocking": null, "defense": 4 },
+                "saga": { "object_id": "saga", "ref": "p6", "subtypes": ["saga"], "lore": 2 },
+                "world": { "object_id": "world", "ref": "p7", "supertypes": ["world"] },
+                "kindred_copy": { "object_id": "kindred_copy", "ref": "p8", "object_kind": "card_copy", "types": ["kindred", "creature"] },
+                "dead_atk": { "object_id": "dead_atk", "ref": "p5", "attacking": "C", "blocking": null }
+            },
+            "combat": {
+                "attackers": { "atk": "B", "dead_atk": "C" },
+                "blockers": { "atk": ["blk"] },
+                "defending_players": ["B", "C"],
+                "detached_blocker_ids": ["b1", "b2"],
+                "damage_sequence_id": "CD1",
+                "first_strike_step": true,
+                "damage_step_index": 1
+            },
+            "main_phase_extra_combats": {
+                "schema_version": 1,
+                "after_phase": "precombat_main",
+                "turn_sequence": 5,
+                "pending": [],
+                "engaged": true,
+                "combat_grant": "G1"
+            },
+            "delayed_triggers": [
+                { "active": true, "condition": { "main_phase_combat_grant": "G1" }, "tag": "expire" },
+                { "active": true, "condition": { "main_phase_combat_grant": "G2" }, "tag": "other" },
+                { "active": false, "condition": { "main_phase_combat_grant": "G1" }, "tag": "inactive" }
+            ],
+            "events": [],
+            "capabilities": {}
+        })
+    }
+
+    fn combat_boundary(revision: u64, event_sequence: u64) -> StepManaBoundary {
+        StepManaBoundary {
+            phase: "combat".into(),
+            step: "end_combat".into(),
+            turn_sequence: 5,
+            revision,
+            event_sequence,
+            active_player: Some("A".into()),
+            turn_order: vec!["A".into(), "B".into(), "C".into()],
+            reason: "step or phase ended".into(),
+        }
+    }
 
     #[test]
     fn overencumbered_stat_clearing_is_targeted_and_idempotent() {
@@ -360,5 +500,88 @@ mod tests {
         let null_stats = to_raw_value(&json!({ "life": 40, "stats": null })).unwrap();
         assert!(!has_overencumbered_stat(&null_stats).unwrap());
         assert!(remove_overencumbered_stat(&null_stats).unwrap().is_none());
+    }
+
+    #[test]
+    fn event_visibility_and_next_event_id_enforce_contract() {
+        let seats = vec!["A".into(), "B".into()];
+        assert_eq!(
+            event_visibility(&seats),
+            vec!["A", "B", "arbiter", "analyst", "spectator"]
+        );
+        assert_eq!(next_event_id(41, "overflow").unwrap(), 42);
+        assert!(next_event_id(u64::MAX, "overflow").is_err());
+    }
+
+    #[test]
+    fn fresh_combat_validates_detached_blockers_and_preserves_legacy_shape() {
+        let legacy = to_raw_value(&json!({ "attackers": {} })).unwrap();
+        let reset = fresh_combat(&legacy, Some("CD9".into()), vec!["B".into()]).unwrap();
+        assert!(reset.get("detached_blocker_ids").is_none());
+        assert_eq!(reset["damage_sequence_id"], "CD9");
+        assert_eq!(reset["defending_players"], json!(["B"]));
+
+        let modern = to_raw_value(&json!({ "detached_blocker_ids": ["a", "b"] })).unwrap();
+        let reset_modern = fresh_combat(&modern, None, Vec::new()).unwrap();
+        assert_eq!(reset_modern["detached_blocker_ids"], json!([]));
+
+        for bad in [
+            json!(["b", "a"]),
+            json!(["a", "a"]),
+            json!([""]),
+        ] {
+            let raw = to_raw_value(&json!({ "detached_blocker_ids": bad })).unwrap();
+            assert!(fresh_combat(&raw, None, Vec::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn combat_end_cleans_roles_triggers_and_eliminated_seat_stats_preserving_draft_edits() {
+        let state = base_combat_state();
+        let before = load_checkpoint(&state);
+        let boundary = combat_boundary(13, 30);
+        let prepared = prepare_combat_end(&before, &boundary, 31, Some("G1")).unwrap();
+        assert_eq!(prepared.event.id, 32);
+        assert_eq!(prepared.event.changed_objects, vec!["atk", "blk", "dead_atk"]);
+        assert_eq!(prepared.delayed_trigger_updates.len(), 1);
+        assert!(prepared.delayed_trigger_updates.contains_key(&0));
+
+        // Simulate an earlier mana drain on the same draft before applying combat_end.
+        let mut draft = before.draft();
+        let mut players_after_mana = state["players"].clone();
+        players_after_mana["A"]["mana_pool"] = json!({});
+        draft.set("players", &players_after_mana).unwrap();
+        prepared.apply(&before, &mut draft).unwrap();
+
+        let encoded: Value = serde_json::from_slice(&draft.encode().unwrap().bytes).unwrap();
+        let after = &encoded["state"];
+        assert_eq!(after["players"]["A"]["mana_pool"], json!({}));
+        assert_eq!(after["players"]["A"]["stats"], json!({ "keep": 1 }));
+        assert_eq!(after["players"]["C"]["stats"], json!({}));
+        assert_eq!(after["cards"]["atk"]["attacking"], Value::Null);
+        assert_eq!(after["cards"]["atk"]["damage"], 2);
+        assert_eq!(after["cards"]["blk"]["blocking"], Value::Null);
+        assert_eq!(after["cards"]["pw"]["loyalty"], 3);
+        assert_eq!(after["cards"]["battle"]["defense"], 4);
+        assert_eq!(after["cards"]["dead_atk"]["attacking"], Value::Null);
+        assert_eq!(after["delayed_triggers"][0]["active"], false);
+        assert_eq!(after["delayed_triggers"][1]["active"], true);
+        assert_eq!(after["delayed_triggers"][2]["active"], false);
+        assert_eq!(after["combat"]["detached_blocker_ids"], json!([]));
+        assert_eq!(after["combat"]["attackers"], json!({}));
+        assert_eq!(after["event_sequence"], 32);
+
+        // Regressed revision, wrong expiring grant, and backward event cursor all fail closed.
+        assert!(prepare_combat_end(&before, &combat_boundary(11, 30), 31, Some("G1")).is_err());
+        assert!(prepare_combat_end(&before, &boundary, 29, Some("G1")).is_err());
+        assert!(prepare_combat_end(&before, &boundary, 31, Some("WRONG")).is_err());
+        assert!(combat_grant_matches(
+            json!({ "main_phase_combat_grant": "G1" }).as_object().unwrap(),
+            "G1"
+        ));
+        assert!(!combat_grant_matches(
+            json!({ "other": "G1" }).as_object().unwrap(),
+            "G1"
+        ));
     }
 }

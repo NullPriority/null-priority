@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+use _quorune_rules_native::game::artifacts::CastMethod;
 use _quorune_rules_native::game::scheduler::StackKind;
 use _quorune_rules_native::game::state::Zone;
 use serde_json::value::RawValue;
@@ -130,11 +131,20 @@ pub(crate) struct ValidatedStackFrame {
     pub(crate) default_destination: Option<String>,
     pub(crate) visibility: Vec<String>,
     pub(crate) has_context: bool,
+    pub(crate) cast_origin: Option<Zone>,
     pub(crate) context_mana_spent_total: Option<u64>,
     pub(crate) target_groups: BTreeMap<String, Vec<String>>,
     pub(crate) target_snapshots: BTreeMap<String, TargetSnapshotSummary>,
+    pub(crate) damage_allocations: BTreeMap<String, u32>,
     pub(crate) cost_option: Option<String>,
+    pub(crate) cast_method: Option<CastMethod>,
     pub(crate) kicked: bool,
+    pub(crate) multikicker_count: u32,
+    pub(crate) convoke: bool,
+    pub(crate) delve: bool,
+    pub(crate) improvise: bool,
+    pub(crate) granted_improvise: bool,
+    pub(crate) escape_exiled_ids: Vec<String>,
     pub(crate) mana_colors_spent: Vec<char>,
     pub(crate) referred_object_ids: Vec<String>,
     pub(crate) mana_spent_counts: Option<ValidatedManaSpentCounts>,
@@ -168,6 +178,118 @@ pub(crate) struct StackContinuationInput {
 pub(crate) fn validate_xy(x: Option<u32>, y: Option<u32>) -> io::Result<()> {
     if y.is_some() && x.is_none() {
         return Err(malformed("stack.y_value requires stack.x_value"));
+    }
+    Ok(())
+}
+
+/// Map a wire `context.cost_option` string onto `rules-runtime`'s `CastMethod`.
+/// `"kicker"` / `"multikicker"` ride on `CastMethod::Printed` and return `Ok(None)`
+/// so callers track them strictly via `kicked` / `multikicker_count`.
+pub(crate) fn classify_cast_method(
+    cost_option: Option<&str>,
+    path: &str,
+) -> io::Result<Option<CastMethod>> {
+    let Some(opt) = cost_option else {
+        return Ok(None);
+    };
+    if opt.is_empty() {
+        return Err(malformed(path));
+    }
+    match opt {
+        "normal" | "printed" => Ok(Some(CastMethod::Printed)),
+        "overload" => Ok(Some(CastMethod::Overload)),
+        "flashback" => Ok(Some(CastMethod::Flashback)),
+        "escape" => Ok(Some(CastMethod::Escape)),
+        "evoke" => Ok(Some(CastMethod::Evoke)),
+        "bestow" => Ok(Some(CastMethod::Bestow)),
+        "madness" => Ok(Some(CastMethod::Madness)),
+        "spectacle" => Ok(Some(CastMethod::Spectacle)),
+        "foretell" => Ok(Some(CastMethod::Foretell)),
+        "plot" => Ok(Some(CastMethod::Plot)),
+        "warp" => Ok(Some(CastMethod::Warp)),
+        "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
+        "without_mana_cost" => Ok(Some(CastMethod::WithoutManaCost)),
+        "kicker" | "multikicker" => Ok(None),
+        _ => Err(malformed(path)),
+    }
+}
+
+/// Validate `StackItem.modes`: every mode ID must be non-empty and unique
+/// (order-preserving, supporting modal `mode_count > 1`).
+pub(crate) fn validate_modes(modes: &[String]) -> io::Result<Vec<String>> {
+    let mut seen = BTreeSet::new();
+    for mode in modes {
+        if mode.is_empty() {
+            return Err(malformed("stack.modes contains empty mode id"));
+        }
+        if !seen.insert(mode.as_str()) {
+            return Err(malformed("stack.modes contains duplicate mode id"));
+        }
+    }
+    Ok(modes.to_vec())
+}
+
+/// Validate cast-route invariants matching `CostDeclaration::validate_for` and
+/// CR alternate-cast origin rules.
+pub(crate) fn validate_cast_route_invariants(
+    cast_method: Option<CastMethod>,
+    cast_origin: Option<Zone>,
+    x_value: Option<u32>,
+    kicked: bool,
+    multikicker_count: u32,
+    escape_exiled_ids: &[String],
+    targets: &[String],
+    damage_allocations: &BTreeMap<String, u32>,
+) -> io::Result<()> {
+    if multikicker_count > 0 && !kicked {
+        return Err(malformed(
+            "stack[].context.multikicker_count requires kicked=true",
+        ));
+    }
+    if let Some(method) = cast_method {
+        if method != CastMethod::Printed && x_value.is_some_and(|x| x != 0) {
+            return Err(malformed(
+                "non-printed cast method forbids non-zero stack[].x_value",
+            ));
+        }
+        match (method, cast_origin) {
+            (CastMethod::Flashback | CastMethod::Escape, Some(origin))
+                if origin != Zone::Graveyard =>
+            {
+                return Err(malformed(
+                    "flashback/escape stack item must originate from graveyard",
+                ));
+            }
+            (
+                CastMethod::Madness | CastMethod::Foretell | CastMethod::Plot | CastMethod::Warp,
+                Some(origin),
+            ) if origin != Zone::Exile => {
+                return Err(malformed(
+                    "madness/foretell/plot/warp stack item must originate from exile",
+                ));
+            }
+            _ => {}
+        }
+    }
+    if !escape_exiled_ids.is_empty() && cast_method != Some(CastMethod::Escape) {
+        return Err(malformed(
+            "stack[].context.escape_exiled_ids requires cost_option=escape",
+        ));
+    }
+    if !damage_allocations.is_empty() {
+        let target_set: BTreeSet<&str> = targets.iter().map(String::as_str).collect();
+        for (target_ref, &amount) in damage_allocations {
+            if amount == 0 {
+                return Err(malformed(
+                    "stack[].context.damage_allocations must be strictly positive",
+                ));
+            }
+            if !target_set.contains(target_ref.as_str()) {
+                return Err(malformed(
+                    "stack[].context.damage_allocations references undeclared target",
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -388,6 +510,9 @@ pub(crate) fn validate_spell_resolution_name_ledger(
         .ok_or_else(|| malformed("spell_resolution_name_ledger.pending missing"))?;
     let pending_items: Vec<Box<RawValue>> = serde_json::from_str(pending_raw.get())
         .map_err(|_| malformed("spell_resolution_name_ledger.pending must be an array"))?;
+    for item in &pending_items {
+        let _ = read_unique_raw_map(item.as_ref(), "spell_resolution_name_ledger.pending[]")?;
+    }
 
     let cast_history = if let Some(cast_raw) = map.get("cast_history") {
         Some(parse_cast_history(cast_raw.as_ref(), seats)?)
@@ -674,7 +799,8 @@ fn parse_stack_frame(
         (None, None) => None,
     };
     let targets = parse_string_array(map.get("targets"), "stack[].targets")?;
-    let modes = parse_string_array(map.get("modes"), "stack[].modes")?;
+    let raw_modes = parse_string_array(map.get("modes"), "stack[].modes")?;
+    let modes = validate_modes(&raw_modes)?;
     let x_value = parse_optional_u32(map.get("x_value"), "stack[].x_value")?;
     let y_value = parse_optional_u32(map.get("y_value"), "stack[].y_value")?;
     validate_xy(x_value, y_value)?;
@@ -699,17 +825,31 @@ fn parse_stack_frame(
     }
 
     let mut has_context = false;
+    let mut cast_origin = None;
     let mut context_mana_spent_total = None;
     let mut target_groups = BTreeMap::new();
     let mut target_snapshots = BTreeMap::new();
+    let mut damage_allocations = BTreeMap::new();
     let mut cost_option = None;
     let mut kicked = false;
+    let mut multikicker_count = 0u32;
+    let mut convoke = false;
+    let mut delve = false;
+    let mut improvise = false;
+    let mut granted_improvise = false;
+    let mut escape_exiled_ids = Vec::new();
     if let Some(ctx_raw) = map.get("context") {
         if is_json_null(ctx_raw.as_ref()) {
             return Err(malformed("stack[].context must be an object, not null"));
         }
         has_context = true;
         let ctx_map = read_unique_raw_map(ctx_raw.as_ref(), "stack[].context")?;
+        if let Some(origin_raw) = ctx_map.get("cast_origin")
+            && !is_json_null(origin_raw.as_ref())
+        {
+            let origin_str = parse_exact_string(origin_raw.as_ref(), "stack[].context.cast_origin")?;
+            cast_origin = Some(parse_zone_wire(&origin_str)?);
+        }
         if let Some(total_raw) = ctx_map.get("mana_spent_total") {
             context_mana_spent_total = Some(parse_exact_u64(
                 total_raw.as_ref(),
@@ -718,8 +858,25 @@ fn parse_stack_frame(
         }
         if let Some(tg_raw) = ctx_map.get("target_groups") {
             let tg_map = read_unique_raw_map(tg_raw.as_ref(), "stack[].context.target_groups")?;
+            let target_set: BTreeSet<&str> = targets.iter().map(String::as_str).collect();
             for (group_id, refs_raw) in tg_map {
+                if group_id.is_empty() {
+                    return Err(malformed("stack[].context.target_groups has empty group id"));
+                }
                 let refs = parse_string_array(Some(&refs_raw), "stack[].context.target_groups[]")?;
+                let mut seen_refs = BTreeSet::new();
+                for r in &refs {
+                    if r.is_empty() || !seen_refs.insert(r.as_str()) {
+                        return Err(malformed(
+                            "stack[].context.target_groups[] contains empty or duplicate ref",
+                        ));
+                    }
+                    if !target_set.contains(r.as_str()) {
+                        return Err(malformed(
+                            "stack[].context.target_groups[] references undeclared target",
+                        ));
+                    }
+                }
                 target_groups.insert(group_id, refs);
             }
         }
@@ -728,6 +885,26 @@ fn parse_stack_frame(
             for (target_ref, snap_raw) in ts_map {
                 let snap = parse_target_snapshot(&target_ref, snap_raw.as_ref())?;
                 target_snapshots.insert(target_ref, snap);
+            }
+        }
+        if let Some(alloc_raw) = ctx_map.get("damage_allocations")
+            && !is_json_null(alloc_raw.as_ref())
+        {
+            let alloc_map =
+                read_unique_raw_map(alloc_raw.as_ref(), "stack[].context.damage_allocations")?;
+            for (target_ref, amount_raw) in alloc_map {
+                if target_ref.is_empty() {
+                    return Err(malformed(
+                        "stack[].context.damage_allocations has empty target ref",
+                    ));
+                }
+                let val = parse_exact_u64(
+                    amount_raw.as_ref(),
+                    "stack[].context.damage_allocations[]",
+                )?;
+                let amount = u32::try_from(val)
+                    .map_err(|_| malformed("stack[].context.damage_allocations[] overflow"))?;
+                damage_allocations.insert(target_ref, amount);
             }
         }
         if let Some(co_raw) = ctx_map.get("cost_option") {
@@ -739,7 +916,44 @@ fn parse_stack_frame(
         if let Some(kicked_raw) = ctx_map.get("kicked") {
             kicked = parse_exact_bool(kicked_raw.as_ref(), "stack[].context.kicked")?;
         }
+        if let Some(mk_raw) = ctx_map.get("multikicker_count")
+            && !is_json_null(mk_raw.as_ref())
+        {
+            let val = parse_exact_u64(mk_raw.as_ref(), "stack[].context.multikicker_count")?;
+            multikicker_count = u32::try_from(val)
+                .map_err(|_| malformed("stack[].context.multikicker_count overflow"))?;
+        }
+        if let Some(flag_raw) = ctx_map.get("convoke") {
+            convoke = parse_exact_bool(flag_raw.as_ref(), "stack[].context.convoke")?;
+        }
+        if let Some(flag_raw) = ctx_map.get("delve") {
+            delve = parse_exact_bool(flag_raw.as_ref(), "stack[].context.delve")?;
+        }
+        if let Some(flag_raw) = ctx_map.get("improvise") {
+            improvise = parse_exact_bool(flag_raw.as_ref(), "stack[].context.improvise")?;
+        }
+        if let Some(flag_raw) = ctx_map.get("granted_improvise") {
+            granted_improvise =
+                parse_exact_bool(flag_raw.as_ref(), "stack[].context.granted_improvise")?;
+        }
+        if let Some(esc_raw) = ctx_map.get("escape_exiled_ids") {
+            let raw_esc =
+                parse_string_array(Some(esc_raw), "stack[].context.escape_exiled_ids")?;
+            escape_exiled_ids = validate_referred_object_ids(&raw_esc)?;
+        }
     }
+
+    let cast_method = classify_cast_method(cost_option.as_deref(), "stack[].context.cost_option")?;
+    validate_cast_route_invariants(
+        cast_method,
+        cast_origin,
+        x_value,
+        kicked,
+        multikicker_count,
+        &escape_exiled_ids,
+        &targets,
+        &damage_allocations,
+    )?;
 
     let raw_colors = parse_char_array(map.get("mana_colors_spent"), "stack[].mana_colors_spent")?;
     let mana_colors_spent = validate_mana_colors_spent(&raw_colors, kind)?;
@@ -775,11 +989,20 @@ fn parse_stack_frame(
         default_destination,
         visibility,
         has_context,
+        cast_origin,
         context_mana_spent_total,
         target_groups,
         target_snapshots,
+        damage_allocations,
         cost_option,
+        cast_method,
         kicked,
+        multikicker_count,
+        convoke,
+        delve,
+        improvise,
+        granted_improvise,
+        escape_exiled_ids,
         mana_colors_spent,
         referred_object_ids,
         mana_spent_counts,

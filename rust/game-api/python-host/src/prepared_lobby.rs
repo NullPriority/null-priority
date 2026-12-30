@@ -79,6 +79,10 @@ impl PreparedLobbyRules {
         })
     }
 
+    /// Return only plain fixed mana leaves `(color, amount)` with no retention
+    /// or spend restrictions. Non-fixed CR 107.4 mana effects (hybrid, 2-brid,
+    /// Phyrexian, snow, variable, or restricted) yield `None` from
+    /// `PreparedEffect::fixed_mana()` and are omitted rather than flattened.
     fn fixed_mana_leaves(
         &self,
         py: Python<'_>,

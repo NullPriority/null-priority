@@ -3,6 +3,9 @@
 use crate::browser_view::ObservationEvent;
 use crate::checkpoint_io::{invalid, read_optional_member as optional_member};
 use crate::fingerprint::write_value;
+use crate::priority_authority::{
+    is_next_revision, player_is_live, raw_player_in_game, read_eliminated_players,
+};
 use crate::{
     CommandReceipt, EncodedCheckpoint, PreparedPriorityPass, PriorityContinuation, TraceLevel,
     VerifiedCheckpoint,
@@ -10,7 +13,7 @@ use crate::{
 use _quorune_rules_native::priority::PriorityFollowup;
 use serde::Deserialize;
 use serde_json::value::{RawValue, to_raw_value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 pub struct StagedPriorityHandoff {
@@ -35,6 +38,7 @@ impl PreparedPriorityPass {
         if before.state_hash() != self.base_state_hash
             || continued.base_state_hash != self.base_state_hash
             || continued.command_id != self.command_id
+            || !is_next_revision(before.revision(), self.revision)
         {
             return Err(invalid(
                 "Priority transaction belongs to another command or checkpoint",
@@ -53,7 +57,10 @@ impl PreparedPriorityPass {
             .windows
             .last()
             .ok_or_else(|| invalid("Priority continuation has no new window"))?;
-        if last.seat != *next || last.opportunity["decision_id"].as_str() != Some(pending.id()) {
+        if last.seat != *next
+            || pending.actor() != next.as_str()
+            || last.opportunity["decision_id"].as_str() != Some(pending.id())
+        {
             return Err(invalid("Priority decision disagrees with the final window"));
         }
         let previous_sequence: u64 =
@@ -64,14 +71,65 @@ impl PreparedPriorityPass {
             ));
         }
 
+        let expected_opportunity = continued
+            .starting_opportunity_sequence
+            .checked_add(continued.windows.len() as u64)
+            .ok_or_else(|| invalid("Opportunity sequence overflow"))?;
+        if continued.opportunity_sequence != expected_opportunity {
+            return Err(invalid(
+                "Opportunity sequence disagrees with the staged priority windows",
+            ));
+        }
+
         let mut draft = before.draft();
         let mut players: BTreeMap<String, &RawValue> = before
             .state_member("players")
             .ok_or_else(|| invalid("Checkpoint has no players"))
             .and_then(|raw| serde_json::from_str(raw.get()).map_err(io::Error::other))?;
+        let eliminated = read_eliminated_players(before)?;
+        for window in &continued.windows {
+            let raw_player = players
+                .get(&window.seat)
+                .copied()
+                .ok_or_else(|| invalid("New priority window names an unknown player"))?;
+            if !player_is_live(&window.seat, raw_player_in_game(raw_player)?, &eliminated) {
+                return Err(invalid("Cannot grant priority to an inactive seat"));
+            }
+        }
+        let mut seen_passes = BTreeSet::new();
+        for passed in &continued.passes {
+            if !seen_passes.insert(passed.as_str()) || passed == next {
+                return Err(invalid(
+                    "Priority pass prefix contains a duplicate or active seat",
+                ));
+            }
+            let raw_player = players
+                .get(passed)
+                .copied()
+                .ok_or_else(|| invalid("Priority pass prefix names an unknown player"))?;
+            if !player_is_live(passed, raw_player_in_game(raw_player)?, &eliminated) {
+                return Err(invalid("Priority pass prefix contains an inactive seat"));
+            }
+        }
         let updated = self.player_updates(&players, continued)?;
         let mut opportunity_suffix = Vec::new();
-        for window in &continued.windows {
+        for (index, window) in continued.windows.iter().enumerate() {
+            let expected_seq = continued
+                .starting_opportunity_sequence
+                .checked_add(index as u64 + 1)
+                .ok_or_else(|| invalid("Opportunity sequence overflow"))?;
+            if window.opportunity["sequence"].as_u64() != Some(expected_seq) {
+                return Err(invalid(
+                    "Opportunity window rows are out of sequence order",
+                ));
+            }
+            if index + 1 < continued.windows.len()
+                && window.opportunity.get("decision_id").is_some()
+            {
+                return Err(invalid(
+                    "Intermediate priority window unexpectedly issued a decision",
+                ));
+            }
             draft.append_opportunity(&window.opportunity)?;
             append_jsonl(&mut opportunity_suffix, &window.opportunity)?;
         }
@@ -87,6 +145,15 @@ impl PreparedPriorityPass {
         draft.set("pending_decision", pending)?;
         draft.set("opportunity_sequence", &continued.opportunity_sequence)?;
         let mut counters: Fields = optional_member(before, "ref_counters")?.unwrap_or_default();
+        let prior_decision_counter = counters
+            .get("decision")
+            .map(|value| serde_json::from_str::<u64>(value.get()))
+            .transpose()
+            .map_err(|_| invalid("Invalid decision counter"))?
+            .unwrap_or_default();
+        if continued.decisions.counter() <= prior_decision_counter {
+            return Err(invalid("Decision counter did not advance for handoff"));
+        }
         counters.insert(
             "decision".into(),
             to_raw_value(&continued.decisions.counter()).map_err(io::Error::other)?,

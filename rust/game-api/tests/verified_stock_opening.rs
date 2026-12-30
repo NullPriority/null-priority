@@ -617,3 +617,200 @@ fn hex_digest(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
+
+#[test]
+fn mulligan_bottom_on_keep_v1_marker_and_opening_config_contract() {
+    use _quorune_rules_native::game::{
+        rules_profile::ConfigMarker,
+        scheduler::{MulliganStatus, OpeningDecisionKind},
+        state::GameConfig,
+    };
+
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion.wire_name(),
+        "mulligan_bottom_on_keep_version"
+    );
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion.supported_value(),
+        Some(1)
+    );
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion
+            .stock_wire_probe()
+            .accepted_small_integers,
+        &[1]
+    );
+
+    let default_cfg = GameConfig::default();
+    assert_eq!(default_cfg.effective_free_mulligans(2), 0);
+    assert_eq!(default_cfg.effective_free_mulligans(3), 1);
+    assert_eq!(default_cfg.effective_free_mulligans(4), 1);
+    assert!(!default_cfg.effective_first_player_draws(2));
+    assert!(default_cfg.effective_first_player_draws(4));
+
+    let explicit_cfg = GameConfig {
+        free_mulligans: Some(0),
+        first_player_draws_on_turn_one: Some(true),
+        ..GameConfig::default()
+    };
+    assert_eq!(explicit_cfg.effective_free_mulligans(4), 0);
+    assert!(explicit_cfg.effective_first_player_draws(2));
+
+    assert_eq!(Step::Opening.phase_index(), 0);
+    assert_eq!(Step::Opening.successor(), Some(Step::Untap));
+    assert_eq!(
+        serde_json::to_value(MulliganStatus::Bottoming).unwrap(),
+        json!("bottoming")
+    );
+    assert_eq!(
+        serde_json::to_value(OpeningDecisionKind::Bottom).unwrap(),
+        json!("bottom")
+    );
+
+    // VerifiedStockOpeningInputs fails closed on wrong hash, schema, or journal digests.
+    let valid_hex = "a".repeat(64);
+    let bad_schema = serde_json::to_vec(&json!({
+        "schema": 2,
+        "source_commit": "b".repeat(40),
+        "source_tree": "c".repeat(40),
+        "capture_sha256": valid_hex,
+        "game_id": "stock-opening-001",
+        "initial_state_hash": valid_hex,
+        "initial_checkpoint": "{}",
+        "final_state_hash": valid_hex,
+        "semantics_fingerprint": valid_hex,
+        "record_sha256": {
+            "initial-checkpoint.json.gz": valid_hex,
+            "manifest.json": valid_hex,
+            "commands.jsonl": valid_hex,
+            "events.jsonl": valid_hex,
+        },
+        "seats": [
+            {"key": "A", "label": "A", "entries": [], "objects": []},
+            {"key": "B", "label": "B", "entries": [], "objects": []}
+        ],
+        "chance": {}
+    }))
+    .unwrap();
+    assert!(VerifiedStockOpeningInputs::verify(&bad_schema, &hex_digest(&bad_schema)).is_err());
+    assert!(VerifiedStockOpeningInputs::verify(&bad_schema, &"0".repeat(64)).is_err());
+    let corrupt = b"{not valid json";
+    assert!(VerifiedStockOpeningInputs::verify(corrupt, &hex_digest(corrupt)).is_err());
+}
+
+#[test]
+fn initial_hand_privacy_across_seats_and_spectator() {
+    use null_priority_game_api::{
+        NativePriorityGame, NativePriorityRules, PriorityControl, PriorityDecisions, PriorityIssue,
+        PriorityReadCursor, PriorityWindowRead, ResidentBrowserView, VerifiedCheckpoint,
+    };
+
+    const GAME: &str = "opening-privacy-001";
+    const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    struct NoAdvanceRules;
+    impl NativePriorityRules for NoAdvanceRules {
+        fn semantics_fingerprint(&self) -> &str {
+            FINGERPRINT
+        }
+        fn read_window(
+            &mut self,
+            _checkpoint: &VerifiedCheckpoint,
+            _submitted: &null_priority_game_api::PreparedPriorityPass,
+            _cursor: PriorityReadCursor<'_>,
+        ) -> std::io::Result<PriorityWindowRead> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "unexpected handoff in privacy test",
+            ))
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join(GAME);
+    fs::create_dir(&dir).unwrap();
+    let mut decisions = PriorityDecisions::new(0);
+    decisions
+        .issue(PriorityIssue {
+            actor: "A",
+            revision: 0,
+            allowed_actions: vec!["pass".into()],
+            payload: serde_json::value::to_raw_value(&json!({
+                "stack": [],
+                "legal": {"actions": [{"id": "pass", "action": "pass"}]},
+                "yield_modes": ["none"]
+            }))
+            .unwrap(),
+            control: PriorityControl {
+                actor_in_game: true,
+                controller: None,
+            },
+        })
+        .unwrap();
+    let state = json!({
+        "game_id": GAME, "revision": 0, "event_sequence": 0, "turn_sequence": 1,
+        "active_player": "A", "phase": "precombat_main", "step": "main", "phase_index": 3,
+        "priority_epoch": 1, "priority_player": "A", "priority_passes": [],
+        "turn_order": ["A", "B", "C", "D"],
+        "players": {
+            "A": {"in_game": true}, "B": {"in_game": true},
+            "C": {"in_game": true}, "D": {"in_game": false}
+        },
+        "cards": {}, "stack": [], "combat": {}, "events": [], "capabilities": {},
+        "pending_decision": decisions.pending(), "ref_counters": {"decision": decisions.counter()},
+        "opportunity_sequence": 0, "action_opportunities": [],
+    });
+    let hash = hex_digest(&serde_json::to_vec(&state).unwrap());
+    fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(&json!({
+            "schema_version": 3, "game_id": GAME, "final_state_hash": hash,
+            "status": "created", "semantics_fingerprint": FINGERPRINT
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("checkpoint.json"),
+        serde_json::to_vec(&json!({
+            "schema_version": 3, "kind": "authoritative-checkpoint",
+            "state_hash": hash, "state": state
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let game = NativePriorityGame::open(temp.path(), GAME, NoAdvanceRules).unwrap();
+    assert!(game.priority_grant("pilot:A").is_some());
+    for principal in ["pilot:B", "pilot:C", "pilot:D", "spectator"] {
+        assert!(game.priority_grant(principal).is_none());
+    }
+
+    let mut view = ResidentBrowserView::default();
+    let view_a = view.observe(&game, Some("A"), "seat-a", true).unwrap();
+    assert!(view_a["packet"]["state"]["players"]["A"].get("hand").is_some());
+    for other in ["B", "C", "D"] {
+        assert!(view_a["packet"]["state"]["players"][other].get("hand").is_none());
+    }
+    assert_eq!(view_a["packet"]["decision"]["actor"], "A");
+    assert_eq!(view_a["lifecycle"]["pending_principals"], json!(["pilot:A"]));
+
+    let view_b = view.observe(&game, Some("B"), "seat-b", true).unwrap();
+    assert!(view_b["packet"]["state"]["players"]["B"].get("hand").is_some());
+    for other in ["A", "C", "D"] {
+        assert!(view_b["packet"]["state"]["players"][other].get("hand").is_none());
+    }
+    assert_eq!(view_b["packet"]["decision"], Value::Null);
+
+    let view_spec = view.observe(&game, None, "spectator", true).unwrap();
+    assert_eq!(view_spec["packet"]["principal"], "spectator");
+    assert_eq!(view_spec["packet"]["decision"], Value::Null);
+    for seat in ["A", "B", "C", "D"] {
+        assert!(view_spec["packet"]["state"]["players"][seat].get("hand").is_none());
+    }
+
+    let view_elim = view.observe(&game, Some("D"), "seat-d", true).unwrap();
+    assert_eq!(view_elim["packet"]["decision"], Value::Null);
+    for seat in ["A", "B", "C", "D"] {
+        assert!(view_elim["packet"]["state"]["players"][seat].get("hand").is_none());
+    }
+}

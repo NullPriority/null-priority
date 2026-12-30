@@ -10,7 +10,52 @@ use null_priority_game_api::{
 };
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Mutex};
+use std::{fmt, path::PathBuf, sync::Mutex};
+
+/// Typed error surface for the resident PyO3 host adapter.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ResidentMatchError {
+    ClosedOrInactive,
+    Unavailable,
+    LockPoisoned,
+    SerializationFailed,
+    MembershipChangedCommand,
+    MembershipChangedProjection,
+}
+
+impl ResidentMatchError {
+    const fn status_code(self) -> u16 {
+        match self {
+            Self::MembershipChangedCommand | Self::MembershipChangedProjection => 403,
+            Self::ClosedOrInactive
+            | Self::Unavailable
+            | Self::LockPoisoned
+            | Self::SerializationFailed => 503,
+        }
+    }
+
+    fn into_http_failure(self) -> HttpFailure {
+        HttpFailure {
+            status: self.status_code(),
+            detail: self.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for ResidentMatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ClosedOrInactive => "The resident match is unavailable or inactive",
+            Self::Unavailable | Self::LockPoisoned | Self::SerializationFailed => {
+                "Resident game is unavailable"
+            }
+            Self::MembershipChangedCommand => "Game membership changed before command admission",
+            Self::MembershipChangedProjection => "Game membership changed before projection",
+        })
+    }
+}
+
+impl std::error::Error for ResidentMatchError {}
 
 #[pyclass]
 struct ResidentMatch {
@@ -71,9 +116,7 @@ impl ResidentMatch {
             let owner = owner
                 .as_ref()
                 .filter(|owner| owner.game.is_active())
-                .ok_or_else(|| {
-                    PyRuntimeError::new_err("The resident match is unavailable or inactive")
-                })?;
+                .ok_or_else(|| runtime_error(ResidentMatchError::ClosedOrInactive))?;
             Ok(owner.game.revision())
         })
     }
@@ -92,7 +135,8 @@ impl ResidentMatch {
                 .as_mut()
                 .ok_or_else(locked)?
                 .submit(&token, &body, None)?;
-            serde_json::to_vec(&response).map_err(|_| locked())
+            serde_json::to_vec(&response)
+                .map_err(|_| ResidentMatchError::SerializationFailed.into_http_failure())
         });
         wire(py, result)
     }
@@ -113,7 +157,8 @@ impl ResidentMatch {
             let owner = owner.as_mut().ok_or_else(locked)?;
             let response = owner.submit(&token, &body, Some((&guest, &seat)))?;
             let revision = response.receipt.ok.then(|| owner.game.revision());
-            let body = serde_json::to_vec(&response).map_err(|_| locked())?;
+            let body = serde_json::to_vec(&response)
+                .map_err(|_| ResidentMatchError::SerializationFailed.into_http_failure())?;
             Ok((body, revision))
         });
         let (result, revision) = match result {
@@ -185,16 +230,14 @@ impl OwnedMatch {
             self.auth.authenticate_guest_token(token)? == guest
         };
         if !same_identity {
-            return Err(HttpFailure {
-                status: 403,
-                detail: "Game membership changed before projection".into(),
-            });
+            return Err(ResidentMatchError::MembershipChangedProjection.into_http_failure());
         }
         let packet = self
             .views
             .observe(&self.game, seat, cursor, full)
-            .map_err(|_| locked())?;
-        serde_json::to_vec(&packet).map_err(|_| locked())
+            .map_err(|_| ResidentMatchError::Unavailable.into_http_failure())?;
+        serde_json::to_vec(&packet)
+            .map_err(|_| ResidentMatchError::SerializationFailed.into_http_failure())
     }
 
     fn submit(
@@ -207,10 +250,7 @@ impl OwnedMatch {
         if expected
             .is_some_and(|(guest, seat)| identity.guest_id() != guest || identity.seat() != seat)
         {
-            return Err(HttpFailure {
-                status: 403,
-                detail: "Game membership changed before command admission".into(),
-            });
+            return Err(ResidentMatchError::MembershipChangedCommand.into_http_failure());
         }
         submit_command(&mut self.game, &self.game_id, &identity, body)
     }
@@ -224,7 +264,7 @@ impl OwnedMatch {
             })
         });
         serde_json::to_vec(&json!({"state_revision":self.game.revision(),"decision":decision}))
-            .map_err(|_| locked())
+            .map_err(|_| ResidentMatchError::SerializationFailed.into_http_failure())
     }
 }
 
@@ -240,10 +280,7 @@ fn wire(py: Python<'_>, result: Result<Vec<u8>, HttpFailure>) -> PyResult<(u16, 
 }
 
 fn locked() -> HttpFailure {
-    HttpFailure {
-        status: 503,
-        detail: "Resident game is unavailable".into(),
-    }
+    ResidentMatchError::LockPoisoned.into_http_failure()
 }
 
 fn runtime_error(error: impl std::fmt::Display) -> PyErr {
@@ -255,4 +292,30 @@ fn _null_priority_resident(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<prepared_lobby::PreparedLobbyRules>()?;
     module.add_class::<prepared_lobby::PreparedActivationSources>()?;
     module.add_class::<ResidentMatch>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resident_match_errors_map_to_expected_http_statuses() {
+        assert_eq!(ResidentMatchError::ClosedOrInactive.status_code(), 503);
+        assert_eq!(ResidentMatchError::Unavailable.status_code(), 503);
+        assert_eq!(ResidentMatchError::LockPoisoned.status_code(), 503);
+        assert_eq!(ResidentMatchError::SerializationFailed.status_code(), 503);
+        assert_eq!(
+            ResidentMatchError::MembershipChangedCommand.status_code(),
+            403
+        );
+        assert_eq!(
+            ResidentMatchError::MembershipChangedProjection.status_code(),
+            403
+        );
+
+        let failure = ResidentMatchError::MembershipChangedCommand.into_http_failure();
+        assert_eq!(failure.status, 403);
+        assert!(failure.detail.contains("command admission"));
+        assert_eq!(locked().status, 503);
+    }
 }

@@ -5,19 +5,24 @@
 //! leaves both unchanged (rollback-on-error). Raw bearer tokens are never
 //! written to `draft`, logged, or echoed in error messages.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use serde_json::{Map, Value};
+use _quorune_rules_native::game::events::ReplacementResumeKind;
+use serde_json::{Map, Value, value::RawValue};
 
 use crate::decision::{PriorityControl, PriorityDecisions};
-use crate::native_record::admission::{is_json_null, read_unique_raw_map};
+use crate::native_record::admission::{
+    is_json_null, parse_exact_string, parse_exact_u64, read_unique_raw_map,
+};
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     AdmittedDecisionEnvelope, CAPABILITIES_KEY, DecisionGroupView, HIDDEN_INFORMATION_MODE_KEY,
-    PENDING_DECISION_KEY, REF_COUNTERS_KEY, SEAT_PROJECTED_MODE, validate_empty_state_capabilities,
+    HeldDecisionFamily, LibraryPartitionKind, PENDING_DECISION_KEY, REF_COUNTERS_KEY,
+    ReplacementOrderKind, SEAT_PROJECTED_MODE, project_decision_payload_for_viewer,
+    validate_empty_state_capabilities, validate_mulligan_declare_continuation,
 };
 
 /// Re-validate all `decisions` envelope invariants before mutating a draft
@@ -209,6 +214,638 @@ pub(crate) fn validate_concede_authority(
         return Err(malformed("active_capabilities.created_revision"));
     }
     Ok(())
+}
+
+/// Parse a closed JSON array of non-empty unique strings from a raw map value.
+fn parse_unique_string_array(raw: &RawValue, path: &str) -> io::Result<Vec<String>> {
+    let text = raw.get().trim();
+    if !text.starts_with('[') {
+        return Err(malformed(path));
+    }
+    let items: Vec<Box<RawValue>> = serde_json::from_str(text).map_err(|_| malformed(path))?;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let s = parse_exact_string(&item, path)?;
+        if s.is_empty() || !seen.insert(s.clone()) {
+            return Err(malformed(path));
+        }
+        out.push(s);
+    }
+    Ok(out)
+}
+
+/// Validate a `replacement.order` continuation header (damage, destruction,
+/// zone, or any of the 12 `ReplacementResumeKind` tags) with strict root-event,
+/// actor, and accepted-prefix uniqueness checks.
+pub(crate) fn validate_replacement_order_resume(
+    continuation: &BTreeMap<String, Box<RawValue>>,
+    seats: &[String],
+) -> io::Result<ReplacementOrderKind> {
+    let kind = if let Some(raw_tag) = continuation.get("resume_kind") {
+        let tag = parse_exact_string(raw_tag, "pending_decision.continuation.resume_kind")?;
+        match tag.as_str() {
+            "damage" => ReplacementOrderKind::Damage,
+            "destruction" => ReplacementOrderKind::Destruction,
+            "zone" => ReplacementOrderKind::Zone,
+            other => {
+                let resume = ReplacementResumeKind::from_tag(other)
+                    .map_err(|_| unsupported("pending_decision.continuation.resume_kind"))?;
+                ReplacementOrderKind::Resume(resume)
+            }
+        }
+    } else {
+        return Err(malformed("pending_decision.continuation.resume_kind"));
+    };
+
+    let root_event = parse_exact_u64(
+        continuation
+            .get("root_event")
+            .ok_or_else(|| malformed("pending_decision.continuation.root_event"))?,
+        "pending_decision.continuation.root_event",
+    )?;
+    if root_event == 0 {
+        return Err(malformed("pending_decision.continuation.root_event"));
+    }
+
+    if let Some(raw_actor) = continuation.get("actor") {
+        let actor = parse_exact_string(raw_actor, "pending_decision.continuation.actor")?;
+        if !seats.contains(&actor) {
+            return Err(malformed("pending_decision.continuation.actor"));
+        }
+    }
+
+    if let Some(raw_accepted) = continuation.get("accepted") {
+        let text = raw_accepted.get().trim();
+        if !text.starts_with('[') {
+            return Err(malformed("pending_decision.continuation.accepted"));
+        }
+        let entries: Vec<Box<RawValue>> = serde_json::from_str(text)
+            .map_err(|_| malformed("pending_decision.continuation.accepted"))?;
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            let key = entry.get().trim().to_owned();
+            if key.is_empty() || !seen.insert(key) {
+                return Err(malformed("pending_decision.continuation.accepted"));
+            }
+        }
+    }
+
+    Ok(kind)
+}
+
+/// Validate a `Surveil` / `Explore` / `Scry` / `Search` partition reply against
+/// the exact issued candidate list.
+/// - `Surveil` / `Explore`: exact bijection across `{"top", "graveyard"}`.
+/// - `Scry`: exact bijection across `{"top", "bottom"}`.
+/// - `Search`: duplicate-free subset of `inspected` across legal destination buckets.
+pub(crate) fn validate_library_partition_reply(
+    kind: LibraryPartitionKind,
+    inspected: &[String],
+    buckets: &BTreeMap<String, Vec<String>>,
+) -> io::Result<()> {
+    let (allowed, require_bijection): (&[&str], bool) = match kind {
+        LibraryPartitionKind::Surveil | LibraryPartitionKind::Explore => {
+            (&["top", "graveyard"], true)
+        }
+        LibraryPartitionKind::Scry => (&["top", "bottom"], true),
+        LibraryPartitionKind::Search => {
+            (&["hand", "battlefield", "graveyard", "top", "exile"], false)
+        }
+    };
+    let issued: BTreeSet<&str> = inspected.iter().map(String::as_str).collect();
+    let mut assigned = BTreeSet::new();
+
+    for (bucket, cards) in buckets {
+        if !allowed.contains(&bucket.as_str()) {
+            return Err(malformed("library_partition.bucket"));
+        }
+        for card in cards {
+            if !issued.contains(card.as_str()) {
+                return Err(malformed("library_partition.foreign_card"));
+            }
+            if !assigned.insert(card.as_str()) {
+                return Err(malformed("library_partition.duplicate_card"));
+            }
+        }
+    }
+
+    if require_bijection && assigned.len() != issued.len() {
+        return Err(malformed("library_partition.incomplete_partition"));
+    }
+
+    Ok(())
+}
+
+/// Validate held decision invariants across all 11 supported families before
+/// restoring a held decision onto live state. Rejects stale headers, foreign
+/// actors, raw bearer tokens, and malformed family continuations.
+pub(crate) fn validate_held_decision_restore(
+    view: &DecisionGroupView,
+    family: HeldDecisionFamily,
+    seats: &[String],
+    state_revision: u64,
+    decision_counter: u64,
+) -> io::Result<()> {
+    if view.created_revision != state_revision {
+        return Err(malformed("pending_decision.created_revision"));
+    }
+    if view.decision_ordinal != decision_counter {
+        return Err(malformed("pending_decision.decision_id"));
+    }
+    if view.role != "pilot" {
+        return Err(unsupported("pending_decision.role"));
+    }
+    if view.actors.is_empty() || view.actors.iter().any(|s| !seats.contains(s)) {
+        return Err(malformed("pending_decision.actors"));
+    }
+    if view.continuation.contains_key("token") {
+        return Err(malformed("pending_decision.continuation.token"));
+    }
+    for (seat, raw_payload) in &view.payload_by_actor {
+        let pmap = read_unique_raw_map(raw_payload, &format!("pending_decision.payload.{seat}"))?;
+        if pmap.contains_key("token") {
+            return Err(malformed("pending_decision.payload.token"));
+        }
+    }
+
+    match family {
+        HeldDecisionFamily::Priority => {
+            if view.simultaneous
+                || view.actors.len() != 1
+                || !view.responses.is_empty()
+                || !view.continuation.is_empty()
+            {
+                return Err(unsupported("pending_decision.priority"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::MulliganDeclare => {
+            if view.simultaneous || view.actors.len() != 1 || !view.responses.is_empty() {
+                return Err(unsupported("pending_decision.mulligan_declare"));
+            }
+            validate_mulligan_declare_continuation(
+                &view.continuation,
+                seats,
+                &view.actors[0],
+                &view.allowed_actions,
+            )
+        }
+        HeldDecisionFamily::OptionalEffect => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            if !view
+                .allowed_actions
+                .iter()
+                .all(|a| matches!(a.as_str(), "apply" | "decline"))
+            {
+                return Err(malformed("pending_decision.allowed_actions"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::OptionalManaPayment => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            if !view
+                .allowed_actions
+                .iter()
+                .all(|a| matches!(a.as_str(), "pay" | "decline"))
+            {
+                return Err(malformed("pending_decision.allowed_actions"));
+            }
+            if let Some(payer_raw) = view.continuation.get("payer") {
+                let payer = parse_exact_string(payer_raw, "pending_decision.continuation.payer")?;
+                if view.actors.first().map(String::as_str) != Some(payer.as_str()) {
+                    return Err(malformed("pending_decision.continuation.payer"));
+                }
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::ReplacementOrder(expected_kind) => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            let resumed_kind = validate_replacement_order_resume(&view.continuation, seats)?;
+            if resumed_kind != expected_kind {
+                return Err(malformed("pending_decision.continuation.resume_kind"));
+            }
+            if let Some(raw_actor) = view.continuation.get("actor") {
+                let actor = parse_exact_string(raw_actor, "pending_decision.continuation.actor")?;
+                if actor != view.actors[0] {
+                    return Err(malformed("pending_decision.continuation.actor"));
+                }
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::LibraryPartition(_) => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            let inspected_raw = view
+                .continuation
+                .get("inspected")
+                .ok_or_else(|| malformed("pending_decision.continuation.inspected"))?;
+            let _ = parse_unique_string_array(
+                inspected_raw,
+                "pending_decision.continuation.inspected",
+            )?;
+            Ok(())
+        }
+        HeldDecisionFamily::ChooseCardsApnap => {
+            let order_raw = view
+                .continuation
+                .get("apnap_order")
+                .ok_or_else(|| malformed("pending_decision.continuation.apnap_order"))?;
+            let order =
+                parse_unique_string_array(order_raw, "pending_decision.continuation.apnap_order")?;
+            if order.is_empty() || order.iter().any(|s| !seats.contains(s)) {
+                return Err(malformed("pending_decision.continuation.apnap_order"));
+            }
+            if view.actors.iter().any(|s| !order.contains(s)) {
+                return Err(malformed("pending_decision.actors"));
+            }
+            if let Some(op_raw) = view.continuation.get("operation") {
+                let op = parse_exact_string(op_raw, "pending_decision.continuation.operation")?;
+                if !matches!(op.as_str(), "discard" | "sacrifice" | "hand_inspect") {
+                    return Err(malformed("pending_decision.continuation.operation"));
+                }
+            }
+            let min = parse_exact_u64(
+                view.continuation
+                    .get("min")
+                    .ok_or_else(|| malformed("pending_decision.continuation.min"))?,
+                "pending_decision.continuation.min",
+            )?;
+            let max = parse_exact_u64(
+                view.continuation
+                    .get("max")
+                    .ok_or_else(|| malformed("pending_decision.continuation.max"))?,
+                "pending_decision.continuation.max",
+            )?;
+            if min > max {
+                return Err(malformed("pending_decision.continuation.max"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::MadnessCastChoice => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            if !view
+                .allowed_actions
+                .iter()
+                .all(|a| matches!(a.as_str(), "cast" | "decline"))
+            {
+                return Err(malformed("pending_decision.allowed_actions"));
+            }
+            let card_raw = view
+                .continuation
+                .get("card_object_id")
+                .ok_or_else(|| malformed("pending_decision.continuation.card_object_id"))?;
+            let card_id =
+                parse_exact_string(card_raw, "pending_decision.continuation.card_object_id")?;
+            if card_id.is_empty() {
+                return Err(malformed("pending_decision.continuation.card_object_id"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::MadnessDiscard => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            if !view
+                .allowed_actions
+                .iter()
+                .all(|a| matches!(a.as_str(), "exile" | "graveyard" | "apply" | "decline"))
+            {
+                return Err(malformed("pending_decision.allowed_actions"));
+            }
+            let card_raw = view
+                .continuation
+                .get("card_object_id")
+                .ok_or_else(|| malformed("pending_decision.continuation.card_object_id"))?;
+            let card_id =
+                parse_exact_string(card_raw, "pending_decision.continuation.card_object_id")?;
+            if card_id.is_empty() {
+                return Err(malformed("pending_decision.continuation.card_object_id"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::ChooseSiegeMode => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            let battle_raw = view
+                .continuation
+                .get("battle_object_id")
+                .ok_or_else(|| malformed("pending_decision.continuation.battle_object_id"))?;
+            let battle_id =
+                parse_exact_string(battle_raw, "pending_decision.continuation.battle_object_id")?;
+            if battle_id.is_empty() {
+                return Err(malformed("pending_decision.continuation.battle_object_id"));
+            }
+            if let Some(modes_raw) = view.continuation.get("modes") {
+                let modes =
+                    parse_unique_string_array(modes_raw, "pending_decision.continuation.modes")?;
+                if modes.is_empty() {
+                    return Err(malformed("pending_decision.continuation.modes"));
+                }
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::BattleProtector => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            let battle_raw = view
+                .continuation
+                .get("battle_object_id")
+                .ok_or_else(|| malformed("pending_decision.continuation.battle_object_id"))?;
+            let battle_id =
+                parse_exact_string(battle_raw, "pending_decision.continuation.battle_object_id")?;
+            if battle_id.is_empty() {
+                return Err(malformed("pending_decision.continuation.battle_object_id"));
+            }
+            let cand_raw = view
+                .continuation
+                .get("protector_candidates")
+                .ok_or_else(|| malformed("pending_decision.continuation.protector_candidates"))?;
+            let candidates = parse_unique_string_array(
+                cand_raw,
+                "pending_decision.continuation.protector_candidates",
+            )?;
+            let controller = view.actors[0].as_str();
+            if candidates.is_empty()
+                || candidates
+                    .iter()
+                    .any(|s| s == controller || !seats.contains(s))
+            {
+                return Err(malformed(
+                    "pending_decision.continuation.protector_candidates",
+                ));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::ControlledAttachmentSet => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            let recipient_raw = view
+                .continuation
+                .get("recipient")
+                .ok_or_else(|| malformed("pending_decision.continuation.recipient"))?;
+            let recipient =
+                parse_exact_string(recipient_raw, "pending_decision.continuation.recipient")?;
+            if recipient.is_empty() {
+                return Err(malformed("pending_decision.continuation.recipient"));
+            }
+            let cand_raw = view
+                .continuation
+                .get("candidates")
+                .ok_or_else(|| malformed("pending_decision.continuation.candidates"))?;
+            let _ = parse_unique_string_array(
+                cand_raw,
+                "pending_decision.continuation.candidates",
+            )?;
+            Ok(())
+        }
+        HeldDecisionFamily::AttackTax => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            if !view
+                .allowed_actions
+                .iter()
+                .all(|a| matches!(a.as_str(), "pay" | "decline"))
+            {
+                return Err(malformed("pending_decision.allowed_actions"));
+            }
+            let tax_raw = view
+                .continuation
+                .get("tax_amount")
+                .ok_or_else(|| malformed("pending_decision.continuation.tax_amount"))?;
+            let tax = parse_exact_u64(tax_raw, "pending_decision.continuation.tax_amount")?;
+            if tax == 0 {
+                return Err(malformed("pending_decision.continuation.tax_amount"));
+            }
+            Ok(())
+        }
+        HeldDecisionFamily::ReplacementChoice
+        | HeldDecisionFamily::DrawReplacement
+        | HeldDecisionFamily::SbaChoice
+        | HeldDecisionFamily::ZoneChoice
+        | HeldDecisionFamily::ModeSelection
+        | HeldDecisionFamily::CostSlots
+        | HeldDecisionFamily::AllocatedAmounts
+        | HeldDecisionFamily::EquipGrant
+        | HeldDecisionFamily::BlockOnly
+        | HeldDecisionFamily::AttackAim
+        | HeldDecisionFamily::CombatPrompt => {
+            if view.simultaneous || view.actors.len() != 1 {
+                return Err(unsupported("pending_decision.actors"));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Strictly validate an incoming reply to a held decision, rejecting stale
+/// headers, unauthorized actors, forged actions, duplicate keys, and
+/// out-of-domain selections.
+pub(crate) fn validate_held_decision_reply(
+    view: &DecisionGroupView,
+    family: HeldDecisionFamily,
+    state_revision: u64,
+    decision_counter: u64,
+    actor: &str,
+    action: &str,
+    reply_raw: &RawValue,
+) -> io::Result<()> {
+    if view.created_revision != state_revision || view.decision_ordinal != decision_counter {
+        return Err(malformed("decision_reply.stale_header"));
+    }
+    if !view.actors.iter().any(|seat| seat == actor) {
+        return Err(malformed("decision_reply.unauthorized_actor"));
+    }
+    if !view.allowed_actions.iter().any(|allowed| allowed == action) {
+        return Err(malformed("decision_reply.forged_action"));
+    }
+    let reply_map = read_unique_raw_map(reply_raw, "decision_reply")?;
+    if let Some(reply_id_raw) = reply_map.get("decision_id") {
+        let reply_id = parse_exact_string(reply_id_raw, "decision_reply.decision_id")?;
+        if reply_id != view.decision_id {
+            return Err(malformed("decision_reply.decision_id"));
+        }
+    }
+
+    match family {
+        HeldDecisionFamily::BattleProtector => {
+            let chosen_raw = reply_map
+                .get("protector")
+                .ok_or_else(|| malformed("decision_reply.protector"))?;
+            let chosen = parse_exact_string(chosen_raw, "decision_reply.protector")?;
+            if chosen == actor {
+                return Err(malformed("decision_reply.protector"));
+            }
+            if let Some(cand_raw) = view.continuation.get("protector_candidates") {
+                let candidates = parse_unique_string_array(
+                    cand_raw,
+                    "pending_decision.continuation.protector_candidates",
+                )?;
+                if !candidates.contains(&chosen) {
+                    return Err(malformed("decision_reply.protector"));
+                }
+            }
+        }
+        HeldDecisionFamily::ControlledAttachmentSet => {
+            let sel_raw = reply_map
+                .get("selected")
+                .ok_or_else(|| malformed("decision_reply.selected"))?;
+            let selected = parse_unique_string_array(sel_raw, "decision_reply.selected")?;
+            if let Some(cand_raw) = view.continuation.get("candidates") {
+                let candidates = parse_unique_string_array(
+                    cand_raw,
+                    "pending_decision.continuation.candidates",
+                )?;
+                if selected.iter().any(|id| !candidates.contains(id)) {
+                    return Err(malformed("decision_reply.selected"));
+                }
+            }
+        }
+        HeldDecisionFamily::ChooseCardsApnap => {
+            let sel_raw = reply_map
+                .get("selected")
+                .ok_or_else(|| malformed("decision_reply.selected"))?;
+            let selected = parse_unique_string_array(sel_raw, "decision_reply.selected")?;
+            let min = parse_exact_u64(
+                view.continuation
+                    .get("min")
+                    .ok_or_else(|| malformed("pending_decision.continuation.min"))?,
+                "pending_decision.continuation.min",
+            )?;
+            let max = parse_exact_u64(
+                view.continuation
+                    .get("max")
+                    .ok_or_else(|| malformed("pending_decision.continuation.max"))?,
+                "pending_decision.continuation.max",
+            )?;
+            let count = selected.len() as u64;
+            if count < min || count > max {
+                return Err(malformed("decision_reply.selected"));
+            }
+            if let Some(cand_raw) = view.continuation.get("candidates") {
+                let candidates = parse_unique_string_array(
+                    cand_raw,
+                    "pending_decision.continuation.candidates",
+                )?;
+                if selected.iter().any(|id| !candidates.contains(id)) {
+                    return Err(malformed("decision_reply.selected"));
+                }
+            }
+        }
+        HeldDecisionFamily::MadnessCastChoice => {
+            if action == "cast" || reply_map.contains_key("card_object_id") {
+                let card_raw = reply_map
+                    .get("card_object_id")
+                    .ok_or_else(|| malformed("decision_reply.card_object_id"))?;
+                let chosen_card =
+                    parse_exact_string(card_raw, "decision_reply.card_object_id")?;
+                let expected = view
+                    .continuation
+                    .get("card_object_id")
+                    .ok_or_else(|| malformed("pending_decision.continuation.card_object_id"))?;
+                let expected_str =
+                    parse_exact_string(expected, "pending_decision.continuation.card_object_id")?;
+                if chosen_card != expected_str {
+                    return Err(malformed("decision_reply.card_object_id"));
+                }
+            }
+        }
+        HeldDecisionFamily::MadnessDiscard => {
+            if let Some(dest_raw) = reply_map.get("destination") {
+                let dest = parse_exact_string(dest_raw, "decision_reply.destination")?;
+                if !matches!(dest.as_str(), "exile" | "graveyard") {
+                    return Err(malformed("decision_reply.destination"));
+                }
+            }
+        }
+        HeldDecisionFamily::ChooseSiegeMode => {
+            let mode_raw = reply_map
+                .get("mode")
+                .ok_or_else(|| malformed("decision_reply.mode"))?;
+            let mode = parse_exact_string(mode_raw, "decision_reply.mode")?;
+            if mode.is_empty() {
+                return Err(malformed("decision_reply.mode"));
+            }
+            if let Some(modes_raw) = view.continuation.get("modes") {
+                let modes =
+                    parse_unique_string_array(modes_raw, "pending_decision.continuation.modes")?;
+                if !modes.contains(&mode) {
+                    return Err(malformed("decision_reply.mode"));
+                }
+            }
+        }
+        HeldDecisionFamily::ReplacementOrder(_) => {
+            if let Some(choice_raw) = reply_map.get("choice") {
+                let choice = parse_exact_string(choice_raw, "decision_reply.choice")?;
+                if !matches!(choice.as_str(), "apply" | "decline") {
+                    return Err(malformed("decision_reply.choice"));
+                }
+            }
+        }
+        HeldDecisionFamily::AttackTax if action == "pay" => {
+            let paid_raw = reply_map
+                .get("paid_amount")
+                .ok_or_else(|| malformed("decision_reply.paid_amount"))?;
+            let paid = parse_exact_u64(paid_raw, "decision_reply.paid_amount")?;
+            let required = parse_exact_u64(
+                view.continuation
+                    .get("tax_amount")
+                    .ok_or_else(|| malformed("pending_decision.continuation.tax_amount"))?,
+                "pending_decision.continuation.tax_amount",
+            )?;
+            if paid != required {
+                return Err(malformed("decision_reply.paid_amount"));
+            }
+        }
+        HeldDecisionFamily::LibraryPartition(part_kind) => {
+            let buckets_raw = reply_map
+                .get("buckets")
+                .ok_or_else(|| malformed("decision_reply.buckets"))?;
+            let inspected = parse_unique_string_array(
+                view.continuation
+                    .get("inspected")
+                    .ok_or_else(|| malformed("pending_decision.continuation.inspected"))?,
+                "pending_decision.continuation.inspected",
+            )?;
+            let bucket_map_raw = read_unique_raw_map(buckets_raw, "decision_reply.buckets")?;
+            let mut buckets = BTreeMap::new();
+            for (bucket, cards_raw) in bucket_map_raw {
+                let cards =
+                    parse_unique_string_array(&cards_raw, "decision_reply.buckets[]")?;
+                buckets.insert(bucket, cards);
+            }
+            validate_library_partition_reply(part_kind, &inspected, &buckets)?;
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+/// Guard verifying none of `foreign_secrets` appear in the payload projected
+/// for `viewer`. Never echoes secret values on failure.
+pub(crate) fn assert_no_cross_actor_payload_leak(
+    view: &DecisionGroupView,
+    viewer: &str,
+    foreign_secrets: &[&str],
+) -> io::Result<()> {
+    let Some(projected) = project_decision_payload_for_viewer(view, viewer) else {
+        return Ok(());
+    };
+    assert_no_secret_leakage(projected.get().as_bytes(), foreign_secrets)
 }
 
 /// Guard verifying that none of the provided synthetic bearer tokens appear

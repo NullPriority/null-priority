@@ -6,25 +6,45 @@
 //! (`_draft_colors`, `_registered_reveals`, `_scheme_registration`) are never
 //! emitted to wire JSON.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use serde_json::{Value, value::RawValue};
 
-use crate::native_record::admission::{is_json_null, read_unique_raw_map};
+use crate::native_record::admission::{
+    raw_object_to_value_map, read_draft_object, validate_trimmed_id,
+};
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
-    AUTO_DRAW_KEY, AUTO_UNTAP_KEY, AdmittedOpening, MULLIGAN_ROUND_KEY, MulliganStatus,
-    PRIVATE_OPENING_KEYS, REALISTIC_MULLIGAN_GUARD_KEY, VARIANT_CONFIG_KEYS,
-    effective_free_mulligans, read_opening, validate_giant_order_shape,
+    AUTO_DRAW_KEY, AUTO_UNTAP_KEY, AdmittedOpening, MULLIGAN_BOTTOM_ON_KEEP_VERSION_KEY,
+    MULLIGAN_ROUND_KEY, MulliganStatus, PRIVATE_OPENING_KEYS, REALISTIC_MULLIGAN_GUARD_KEY,
+    VARIANT_CONFIG_KEYS, effective_free_mulligans, read_opening, validate_giant_order_shape,
 };
 
 /// Re-validate all `opening` invariants before writing to a draft.
 pub(crate) fn validate_opening_invariants(opening: &AdmittedOpening) -> io::Result<()> {
     if opening.players.is_empty() {
         return Err(malformed("players"));
+    }
+    if opening.opening_hand_size >= 100 {
+        return Err(malformed("config.opening_hand_size"));
+    }
+    if opening.turn_order.is_empty() || opening.turn_order.len() != opening.players.len() {
+        return Err(malformed("state.turn_order"));
+    }
+    let mut seen_seats = BTreeSet::new();
+    for seat in &opening.turn_order {
+        validate_trimmed_id(seat, "state.turn_order")?;
+        if !seen_seats.insert(seat.as_str()) || !opening.players.contains_key(seat) {
+            return Err(malformed("state.turn_order"));
+        }
+    }
+    if let Some(version) = opening.mulligan_bottom_on_keep_version
+        && version != 1
+    {
+        return Err(unsupported("config.mulligan_bottom_on_keep_version"));
     }
 
     let free = effective_free_mulligans(opening.free_mulligans, opening.players.len());
@@ -72,10 +92,7 @@ pub(crate) fn apply_to_draft(
     reject_private_draft_keys(draft)?;
     reject_variant_config_values(config_out)?;
 
-    let players_raw = draft
-        .state_member("players")
-        .ok_or_else(|| malformed("players"))?;
-    let players_map = read_unique_raw_map(players_raw, "players")?;
+    let players_map = read_draft_object(draft, "players")?;
     if players_map.len() != opening.players.len() {
         return Err(malformed("players"));
     }
@@ -86,13 +103,7 @@ pub(crate) fn apply_to_draft(
             .players
             .get(seat)
             .ok_or_else(|| malformed(&format!("players.{seat}")))?;
-        let raw_fields = read_unique_raw_map(raw_player, &format!("players.{seat}"))?;
-        let mut obj = serde_json::Map::new();
-        for (field, raw_val) in raw_fields {
-            let value: Value = serde_json::from_str(raw_val.get())
-                .map_err(|_| malformed(&format!("players.{seat}.{field}")))?;
-            obj.insert(field, value);
-        }
+        let mut obj = raw_object_to_value_map(raw_player, &format!("players.{seat}"))?;
         obj.insert(
             "mulligans_taken".to_owned(),
             Value::from(state.mulligans_taken),
@@ -110,6 +121,7 @@ pub(crate) fn apply_to_draft(
     }
 
     // All validation succeeded — commit mutations to draft and config_out.
+    draft.set("turn_order", &opening.turn_order)?;
     draft.set(MULLIGAN_ROUND_KEY, &opening.mulligan_round)?;
     draft.set("players", &updated_players)?;
 
@@ -125,6 +137,17 @@ pub(crate) fn apply_to_draft(
         REALISTIC_MULLIGAN_GUARD_KEY.to_owned(),
         Value::Bool(opening.policy.realistic_mulligan_guard),
     );
+    match opening.mulligan_bottom_on_keep_version {
+        Some(version) => {
+            config_out.insert(
+                MULLIGAN_BOTTOM_ON_KEEP_VERSION_KEY.to_owned(),
+                Value::from(version),
+            );
+        }
+        None => {
+            config_out.remove(MULLIGAN_BOTTOM_ON_KEEP_VERSION_KEY);
+        }
+    }
 
     Ok(())
 }
@@ -136,16 +159,9 @@ pub(crate) fn write_opening(
     draft: &mut CheckpointDraft<'_>,
     opening: &AdmittedOpening,
 ) -> io::Result<()> {
-    let config_raw = draft
-        .state_member("config")
-        .ok_or_else(|| malformed("config"))?;
-    let raw_config = read_unique_raw_map(config_raw, "config")?;
+    let raw_config = read_draft_object(draft, "config")?;
     let mut config_out = BTreeMap::new();
     for (key, raw_val) in raw_config {
-        if key == "giant_order" && !is_json_null(&raw_val) {
-            validate_giant_order_shape(&raw_val, "config.giant_order")?;
-            return Err(unsupported("config.giant_order"));
-        }
         let value: Value = serde_json::from_str(raw_val.get())
             .map_err(|_| malformed(&format!("config.{key}")))?;
         config_out.insert(key, value);

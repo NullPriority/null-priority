@@ -240,3 +240,358 @@ fn assert_pass_sequence(
     );
     assert_eq!(store.read_verified_checkpoint().unwrap().revision(), 7);
 }
+
+fn boundary(phase: &str, step: &str, turn_sequence: u64, seats: &[&str]) -> StepManaBoundary {
+    StepManaBoundary {
+        phase: phase.into(),
+        step: step.into(),
+        turn_sequence,
+        revision: 1,
+        event_sequence: 10,
+        active_player: Some(seats[0].into()),
+        turn_order: seats.iter().map(|s| (*s).into()).collect(),
+        reason: "step or phase ended".into(),
+    }
+}
+
+#[test]
+fn snow_provenance_treasure_and_retention_drain_on_step_transitions() {
+    // Ordinary snow lot drains completely at step transition.
+    let players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"G": 1, "C": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"G": 1, "C": 1}, "snow": true, "restriction": null}
+                ]
+            }
+        }),
+    )];
+    let drained = prepare_step_mana(&boundary("precombat_main", "main", 2, &["A"]), &players, &BTreeMap::new())
+        .unwrap();
+    assert_eq!(drained.players[0].1["mana_pool"], json!({"W":0,"U":0,"B":0,"R":0,"G":0,"C":0}));
+    assert!(drained.players[0].1["stats"].get("mana_provenance_v1").is_none());
+    assert_eq!(drained.events.len(), 1);
+    assert_eq!(drained.events[0].details["lost"], json!({"C": 1, "G": 1}));
+
+    // End-of-combat snow retention survives combat steps, drains at end_combat.
+    let combat_players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"R": 2, "U": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"R": 2}, "snow": true, "restriction": null, "retention": "end_of_combat"}
+                ]
+            }
+        }),
+    )];
+    let mid_combat = prepare_step_mana(
+        &boundary("combat", "declare_attackers", 2, &["A"]),
+        &combat_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(mid_combat.players[0].1["mana_pool"]["R"], 2);
+    assert_eq!(mid_combat.players[0].1["mana_pool"]["U"], 0);
+    assert_eq!(mid_combat.events[0].details["lost"], json!({"U": 1}));
+    let end_combat = prepare_step_mana(
+        &boundary("combat", "end_combat", 2, &["A"]),
+        &combat_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(end_combat.players[0].1["mana_pool"]["R"], 0);
+    assert!(end_combat.players[0].1["stats"].get("mana_provenance_v1").is_none());
+
+    // End-of-turn retention survives non-cleanup steps and drains at cleanup.
+    let eot_players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"G": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"G": 1}, "snow": true, "restriction": null, "retention": "end_of_turn"}
+                ]
+            }
+        }),
+    )];
+    let kept = prepare_step_mana(
+        &boundary("ending", "end_step", 2, &["A"]),
+        &eot_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(kept.players[0].1["mana_pool"]["G"], 1);
+    assert!(kept.events.is_empty());
+    let cleanup = prepare_step_mana(
+        &boundary("ending", "cleanup", 2, &["A"]),
+        &eot_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(cleanup.players[0].1["mana_pool"]["G"], 0);
+    assert_eq!(cleanup.events[0].details["lost"], json!({"G": 1}));
+
+    // Treasure and bound restricted lots clear restricted_mana unless color is retained.
+    let restriction = "mana-spend-rule-v2|chosen_creature|dragon";
+    let restricted_players = vec![(
+        "A".into(),
+        json!({
+            "mana_pool": {"R": 1, "G": 1},
+            "stats": {
+                "mana_provenance_v1": [
+                    {"bundle": {"R": 1}, "snow": false, "restriction": restriction, "treasure": true}
+                ],
+                "restricted_mana": {
+                    "mana-spend-rule-v2|chosen_creature|dragon": {"R": 1}
+                }
+            }
+        }),
+    )];
+    let cleared = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &restricted_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(cleared.players[0].1["mana_pool"]["R"], 0);
+    assert!(cleared.players[0].1["stats"].get("restricted_mana").is_none());
+    let retained = BTreeMap::from([("A".to_owned(), vec!["R".to_owned()])]);
+    let preserved = prepare_step_mana(
+        &boundary("precombat_main", "main", 2, &["A"]),
+        &restricted_players,
+        &retained,
+    )
+    .unwrap();
+    assert_eq!(preserved.players[0].1["mana_pool"]["R"], 1);
+    assert_eq!(preserved.players[0].1["mana_pool"]["G"], 0);
+    assert_eq!(
+        preserved.players[0].1["stats"]["restricted_mana"],
+        json!({"mana-spend-rule-v2|chosen_creature|dragon": {"R": 1}})
+    );
+
+    // retain_red_through_turn expires on wrong turn or cleanup; legacy key lasts until cleanup.
+    let red_players = vec![
+        (
+            "A".into(),
+            json!({"mana_pool": {"R": 2}, "stats": {"retain_red_through_turn": 2}}),
+        ),
+        (
+            "B".into(),
+            json!({"mana_pool": {"R": 1}, "stats": {"retain_red_mana_until_cleanup": 1}}),
+        ),
+    ];
+    let wrong_turn = prepare_step_mana(
+        &boundary("precombat_main", "main", 3, &["A", "B"]),
+        &red_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(wrong_turn.players[0].1["mana_pool"]["R"], 0);
+    assert!(wrong_turn.players[0].1["stats"].get("retain_red_through_turn").is_none());
+    assert_eq!(wrong_turn.players[1].1["mana_pool"]["R"], 1);
+    let at_cleanup = prepare_step_mana(
+        &boundary("ending", "cleanup", 2, &["A", "B"]),
+        &red_players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(at_cleanup.players[0].1["mana_pool"]["R"], 0);
+    assert_eq!(at_cleanup.players[1].1["mana_pool"]["R"], 0);
+}
+
+#[test]
+fn step_mana_rejects_invalid_provenance_and_preserves_inputs() {
+    let valid_b = boundary("precombat_main", "main", 1, &["A", "B"]);
+    let bad_cases = vec![
+        (
+            vec![
+                ("A".into(), json!({"mana_pool": {"G": 1}})),
+                ("A".into(), json!({"mana_pool": {"G": 1}})),
+            ],
+            BTreeMap::new(),
+        ),
+        (
+            vec![("A".into(), json!({"mana_pool": {"G": 1}}))],
+            BTreeMap::from([("Z".to_owned(), vec!["G".to_owned()])]),
+        ),
+        (
+            vec![("A".into(), json!({"mana_pool": {"Q": 1}}))],
+            BTreeMap::new(),
+        ),
+        (
+            vec![("A".into(), json!({"mana_pool": {"G": -1}}))],
+            BTreeMap::new(),
+        ),
+        (
+            vec![(
+                "A".into(),
+                json!({
+                    "mana_pool": {"G": 1},
+                    "stats": {
+                        "mana_provenance_v1": [
+                            {"bundle": {"G": 1}, "snow": false, "restriction": null}
+                        ]
+                    }
+                }),
+            )],
+            BTreeMap::new(),
+        ),
+        (
+            vec![(
+                "A".into(),
+                json!({
+                    "mana_pool": {"G": 1},
+                    "stats": {
+                        "mana_provenance_v1": [
+                            {"bundle": {"G": 2}, "snow": true, "restriction": null}
+                        ]
+                    }
+                }),
+            )],
+            BTreeMap::new(),
+        ),
+        (
+            vec![(
+                "A".into(),
+                json!({
+                    "mana_pool": {"R": 1},
+                    "stats": {
+                        "mana_provenance_v1": [
+                            {"bundle": {"R": 1}, "snow": false, "restriction": "mana-spend-rule-v2|chosen_creature|not_a_subtype"}
+                        ],
+                        "restricted_mana": {
+                            "mana-spend-rule-v2|chosen_creature|not_a_subtype": {"R": 1}
+                        }
+                    }
+                }),
+            )],
+            BTreeMap::new(),
+        ),
+        (
+            vec![(
+                "A".into(),
+                json!({
+                    "mana_pool": {"R": 1},
+                    "stats": {
+                        "mana_provenance_v1": [
+                            {"bundle": {"R": 1}, "snow": false, "restriction": "mana-spend-rule-v2|chosen_creature|dragon"}
+                        ]
+                    }
+                }),
+            )],
+            BTreeMap::new(),
+        ),
+    ];
+    for (players, retained) in bad_cases {
+        let before = players.clone();
+        assert!(prepare_step_mana(&valid_b, &players, &retained).is_err());
+        assert_eq!(players, before);
+    }
+}
+
+#[test]
+fn step_mana_four_player_drain_orders_events_and_clears_undo_for_empty_pools() {
+    let players = vec![
+        ("A".into(), json!({"mana_pool": {"W": 2}})),
+        ("B".into(), json!({"mana_pool": {}, "stats": {"reversible_mana_activations": [{}]}})),
+        ("C".into(), json!({"mana_pool": {"B": 1, "C": 3}})),
+        ("D".into(), json!({"mana_pool": {}})),
+    ];
+    let change = prepare_step_mana(
+        &boundary("precombat_main", "main", 4, &["A", "B", "C", "D"]),
+        &players,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(change.event_sequence, 12);
+    assert_eq!(change.events.len(), 2);
+    assert_eq!(change.events[0].actor.as_deref(), Some("A"));
+    assert_eq!(change.events[0].id, 11);
+    assert_eq!(change.events[1].actor.as_deref(), Some("C"));
+    assert_eq!(change.events[1].id, 12);
+    assert_eq!(
+        change.events[0].visibility,
+        ["A", "B", "C", "D", "arbiter", "analyst", "spectator"]
+    );
+    assert!(
+        change.players[1].1["stats"]
+            .get("reversible_mana_activations")
+            .is_none()
+    );
+}
+
+#[cfg(feature = "native-game")]
+#[test]
+fn native_attached_land_riders_and_mana_self_damage_validation() {
+    use _quorune_rules_native::game::artifacts::{
+        ActivationRequirements,
+        activation_requirements::AttachmentActivation,
+        mana_rider::{ImmediateManaRider, ManaRiderSubject},
+    };
+
+    assert!(
+        ImmediateManaRider::AttachedLand {
+            fixed_bundle: [0, 0, 0, 0, 1, 0],
+            snow_amount: 0,
+            subject: ManaRiderSubject::Land,
+            basic_only: false,
+        }
+        .validate()
+        .is_ok()
+    );
+    assert!(
+        ImmediateManaRider::AttachedLand {
+            fixed_bundle: [0; 6],
+            snow_amount: 0,
+            subject: ManaRiderSubject::Land,
+            basic_only: false,
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        ImmediateManaRider::AttachedChosenColor {
+            subject: ManaRiderSubject::Land,
+            amount: 1,
+            include_colorless: false,
+            snow_amount: 0,
+            basic_only: false,
+        }
+        .validate()
+        .is_ok()
+    );
+    assert!(
+        ImmediateManaRider::AttachedChosenColor {
+            subject: ManaRiderSubject::Forest,
+            amount: 0,
+            include_colorless: false,
+            snow_amount: 0,
+            basic_only: false,
+        }
+        .validate()
+        .is_err()
+    );
+
+    let pain_mana = ActivationRequirements {
+        mana_self_damage: Some(1),
+        ..ActivationRequirements::default()
+    };
+    assert!(pain_mana.requires_v6());
+    assert!(pain_mana.validate().is_ok());
+
+    let zero_damage = ActivationRequirements {
+        mana_self_damage: Some(0),
+        ..ActivationRequirements::default()
+    };
+    assert!(zero_damage.validate().is_err());
+
+    let attach_with_damage = ActivationRequirements {
+        attachment: Some(AttachmentActivation::Equip),
+        mana_self_damage: Some(1),
+        ..ActivationRequirements::default()
+    };
+    assert!(attach_with_damage.validate().is_err());
+}

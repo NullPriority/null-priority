@@ -1,24 +1,30 @@
-//! Write-side draft projection, runtime support gating, and cold-reopen
-//! round-trip verification for the 12 `combat_damage` continuation fields.
+//! Write-side draft projection, runtime support gating, privacy-checked
+//! draft application, read-only native `State` parity checks (including
+//! commander damage tracking), and cold-reopen round-trip verification for the
+//! 12 `combat_damage` continuation fields.
 //!
 //! All checks run before mutating `draft` or `state` (rollback-on-error).
 //! Missing `rules-runtime` core features fail closed with `io::ErrorKind::Unsupported`
 //! rather than building a parallel game state model.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use _quorune_rules_native::game::artifacts::Catalog;
-use _quorune_rules_native::game::combat::{in_first_strike_step, public_damage_step};
-use _quorune_rules_native::game::state::State;
+use _quorune_rules_native::game::combat::{
+    damage_stage_facts, in_first_strike_step, public_damage_step,
+};
+use _quorune_rules_native::game::state::{CommanderDesignationId, PhysicalCardId, State};
 use serde_json::{Map, Value};
 
-use crate::native_record::admission::{is_json_null, read_unique_raw_map};
+use crate::native_record::admission::continuations::attack::read::copy_raw_object_to_value_map;
+use crate::native_record::admission::is_json_null;
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
     CombatDamageContinuationInput, ContinuousObjectIdentityWire, VerifiedBlockingRequirement,
-    read_combat_damage_continuation, validate_damage_step_invariants,
+    read_combat_damage_continuation, validate_damage_privacy, validate_damage_step_invariants,
 };
 
 fn is_stock_cd_sequence_id(seq_id: &str) -> bool {
@@ -96,6 +102,55 @@ pub(crate) fn apply_combat_damage_continuation(
     Ok(())
 }
 
+/// Read-only parity check comparing live `damage_stage_facts(state)` and
+/// `Player::commander_damage` totals against expected values.
+pub(crate) fn verify_combat_damage_state_parity(
+    state: &State,
+    input: &CombatDamageContinuationInput,
+    expected_commander_damage: &BTreeMap<String, BTreeMap<u64, u32>>,
+) -> io::Result<()> {
+    let (expected_step, expected_first_strike) = expected_native_damage_step(input)?;
+    let (live_step, live_first_strike) = public_damage_step(state);
+    if live_step != expected_step || live_first_strike != expected_first_strike {
+        return Err(malformed("state.combat"));
+    }
+    if let Some(stage) = damage_stage_facts(state)
+        && (stage.index != expected_step || stage.first_strike != expected_first_strike)
+    {
+        return Err(malformed("state.combat.damage_step_index"));
+    }
+
+    for player in state.players() {
+        let actual: BTreeMap<u64, u32> = player
+            .commander_damage
+            .iter()
+            .map(|(CommanderDesignationId(PhysicalCardId(id)), &amount)| (*id, amount))
+            .collect();
+        let expected = expected_commander_damage
+            .get(&player.label)
+            .cloned()
+            .unwrap_or_default();
+        if actual != expected {
+            return Err(malformed(&format!(
+                "state.players.{}.commander_damage",
+                player.label
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Project all 12 `combat_damage` fields onto `draft.combat`, enforcing face-down
+/// privacy rules before mutating `draft`.
+pub(crate) fn apply_validated_damage_to_draft(
+    input: &CombatDamageContinuationInput,
+    concealed_objects: &BTreeSet<String>,
+    draft: &mut CheckpointDraft<'_>,
+) -> io::Result<()> {
+    validate_damage_privacy(input, concealed_objects)?;
+    apply_to_draft(input, draft)
+}
+
 /// Project all 12 `combat_damage` fields onto `draft.combat`, omitting empty
 /// optional fields to match `CombatState.to_dict()`.
 ///
@@ -116,16 +171,7 @@ pub(crate) fn apply_to_draft(
             }
             Map::new()
         }
-        Some(raw) => {
-            let raw_map = read_unique_raw_map(raw, "state.combat")?;
-            let mut map = Map::new();
-            for (key, raw_val) in raw_map {
-                let value: Value = serde_json::from_str(raw_val.get())
-                    .map_err(|_| malformed(&format!("state.combat.{key}")))?;
-                map.insert(key, value);
-            }
-            map
-        }
+        Some(raw) => copy_raw_object_to_value_map(raw, "state.combat")?,
     };
 
     if existing_combat.is_none() && input == &CombatDamageContinuationInput::default() {

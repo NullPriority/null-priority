@@ -321,3 +321,111 @@ fn accepts_real_stock_current_turn_extra_false_and_upkeep_completed_false() {
     assert_eq!(extra_input.current_turn.as_ref().unwrap().extra, Some(true));
     check_core_support(&extra_input).expect("active extra turn with false upkeep passes gate");
 }
+
+#[test]
+fn rejects_duplicate_skip_steps_unknown_player_and_stale_clocks() {
+    let mut dup_skip = base_state();
+    dup_skip["current_turn"]["skip_steps"] = json!(["draw", "draw"]);
+    assert_eq!(
+        read_turns(&verified_from_value(&dup_skip))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut extra_player = base_state();
+    extra_player["players"]["p9"] = json!({ "in_game": true, "life": 40 });
+    assert_eq!(
+        read_turns(&verified_from_value(&extra_player))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut stale_upkeep = base_state();
+    stale_upkeep["timestamp_sequence"] = json!(15);
+    assert_eq!(
+        read_turns(&verified_from_value(&stale_upkeep))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut future_history = base_state();
+    future_history["turn_history"]["turn_sequence"] = json!(5);
+    assert_eq!(
+        read_turns(&verified_from_value(&future_history))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn accepts_whole_turn_skip_and_respects_upkeep_clock_bound() {
+    let mut state = base_state();
+    state["timestamp_sequence"] = json!(19);
+    state["scheduled_turn_skips"] = json!([
+        {
+            "grant_id": "skip-turn-1",
+            "player": "p3",
+            "spec": { "boundary": "turn", "scope": "next", "count": 1 },
+            "turn_sequence": null
+        }
+    ]);
+
+    let cp = verified_from_value(&state);
+    let input = read_turns(&cp).expect("whole-turn skip with bounded clock admits");
+    check_core_support(&input).expect("whole-turn skip passes core support gate");
+
+    let mut draft = cp.draft();
+    draft.remove("scheduled_turn_skips").expect("drop skips");
+    apply_to_draft(&input, &mut draft).expect("restore whole-turn skip");
+    let encoded = draft.encode().expect("encode draft");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("reopen draft");
+    verify_round_trip(&input, &reopened).expect("round-trip matches");
+}
+
+#[test]
+fn apply_to_draft_validate_before_apply_rejects_corrupted_skips_and_history() {
+    let state = base_state();
+    let cp = verified_from_value(&state);
+    let before_hash = cp.state_hash().to_owned();
+
+    let mut bad_rev = read_ok(&state);
+    bad_rev.turn_reversal_count = u64::MAX;
+    let mut draft = cp.draft();
+    assert_eq!(
+        apply_to_draft(&bad_rev, &mut draft).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(draft.encode().unwrap().state_hash, before_hash);
+
+    let mut bad_hist = read_ok(&state);
+    bad_hist.turn_history.as_mut().unwrap().turn_sequence = 99;
+    let mut draft = cp.draft();
+    assert_eq!(
+        apply_to_draft(&bad_hist, &mut draft).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(draft.encode().unwrap().state_hash, before_hash);
+
+    let mut bad_skip_steps = read_ok(&state);
+    bad_skip_steps.current_turn.as_mut().unwrap().skip_steps =
+        vec!["upkeep".to_owned(), "upkeep".to_owned()];
+    let mut draft = cp.draft();
+    assert_eq!(
+        apply_to_draft(&bad_skip_steps, &mut draft).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(draft.encode().unwrap().state_hash, before_hash);
+
+    let mut bad_ts_seat = read_ok(&state);
+    bad_ts_seat.player_last_upkeep_timestamp.insert("p99".to_owned(), 1);
+    let mut draft = cp.draft();
+    assert_eq!(
+        apply_to_draft(&bad_ts_seat, &mut draft).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(draft.encode().unwrap().state_hash, before_hash);
+}

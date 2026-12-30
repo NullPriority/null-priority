@@ -758,7 +758,7 @@ impl InsertedPhases {
     }
 }
 
-fn declared_optional<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn declared_optional<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     input: D,
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(input)
@@ -772,4 +772,196 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 
 fn is_zero(value: &u64) -> bool {
     *value == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn parse(value: serde_json::Value) -> TurnAdvanceState {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn extra_combat_and_inserted_main_schedule_progress_in_order() {
+        let extra = parse(json!({
+            "phase": "combat",
+            "step": "end_combat",
+            "phase_index": END_COMBAT,
+            "turn_sequence": 3,
+            "extra_combat_phases": 1
+        }));
+        let plan = extra.advance().unwrap();
+        assert!(plan.finish_combat);
+        assert!(matches!(
+            plan.entry,
+            ScheduledStepEntry::Enter {
+                phase: "combat",
+                step: "beginning_combat",
+                carry_held_triggers: true
+            }
+        ));
+        assert_eq!(plan.schedule.extra_combat_phases, 0);
+
+        let inserted = parse(json!({
+            "phase": "precombat_main",
+            "step": "main",
+            "phase_index": 3,
+            "turn_sequence": 3,
+            "main_phase_combat_schedule": {
+                "main_phase": "precombat_main",
+                "pending": ["combat", "postcombat_main"],
+                "active_phase": null
+            }
+        }));
+        let first = inserted.advance().unwrap();
+        assert!(matches!(
+            first.entry,
+            ScheduledStepEntry::Enter {
+                phase: "combat",
+                step: "beginning_combat",
+                ..
+            }
+        ));
+        let mut second_state = first.schedule;
+        second_state.phase = "combat".into();
+        second_state.step = "end_combat".into();
+        second_state.phase_index = END_COMBAT;
+        let second = second_state.advance().unwrap();
+        assert!(matches!(
+            second.entry,
+            ScheduledStepEntry::Enter {
+                phase: "postcombat_main",
+                step: "main",
+                ..
+            }
+        ));
+        assert!(second.schedule.starts_inserted_main());
+        let mut third_state = second.schedule;
+        third_state.phase = "postcombat_main".into();
+        third_state.step = "main".into();
+        third_state.phase_index = POSTCOMBAT_MAIN;
+        let third = third_state.advance().unwrap();
+        assert!(matches!(
+            third.entry,
+            ScheduledStepEntry::Enter {
+                phase: "combat",
+                step: "beginning_combat",
+                ..
+            }
+        ));
+        assert!(third.schedule.main_phase_combat_schedule.is_none());
+    }
+
+    #[test]
+    fn extra_beginning_phases_and_end_steps_drain_queues_before_advancing() {
+        let beginning = parse(json!({
+            "phase": "postcombat_main",
+            "step": "main",
+            "phase_index": POSTCOMBAT_MAIN,
+            "turn_sequence": 8,
+            "additional_beginning_phases": {
+                "pending": 1,
+                "active": false,
+                "draws_completed": 0
+            }
+        }));
+        let plan = beginning.advance().unwrap();
+        assert!(matches!(
+            plan.entry,
+            ScheduledStepEntry::Enter {
+                phase: "beginning",
+                step: "untap",
+                ..
+            }
+        ));
+        let mut draw = plan.schedule;
+        draw.phase = "beginning".into();
+        draw.step = "draw".into();
+        draw.phase_index = 2;
+        let done = draw.advance().unwrap();
+        assert!(matches!(
+            done.entry,
+            ScheduledStepEntry::Enter {
+                phase: "ending",
+                step: "end_step",
+                ..
+            }
+        ));
+        assert!(done.schedule.additional_beginning_phases.is_none());
+
+        let end_step = parse(json!({
+            "phase": "ending",
+            "step": "end_step",
+            "phase_index": END_STEP,
+            "turn_sequence": 8,
+            "additional_end_steps": {
+                "schema_version": 1,
+                "turn_sequence": 8,
+                "entered": [0],
+                "pending": [2, 1]
+            }
+        }));
+        let repeat = end_step.advance().unwrap();
+        assert!(matches!(
+            repeat.entry,
+            ScheduledStepEntry::Enter {
+                phase: "ending",
+                step: "end_step",
+                ..
+            }
+        ));
+        assert_eq!(
+            repeat.schedule.additional_end_steps.unwrap().entered,
+            vec![0, 2]
+        );
+    }
+
+    #[test]
+    fn legacy_grants_cancel_and_invalid_schedules_fail_closed() {
+        let bad_dup_grant = parse(json!({
+            "phase": "precombat_main",
+            "step": "main",
+            "phase_index": 3,
+            "turn_sequence": 5,
+            "main_phase_extra_combats": {
+                "schema_version": 1,
+                "after_phase": "precombat_main",
+                "turn_sequence": 5,
+                "pending": [
+                    { "kind": "combat", "grant": "g1" },
+                    { "kind": "combat", "grant": "g1" }
+                ],
+                "engaged": false,
+                "combat_grant": null
+            }
+        }));
+        assert!(bad_dup_grant.advance().is_err());
+
+        let bad_end_steps = parse(json!({
+            "phase": "ending",
+            "step": "end_step",
+            "phase_index": END_STEP,
+            "turn_sequence": 5,
+            "additional_end_steps": {
+                "schema_version": 1,
+                "turn_sequence": 5,
+                "entered": [0, 0],
+                "pending": [1]
+            }
+        }));
+        assert!(bad_end_steps.advance().is_err());
+
+        let first_strike = parse(json!({
+            "phase": "combat",
+            "step": "combat_damage",
+            "phase_index": 7,
+            "turn_sequence": 5,
+            "combat": { "first_strike_step": true, "damage_step_index": 0 }
+        }));
+        let fs_plan = first_strike.advance().unwrap();
+        assert_eq!(fs_plan.schedule.phase_index, 7);
+        assert_eq!(fs_plan.schedule.combat.damage_step_index, 1);
+    }
 }

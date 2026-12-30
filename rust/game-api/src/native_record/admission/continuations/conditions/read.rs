@@ -20,9 +20,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _quorune_rules_native::game::artifacts::{Keyword, ManaColor};
-use _quorune_rules_native::game::events::PreventionAmount;
+use _quorune_rules_native::game::artifacts::object_predicate::{
+    ControllerRelation, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, SeatRelation,
+};
+use _quorune_rules_native::game::artifacts::quantity::{
+    ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+};
+use _quorune_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+use _quorune_rules_native::game::events::{InterveningCondition, PreventionAmount, counter_name};
 use _quorune_rules_native::game::layers::Duration;
+use _quorune_rules_native::game::state::Zone;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -98,6 +105,661 @@ pub(crate) struct ValidatedTempKeyword {
     pub(crate) duration: Duration,
 }
 
+/// Closed read-side projection of card attributes needed to validate and
+/// evaluate public, intervening, source-counter, commander, equipped,
+/// attached, counter-absence, and mana-value conditions without inventing a
+/// parallel game state model.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ValidatedConditionCardFacts {
+    pub(crate) object_id: String,
+    pub(crate) zone: String,
+    pub(crate) controller: Option<String>,
+    pub(crate) owner: Option<String>,
+    pub(crate) phased_out: bool,
+    pub(crate) token: Option<bool>,
+    pub(crate) tapped: Option<bool>,
+    pub(crate) is_commander: bool,
+    pub(crate) mana_value: Option<u32>,
+    pub(crate) attached_to: Option<String>,
+    pub(crate) attachments: BTreeSet<String>,
+    pub(crate) card_types: BTreeSet<String>,
+    pub(crate) subtypes: BTreeSet<String>,
+    pub(crate) goaded: Option<bool>,
+    pub(crate) entered_this_turn: Option<bool>,
+}
+
+impl ValidatedConditionCardFacts {
+    pub(crate) fn is_equipment(&self) -> bool {
+        self.subtypes.contains("equipment")
+    }
+
+    pub(crate) fn is_aura(&self) -> bool {
+        self.subtypes.contains("aura")
+    }
+
+    pub(crate) fn is_equipped(&self, all_cards: &BTreeMap<String, Self>) -> bool {
+        self.attachments.iter().any(|id| {
+            all_cards
+                .get(id)
+                .is_some_and(|att| att.zone == "battlefield" && !att.phased_out && att.is_equipment())
+        })
+    }
+
+    pub(crate) fn is_enchanted(&self, all_cards: &BTreeMap<String, Self>) -> bool {
+        self.attachments.iter().any(|id| {
+            all_cards
+                .get(id)
+                .is_some_and(|att| att.zone == "battlefield" && !att.phased_out && att.is_aura())
+        })
+    }
+}
+
+/// Strictly read optional condition-relevant card attributes from
+/// `state.cards` and validate attachment, commander, and mana-value
+/// consistency across the checkpoint.
+pub(crate) fn read_condition_card_facts(
+    verified: &VerifiedCheckpoint,
+) -> io::Result<BTreeMap<String, ValidatedConditionCardFacts>> {
+    let cards = read_checkpoint_object(verified, "cards")?;
+    let mut facts = BTreeMap::new();
+    let mut explicit_attachments_key = BTreeSet::new();
+    let mut explicit_attached_to_key = BTreeSet::new();
+
+    for (card_id, card_raw) in &cards {
+        let card_path = format!("state.cards.{card_id}");
+        let card = read_unique_raw_map(card_raw, &card_path)?;
+
+        let zone = match card.get("zone") {
+            Some(raw) => parse_exact_string(raw, &format!("{card_path}.zone"))?,
+            None => return Err(malformed(&format!("{card_path}.zone"))),
+        };
+        let phased_out = match card.get("phased_out") {
+            Some(raw) if !is_json_null(raw) => {
+                parse_exact_bool(raw, &format!("{card_path}.phased_out"))?
+            }
+            _ => false,
+        };
+        let controller = read_optional_nullable_non_empty_string(
+            &card,
+            "controller",
+            &format!("{card_path}.controller"),
+        )?;
+        let owner =
+            read_optional_nullable_non_empty_string(&card, "owner", &format!("{card_path}.owner"))?;
+        let token = read_optional_bool(&card, "is_token", &format!("{card_path}.is_token"))?;
+        let tapped = read_optional_bool(&card, "tapped", &format!("{card_path}.tapped"))?;
+        let is_commander =
+            read_optional_bool(&card, "is_commander", &format!("{card_path}.is_commander"))?
+                .unwrap_or(false);
+        let mana_value = match card.get("mana_value") {
+            None => None,
+            Some(raw) if is_json_null(raw) => None,
+            Some(raw) => {
+                let value = parse_exact_u64(raw, &format!("{card_path}.mana_value"))?;
+                if value > u64::from(u32::MAX) {
+                    return Err(malformed(&format!("{card_path}.mana_value")));
+                }
+                Some(value as u32)
+            }
+        };
+        let attached_to = if let Some(raw) = card.get("attached_to") {
+            explicit_attached_to_key.insert(card_id.clone());
+            if is_json_null(raw) {
+                None
+            } else {
+                let target = parse_exact_string(raw, &format!("{card_path}.attached_to"))?;
+                if target.trim().is_empty() || target == *card_id {
+                    return Err(malformed(&format!("{card_path}.attached_to")));
+                }
+                if zone != "battlefield" || phased_out {
+                    return Err(malformed(&format!("{card_path}.attached_to")));
+                }
+                Some(target)
+            }
+        } else {
+            None
+        };
+        let attachments = if let Some(raw) = card.get("attachments") {
+            explicit_attachments_key.insert(card_id.clone());
+            if is_json_null(raw) {
+                return Err(malformed(&format!("{card_path}.attachments")));
+            }
+            let items = read_raw_array(raw, &format!("{card_path}.attachments"))?;
+            let mut set = BTreeSet::new();
+            for (idx, item) in items.into_iter().enumerate() {
+                let item_path = format!("{card_path}.attachments[{idx}]");
+                let att_id = parse_exact_string(item, &item_path)?;
+                if att_id.trim().is_empty() || att_id == *card_id || !set.insert(att_id) {
+                    return Err(malformed(&item_path));
+                }
+            }
+            if !set.is_empty() && (zone != "battlefield" || phased_out) {
+                return Err(malformed(&format!("{card_path}.attachments")));
+            }
+            set
+        } else {
+            BTreeSet::new()
+        };
+        let card_types = read_optional_normalized_string_set(
+            &card,
+            "card_types",
+            &format!("{card_path}.card_types"),
+        )?;
+        let subtypes = read_optional_normalized_string_set(
+            &card,
+            "subtypes",
+            &format!("{card_path}.subtypes"),
+        )?;
+        let goaded = read_optional_bool(&card, "goaded", &format!("{card_path}.goaded"))?;
+        let entered_this_turn = read_optional_bool(
+            &card,
+            "entered_this_turn",
+            &format!("{card_path}.entered_this_turn"),
+        )?;
+
+        facts.insert(
+            card_id.clone(),
+            ValidatedConditionCardFacts {
+                object_id: card_id.clone(),
+                zone,
+                controller,
+                owner,
+                phased_out,
+                token,
+                tapped,
+                is_commander,
+                mana_value,
+                attached_to,
+                attachments,
+                card_types,
+                subtypes,
+                goaded,
+                entered_this_turn,
+            },
+        );
+    }
+
+    // Cross-check attachment targets and bidirectional links where both sides declare them.
+    for (card_id, card) in &facts {
+        if let Some(target_id) = card.attached_to.as_deref() {
+            let target = facts
+                .get(target_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{card_id}.attached_to")))?;
+            if target.zone != "battlefield" || target.phased_out {
+                return Err(malformed(&format!("state.cards.{card_id}.attached_to")));
+            }
+            if explicit_attachments_key.contains(target_id) && !target.attachments.contains(card_id)
+            {
+                return Err(malformed(&format!("state.cards.{target_id}.attachments")));
+            }
+        }
+        for att_id in &card.attachments {
+            let att = facts
+                .get(att_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{card_id}.attachments")))?;
+            if att.zone != "battlefield" || att.phased_out {
+                return Err(malformed(&format!("state.cards.{card_id}.attachments")));
+            }
+            if explicit_attached_to_key.contains(att_id)
+                && att.attached_to.as_deref() != Some(card_id.as_str())
+            {
+                return Err(malformed(&format!("state.cards.{att_id}.attached_to")));
+            }
+        }
+    }
+
+    Ok(facts)
+}
+
+/// Validate a `PublicCondition` directly through `rules-runtime`'s owner.
+pub(crate) fn validate_public_condition(condition: &PublicCondition) -> io::Result<()> {
+    condition.validate().map_err(|err| {
+        unsupported(&format!("conditions.public: {}", err.detail))
+    })
+}
+
+fn is_valid_counter_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.trim() == value
+        && value.to_lowercase() == value
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(byte, b'+' | b'-' | b'/' | b' ')
+        })
+}
+
+/// Validate an `InterveningCondition` using the same closed domain/reduction
+/// and counter-name invariants enforced by `rules-runtime::game::events::subscriptions`.
+pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -> io::Result<()> {
+    let (quantity, bound) = match condition {
+        InterveningCondition::OpponentHasMoreLands
+        | InterveningCondition::SoulbondOwnEntry
+        | InterveningCondition::SoulbondOtherEntry
+        | InterveningCondition::EntrantNameAbsent => return Ok(()),
+        InterveningCondition::SourceCounterAtLeast { counter, minimum } => {
+            if !is_valid_counter_name(counter) || *minimum == 0 {
+                return Err(unsupported(
+                    "conditions.intervening: source counter condition needs a normalized name and positive bound",
+                ));
+            }
+            return Ok(());
+        }
+        InterveningCondition::SourceCounterAbsent { counter } => {
+            if !is_valid_counter_name(counter) {
+                return Err(unsupported(
+                    "conditions.intervening: source counter absence needs a normalized name",
+                ));
+            }
+            return Ok(());
+        }
+        InterveningCondition::BattlefieldCountAtMost { quantity, maximum } => (quantity, *maximum),
+        InterveningCondition::BattlefieldCountAtLeast { quantity, minimum } => (quantity, *minimum),
+    };
+    quantity
+        .validate()
+        .map_err(|err| unsupported(&format!("conditions.intervening: {}", err.detail)))?;
+    if bound < 0
+        || quantity.domain != QueryDomain::Battlefield
+        || quantity.reduction != QueryReduction::Count
+    {
+        return Err(unsupported(
+            "conditions.intervening (requires non-negative battlefield count)",
+        ));
+    }
+    Ok(())
+}
+
+/// Check counter absence on a restored card using normalized lowercase tokens.
+pub(crate) fn counter_is_absent(
+    admitted: &ConditionsAdmission,
+    card_id: &str,
+    counter: &str,
+) -> io::Result<bool> {
+    if counter.is_empty()
+        || counter.trim() != counter
+        || counter != counter.to_ascii_lowercase()
+    {
+        return Err(malformed("conditions.counter_absence"));
+    }
+    if !admitted.card_ids.contains(card_id) {
+        return Err(malformed(&format!("state.cards.{card_id}")));
+    }
+    let count = admitted
+        .counters
+        .get(card_id)
+        .and_then(|map| map.get(counter))
+        .copied()
+        .unwrap_or(0);
+    Ok(count == 0)
+}
+
+/// Evaluate a `ManaValueFilter` strictly without defaulting absent mana values to `0`.
+pub(crate) fn matches_mana_value(
+    filter: ManaValueFilter,
+    mana_value: Option<u32>,
+    path: &str,
+) -> io::Result<bool> {
+    let mv = mana_value.ok_or_else(|| malformed(path))?;
+    Ok(filter.matches(mv))
+}
+
+/// Evaluate a restored `PublicCondition` against `ConditionsAdmission` and
+/// validated checkpoint card facts. Fails closed (`Unsupported`) for any
+/// predicate axis or query domain that requires full live continuous layers.
+pub(crate) fn evaluate_restored_public_condition(
+    condition: &PublicCondition,
+    admitted: &ConditionsAdmission,
+    card_facts: &BTreeMap<String, ValidatedConditionCardFacts>,
+    source_id: &str,
+    recipient_id: Option<&str>,
+    controller_created_token_this_turn: Option<bool>,
+) -> io::Result<bool> {
+    validate_public_condition(condition)?;
+    match condition {
+        PublicCondition::ControllerCreatedTokenThisTurn => controller_created_token_this_turn
+            .ok_or_else(|| unsupported("conditions.public.controller_created_token_this_turn")),
+        PublicCondition::SourceCounterAtLeast { counter, minimum } => {
+            if *minimum == 0 {
+                return Err(malformed("conditions.public.source_counter_at_least"));
+            }
+            if !admitted.card_ids.contains(source_id) {
+                return Err(malformed(&format!("state.cards.{source_id}")));
+            }
+            let count = admitted
+                .counters
+                .get(source_id)
+                .and_then(|map| map.get(counter_name(*counter)))
+                .copied()
+                .unwrap_or(0);
+            Ok(count >= *minimum)
+        }
+        PublicCondition::ControllerControlsOwnCommander => {
+            let source = card_facts
+                .get(source_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{source_id}")))?;
+            let controller = source
+                .controller
+                .as_deref()
+                .ok_or_else(|| malformed(&format!("state.cards.{source_id}.controller")))?;
+            Ok(card_facts.values().any(|card| {
+                card.zone == "battlefield"
+                    && !card.phased_out
+                    && card.is_commander
+                    && card.owner.as_deref() == Some(controller)
+                    && card.controller.as_deref() == Some(controller)
+            }))
+        }
+        PublicCondition::ObjectMatches { subject, predicate } => {
+            let target_id = resolve_condition_subject(*subject, source_id, recipient_id)?;
+            let target = card_facts
+                .get(target_id)
+                .ok_or_else(|| malformed(&format!("state.cards.{target_id}")))?;
+            matches_restored_predicate(predicate, admitted, target, card_facts, source_id)
+        }
+        PublicCondition::QuantityAtLeast {
+            subject,
+            quantity,
+            minimum,
+        } => {
+            let target_id = resolve_condition_subject(*subject, source_id, recipient_id)?;
+            let count = evaluate_restored_attached_quantity(
+                quantity, admitted, card_facts, target_id, source_id,
+            )?;
+            Ok(count >= *minimum)
+        }
+    }
+}
+
+fn resolve_condition_subject<'a>(
+    subject: ConditionSubject,
+    source_id: &'a str,
+    recipient_id: Option<&'a str>,
+) -> io::Result<&'a str> {
+    match subject {
+        ConditionSubject::Source => Ok(source_id),
+        ConditionSubject::Recipient => recipient_id
+            .ok_or_else(|| malformed("conditions.public.recipient")),
+    }
+}
+
+fn evaluate_restored_attached_quantity(
+    quantity: &QueryQuantity,
+    admitted: &ConditionsAdmission,
+    card_facts: &BTreeMap<String, ValidatedConditionCardFacts>,
+    host_id: &str,
+    source_id: &str,
+) -> io::Result<i32> {
+    if quantity.domain != QueryDomain::AttachedToSource
+        || quantity.reduction != QueryReduction::Count
+    {
+        return Err(unsupported("conditions.public.quantity_domain"));
+    }
+    let host = card_facts
+        .get(host_id)
+        .ok_or_else(|| malformed(&format!("state.cards.{host_id}")))?;
+    let mut count: i32 = 0;
+    for att_id in &host.attachments {
+        let att = card_facts
+            .get(att_id)
+            .ok_or_else(|| malformed(&format!("state.cards.{att_id}")))?;
+        if matches_restored_predicate(&quantity.predicate, admitted, att, card_facts, source_id)? {
+            count = count
+                .checked_add(1)
+                .ok_or_else(|| malformed("conditions.public.quantity_overflow"))?;
+        }
+    }
+    Ok(count)
+}
+
+fn matches_restored_predicate(
+    predicate: &ObjectPredicate,
+    admitted: &ConditionsAdmission,
+    card: &ValidatedConditionCardFacts,
+    all_cards: &BTreeMap<String, ValidatedConditionCardFacts>,
+    source_id: &str,
+) -> io::Result<bool> {
+    predicate
+        .validate()
+        .map_err(|err| malformed(&format!("conditions.predicate: {}", err.detail)))?;
+
+    // Fail closed on predicate axes that require live layers, colors, or seat relations.
+    if predicate.controller != ControllerRelation::Any
+        || predicate.owner.is_some()
+        || !predicate.excluded_controllers.is_empty()
+        || !predicate.kindred.is_empty()
+        || predicate.known_to_actor.is_some()
+        || predicate.controlled_by_nonowner
+        || !predicate.supertypes_all.is_empty()
+        || !predicate.supertypes_none.is_empty()
+        || !predicate.colors_all.is_empty()
+        || !predicate.colors_any.is_empty()
+        || !predicate.colors_none.is_empty()
+        || predicate.colorless.is_some()
+        || predicate.minimum_color_count.is_some()
+        || !predicate.keywords_all.is_empty()
+        || !predicate.keywords_none.is_empty()
+        || predicate.legendary.is_some()
+        || predicate.power.is_some()
+    {
+        return Err(unsupported("conditions.predicate.axis"));
+    }
+    // Keep SeatRelation import checked explicitly if caller uses it.
+    let _ = SeatRelation::Any;
+
+    if !predicate.any_of.is_empty() {
+        for branch in &predicate.any_of {
+            if matches_restored_predicate(branch, admitted, card, all_cards, source_id)? {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
+
+    if predicate.exclude_source && card.object_id == source_id {
+        return Ok(false);
+    }
+    if !predicate.include_phased_out && card.phased_out {
+        return Ok(false);
+    }
+    let zone_match = predicate
+        .zones
+        .iter()
+        .any(|z| zone_wire(*z) == card.zone.as_str());
+    if !zone_match {
+        return Ok(false);
+    }
+    if let Some(expect_token) = predicate.token {
+        let actual = card
+            .token
+            .ok_or_else(|| malformed(&format!("state.cards.{}.is_token", card.object_id)))?;
+        if actual != expect_token {
+            return Ok(false);
+        }
+    }
+    if let Some(expect_commander) = predicate.commander
+        && card.is_commander != expect_commander
+    {
+        return Ok(false);
+    }
+    if let Some(expect_tapped) = predicate.tapped {
+        let actual = card
+            .tapped
+            .ok_or_else(|| malformed(&format!("state.cards.{}.tapped", card.object_id)))?;
+        if actual != expect_tapped {
+            return Ok(false);
+        }
+    }
+    if !predicate
+        .types_all
+        .iter()
+        .all(|t| card.card_types.contains(card_type_wire(*t)))
+    {
+        return Ok(false);
+    }
+    if !predicate.types_any.is_empty()
+        && !predicate
+            .types_any
+            .iter()
+            .any(|t| card.card_types.contains(card_type_wire(*t)))
+    {
+        return Ok(false);
+    }
+    if predicate
+        .types_none
+        .iter()
+        .any(|t| card.card_types.contains(card_type_wire(*t)))
+    {
+        return Ok(false);
+    }
+    if !predicate.subtypes_all.iter().all(|s| card.subtypes.contains(s)) {
+        return Ok(false);
+    }
+    if !predicate.subtypes_any.is_empty()
+        && !predicate.subtypes_any.iter().any(|s| card.subtypes.contains(s))
+    {
+        return Ok(false);
+    }
+    if predicate.subtypes_none.iter().any(|s| card.subtypes.contains(s)) {
+        return Ok(false);
+    }
+    if let Some(filter) = predicate.mana_value
+        && !matches_mana_value(
+            filter,
+            card.mana_value,
+            &format!("state.cards.{}.mana_value", card.object_id),
+        )?
+    {
+        return Ok(false);
+    }
+    if let Some(absent_counter) = predicate.counter_absence.as_deref()
+        && !counter_is_absent(admitted, &card.object_id, absent_counter)?
+    {
+        return Ok(false);
+    }
+    if let Some(state_pred) = &predicate.state_predicate
+        && !matches_state_predicate(state_pred, admitted, card, all_cards)?
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn matches_state_predicate(
+    pred: &ObjectStatePredicate,
+    admitted: &ConditionsAdmission,
+    card: &ValidatedConditionCardFacts,
+    all_cards: &BTreeMap<String, ValidatedConditionCardFacts>,
+) -> io::Result<bool> {
+    if let Some(expect_equipped) = pred.equipped
+        && card.is_equipped(all_cards) != expect_equipped
+    {
+        return Ok(false);
+    }
+    if let Some(expect_enchanted) = pred.enchanted
+        && card.is_enchanted(all_cards) != expect_enchanted
+    {
+        return Ok(false);
+    }
+    if let Some(expect_goaded) = pred.goaded {
+        let actual = card
+            .goaded
+            .ok_or_else(|| unsupported(&format!("state.cards.{}.goaded", card.object_id)))?;
+        if actual != expect_goaded {
+            return Ok(false);
+        }
+    }
+    if let Some(expect_entered) = pred.entered_this_turn {
+        let actual = card.entered_this_turn.ok_or_else(|| {
+            unsupported(&format!("state.cards.{}.entered_this_turn", card.object_id))
+        })?;
+        if actual != expect_entered {
+            return Ok(false);
+        }
+    }
+    if let Some(expect_any) = pred.has_any_counter {
+        let has_any = admitted
+            .counters
+            .get(&card.object_id)
+            .is_some_and(|m| m.values().any(|&v| v > 0));
+        if has_any != expect_any {
+            return Ok(false);
+        }
+    }
+    if let Some(absent_counter) = pred.counter_absence.as_deref()
+        && !counter_is_absent(admitted, &card.object_id, absent_counter)?
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn read_optional_bool(
+    card: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<Option<bool>> {
+    let Some(raw) = card.get(key) else {
+        return Ok(None);
+    };
+    if is_json_null(raw) {
+        return Ok(None);
+    }
+    parse_exact_bool(raw, path).map(Some)
+}
+
+fn read_optional_normalized_string_set(
+    card: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<BTreeSet<String>> {
+    let Some(raw) = card.get(key) else {
+        return Ok(BTreeSet::new());
+    };
+    if is_json_null(raw) {
+        return Ok(BTreeSet::new());
+    }
+    let items = read_raw_array(raw, path)?;
+    let mut set = BTreeSet::new();
+    for (idx, item) in items.into_iter().enumerate() {
+        let val = parse_exact_string(item, &format!("{path}[{idx}]"))?;
+        let trimmed = val.trim().to_ascii_lowercase();
+        if trimmed.is_empty() {
+            return Err(malformed(&format!("{path}[{idx}]")));
+        }
+        set.insert(trimmed);
+    }
+    Ok(set)
+}
+
+const fn card_type_wire(card_type: CardType) -> &'static str {
+    match card_type {
+        CardType::Land => "land",
+        CardType::Creature => "creature",
+        CardType::Artifact => "artifact",
+        CardType::Enchantment => "enchantment",
+        CardType::Instant => "instant",
+        CardType::Sorcery => "sorcery",
+        CardType::Planeswalker => "planeswalker",
+        CardType::Battle => "battle",
+        CardType::Kindred => "kindred",
+    }
+}
+
+const fn zone_wire(zone: Zone) -> &'static str {
+    match zone {
+        Zone::Library => "library",
+        Zone::Hand => "hand",
+        Zone::Battlefield => "battlefield",
+        Zone::Graveyard => "graveyard",
+        Zone::Exile => "exile",
+        Zone::Command => "command",
+        Zone::Stack => "stack",
+        Zone::Outside => "outside",
+    }
+}
+
 /// Complete validated read-side admission payload for the 20 `conditions`
 /// fields.
 ///
@@ -105,6 +767,11 @@ pub(crate) struct ValidatedTempKeyword {
 /// `rules-runtime` structures (plus empty/absent confirmations for gated
 /// missing-core fields so `apply_to_draft` can restore dropped keys without
 /// building a parallel state model).
+///
+/// Runtime `damage_prevention_shields` and `damage_redirections` are state-level
+/// modifier records (`events/damage.rs`), distinct from static card-definition
+/// `artifacts::DamageRule` rules (`AddAmount`, `Multiply`, `PreventAmount`,
+/// `PreventAll`, `ProhibitPrevention`, `ProhibitPreventionScoped`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ConditionsAdmission {
     pub(crate) damage_prevention_shields: Vec<ValidatedDamageShield>,

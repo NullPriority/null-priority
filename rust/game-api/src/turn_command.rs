@@ -138,22 +138,14 @@ pub(crate) fn stage_turn_command(
         field(&draft, "turn_order")?,
         draft.state_member("turn_direction"),
     )?;
-    let anchor = seats
-        .iter()
-        .position(|seat| seat == &step.active_player)
-        .ok_or_else(|| invalid("The active player has no physical seat"))?;
-    let seat = seats[anchor..]
-        .iter()
-        .chain(&seats[..anchor])
-        .find(|seat| controls.is_live(seat))
-        .ok_or_else(|| invalid("No active seat can take priority"))?;
+    let seat = first_live_seat(&seats, &step.active_player, |candidate| {
+        controls.is_live(candidate)
+    })?;
     let control = controls.for_actor(Some(seat))?;
     let epoch: u64 = optional(&draft, "priority_epoch")?.unwrap_or_default();
-    let epoch = epoch
-        .checked_add(1)
-        .ok_or_else(|| invalid("Priority epoch overflow"))?;
+    let epoch = crate::combat_end::next_event_id(epoch, "Priority epoch overflow")?;
     draft.set("priority_epoch", &epoch)?;
-    draft.set("priority_player", seat)?;
+    draft.set("priority_player", &seat)?;
     draft.set("priority_passes", &Vec::<String>::new())?;
     draft.remove("post_resolution_priority_seat")?;
     let sequence = current_sequence(&draft)?;
@@ -254,18 +246,34 @@ pub(crate) fn stage_turn_command(
     })
 }
 
+fn first_live_seat<'a>(
+    seats: &'a [String],
+    active_player: &str,
+    is_live: impl Fn(&str) -> bool,
+) -> io::Result<&'a str> {
+    let anchor = seats
+        .iter()
+        .position(|seat| seat == active_player)
+        .ok_or_else(|| invalid("The active player has no physical seat"))?;
+    seats[anchor..]
+        .iter()
+        .chain(&seats[..anchor])
+        .map(String::as_str)
+        .find(|seat| is_live(seat))
+        .ok_or_else(|| invalid("No active seat can take priority"))
+}
+
 fn append_events(
     draft: &CheckpointDraft<'_>,
     start: u64,
     events: &mut Vec<GameEvent>,
     next: Vec<GameEvent>,
 ) -> io::Result<()> {
+    let revision: u64 = field(draft, "revision")?;
     let mut sequence = start;
     for event in &next {
-        sequence = sequence
-            .checked_add(1)
-            .ok_or_else(|| invalid("Step event sequence overflow"))?;
-        if event.id != sequence || event.revision != field::<u64>(draft, "revision")? {
+        sequence = crate::combat_end::next_event_id(sequence, "Step event sequence overflow")?;
+        if event.id != sequence || event.revision != revision {
             return Err(invalid("Step rule event breaks the command sequence"));
         }
     }
@@ -289,4 +297,37 @@ fn shuffle_counts_from(draft: &CheckpointDraft<'_>) -> io::Result<BTreeMap<Strin
 
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, key: &str) -> io::Result<T> {
     read_draft_field(draft, key, "Missing step command checkpoint field")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::priority_execution::scheduler_order;
+    use serde_json::value::to_raw_value;
+
+    #[test]
+    fn first_live_seat_respects_turn_reversal_and_skips_eliminated_seats() {
+        let roster = vec!["A".into(), "B".into(), "C".into(), "D".into()];
+        let reversed_raw = to_raw_value(&serde_json::json!({ "version": 1, "reversals": 1 })).unwrap();
+        let reversed = scheduler_order(roster.clone(), Some(&reversed_raw)).unwrap();
+        assert_eq!(reversed, vec!["A", "D", "C", "B"]);
+
+        // Active player A is eliminated -> reversed order hands priority to D (not B).
+        assert_eq!(
+            first_live_seat(&reversed, "A", |seat| matches!(seat, "B" | "D")).unwrap(),
+            "D"
+        );
+        // Forward order hands priority to B.
+        assert_eq!(
+            first_live_seat(&roster, "A", |seat| matches!(seat, "B" | "D")).unwrap(),
+            "B"
+        );
+        // Wrap-around works when active player is near the end.
+        assert_eq!(
+            first_live_seat(&reversed, "B", |seat| seat == "A").unwrap(),
+            "A"
+        );
+        assert!(first_live_seat(&roster, "Z", |_| true).is_err());
+        assert!(first_live_seat(&roster, "A", |_| false).is_err());
+    }
 }

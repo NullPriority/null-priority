@@ -206,8 +206,12 @@ pub(crate) fn read_priority_fields(
         &seat_set,
         players_in_game,
     )?;
-    let post_resolution_priority_seat =
-        read_post_resolution_priority_seat(verified, post_resolution_version, &seat_set)?;
+    let post_resolution_priority_seat = read_post_resolution_priority_seat(
+        verified,
+        post_resolution_version,
+        &seat_set,
+        players_in_game,
+    )?;
 
     let mandatory_linked_loop = read_mandatory_linked_loop(verified)?;
     let config_flags = read_priority_config_flags(verified)?;
@@ -274,6 +278,7 @@ fn read_post_resolution_priority_seat(
     verified: &VerifiedCheckpoint,
     version: BinaryVersion,
     seat_set: &BTreeSet<&str>,
+    players_in_game: &BTreeMap<String, bool>,
 ) -> io::Result<Option<String>> {
     let Some(raw) = verified.state_member(POST_RESOLUTION_PRIORITY_SEAT_FIELD) else {
         return Ok(None);
@@ -283,6 +288,9 @@ fn read_post_resolution_priority_seat(
     }
     let seat = parse_exact_string(raw, "state.post_resolution_priority_seat")?;
     if !version.is_enabled() || !seat_set.contains(seat.as_str()) {
+        return Err(malformed("state.post_resolution_priority_seat"));
+    }
+    if players_in_game.get(&seat) == Some(&false) {
         return Err(malformed("state.post_resolution_priority_seat"));
     }
     Ok(Some(seat))
@@ -395,6 +403,9 @@ fn read_priority_config_flags(verified: &VerifiedCheckpoint) -> io::Result<Prior
             .ok_or_else(|| malformed("config.priority_optimization"))?,
         "config.priority_optimization",
     )?;
+    if priority_optimization.is_empty() {
+        return Err(malformed("config.priority_optimization"));
+    }
     let auto_resolve_registered_semantics = parse_exact_bool(
         config
             .get(CONFIG_AUTO_RESOLVE_REGISTERED_SEMANTICS_FIELD)
@@ -409,6 +420,9 @@ fn read_priority_config_flags(verified: &VerifiedCheckpoint) -> io::Result<Prior
             .ok_or_else(|| malformed("config.semantic_policy"))?,
         "config.semantic_policy",
     )?;
+    if semantic_policy.is_empty() {
+        return Err(malformed("config.semantic_policy"));
+    }
     let auto_pass_empty_priority = parse_exact_bool(
         config
             .get(CONFIG_AUTO_PASS_EMPTY_PRIORITY_FIELD)

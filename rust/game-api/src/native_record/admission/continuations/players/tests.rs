@@ -547,3 +547,149 @@ fn players_accept_stock_opening_draw_history_and_terminal_stats() {
         ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn players_life_concession_and_eliminated_players_guards() {
+    let mut state = pod_4_to_2_state();
+    state["eliminated_players"] = json!(["p2", "p4"]);
+    state["players"]["p1"]["life"] = json!(34);
+    state["players"]["p1"]["counters"] = json!({
+        "experience": 2,
+        "rad": 3,
+        "ticket": 1
+    });
+    state["players"]["p2"]["life"] = json!(0);
+    state["players"]["p2"]["eliminated"] = json!(true);
+    state["players"]["p3"]["life"] = json!(40);
+    state["players"]["p4"]["life"] = json!(-5);
+    state["players"]["p4"]["conceded"] = json!(true);
+
+    let verified = verified_from_value(&state);
+    let admitted = read_players_state(&verified).expect("valid life/elimination state admits");
+    assert_eq!(admitted.players["p1"].life, Some(34));
+    assert_eq!(admitted.players["p1"].counters.get("rad"), Some(&3));
+    assert_eq!(admitted.players["p1"].counters.get("ticket"), Some(&1));
+    assert_eq!(admitted.players["p2"].eliminated, Some(true));
+    assert_eq!(admitted.players["p4"].conceded, Some(true));
+    assert_eq!(
+        admitted.eliminated_players.as_deref(),
+        Some(&["p2".to_owned(), "p4".to_owned()][..])
+    );
+
+    // Public viewer projection keeps life/conceded/eliminated visible without leaking private fields.
+    let opp = project_player_for_viewer(&admitted, "p1", Some("p3")).expect("opp view");
+    assert_eq!(opp.life, Some(34));
+    assert!(opp.decision_notes_raw.is_empty());
+    assert!(opp.rules_seen.is_empty());
+    assert!(opp.draw_history_raw.is_empty());
+
+    // Round-trip preserves life, conceded, eliminated, and eliminated_players.
+    let mut draft = verified.draft();
+    draft.remove("eliminated_players").expect("drop eliminated_players");
+    apply_to_draft(&mut draft, &admitted).expect("apply restores eliminated_players");
+    let encoded = draft.encode().expect("encode draft");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("reopen draft");
+    verify_round_trip(&admitted, &reopened).expect("round-trip matches");
+
+    // Live seat marked conceded or eliminated must fail closed.
+    let mut live_conceded = state.clone();
+    live_conceded["players"]["p1"]["conceded"] = json!(true);
+    assert_eq!(
+        read_players_state(&verified_from_value(&live_conceded))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut live_eliminated = state.clone();
+    live_eliminated["players"]["p3"]["eliminated"] = json!(true);
+    assert_eq!(
+        read_players_state(&verified_from_value(&live_eliminated))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // departed_life contradicting player.life must fail closed.
+    let mut life_mismatch = state.clone();
+    life_mismatch["players"]["p4"]["life"] = json!(1);
+    assert_eq!(
+        read_players_state(&verified_from_value(&life_mismatch))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // eliminated_players mismatch / null / duplicate must fail closed.
+    for bad_elim in [json!(["p2"]), json!(["p2", "p2", "p4"]), Value::Null] {
+        let mut bad = state.clone();
+        bad["eliminated_players"] = bad_elim;
+        assert_eq!(
+            read_players_state(&verified_from_value(&bad))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    // Non-exact life literals must fail closed.
+    for bad_life in [Value::Null, json!("40"), json!(40.0), json!(true)] {
+        let mut bad = minimal_two_player_state();
+        bad["players"]["p1"]["life"] = bad_life;
+        assert_eq!(
+            read_players_state(&verified_from_value(&bad))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    // Control characters in counter names must fail closed via PlayerCounterName.
+    let mut ctrl_counter = minimal_two_player_state();
+    ctrl_counter["players"]["p1"]["counters"] = json!({ "rad\u{0000}": 1 });
+    assert_eq!(
+        read_players_state(&verified_from_value(&ctrl_counter))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn players_stats_validate_turn_count_maps_strictly() {
+    for key in ["cards_drawn_by_turn", "cards_drawn_in_draw_step_by_turn"] {
+        for bad_map in [
+            json!({ "01": 1 }),
+            json!({ "turn1": 1 }),
+            json!({ "1": -1 }),
+        ] {
+            let mut state = minimal_two_player_state();
+            state["players"]["p1"]["stats"] = json!({ key: bad_map });
+            assert_eq!(
+                read_players_state(&verified_from_value(&state))
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::InvalidData
+            );
+        }
+    }
+}
+
+#[test]
+fn players_known_counters_and_clears_stale_eliminated_players() {
+    for name in ["poison", "energy", "experience", "rad", "ticket", "acorn"] {
+        assert!(super::read::is_known_player_counter(name), "counter: {name}");
+    }
+    assert!(!super::read::is_known_player_counter("unknown_custom_x"));
+    assert!(!super::read::is_known_player_counter("rad\u{0000}"));
+
+    let mut state = minimal_two_player_state();
+    state["eliminated_players"] = json!(["p2"]);
+    let verified = verified_from_value(&state);
+    let mut draft = verified.draft();
+    let mut clean = read_players_state(&verified_from_value(&minimal_two_player_state()))
+        .expect("clean state admits");
+    clean.eliminated_players = None;
+    apply_to_draft(&mut draft, &clean).expect("apply removes stale eliminated_players");
+    assert!(draft.state_member("eliminated_players").is_none());
+}

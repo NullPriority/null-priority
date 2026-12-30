@@ -273,7 +273,13 @@ pub(crate) fn parse_legacy_yield_policy(raw: &RawValue, path: &str) -> io::Resul
 
     let stop_phase_wire = read_opt_string(&map, "stop_phase", path)?;
     policy.stop_phase = match stop_phase_wire.as_deref() {
-        Some(p) => Some(decode_phase(p).ok_or_else(|| malformed(&format!("{path}.stop_phase")))?),
+        Some(p) => {
+            let phase = decode_phase(p).ok_or_else(|| malformed(&format!("{path}.stop_phase")))?;
+            if phase == Phase::Opening {
+                return Err(malformed(&format!("{path}.stop_phase")));
+            }
+            Some(phase)
+        }
         None => None,
     };
 

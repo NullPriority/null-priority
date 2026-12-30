@@ -114,21 +114,33 @@ const PLAYER_KEYS: &[&str] = &[
 const CARD_KEYS: &[&str] = &[
     "acquired_control_timestamp",
     "acquired_control_turn_count",
+    "activation_uses",
     "active_face",
     "annotations",
     "attached_to",
+    "attachment_effect",
+    "attachment_timestamp",
     "attachments",
     "attacking",
     "battle_protector",
     "blocking",
+    "chosen_color",
+    "chosen_creature_type",
+    "chosen_opponent",
+    "chosen_player",
+    "chosen_siege_mode",
     "class_level",
     "commander_designation_id",
     "commander_zone_choice_logical_id",
     "controller",
+    "copied_token_form",
     "counters",
     "deathtouch_damage",
     "entered_battlefield_turn_sequence",
+    "exile_designation",
     "face_down",
+    "face_down_form",
+    "goad_designations",
     "goaded_by",
     "harnessed",
     "has_left_battlefield",
@@ -137,18 +149,21 @@ const CARD_KEYS: &[&str] = &[
     "is_token",
     "keyword_counter_timestamps",
     "known_to",
+    "manifest_arrival",
     "marked_damage",
     "monstrous_value",
     "object_id",
     "object_kind",
     "oracle_id",
     "owner",
+    "permanent_statuses",
     "phased_out",
     "phasing_record",
     "printing",
     "printed_name",
     "ref",
     "regeneration_shields",
+    "registered_copy",
     "renowned",
     "revealed_to",
     "shared_type_doors",
@@ -157,6 +172,7 @@ const CARD_KEYS: &[&str] = &[
     "tapped",
     "temporary_keywords",
     "transform_count",
+    "turn_face_up_cost",
     "unearthed",
     "world_supertype_timestamp",
     "zone",
@@ -490,28 +506,11 @@ fn decode_in_scope(
     let active: String = raw_member(verified, "active_player")?;
     let priority: String = raw_member(verified, "priority_player")?;
     let passes: Vec<String> = raw_member(verified, "priority_passes")?;
-    let eliminated_list =
-        optional_member::<Vec<String>>(verified, "eliminated_players")?.unwrap_or_default();
-    let mut eliminated = BTreeSet::new();
-    for seat in eliminated_list {
-        if !seats.contains(&seat)
-            || seat == active
-            || seat == priority
-            || passes.contains(&seat)
-            || !eliminated.insert(seat)
-        {
-            return Err(malformed("state.eliminated_players"));
-        }
-    }
-    if let Some(departed_life) =
-        optional_member::<BTreeMap<String, i64>>(verified, "departed_life")?
-    {
-        for seat in departed_life.keys() {
-            if !seats.contains(seat) || !eliminated.contains(seat) {
-                return Err(malformed("state.departed_life"));
-            }
-        }
-    }
+    let eliminated = validate_eliminated_players(verified, &seats, &active, &priority, &passes)?;
+    let timestamp_sequence: u64 = raw_member(verified, "timestamp_sequence")?;
+    let commander_identity_v2 =
+        dialect.state_marker(StateMarker::CommanderDamageIdentityVersion)
+            == MarkerPresence::Version(2);
     let turn: u64 = raw_member(verified, "turn_sequence")?;
     let raw_turn: Value = raw_member(verified, "current_turn")?;
     allow_keys(
@@ -616,7 +615,15 @@ fn decode_in_scope(
     let mut raw_cards = raw_member::<BTreeMap<String, Value>>(verified, "cards")?
         .into_iter()
         .map(|(key, raw)| {
-            let card = decode_card(raw, &key, &seats, catalog, registered_identity)?;
+            let card = decode_card(
+                raw,
+                &key,
+                &seats,
+                catalog,
+                registered_identity,
+                timestamp_sequence,
+                turn,
+            )?;
             Ok((key, card))
         })
         .collect::<io::Result<BTreeMap<_, _>>>()?;
@@ -688,7 +695,14 @@ fn decode_in_scope(
         let row = raw_players
             .remove(seat)
             .ok_or_else(|| malformed("players"))?;
-        let player = decode_player(&row, seat, deck_names.remove(seat), &eliminated)?;
+        let player = decode_player(
+            &row,
+            seat,
+            deck_names.remove(seat),
+            &eliminated,
+            timestamp_sequence,
+            commander_identity_v2,
+        )?;
         let in_game = player.in_game;
         players.push(player);
         let zones = field::<BTreeMap<String, Vec<String>>>(&row, "zones")?;
@@ -747,9 +761,17 @@ fn decode_in_scope(
         let mut physical = cards.iter().filter(|card| {
             card.owner == SeatId(index as u16) && card.commander_designation.is_some()
         });
-        let first = match (declared.as_slice(), physical.next(), physical.next()) {
-            ([definition], Some(card), None) if definition == &card.definition => card,
-            ([_, _], Some(_), Some(_)) => {
+        let first = match (
+            players[index].in_game,
+            declared.as_slice(),
+            physical.next(),
+            physical.next(),
+        ) {
+            (_, [definition], Some(card), None) if definition == &card.definition => card,
+            // Eliminated seats have emptied zones (CR 800.4a), so their commander
+            // need not remain physically present unless another seat controls it.
+            (false, [definition], None, None) if !definition.is_empty() => continue,
+            (_, [_, _], Some(_), Some(_)) | (false, [_, _], None, None) => {
                 return Err(unsupported(&format!("{path} paired physical commanders")));
             }
             _ => return Err(malformed(&path)),
@@ -767,7 +789,7 @@ fn decode_in_scope(
         LegacyPriorityCandidate {
             game_id,
             revision: verified.revision(),
-            timestamp: raw_member(verified, "timestamp_sequence")?,
+            timestamp: timestamp_sequence,
             seed,
             config,
             players,
@@ -1113,11 +1135,78 @@ struct WireLandPlayAccounting {
     played: u32,
 }
 
+fn validate_eliminated_players(
+    verified: &VerifiedCheckpoint,
+    seats: &[String],
+    active: &str,
+    priority: &str,
+    passes: &[String],
+) -> io::Result<BTreeSet<String>> {
+    let eliminated_list =
+        optional_member::<Vec<String>>(verified, "eliminated_players")?.unwrap_or_default();
+    let mut eliminated = BTreeSet::new();
+    for seat in eliminated_list {
+        if !seats.contains(&seat)
+            || seat == active
+            || seat == priority
+            || passes.contains(&seat)
+            || !eliminated.insert(seat)
+        {
+            return Err(malformed("state.eliminated_players"));
+        }
+    }
+    if seats.len().saturating_sub(eliminated.len()) < 2 {
+        return Err(malformed("state.eliminated_players"));
+    }
+    if let Some(departed_life) =
+        optional_member::<BTreeMap<String, i64>>(verified, "departed_life")?
+    {
+        for seat in departed_life.keys() {
+            if !seats.contains(seat) || !eliminated.contains(seat) {
+                return Err(malformed("state.departed_life"));
+            }
+        }
+    }
+    Ok(eliminated)
+}
+
+fn validate_upkeep_timestamp(
+    last_upkeep: Option<u64>,
+    timestamp_sequence: u64,
+    turns_begun: u64,
+    player_path: &str,
+) -> io::Result<()> {
+    if let Some(ts) = last_upkeep
+        && (ts > timestamp_sequence || (ts > 0 && turns_begun == 0))
+    {
+        return Err(malformed(&format!("{player_path}.last_upkeep_timestamp")));
+    }
+    Ok(())
+}
+
+fn validate_commander_ledger(
+    ledger: &BTreeMap<String, u32>,
+    path: &str,
+    identity_v2: bool,
+) -> io::Result<()> {
+    for key in ledger.keys() {
+        if key.is_empty() || key.trim() != key {
+            return Err(malformed(path));
+        }
+        if identity_v2 && key.starts_with("oracle:") {
+            return Err(malformed(path));
+        }
+    }
+    Ok(())
+}
+
 fn decode_player(
     row: &Value,
     seat: &str,
     deck_name: Option<String>,
     eliminated: &BTreeSet<String>,
+    timestamp_sequence: u64,
+    commander_identity_v2: bool,
 ) -> io::Result<LegacyPriorityPlayer> {
     let path = format!("players.{seat}");
     allow_keys(row, &path, PLAYER_KEYS)?;
@@ -1188,6 +1277,21 @@ fn decode_player(
             return Err(malformed(&format!("{path}.stats.mana_provenance_v1")));
         }
     }
+    let turns_begun: u64 = field(row, "turns_begun")?;
+    let last_upkeep_timestamp: Option<u64> = optional(row, "last_upkeep_timestamp")?;
+    validate_upkeep_timestamp(last_upkeep_timestamp, timestamp_sequence, turns_begun, &path)?;
+    let commander_casts: BTreeMap<String, u32> = field(row, "commander_casts")?;
+    let commander_damage: BTreeMap<String, u32> = field(row, "commander_damage_received")?;
+    validate_commander_ledger(
+        &commander_casts,
+        &format!("{path}.commander_casts"),
+        commander_identity_v2,
+    )?;
+    validate_commander_ledger(
+        &commander_damage,
+        &format!("{path}.commander_damage_received"),
+        commander_identity_v2,
+    )?;
     Ok(LegacyPriorityPlayer {
         label: seat.into(),
         deck_name,
@@ -1197,14 +1301,14 @@ fn decode_player(
         energy: field(row, "energy")?,
         mana,
         mana_sources,
-        turns_begun: field(row, "turns_begun")?,
-        last_upkeep_timestamp: optional(row, "last_upkeep_timestamp")?,
+        turns_begun,
+        last_upkeep_timestamp,
         land_plays_remaining,
         max_hand_size: field(row, "max_hand_size")?,
         mulligans_taken: field(row, "mulligans_taken")?,
         attempted_empty_draw: field(row, "attempted_empty_draw")?,
-        commander_casts: field(row, "commander_casts")?,
-        commander_damage: field(row, "commander_damage_received")?,
+        commander_casts,
+        commander_damage,
     })
 }
 
@@ -1214,6 +1318,8 @@ fn decode_card(
     seats: &[String],
     catalog: &Catalog,
     registered_identity: bool,
+    timestamp_sequence: u64,
+    turn_sequence: u64,
 ) -> io::Result<LegacyPriorityCard> {
     let path = format!("cards.{key}");
     allow_keys(&row, &path, CARD_KEYS)?;
@@ -1226,7 +1332,6 @@ fn decode_card(
             "attached_to",
             "attachments",
             "attacking",
-            "battle_protector",
             "blocking",
             "class_level",
             "face_down",
@@ -1246,13 +1351,22 @@ fn decode_card(
             "temporary_keywords",
             "transform_count",
             "unearthed",
-            "world_supertype_timestamp",
         ],
     )?;
     if field::<String>(&row, "object_id")? != key {
         return Err(malformed(&path));
     }
     let zone: Zone = field(&row, "zone")?;
+    let face_down = matches!(row.get("face_down"), Some(Value::Bool(true)));
+    validate_extended_card_fields(
+        &row,
+        &path,
+        seats,
+        zone,
+        face_down,
+        timestamp_sequence,
+        turn_sequence,
+    )?;
     let commander_designation: Option<String> = optional(&row, "commander_designation_id")?;
     if field::<bool>(&row, "is_commander")? != commander_designation.is_some() {
         return Err(unsupported(&format!("{path}.commander_designation_id")));
@@ -1312,6 +1426,12 @@ fn decode_card(
         }
         Some(_) => return Err(malformed(&format!("{path}.printing"))),
     }
+    let counters: BTreeMap<String, u32> = field(&row, "counters")?;
+    if counters.get("lore").copied().unwrap_or(0) > 0 {
+        return Err(unsupported(&format!(
+            "{path}.counters.lore (Saga chapter state)"
+        )));
+    }
     Ok(LegacyPriorityCard {
         definition,
         printed_name: field(&row, "printed_name")?,
@@ -1333,7 +1453,7 @@ fn decode_card(
         tapped: field(&row, "tapped")?,
         marked_damage: field(&row, "marked_damage")?,
         deathtouch_damage: field(&row, "deathtouch_damage")?,
-        counters: field(&row, "counters")?,
+        counters,
         known_to,
         revealed_to,
     })
@@ -1392,6 +1512,173 @@ fn verify_original_color_identity(
     Ok(())
 }
 
+fn validate_extended_card_fields(
+    row: &Value,
+    path: &str,
+    seats: &[String],
+    zone: Zone,
+    face_down: bool,
+    timestamp_sequence: u64,
+    turn_sequence: u64,
+) -> io::Result<()> {
+    if let Some(value) = row.get("world_supertype_timestamp")
+        && !value.is_null()
+    {
+        let field_path = format!("{path}.world_supertype_timestamp");
+        let stamp = value.as_u64().ok_or_else(|| malformed(&field_path))?;
+        if stamp == 0 || stamp > timestamp_sequence || zone != Zone::Battlefield {
+            return Err(malformed(&field_path));
+        }
+        return Err(unsupported(&field_path));
+    }
+
+    for key in ["battle_protector", "chosen_player", "chosen_opponent"] {
+        let Some(value) = row.get(key) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        let field_path = format!("{path}.{key}");
+        let label = value.as_str().ok_or_else(|| malformed(&field_path))?;
+        if label.is_empty() || label.trim() != label || !seats.iter().any(|seat| seat == label) {
+            return Err(malformed(&field_path));
+        }
+        if zone != Zone::Battlefield || (key != "battle_protector" && face_down) {
+            return Err(malformed(&field_path));
+        }
+        return Err(unsupported(&field_path));
+    }
+
+    if let Some(value) = row.get("chosen_creature_type")
+        && !value.is_null()
+    {
+        let field_path = format!("{path}.chosen_creature_type");
+        let text = value.as_str().ok_or_else(|| malformed(&field_path))?;
+        if text.is_empty() || text.trim() != text || text.chars().any(char::is_control) {
+            return Err(malformed(&field_path));
+        }
+        if zone != Zone::Battlefield || face_down {
+            return Err(malformed(&field_path));
+        }
+        return Err(unsupported(&field_path));
+    }
+
+    if let Some(value) = row.get("chosen_color")
+        && !value.is_null()
+    {
+        let field_path = format!("{path}.chosen_color");
+        let text = value.as_str().ok_or_else(|| malformed(&field_path))?;
+        if !matches!(
+            text.to_ascii_lowercase().as_str(),
+            "white" | "w" | "blue" | "u" | "black" | "b" | "red" | "r" | "green" | "g"
+        ) || zone != Zone::Battlefield
+            || face_down
+        {
+            return Err(malformed(&field_path));
+        }
+        return Err(unsupported(&field_path));
+    }
+
+    if let Some(value) = row.get("chosen_siege_mode")
+        && !value.is_null()
+    {
+        let field_path = format!("{path}.chosen_siege_mode");
+        let text = value.as_str().ok_or_else(|| malformed(&field_path))?;
+        if !matches!(text.to_ascii_lowercase().as_str(), "khans" | "dragons")
+            || zone != Zone::Battlefield
+            || face_down
+        {
+            return Err(malformed(&field_path));
+        }
+        return Err(unsupported(&field_path));
+    }
+
+    let explicit_face_down_form = match row.get("face_down_form") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let field_path = format!("{path}.face_down_form");
+            let form = value.as_str().ok_or_else(|| malformed(&field_path))?;
+            if !matches!(
+                form,
+                "manifest" | "morph" | "disguise" | "cloak" | "megamorph"
+            ) {
+                return Err(malformed(&field_path));
+            }
+            if !face_down {
+                return Err(malformed(&field_path));
+            }
+            Some(form)
+        }
+    };
+    let has_turn_face_up_cost = match row.get("turn_face_up_cost") {
+        None | Some(Value::Null) => false,
+        Some(_) => {
+            let field_path = format!("{path}.turn_face_up_cost");
+            if !face_down
+                || matches!(explicit_face_down_form, Some("manifest" | "cloak"))
+            {
+                return Err(malformed(&field_path));
+            }
+            true
+        }
+    };
+    if let Some(form) = explicit_face_down_form {
+        return Err(unsupported(&format!("{path}.face_down_form ({form})")));
+    }
+    if has_turn_face_up_cost {
+        return Err(unsupported(&format!("{path}.turn_face_up_cost")));
+    }
+
+    if let Some(value) = row.get("exile_designation")
+        && !value.is_null()
+    {
+        let field_path = format!("{path}.exile_designation");
+        if zone != Zone::Exile {
+            return Err(malformed(&field_path));
+        }
+        allow_keys(
+            value,
+            &field_path,
+            &["actor", "issued_own_turn", "issued_turn", "kind"],
+        )?;
+        let actor = field::<String>(value, "actor")?;
+        if !seats.iter().any(|seat| seat == &actor) {
+            return Err(malformed(&format!("{field_path}.actor")));
+        }
+        let kind = field::<String>(value, "kind")?;
+        let expects_face_down = match kind.as_str() {
+            "suspend" | "madness" | "plot" | "warp" | "rebound" | "adventure" => false,
+            "foretell" => true,
+            _ => return Err(malformed(&format!("{field_path}.kind"))),
+        };
+        let issued_own_turn: u64 = field(value, "issued_own_turn")?;
+        let issued_turn: u64 = field(value, "issued_turn")?;
+        if issued_own_turn > issued_turn || issued_turn > turn_sequence {
+            return Err(malformed(&field_path));
+        }
+        if expects_face_down != face_down {
+            return Err(malformed(&format!("{path}.face_down")));
+        }
+        return Err(unsupported(&format!("{field_path} ({kind})")));
+    }
+
+    require_neutral(
+        row,
+        path,
+        &[
+            "activation_uses",
+            "attachment_effect",
+            "attachment_timestamp",
+            "copied_token_form",
+            "goad_designations",
+            "manifest_arrival",
+            "permanent_statuses",
+            "registered_copy",
+        ],
+    )
+}
+
 fn validate_physical_object_kind(row: &Value, path: &str) -> io::Result<()> {
     match row.get("object_kind") {
         None => Ok(()),
@@ -1399,7 +1686,7 @@ fn validate_physical_object_kind(row: &Value, path: &str) -> io::Result<()> {
         Some(Value::String(kind))
             if matches!(
                 kind.as_str(),
-                "token" | "spell_copy" | "card_copy" | "emblem" | "dungeon"
+                "token" | "copy" | "spell_copy" | "card_copy" | "emblem" | "dungeon"
             ) =>
         {
             Err(unsupported(&format!("{path}.object_kind")))
@@ -1433,6 +1720,362 @@ mod legacy_object_kind_tests {
             validate_physical_object_kind(&json!({"object_kind":"spell_copy"}), "cards.P1")
                 .unwrap_err();
         assert_eq!(unsupported.kind(), ErrorKind::Unsupported);
+        let copy_kind =
+            validate_physical_object_kind(&json!({"object_kind":"copy"}), "cards.P1")
+                .unwrap_err();
+        assert_eq!(copy_kind.kind(), ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn extended_card_fields_fail_closed_distinguishing_absent_null_malformed_and_unsupported() {
+        use _quorune_rules_native::game::state::Zone;
+        let seats = vec!["p1".to_owned(), "p2".to_owned()];
+
+        // Absent and explicit null are neutral on legacy rows.
+        assert!(
+            super::validate_extended_card_fields(
+                &json!({}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .is_ok()
+        );
+        assert!(
+            super::validate_extended_card_fields(
+                &json!({
+                    "world_supertype_timestamp": null,
+                    "battle_protector": null,
+                    "chosen_creature_type": null,
+                    "chosen_player": null,
+                    "chosen_opponent": null,
+                    "chosen_color": null,
+                    "chosen_siege_mode": null,
+                    "face_down_form": null,
+                    "turn_face_up_cost": null,
+                    "exile_designation": null,
+                }),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .is_ok()
+        );
+
+        // world_supertype_timestamp: 0 or >clock is malformed; valid stamp is unsupported.
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"world_supertype_timestamp": 0}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"world_supertype_timestamp": 11}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"world_supertype_timestamp": 5}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::Unsupported
+        );
+
+        // battle_protector / chosen_player / chosen_opponent / chosen_creature_type.
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"battle_protector": "p9"}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::InvalidData
+        );
+        for valid in [
+            json!({"battle_protector": "p2"}),
+            json!({"chosen_player": "p1"}),
+            json!({"chosen_opponent": "p2"}),
+            json!({"chosen_creature_type": "Elf"}),
+            json!({"chosen_color": "blue"}),
+            json!({"chosen_siege_mode": "khans"}),
+        ] {
+            assert_eq!(
+                super::validate_extended_card_fields(
+                    &valid,
+                    "cards.o1",
+                    &seats,
+                    Zone::Battlefield,
+                    false,
+                    10,
+                    2,
+                )
+                .unwrap_err()
+                .kind(),
+                ErrorKind::Unsupported
+            );
+        }
+
+        // face_down_form + turn_face_up_cost validation.
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"face_down_form": "cloak", "turn_face_up_cost": "1U"}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                true,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"face_down_form": "megamorph"}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                false,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_extended_card_fields(
+                &json!({"face_down_form": "megamorph", "turn_face_up_cost": "2G"}),
+                "cards.o1",
+                &seats,
+                Zone::Battlefield,
+                true,
+                10,
+                2,
+            )
+            .unwrap_err()
+            .kind(),
+            ErrorKind::Unsupported
+        );
+
+        // exile_designation: Madness/Warp/Plot/Foretell/Suspend/Rebound/Adventure.
+        for (kind, is_fd) in [
+            ("madness", false),
+            ("warp", false),
+            ("plot", false),
+            ("suspend", false),
+            ("rebound", false),
+            ("adventure", false),
+            ("foretell", true),
+        ] {
+            let row = json!({
+                "exile_designation": {
+                    "actor": "p1",
+                    "kind": kind,
+                    "issued_own_turn": 1,
+                    "issued_turn": 2,
+                }
+            });
+            assert_eq!(
+                super::validate_extended_card_fields(
+                    &row,
+                    "cards.o1",
+                    &seats,
+                    Zone::Exile,
+                    is_fd,
+                    10,
+                    2,
+                )
+                .unwrap_err()
+                .kind(),
+                ErrorKind::Unsupported,
+                "exile_designation {kind}"
+            );
+            assert_eq!(
+                super::validate_extended_card_fields(
+                    &row,
+                    "cards.o1",
+                    &seats,
+                    Zone::Exile,
+                    !is_fd,
+                    10,
+                    2,
+                )
+                .unwrap_err()
+                .kind(),
+                ErrorKind::InvalidData,
+                "exile_designation {kind} face_down mismatch"
+            );
+        }
+    }
+
+    #[test]
+    fn eliminated_players_and_departed_life_validation() {
+        use crate::checkpoint_io::{sha256_hex, write_canonical_json};
+        use crate::record_layout::RECORD_SCHEMA_VERSION;
+        use crate::record_state::decode_verified;
+        use std::io::Cursor;
+
+        fn verify(state: serde_json::Value) -> crate::VerifiedCheckpoint {
+            let raw_state = serde_json::to_string(&state).unwrap();
+            let raw_val: &serde_json::value::RawValue = serde_json::from_str(&raw_state).unwrap();
+            let mut canonical = String::new();
+            write_canonical_json(&mut canonical, raw_val).unwrap();
+            let hash = sha256_hex(canonical.as_bytes());
+            let payload = serde_json::to_vec(&json!({
+                "schema_version": RECORD_SCHEMA_VERSION,
+                "kind": "authoritative-checkpoint",
+                "state_hash": hash,
+                "active_capabilities": [],
+                "state": state,
+            }))
+            .unwrap();
+            decode_verified(&payload, "elim-test-01", &hash, || Ok(None::<Cursor<&[u8]>>))
+                .unwrap()
+        }
+
+        let seats: Vec<String> = ["p1", "p2", "p3"].into_iter().map(String::from).collect();
+        let valid = verify(json!({
+            "game_id": "elim-test-01",
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+            "eliminated_players": ["p2"],
+            "departed_life": {"p2": -3},
+        }));
+        let elim = super::validate_eliminated_players(&valid, &seats, "p1", "p3", &[]).unwrap();
+        assert_eq!(elim.len(), 1);
+        assert!(elim.contains("p2"));
+
+        // Non-terminal match cannot leave fewer than 2 live seats.
+        let too_few = verify(json!({
+            "game_id": "elim-test-01",
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+            "eliminated_players": ["p2", "p3"],
+        }));
+        assert_eq!(
+            super::validate_eliminated_players(&too_few, &seats, "p1", "p1", &[])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+
+        // Eliminated player cannot hold active/priority/pass or live departed_life.
+        assert_eq!(
+            super::validate_eliminated_players(&valid, &seats, "p2", "p3", &[])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_eliminated_players(&valid, &seats, "p1", "p2", &[])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_eliminated_players(&valid, &seats, "p1", "p3", &["p2".into()])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        let bad_departed = verify(json!({
+            "game_id": "elim-test-01",
+            "revision": 1,
+            "events": [],
+            "capabilities": {},
+            "eliminated_players": ["p2"],
+            "departed_life": {"p3": 10},
+        }));
+        assert_eq!(
+            super::validate_eliminated_players(&bad_departed, &seats, "p1", "p3", &[])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn commander_ledger_and_upkeep_timestamp_invariants() {
+        use std::collections::BTreeMap;
+
+        let mut ok_ledger = BTreeMap::new();
+        ok_ledger.insert("commander:p1:1".to_owned(), 7);
+        assert!(super::validate_commander_ledger(&ok_ledger, "damage", true).is_ok());
+
+        let mut oracle_key = BTreeMap::new();
+        oracle_key.insert("oracle:abc".to_owned(), 3);
+        assert!(super::validate_commander_ledger(&oracle_key, "damage", false).is_ok());
+        assert_eq!(
+            super::validate_commander_ledger(&oracle_key, "damage", true)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+
+        let mut padded_key = BTreeMap::new();
+        padded_key.insert(" commander:p1:1".to_owned(), 1);
+        assert_eq!(
+            super::validate_commander_ledger(&padded_key, "damage", false)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+
+        assert!(super::validate_upkeep_timestamp(None, 10, 0, "players.p1").is_ok());
+        assert!(super::validate_upkeep_timestamp(Some(0), 10, 0, "players.p1").is_ok());
+        assert!(super::validate_upkeep_timestamp(Some(10), 10, 1, "players.p1").is_ok());
+        assert_eq!(
+            super::validate_upkeep_timestamp(Some(11), 10, 1, "players.p1")
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            super::validate_upkeep_timestamp(Some(1), 10, 0, "players.p1")
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
     }
 }
 

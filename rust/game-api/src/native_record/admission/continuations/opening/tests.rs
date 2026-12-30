@@ -452,3 +452,112 @@ fn rejects_stale_mismatches_private_keys_and_variants() {
         ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn mulligan_bottom_on_keep_v1_round_trip_and_invalid_versions() {
+    let mut state = stock_2p_state();
+    state["config"]["mulligan_bottom_on_keep_version"] = json!(1);
+    state["players"]["p1"]["mulligans_taken"] = json!(1);
+    state["players"]["p1"]["mulligan_penalty"] = json!(1);
+    state["players"]["p1"]["mulligan_status"] = json!("kept");
+    state["players"]["p1"]["kept_hand"] = json!(true);
+
+    let verified = verified_from_value(&state);
+    let opening = read_opening(&verified).expect("v1 bottom-on-keep must admit");
+    assert_eq!(opening.mulligan_bottom_on_keep_version, Some(1));
+    assert_eq!(opening.turn_order, vec!["p1", "p2"]);
+
+    let mut draft = verified.draft();
+    write_opening(&mut draft, &opening).expect("write v1 bottom-on-keep");
+    let encoded = draft.encode().expect("encode v1 draft");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("reopen v1 draft");
+    verify_round_trip(&opening, &reopened).expect("v1 round-trip parity");
+
+    for bad_ver in [json!(0), json!(2), json!(99)] {
+        let mut unsupported_state = stock_2p_state();
+        unsupported_state["config"]["mulligan_bottom_on_keep_version"] = bad_ver;
+        assert_eq!(
+            read_opening(&verified_from_value(&unsupported_state))
+                .expect_err("unsupported bottom-on-keep version must fail")
+                .kind(),
+            ErrorKind::Unsupported
+        );
+    }
+
+    for bad_lit in [Value::Null, json!("1"), json!(true)] {
+        let mut malformed_state = stock_2p_state();
+        malformed_state["config"]["mulligan_bottom_on_keep_version"] = bad_lit;
+        assert_eq!(
+            read_opening(&verified_from_value(&malformed_state))
+                .expect_err("malformed bottom-on-keep literal must fail")
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
+fn seat_order_and_opening_hand_size_fail_closed() {
+    let mut missing_order = stock_2p_state();
+    missing_order.as_object_mut().unwrap().remove("turn_order");
+    assert_eq!(
+        read_opening(&verified_from_value(&missing_order))
+            .expect_err("missing turn_order must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut dup_order = stock_2p_state();
+    dup_order["turn_order"] = json!(["p1", "p1"]);
+    assert_eq!(
+        read_opening(&verified_from_value(&dup_order))
+            .expect_err("duplicate turn_order must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut mismatch_order = stock_2p_state();
+    mismatch_order["turn_order"] = json!(["p1", "p3"]);
+    assert_eq!(
+        read_opening(&verified_from_value(&mismatch_order))
+            .expect_err("turn_order/players mismatch must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut bad_seat_field = stock_2p_state();
+    bad_seat_field["players"]["p1"]["seat"] = json!("p2");
+    assert_eq!(
+        read_opening(&verified_from_value(&bad_seat_field))
+            .expect_err("declared seat mismatch must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut dup_giant = stock_2p_state();
+    dup_giant["config"]["giant_order"] = json!([["p1", "p1"], ["p2", "p3"]]);
+    assert_eq!(
+        read_opening(&verified_from_value(&dup_giant))
+            .expect_err("duplicate seat in giant_order must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut padded_giant = stock_2p_state();
+    padded_giant["config"]["giant_order"] = json!([[" p1", "p2"], ["p3", "p4"]]);
+    assert_eq!(
+        read_opening(&verified_from_value(&padded_giant))
+            .expect_err("padded seat in giant_order must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut huge_hand = stock_2p_state();
+    huge_hand["config"]["opening_hand_size"] = json!(100);
+    assert_eq!(
+        read_opening(&verified_from_value(&huge_hand))
+            .expect_err("opening_hand_size >= 100 must fail")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}

@@ -7,10 +7,17 @@
 //! events never leak), no-double-replay deduplication, `apply_to_draft`
 //! restoration, cold reopen, and rollback-on-error.
 
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use _quorune_rules_native::game::events::{Event as NativeEvent, EventId, EventKind};
-use _quorune_rules_native::game::state::SeatId;
+use _quorune_rules_native::game::combat::{AttackAssignment, CombatEvent};
+use _quorune_rules_native::game::events::{
+    DamageKeywords, DamageSource, DamageTarget, DepartureCause, DepartureReceipt,
+    Event as NativeEvent, EventId, EventKind, EventTimePhase, EventTimeStamp, SourceColors,
+    ZoneDeparture,
+};
+use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step as SchedulerStep};
+use _quorune_rules_native::game::state::{ObjectId, ObjectRef, SeatId, Zone};
 use serde_json::{Value, json, value::RawValue};
 
 use crate::VerifiedCheckpoint;
@@ -506,5 +513,377 @@ fn apply_to_draft_restores_dropped_fields_cold_reopens_and_rolls_back_on_error()
             .state_member("event_sequence")
             .map(|raw| raw.get().trim()),
         Some("21")
+    );
+}
+
+fn stamp(
+    revision: u64,
+    turn_sequence: u64,
+    active_player: Option<SeatId>,
+    step: SchedulerStep,
+    step_occurrence: u64,
+) -> EventTimeStamp {
+    EventTimeStamp {
+        revision,
+        turn_sequence,
+        active_player,
+        phase: expected_event_time_phase(step),
+        step,
+        step_occurrence,
+    }
+}
+
+#[test]
+fn rejects_turn_regression_and_phase_step_mismatch() {
+    let mut turn_back = sample_history_state();
+    turn_back["events"][2]["turn"] = json!(1);
+    assert_eq!(
+        read_history(&verified_from_value(&turn_back))
+            .err()
+            .expect("decreasing turn must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    let mut bad_step = sample_history_state();
+    bad_step["events"][1]["phase"] = json!("combat");
+    bad_step["events"][1]["step"] = json!("upkeep");
+    assert_eq!(
+        read_history(&verified_from_value(&bad_step))
+            .err()
+            .expect("mismatched phase/step must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    validate_event_phase_step("precombat_main", "main", "p").expect("legacy main alias ok");
+    validate_event_phase_step("combat", "first_strike_damage", "p").expect("first strike ok");
+    validate_event_phase_step("ending", "end_step", "p").expect("end_step ok");
+    assert_eq!(
+        validate_event_phase_step("beginning", "declare_attackers", "p")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn event_time_index_consistency_and_turn_history_facts_and_lki_departures() {
+    let p0 = SeatId(0);
+    let p1 = SeatId(1);
+    let p2 = SeatId(2);
+    let obj = |id: u64, inc: u32| ObjectRef {
+        id: ObjectId(id),
+        incarnation: inc,
+    };
+    let damage_source = DamageSource {
+        object: Some(obj(1, 1)),
+        controller: p0,
+        keywords: DamageKeywords::default(),
+        colors: SourceColors::from_colors(&[]),
+        protection_creature: None,
+    };
+
+    let events = vec![
+        NativeEvent {
+            id: EventId(1),
+            cause: None,
+            kind: EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: p0,
+                number: 1,
+            }),
+        },
+        NativeEvent {
+            id: EventId(2),
+            cause: Some(EventId(1)),
+            kind: EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: p0,
+                step: SchedulerStep::PrecombatMain,
+            }),
+        },
+        NativeEvent {
+            id: EventId(3),
+            cause: Some(EventId(2)),
+            kind: EventKind::SpellCast {
+                seat: p0,
+                source: obj(1, 1),
+                origin: Zone::Hand,
+                ability: "cast".to_owned(),
+                targets: Vec::new(),
+                spent: [0; 6],
+                spent_sources: Vec::new(),
+                kicker_paid: false,
+                announced_x: None,
+                addons: Vec::new(),
+                default_destination: None,
+                facts: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(4),
+            cause: Some(EventId(3)),
+            kind: EventKind::Damage {
+                source: damage_source,
+                target: DamageTarget::Player(p1),
+                attempted: 3,
+                dealt: 3,
+                combat: false,
+                assigned_target: None,
+                combat_source: None,
+                affected: None,
+                equipment: Vec::new(),
+            },
+        },
+        NativeEvent {
+            id: EventId(5),
+            cause: Some(EventId(4)),
+            kind: EventKind::LifeLost {
+                seat: p1,
+                amount: 3,
+                source: damage_source,
+            },
+        },
+        NativeEvent {
+            id: EventId(6),
+            cause: Some(EventId(2)),
+            kind: EventKind::LifeGained {
+                seat: p0,
+                amount: 2,
+                source: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(7),
+            cause: Some(EventId(2)),
+            kind: EventKind::CardDrawn {
+                seat: p0,
+                facts: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(8),
+            cause: Some(EventId(2)),
+            kind: EventKind::ZoneChanged {
+                from: Some(obj(2, 1)),
+                origin: Zone::Hand,
+                to: Some(obj(2, 2)),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(9),
+            cause: Some(EventId(2)),
+            kind: EventKind::ZoneChanged {
+                from: Some(obj(3, 1)),
+                origin: Zone::Hand,
+                to: Some(obj(3, 2)),
+                destination: Zone::Battlefield,
+                entry: None,
+                details: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(10),
+            cause: Some(EventId(2)),
+            kind: EventKind::ZoneChanged {
+                from: Some(obj(3, 2)),
+                origin: Zone::Battlefield,
+                to: Some(obj(3, 3)),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: None,
+            },
+        },
+        NativeEvent {
+            id: EventId(11),
+            cause: Some(EventId(2)),
+            kind: EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: p0,
+                attackers: vec![
+                    AttackAssignment {
+                        attacker: obj(4, 1),
+                        defender: p1,
+                        permanent: None,
+                    },
+                    AttackAssignment {
+                        attacker: obj(5, 1),
+                        defender: p2,
+                        permanent: None,
+                    },
+                ],
+                declaration: None,
+            }),
+        },
+    ];
+
+    let mut stamps = BTreeMap::new();
+    stamps.insert(EventId(1), stamp(1, 1, Some(p0), SchedulerStep::Opening, 0));
+    for id in 2..=11 {
+        stamps.insert(
+            EventId(id),
+            stamp(1, 1, Some(p0), SchedulerStep::PrecombatMain, 1),
+        );
+    }
+
+    validate_event_time_index_consistency(&events, &stamps, 1).expect("valid event time index");
+
+    let facts = derive_turn_history_facts(&events, &stamps, 1, 1, |_| Some(p1))
+        .expect("derive turn 1 facts");
+    assert_eq!(facts.spells_cast_by_seat.get(&p0), Some(&1));
+    assert_eq!(facts.damage_dealt_by_source_controller.get(&p0), Some(&3));
+    assert_eq!(facts.damage_dealt_to_player.get(&p1), Some(&3));
+    assert_eq!(facts.life_lost_by_seat.get(&p1), Some(&3));
+    assert_eq!(facts.life_gained_by_seat.get(&p0), Some(&2));
+    assert_eq!(facts.cards_drawn_by_seat.get(&p0), Some(&1));
+    assert_eq!(facts.cards_discarded_by_seat.get(&p1), Some(&1));
+    assert_eq!(facts.permanents_entered_battlefield, vec![EventId(9)]);
+    assert_eq!(facts.permanents_left_battlefield, vec![EventId(10)]);
+    let attacked = facts
+        .opponents_attacked_by_seat
+        .get(&p0)
+        .expect("p0 attacked");
+    assert_eq!(attacked.len(), 2);
+    assert!(attacked.contains(&p1) && attacked.contains(&p2));
+
+    // Negative event_time_index checks: bad phase, missing stamp, wrong final occurrence, rev regression
+    let mut bad_phase = stamps.clone();
+    bad_phase.get_mut(&EventId(2)).unwrap().phase = EventTimePhase::Combat;
+    assert_eq!(
+        validate_event_time_index_consistency(&events, &bad_phase, 1)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut missing_stamp = stamps.clone();
+    missing_stamp.remove(&EventId(11));
+    assert_eq!(
+        validate_event_time_index_consistency(&events, &missing_stamp, 1)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        validate_event_time_index_consistency(&events, &stamps, 2)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut rev_back = stamps.clone();
+    rev_back.get_mut(&EventId(11)).unwrap().revision = 0;
+    assert_eq!(
+        validate_event_time_index_consistency(&events, &rev_back, 1)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // LKI departure link validation
+    let empty_facts = serde_json::from_str(
+        r#"{"effective":null,"damage":null,"attachments":null,"attack":null,"quantities":[]}"#,
+    )
+    .expect("empty departure facts");
+    let receipt = DepartureReceipt {
+        before: ZoneDeparture {
+            object: obj(3, 2),
+            origin: Zone::Battlefield,
+            definition: "card-a".to_owned(),
+            owner: p1,
+            controller: p1,
+            physical: None,
+            commander: None,
+            discard_actor: None,
+        },
+        event: EventId(10),
+        destination: Zone::Graveyard,
+        arrival: obj(3, 3),
+        cause: DepartureCause::Move,
+        facts: empty_facts,
+    };
+    let linked = validate_lki_departure_links(&events, std::slice::from_ref(&receipt))
+        .expect("valid departure receipt");
+    assert!(linked.contains(&EventId(10)));
+
+    // Duplicate receipt rejected
+    assert_eq!(
+        validate_lki_departure_links(&events, &[receipt.clone(), receipt.clone()])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Dangling event ID rejected
+    let mut dangling = receipt.clone();
+    dangling.event = EventId(99);
+    assert_eq!(
+        validate_lki_departure_links(&events, &[dangling])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Wrong origin rejected
+    let mut wrong_origin = receipt;
+    wrong_origin.before.origin = Zone::Hand;
+    assert_eq!(
+        validate_lki_departure_links(&events, &[wrong_origin])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn rejects_half_empty_phase_step_empty_journal_tail_mismatch_and_dup_event_id() {
+    assert_eq!(
+        validate_event_phase_step("combat", "", "state.events.step")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        validate_event_phase_step("", "draw", "state.events.step")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    validate_event_phase_step("", "", "state.events.step").expect("both empty ok");
+
+    check_no_double_replay(&[], EventId(0)).expect("empty journal with tail 0 ok");
+    assert_eq!(
+        check_no_double_replay(&[], EventId(5)).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    let dup_event = make_native_event(4, None);
+    let mut stamps = BTreeMap::new();
+    stamps.insert(
+        EventId(4),
+        EventTimeStamp {
+            revision: 1,
+            turn_sequence: 0,
+            active_player: None,
+            phase: EventTimePhase::Setup,
+            step: SchedulerStep::Opening,
+            step_occurrence: 0,
+        },
+    );
+    stamps.insert(
+        EventId(5),
+        EventTimeStamp {
+            revision: 1,
+            turn_sequence: 0,
+            active_player: None,
+            phase: EventTimePhase::Setup,
+            step: SchedulerStep::Opening,
+            step_occurrence: 0,
+        },
+    );
+    assert_eq!(
+        validate_event_time_index_consistency(&[dup_event.clone(), dup_event], &stamps, 0)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
     );
 }

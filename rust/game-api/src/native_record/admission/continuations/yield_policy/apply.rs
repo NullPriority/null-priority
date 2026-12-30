@@ -20,7 +20,7 @@ use _quorune_rules_native::priority::yield_policy::{
 };
 use serde_json::{Map, Value};
 
-use crate::native_record::admission::read_unique_raw_map;
+use crate::native_record::admission::{raw_object_to_value_map, read_unique_raw_map};
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
@@ -80,6 +80,78 @@ pub(crate) fn evaluate_invalidation(
     borrowed.invalidation(window, meaningful)
 }
 
+/// Strictly enforce monotonic `turn_sequence` / `step_occurrence` ordering
+/// between the policy installation boundary and the current window.
+///
+/// Within the same turn, `step_occurrence` may never regress; when both
+/// `turn_sequence` and `step_occurrence` are equal, `step` must also match.
+pub(crate) fn validate_monotonic_step_occurrence(
+    installed: &WindowTime,
+    current: &WindowTime,
+    path: &str,
+) -> io::Result<()> {
+    if installed.revision > current.revision
+        || installed.event_sequence > current.event_sequence
+        || installed.opportunity_sequence > current.opportunity_sequence
+        || installed.priority_epoch > current.priority_epoch
+        || installed.turn.turn_sequence > current.turn.turn_sequence
+    {
+        return Err(malformed(&format!("{path} (stale_clock)")));
+    }
+    if installed.turn.turn_sequence == current.turn.turn_sequence {
+        if installed.turn.step_occurrence > current.turn.step_occurrence {
+            return Err(malformed(&format!("{path} (step_occurrence regression)")));
+        }
+        if installed.turn.step_occurrence == current.turn.step_occurrence
+            && installed.turn.step != current.turn.step
+        {
+            return Err(malformed(&format!("{path} (step mismatch at same step_occurrence)")));
+        }
+    }
+    Ok(())
+}
+
+/// Evaluate invalidation on a restored `YieldConsent`, covering `Authority`,
+/// `Phase` (including `EitherCombatDamage`, `Upkeep`, and active-turn changes),
+/// `Stack`, `Draw`, `ActionChange`, and `PublicChange`.
+pub(crate) fn evaluate_restored_consent_invalidation<'a, D: Copy>(
+    consent: &YieldConsent<&'a str, D, [u8; 32], [u8; 32]>,
+    window: &YieldWindow<'_, &'a str, [u8; 32], [u8; 32]>,
+    meaningful: bool,
+) -> Option<YieldInvalidation> {
+    consent.invalidation(window, meaningful)
+}
+
+/// Evaluate extended v3 continuity lifetime terms (`TurnExpired` and
+/// `HandChange`) alongside the stock `YieldPolicy::invalidation` precedence
+/// (`Phase`, `Stack`, `Draw`, `ActionChange`, `PublicChange`).
+///
+/// Use `evaluate_invalidation` when strict stock protocol parity (where
+/// `expires_turn_sequence` / `expires_on_hand_change` are continuity-only) is
+/// required.
+pub(crate) fn evaluate_extended_lifetime_invalidation(
+    parsed: &ParsedYieldPolicy,
+    window: &YieldWindow<'_, &str, [u8; 32], [u8; 32]>,
+    hand_changed: bool,
+    meaningful: bool,
+) -> Option<YieldInvalidation> {
+    if parsed.policy.mode == YieldMode::None {
+        return None;
+    }
+    if let Some(expires_turn) = parsed.policy.expires_turn_sequence
+        && window.time.turn.turn_sequence >= expires_turn
+    {
+        return Some(YieldInvalidation::TurnExpired);
+    }
+    if let Some(reason) = evaluate_invalidation(parsed, window, meaningful) {
+        return Some(reason);
+    }
+    if parsed.policy.expires_on_hand_change && hand_changed {
+        return Some(YieldInvalidation::HandChange);
+    }
+    None
+}
+
 /// Losslessly write `players.<seat>.yield_policy` onto a transient
 /// `CheckpointDraft`, restoring any dropped or mutated fields while leaving
 /// sibling seats and sibling player fields intact.
@@ -105,8 +177,7 @@ pub(crate) fn apply_to_draft(
         .get(seat)
         .map(Box::as_ref)
         .ok_or_else(|| malformed(&format!("players.{seat}")))?;
-    let mut player_obj: Map<String, Value> = serde_json::from_str(player_raw.get())
-        .map_err(|_| malformed(&format!("players.{seat}")))?;
+    let mut player_obj = raw_object_to_value_map(player_raw, &format!("players.{seat}"))?;
     player_obj.insert("yield_policy".to_owned(), parsed.to_json_value());
 
     let mut updated_players = Map::new();
@@ -114,9 +185,8 @@ pub(crate) fn apply_to_draft(
         if key == seat {
             updated_players.insert(key.clone(), Value::Object(player_obj.clone()));
         } else {
-            let sibling: Value = serde_json::from_str(value.get())
-                .map_err(|_| malformed(&format!("players.{key}")))?;
-            updated_players.insert(key.clone(), sibling);
+            let sibling = raw_object_to_value_map(value, &format!("players.{key}"))?;
+            updated_players.insert(key.clone(), Value::Object(sibling));
         }
     }
     draft.set("players", &Value::Object(updated_players))
@@ -137,6 +207,14 @@ pub(crate) fn verify_round_trip(
 }
 
 fn validate_stop_pair<S, A, T>(policy: &YieldPolicy<S, A, T>, path: &str) -> io::Result<()> {
+    if let Some(created_step) = policy.created_step
+        && policy.created_phase != Some(created_step.phase())
+    {
+        return Err(malformed(&format!("{path}.created_step")));
+    }
+    if policy.stop_phase == Some(_quorune_rules_native::priority::yield_policy::Phase::Opening) {
+        return Err(malformed(&format!("{path}.stop_phase")));
+    }
     if let Some(stop_step) = policy.stop_step {
         let stop_phase = match stop_step {
             YieldStopStep::Exact(Step::Opening | Step::Untap) => {
@@ -150,6 +228,13 @@ fn validate_stop_pair<S, A, T>(policy: &YieldPolicy<S, A, T>, path: &str) -> io:
         if policy.stop_phase != Some(stop_phase) {
             return Err(malformed(&format!("{path}.stop_phase")));
         }
+    }
+    if policy.mode != YieldMode::None
+        && policy
+            .expires_turn_sequence
+            .is_some_and(|turn| turn <= policy.created_turn_sequence)
+    {
+        return Err(malformed(&format!("{path}.expires_turn_sequence")));
     }
     Ok(())
 }

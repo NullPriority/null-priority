@@ -8,7 +8,7 @@ use _quorune_rules_native::game::{
     events::{Event, EventKind},
     scheduler::{ProgramRef, StackEntry, StackKind, Step},
     state::{
-        ManaPool, ObjectRef, SeatId, StackId, State, Zone,
+        ManaPool, ObjectKind, ObjectRef, SeatId, StackId, State, Zone,
         legacy_stack::{
             HistoricalObjectOccurrence, LegacyOrdinaryStackSpell, LegacyPriorityAuthority,
             LegacySettledCast, LegacyStackIdentity, LegacyStackRegion, LegacyStackTarget,
@@ -20,11 +20,20 @@ use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY};
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, value::RawValue};
 
+use super::cast::{CastFundingKeyword, CastPath};
 use super::dialect::OrdinaryCastDialect;
 use crate::{
     checkpoint_io::{invalid, unsupported},
     native_record_state::{logical_object_id, mana_total, player_labels, seat_id},
 };
+
+/// Returns true when a permanent snapshot's type line names a dual-role
+/// targetable permanent (`Planeswalker` or `Battle`).
+pub(super) fn is_dual_role_type_line(type_line: &str) -> bool {
+    type_line
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|token| matches!(token, "Planeswalker" | "Battle"))
+}
 
 const COLORS: [char; 6] = ['W', 'U', 'B', 'R', 'G', 'C'];
 const URL_NAMESPACE: [u8; 16] = [
@@ -177,8 +186,24 @@ pub(crate) fn read_stack(
     next_stack: u64,
     _dialect: &OrdinaryCastDialect,
 ) -> io::Result<ImportedStackRegion> {
-    let rows: Vec<WireStackSpell> = serde_json::from_str(raw.get())
-        .map_err(|_| unsupported("stack has an unconverted spell or payload"))?;
+    let rows: Vec<WireStackSpell> = match serde_json::from_str(raw.get()) {
+        Ok(rows) => rows,
+        Err(_) => {
+            if let Ok(raw_items) = serde_json::from_str::<Vec<serde_json::Value>>(raw.get()) {
+                for item in raw_items {
+                    if let Some(kind) = item.get("kind").and_then(serde_json::Value::as_str)
+                        && kind != "spell"
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Unsupported,
+                            format!("legacy stack does not admit stack object kind {kind}"),
+                        ));
+                    }
+                }
+            }
+            return Err(unsupported("stack has an unconverted spell or payload"));
+        }
+    };
     let mut spells = Vec::with_capacity(rows.len());
     let mut physical_cards = Vec::with_capacity(rows.len());
     let mut lower_ids = BTreeMap::new();
@@ -219,13 +244,69 @@ pub(crate) fn read_stack(
             || row.context.cant_be_countered
             || row.context.granted_improvise
             || row.context.kicked
-            || row.context.cost_option != "normal"
             || row.context.cast_origin != Zone::Hand
             || row.default_destination != Zone::Graveyard
         {
-            return Err(unsupported(
-                "only an ordinary still-unresolved hand spell is covered",
-            ));
+            let reason = if row.modes.len() > 1 {
+                "legacy stack does not admit modal mode_count > 1"
+            } else if row.context.granted_improvise {
+                "legacy stack does not admit granted_improvise funding"
+            } else {
+                "only an ordinary still-unresolved hand spell is covered"
+            };
+            return Err(unsupported(reason));
+        }
+        match CastPath::from_wire_option(&row.context.cost_option) {
+            Some(CastPath::Printed) if row.context.cost_option == "normal" => {}
+            Some(alt) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!(
+                        "legacy stack does not admit alternate cost_option {}",
+                        alt.wire_name()
+                    ),
+                ));
+            }
+            None => {
+                if let Some(funding) = CastFundingKeyword::from_wire_option(&row.context.cost_option)
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!(
+                            "legacy stack does not admit funding cost_option {}",
+                            funding.wire_name()
+                        ),
+                    ));
+                }
+                if matches!(
+                    row.context.cost_option.as_str(),
+                    "buyback"
+                        | "dash"
+                        | "blitz"
+                        | "suspend"
+                        | "retrace"
+                        | "jump_start"
+                        | "rebound"
+                        | "aftermath"
+                        | "mayhem"
+                        | "morph"
+                        | "megamorph"
+                        | "disguise"
+                        | "cloak"
+                        | "assist"
+                        | "affinity"
+                        | "emerge"
+                ) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!(
+                            "legacy stack does not admit alternate cost_option {}",
+                            row.context.cost_option
+                        ),
+                    ));
+                }
+                return Err(unsupported("legacy stack has unknown cost_option"));
+            }
         }
         let source_identity = HistoricalObjectOccurrence {
             id: source.id.to_owned(),
@@ -504,9 +585,43 @@ pub(crate) fn project_committed_damage_spell(
         .source
         .ok_or_else(|| invalid("native spell source is absent"))?;
     let card = state.object(source).map_err(io::Error::other)?;
+    if card.kind != ObjectKind::Card {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "legacy stack projection does not admit object_kind {:?}",
+                card.kind
+            ),
+        ));
+    }
+    if card.battle_protector.is_some() {
+        return Err(unsupported(
+            "legacy stack projection does not admit battle_protector",
+        ));
+    }
+    if card.world_supertype_timestamp().is_some() {
+        return Err(unsupported(
+            "legacy stack projection does not admit world_supertype_timestamp",
+        ));
+    }
     let definition = catalog
         .card(&entry.object.program.card)
         .ok_or_else(|| invalid("native spell definition is absent"))?;
+    if definition.has_type(CardType::Kindred) {
+        return Err(unsupported(
+            "legacy stack projection does not admit CardType::Kindred",
+        ));
+    }
+    if definition.world {
+        return Err(unsupported(
+            "legacy stack projection does not admit World supertype",
+        ));
+    }
+    if definition.subtypes.iter().any(|subtype| subtype == "Saga") {
+        return Err(unsupported(
+            "legacy stack projection does not admit Saga spells",
+        ));
+    }
     let legacy = card
         .legacy_identity()
         .ok_or_else(|| unsupported("native spell has no verified historical physical identity"))?;
@@ -857,4 +972,110 @@ pub(crate) fn read_priority_authority(
             companion,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_spent_and_counter_id_reject_forged_or_incomplete_records() {
+        assert_eq!(counter_id("S1", 'S').unwrap(), 1);
+        assert_eq!(counter_id("D42", 'D').unwrap(), 42);
+        assert!(counter_id("S0", 'S').is_err());
+        assert!(counter_id("S01", 'S').is_err());
+        assert!(counter_id("D1", 'S').is_err());
+
+        let occ = HistoricalObjectOccurrence {
+            id: "obj-1".into(),
+            incarnation: 3,
+        };
+        let spent = WireSpent::from_cast(&occ, [1, 0, 0, 2, 0, 0]);
+        assert_eq!(spent.checked(&occ).unwrap(), [1, 0, 0, 2, 0, 0]);
+        assert_eq!(colors_spent([1, 0, 0, 2, 0, 5]), vec!['W', 'R']);
+
+        let stale = HistoricalObjectOccurrence {
+            id: "obj-1".into(),
+            incarnation: 2,
+        };
+        assert_eq!(
+            spent.checked(&stale).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut incomplete = WireSpent::from_cast(&occ, [0; 6]);
+        incomplete.amounts.remove(&'C');
+        assert_eq!(
+            incomplete.checked(&occ).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn target_snapshot_binds_dual_role_planeswalker_and_battle_and_rejects_stale() {
+        assert!(is_dual_role_type_line("Legendary Planeswalker — Jace"));
+        assert!(is_dual_role_type_line("Battle — Siege"));
+        assert!(!is_dual_role_type_line("Creature — Goblin"));
+
+        let seats = vec!["p1".to_owned(), "p2".to_owned()];
+        let mut live = BTreeMap::new();
+        live.insert(
+            "pw-1",
+            StackSource {
+                id: "pw-1",
+                definition: "jace",
+                public_ref: "P9",
+                name: "Jace",
+                controller: SeatId(1),
+                zone: Zone::Battlefield,
+                incarnation: 4,
+            },
+        );
+        let snap = WireTargetSnapshot {
+            reference: "P9".into(),
+            category: WireTargetCategory::Permanent,
+            controller: "p2".into(),
+            owner: "p2".into(),
+            colors: vec!["U".into()],
+            mana_value: Number::from(4),
+            type_line: "Legendary Planeswalker — Jace".into(),
+            object_id: Some("pw-1".into()),
+            zone_change_counter: Some(4),
+            zone: Some(Zone::Battlefield),
+            stack_id: None,
+        };
+        let bound = snap.bind("P9", &seats, &BTreeMap::new(), &live).unwrap();
+        assert_eq!(
+            bound,
+            LegacyStackTarget::Object(HistoricalObjectOccurrence {
+                id: "pw-1".into(),
+                incarnation: 4,
+            })
+        );
+
+        let mut stale = snap;
+        stale.zone_change_counter = Some(3);
+        assert_eq!(
+            stale
+                .bind("P9", &seats, &BTreeMap::new(), &live)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn single_damage_target_schema_rejects_duplicate_and_unknown_targets() {
+        let schema = WireSingleDamageTarget::damageable(vec!["p2".into(), "P9".into()]);
+        assert!(schema.check(&["p2".into()]).is_ok());
+        assert_eq!(
+            schema.check(&["p1".into()]).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        let dup = WireSingleDamageTarget::damageable(vec!["p2".into(), "p2".into()]);
+        assert_eq!(
+            dup.check(&["p2".into()]).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
 }

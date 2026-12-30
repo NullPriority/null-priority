@@ -88,10 +88,8 @@ pub(crate) const PRIORITY_SPECIAL_ACTIONS_VERSION_SPEC: MarkerSpec = MarkerSpec:
 /// is rejected as malformed.
 ///
 /// Vanguard non-opening formats require `1` (`quorune/vanguard.py:77,129`).
-///
-/// NOTE: `native_record::dialect::ConfigMarker::MulliganBottomOnKeepVersion`
-/// (`dialect.rs:120`) currently pins `None`, which rejects Vanguard's live `1`
-/// until Codex updates `dialect.rs` to `Some(1)`.
+/// Aligned with `_quorune_rules_native::game::rules_profile::ConfigMarker::MulliganBottomOnKeepVersion`
+/// (`supported_value() == Some(1)`), `native_record::dialect`, and `native_record::opening`.
 pub(crate) const MULLIGAN_BOTTOM_ON_KEEP_VERSION_SPEC: MarkerSpec = MarkerSpec::new(
     "mulligan_bottom_on_keep_version",
     "config.mulligan_bottom_on_keep_version",

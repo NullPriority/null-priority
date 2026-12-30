@@ -804,3 +804,377 @@ fn stock_priority_rejects_unbound_commander_and_printing_after_checkpoint_verifi
         );
     }
 }
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn canonical_state_hash(state: &Value) -> String {
+    let mut normalized = state.clone();
+    let map = normalized.as_object_mut().unwrap();
+    map.insert("events".into(), serde_json::json!([]));
+    map.insert("capabilities".into(), serde_json::json!({}));
+    if map.get("monarch").is_some_and(Value::is_null) {
+        map.remove("monarch");
+    }
+    sha256_hex(&serde_json::to_vec(&normalized).unwrap())
+}
+
+#[test]
+fn all_78_dialect_markers_and_mulligan_bottom_on_keep_are_registered_and_consistent() {
+    use std::collections::BTreeSet;
+    use _quorune_rules_native::game::rules_profile::{
+        ConfigMarker, StateMarker, StockCodecOutcome,
+    };
+
+    assert_eq!(StateMarker::ALL.len(), 72);
+    assert_eq!(ConfigMarker::ALL.len(), 6);
+    assert_eq!(StateMarker::ALL.len() + ConfigMarker::ALL.len(), 78);
+
+    let mut state_names = BTreeSet::new();
+    for &marker in StateMarker::ALL {
+        let name = marker.wire_name();
+        assert!(state_names.insert(name), "duplicate state marker {name}");
+        assert!(name.ends_with("_version"), "{name}");
+        assert!(StateMarker::includes(name), "{name}");
+        let supported = marker
+            .supported_value()
+            .unwrap_or_else(|| panic!("state marker {name} missing supported_value"));
+        let probe = marker.stock_wire_probe();
+        assert!(
+            probe.accepted_small_integers.contains(&supported),
+            "state marker {name} supported {supported} missing from probe"
+        );
+    }
+    assert!(!StateMarker::includes("unknown_future_state_version"));
+
+    let mut config_names = BTreeSet::new();
+    for &marker in ConfigMarker::ALL {
+        let name = marker.wire_name();
+        assert!(config_names.insert(name), "duplicate config marker {name}");
+        assert!(name.ends_with("_version"), "{name}");
+        assert!(ConfigMarker::includes(name), "{name}");
+        let supported = marker
+            .supported_value()
+            .unwrap_or_else(|| panic!("config marker {name} missing supported_value"));
+        let probe = marker.stock_wire_probe();
+        assert_eq!(
+            probe.explicit_null,
+            StockCodecOutcome::DecodeRejected,
+            "config marker {name} must reject explicit null"
+        );
+        assert!(
+            probe.accepted_small_integers.contains(&supported),
+            "config marker {name} supported {supported} missing from probe"
+        );
+    }
+    assert!(!ConfigMarker::includes("unknown_future_config_version"));
+
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion.wire_name(),
+        "mulligan_bottom_on_keep_version"
+    );
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion.supported_value(),
+        Some(1)
+    );
+    assert_eq!(
+        ConfigMarker::MulliganBottomOnKeepVersion
+            .stock_wire_probe()
+            .accepted_small_integers,
+        &[1]
+    );
+}
+
+#[test]
+fn verified_stock_opening_inputs_and_legacy_archive_fail_closed() {
+    use std::collections::BTreeMap;
+    use _quorune_rules_native::game::state::{StateError, archive::LegacyCheckpointArchive};
+    use null_priority_game_api::native_record::opening::VerifiedStockOpeningInputs;
+
+    let bogus = b"{}";
+    assert_eq!(
+        VerifiedStockOpeningInputs::verify(bogus, &"0".repeat(64))
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    let bogus_digest = sha256_hex(bogus);
+    assert!(VerifiedStockOpeningInputs::verify(bogus, &bogus_digest).is_err());
+
+    let bad_schema = serde_json::to_vec(&serde_json::json!({
+        "schema": 2,
+        "source_commit": "0".repeat(40),
+        "source_tree": "0".repeat(40),
+        "capture_sha256": "0".repeat(64),
+        "game_id": "game-001",
+        "initial_state_hash": "0".repeat(64),
+        "initial_checkpoint": "{}",
+        "final_state_hash": "0".repeat(64),
+        "semantics_fingerprint": "0".repeat(64),
+        "record_sha256": {},
+        "seats": [
+            {"key": "A", "label": "A", "entries": [], "objects": []},
+            {"key": "B", "label": "B", "entries": [], "objects": []},
+        ],
+        "chance": {},
+    }))
+    .unwrap();
+    let bad_schema_digest = sha256_hex(&bad_schema);
+    assert_eq!(
+        VerifiedStockOpeningInputs::verify(&bad_schema, &bad_schema_digest)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+
+    // Historical versions and wrong kinds fail closed in LegacyCheckpointArchive.
+    for version in [0_u32, 1, 2, 4] {
+        let envelope = serde_json::json!({
+            "schema_version": version,
+            "kind": "authoritative-checkpoint",
+            "state": {"game_id": "arch-001", "players": {}, "cards": {}},
+        })
+        .to_string();
+        assert!(matches!(
+            LegacyCheckpointArchive::parse(envelope),
+            Err(StateError::Unsupported(_))
+        ));
+    }
+    let wrong_kind = serde_json::json!({
+        "schema_version": 3,
+        "kind": "temporary-checkpoint",
+        "state": {"game_id": "arch-001", "players": {}, "cards": {}},
+    })
+    .to_string();
+    assert!(matches!(
+        LegacyCheckpointArchive::parse(wrong_kind),
+        Err(StateError::Unsupported(_))
+    ));
+    assert!(matches!(
+        LegacyCheckpointArchive::parse("{malformed".into()),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    let missing_players = serde_json::json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state": {"game_id": "arch-001", "cards": {}},
+    })
+    .to_string();
+    assert!(matches!(
+        LegacyCheckpointArchive::parse(missing_players),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+
+    let valid = serde_json::json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state": {"game_id": "arch-001", "players": {}, "cards": {}, "unknown_marker": 99},
+    })
+    .to_string();
+    let archive = LegacyCheckpointArchive::parse(valid.clone()).unwrap();
+    assert_eq!(archive.game_id(), "arch-001");
+    assert_eq!(archive.original(), valid);
+    let mut bad_members = BTreeMap::new();
+    bad_members.insert("checkpoint.json".into(), b"{}".to_vec());
+    assert!(matches!(
+        archive.clone().with_members(bad_members),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    let mut empty_key = BTreeMap::new();
+    empty_key.insert(String::new(), b"{}".to_vec());
+    assert!(matches!(
+        archive.clone().with_members(empty_key),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    let mut good_members = BTreeMap::new();
+    good_members.insert("manifest.json".into(), b"{}".to_vec());
+    let archive = archive.with_members(good_members).unwrap();
+    assert_eq!(archive.members().len(), 1);
+    assert!(matches!(
+        archive.into_native(),
+        Err(StateError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn event_time_exile_links_player_counters_commander_id_and_face_down_forms_roundtrip() {
+    use _quorune_rules_native::game::{
+        events::{EventId, EventTimePhase, EventTimeStamp},
+        rules_profile::{RulesEdition, RulesProfile},
+        scheduler::Step,
+        state::{
+            CommanderDesignationId, ExileLink, ExileLinkLifetime, FaceDownForm, ObjectId,
+            ObjectRef, PhysicalCardId, PlayerCounterName, SeatId,
+        },
+    };
+
+    // Rules profile schema editions.
+    let established = RulesProfile::for_catalog_schema(5);
+    assert_eq!(established.edition(), RulesEdition::Established);
+    assert_eq!(established.native_snapshot_version(), 1);
+    let current = RulesProfile::for_catalog_schema(6);
+    assert_eq!(current.edition(), RulesEdition::StateAuthority);
+    assert_eq!(current.native_snapshot_version(), 2);
+
+    // EventTimeStamp / EventTimePhase round-trip and deny_unknown_fields.
+    let stamp = EventTimeStamp {
+        revision: 14,
+        turn_sequence: 3,
+        active_player: Some(SeatId(1)),
+        phase: EventTimePhase::Combat,
+        step: Step::EndCombat,
+        step_occurrence: 11,
+    };
+    let stamp_json = serde_json::to_string(&stamp).unwrap();
+    let stamp_round: EventTimeStamp = serde_json::from_str(&stamp_json).unwrap();
+    assert_eq!(stamp_round, stamp);
+    let mut stamp_extra: Value = serde_json::from_str(&stamp_json).unwrap();
+    stamp_extra["extra"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<EventTimeStamp>(stamp_extra).is_err());
+
+    // ExileLink / ExileLinkLifetime round-trip and deny_unknown_fields.
+    for lifetime in [
+        ExileLinkLifetime::ReturnOnSourceDeparture,
+        ExileLinkLifetime::LinkedSourceEffect,
+    ] {
+        let link = ExileLink {
+            source: ObjectRef {
+                id: ObjectId(10),
+                incarnation: 1,
+            },
+            subject: ObjectRef {
+                id: ObjectId(22),
+                incarnation: 2,
+            },
+            arrival_event: EventId(9),
+            lifetime,
+        };
+        let encoded = serde_json::to_string(&link).unwrap();
+        let decoded: ExileLink = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, link);
+        let mut extra: Value = serde_json::from_str(&encoded).unwrap();
+        extra["bogus"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<ExileLink>(extra).is_err());
+    }
+
+    // CommanderDesignationId transparent serde.
+    let cmd_id = CommanderDesignationId(PhysicalCardId(77));
+    let cmd_json = serde_json::to_string(&cmd_id).unwrap();
+    assert_eq!(cmd_json, "77");
+    assert_eq!(serde_json::from_str::<CommanderDesignationId>(&cmd_json).unwrap(), cmd_id);
+
+    // PlayerCounterName canonicalization & properties.
+    for (name, dedicated, lethal) in [
+        (PlayerCounterName::poison(), true, true),
+        (PlayerCounterName::energy(), true, false),
+        (PlayerCounterName::experience(), false, false),
+        (PlayerCounterName::rad(), false, false),
+        (PlayerCounterName::ticket(), false, false),
+        (PlayerCounterName::acorn(), false, false),
+    ] {
+        assert!(name.is_known_player_counter());
+        assert_eq!(name.is_dedicated_field(), dedicated);
+        assert_eq!(name.is_lethal_at_ten(), lethal);
+        let encoded = serde_json::to_string(&name).unwrap();
+        let decoded: PlayerCounterName = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, name);
+    }
+    assert!(PlayerCounterName::new("  ").is_err());
+    assert!(serde_json::from_str::<PlayerCounterName>("\"Poison\"").is_err());
+    assert_eq!(PlayerCounterName::new("  RAD ").unwrap().as_str(), "rad");
+
+    // FaceDownForm invariants (manifest, morph, disguise, cloak, megamorph).
+    for (form, ward_two, printed_cost, keyword_cost, megamorph_counter) in [
+        (FaceDownForm::Manifest, false, true, false, false),
+        (FaceDownForm::Morph, false, false, true, false),
+        (FaceDownForm::Disguise, true, false, true, false),
+        (FaceDownForm::Cloak, true, true, false, false),
+        (FaceDownForm::Megamorph, false, false, true, true),
+    ] {
+        assert_eq!(form.base_power_toughness(), (2, 2));
+        assert!(form.is_colorless_nameless());
+        assert!(form.is_turn_face_up_special_action());
+        assert_eq!(form.grants_ward_two(), ward_two);
+        assert_eq!(form.uses_printed_mana_cost(), printed_cost);
+        assert_eq!(form.uses_face_down_keyword_cost(), keyword_cost);
+        assert_eq!(form.grants_megamorph_counter(), megamorph_counter);
+        let encoded = serde_json::to_string(&form).unwrap();
+        assert_eq!(serde_json::from_str::<FaceDownForm>(&encoded).unwrap(), form);
+    }
+}
+
+#[test]
+fn admit_verified_full_record_fails_closed_on_stale_revision_unknown_marker_and_tampered_hash() {
+    use null_priority_game_api::native_record::admit_verified_full_record;
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let game_id = "full-admit-001";
+    let dir = root.path().join(game_id);
+    fs::create_dir(&dir).unwrap();
+    let state = json!({
+        "game_id": game_id,
+        "revision": 3,
+        "events": [],
+        "capabilities": {},
+        "config": {},
+        "unknown_future_marker_version": 99,
+    });
+    let hash = canonical_state_hash(&state);
+    let manifest_bytes = serde_json::to_vec(&json!({
+        "schema_version": 3,
+        "game_id": game_id,
+        "final_state_hash": hash,
+    }))
+    .unwrap();
+    let checkpoint_bytes = serde_json::to_vec(&json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state_hash": hash,
+        "state": state,
+    }))
+    .unwrap();
+    fs::write(dir.join("manifest.json"), &manifest_bytes).unwrap();
+    fs::write(dir.join("checkpoint.json"), &checkpoint_bytes).unwrap();
+
+    let directory = GameRecordDirectory::open(root.path(), game_id).unwrap();
+    assert_eq!(
+        admit_verified_full_record(&directory, 2)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(admit_verified_full_record(&directory, 3).is_err());
+    assert_eq!(fs::read(dir.join("manifest.json")).unwrap(), manifest_bytes);
+    assert_eq!(
+        fs::read(dir.join("checkpoint.json")).unwrap(),
+        checkpoint_bytes
+    );
+
+    // Tampered checkpoint payload against committed manifest hash fails closed.
+    let mut flipped = state.clone();
+    flipped["revision"] = json!(4);
+    let flipped_bytes = serde_json::to_vec(&json!({
+        "schema_version": 3,
+        "kind": "authoritative-checkpoint",
+        "state_hash": hash,
+        "state": flipped,
+    }))
+    .unwrap();
+    fs::write(dir.join("checkpoint.json"), &flipped_bytes).unwrap();
+    assert_eq!(
+        admit_verified_full_record(&directory, 3)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+}
