@@ -31,10 +31,16 @@ shapes reusing only existing trusted capabilities (zero new capabilities):
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 import re
 from typing import Any
 
+from ..announced_damage import (
+    ANNOUNCED_DAMAGE_CONTEXT,
+    DAMAGE_ALLOCATION_FIELD,
+    DamageAllocationSpec,
+)
 from ..damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
 from ..effect_runtime.damage_modifiers import _apply_create_damage_prevention_shield
 from ..errors import GameRuleError
@@ -45,6 +51,7 @@ from ..zone_transition_model import ZoneTransitionKind
 
 
 TEMPLATE = "kicker-sac-land-prevention-v1"
+DIVIDED_PREVENTION_TEMPLATE = "kicked-divided-damage-prevention-v1"
 MECHANIC = "kicker-sac-land-prevention"
 OPERATION = "resolve_kicker_sac_land_prevention"
 FIELD = "kicker_sac_land_prevention_version"
@@ -95,6 +102,21 @@ POLLEN_REMEDY_DEPENDENCIES: tuple[str, ...] = (
     "target.revalidate_resolution",
     "resolution.effect.public_condition",
     "resolution.effect.fixed_cast_fact",
+)
+
+DIVIDED_PREVENTION_MECHANICS: tuple[str, ...] = (
+    "fixed-resolution-public-condition",
+    "fixed-cast-fact-condition",
+    "cr-615-prevention-effects",
+    "cr-115-targets",
+)
+
+DIVIDED_PREVENTION_DEPENDENCIES: tuple[str, ...] = (
+    "damage.batch.announced_allocation",
+    "damage.prevention.persistent_amount",
+    "resolution.effect.fixed_cast_fact",
+    "resolution.effect.public_condition",
+    "target.revalidate_resolution",
 )
 
 
@@ -268,6 +290,66 @@ def _is_legal_damage_recipient(host: Any, ref: str) -> bool:
     return bool(types.intersection({"creature", "planeswalker", "battle"}))
 
 
+def _install_prevention_shields(
+    host: Any,
+    *,
+    actor: str,
+    source_ref: str,
+    spec: KickerSacLandPreventionSpec,
+    resolved: Sequence[str],
+    cleaned_alloc: Mapping[str, int],
+) -> tuple[list[str], list[tuple[str, int]]]:
+    shield_ids: list[str] = []
+    committed_allocs: list[tuple[str, int]] = []
+    if spec.mode == MODE_COMBAT_SOURCE_ALL:
+        predicate = _creature_source_predicate()
+        for ref in resolved:
+            created = _apply_create_damage_prevention_shield(
+                host,
+                {
+                    "op": "create_damage_prevention_shield",
+                    "source": source_ref,
+                    "subject": "*",
+                    "chosen_source": ref,
+                    "source_predicate": predicate,
+                    "mode": "all",
+                    "duration": "until_end_of_turn",
+                    "damage_kind": "combat",
+                },
+                actor=actor,
+                operation="create_damage_prevention_shield",
+                reason=source_ref,
+            )
+            if isinstance(created, list):
+                shield_ids.extend(created)
+            elif created:
+                shield_ids.append(created)
+        return shield_ids, committed_allocs
+
+    live_alloc = {ref: cleaned_alloc[ref] for ref in resolved}
+    if live_alloc:
+        created = _apply_create_damage_prevention_shield(
+            host,
+            {
+                "op": "create_damage_prevention_shield",
+                "source": source_ref,
+                "mode": "amount",
+                "amount": sum(live_alloc.values()),
+                "duration": "until_end_of_turn",
+                "allocations": live_alloc,
+            },
+            actor=actor,
+            operation="create_damage_prevention_shield",
+            reason=source_ref,
+        )
+        if isinstance(created, list):
+            shield_ids.extend(created)
+        elif created:
+            shield_ids.append(created)
+        committed_allocs = sorted(live_alloc.items())
+    return shield_ids, committed_allocs
+
+
 def resolve_kicker_sac_land_prevention(
     host: Any,
     *,
@@ -324,55 +406,14 @@ def resolve_kicker_sac_land_prevention(
         )
         sacrificed_ref = land_card.ref
 
-    shield_ids: list[str] = []
-    committed_allocs: list[tuple[str, int]] = []
-    if spec.mode == MODE_COMBAT_SOURCE_ALL:
-        predicate = _creature_source_predicate()
-        for ref in resolved:
-            created = _apply_create_damage_prevention_shield(
-                host,
-                {
-                    "op": "create_damage_prevention_shield",
-                    "source": source_ref,
-                    "subject": "*",
-                    "chosen_source": ref,
-                    "source_predicate": predicate,
-                    "mode": "all",
-                    "duration": "until_end_of_turn",
-                    "damage_kind": "combat",
-                },
-                actor=actor,
-                operation="create_damage_prevention_shield",
-                reason=source_ref,
-            )
-            if isinstance(created, list):
-                shield_ids.extend(created)
-            elif created:
-                shield_ids.append(created)
-    else:
-        live_alloc = {ref: cleaned_alloc[ref] for ref in resolved}
-        if live_alloc:
-            live_total = sum(live_alloc.values())
-            created = _apply_create_damage_prevention_shield(
-                host,
-                {
-                    "op": "create_damage_prevention_shield",
-                    "source": source_ref,
-                    "mode": "amount",
-                    "amount": live_total,
-                    "duration": "until_end_of_turn",
-                    "allocations": live_alloc,
-                },
-                actor=actor,
-                operation="create_damage_prevention_shield",
-                reason=source_ref,
-            )
-            if isinstance(created, list):
-                shield_ids.extend(created)
-            elif created:
-                shield_ids.append(created)
-            committed_allocs = sorted(live_alloc.items())
-
+    shield_ids, committed_allocs = _install_prevention_shields(
+        host,
+        actor=actor,
+        source_ref=source_ref,
+        spec=spec,
+        resolved=resolved,
+        cleaned_alloc=cleaned_alloc,
+    )
     return KickerSacLandPreventionResult(
         mode=spec.mode,
         kicked=kicked,
@@ -384,6 +425,175 @@ def resolve_kicker_sac_land_prevention(
     )
 
 
+def divided_prevention_target_schema(total: int) -> dict[str, Any]:
+    """Return the exact CR 601.2d any-target divided-prevention schema."""
+    if type(total) is not int or total < 1:
+        raise ValueError("Divided prevention total must be a positive integer")
+    return {
+        "groups": [
+            {
+                "zones": ["player", "battlefield"],
+                "categories": ["player", "permanent"],
+                "predicate": "damageable",
+                "min": 0,
+                "max": total,
+            }
+        ],
+        DAMAGE_ALLOCATION_FIELD: DamageAllocationSpec(total).to_dict(),
+    }
+
+
+def compile_kicked_divided_prevention_clause(
+    text: str,
+) -> tuple[str, tuple[dict[str, Any], ...], dict[str, Any], tuple[str, ...]] | None:
+    """Compile a kicked divided-amount damage prevention sentence."""
+    if not isinstance(text, str):
+        return None
+    normalized = " ".join(text.split())
+    match = _DIVIDED_AMOUNT_RE.fullmatch(normalized)
+    if match is None:
+        return None
+    base = int(match.group("base"))
+    kicked = int(match.group("kicked"))
+    if kicked <= base:
+        return None
+    effect = {
+        "op": "create_damage_prevention_shield",
+        FIELD: VERSION,
+        "base_amount": base,
+        "kicked_amount": kicked,
+        "source": "$source",
+        "mode": "amount",
+        "duration": "until_end_of_turn",
+    }
+    return (
+        DIVIDED_PREVENTION_TEMPLATE,
+        (effect,),
+        divided_prevention_target_schema(kicked),
+        DIVIDED_PREVENTION_MECHANICS,
+    )
+
+
+_EFFECT_KEYS = frozenset(
+    {"op", FIELD, "base_amount", "kicked_amount", "source", "mode", "duration"}
+)
+
+
+def extract_kicked_divided_prevention_effect(
+    effects: Sequence[Any],
+) -> Mapping[str, Any] | None:
+    """Return the validated divided-prevention effect, or None if absent."""
+    tagged = [
+        eff for eff in (effects or ())
+        if isinstance(eff, Mapping) and FIELD in eff
+    ]
+    if not tagged:
+        return None
+    if len(effects) != 1 or len(tagged) != 1:
+        raise ValueError("Kicked divided prevention must be a single standalone effect")
+    eff = tagged[0]
+    if set(eff.keys()) != _EFFECT_KEYS:
+        raise ValueError("Kicked divided prevention effect fields are malformed")
+    if (
+        eff["op"] != "create_damage_prevention_shield"
+        or type(eff[FIELD]) is not int
+        or eff[FIELD] != VERSION
+        or eff["source"] != "$source"
+        or eff["mode"] != "amount"
+        or eff["duration"] != "until_end_of_turn"
+    ):
+        raise ValueError("Kicked divided prevention effect metadata is malformed")
+    base = eff["base_amount"]
+    kicked = eff["kicked_amount"]
+    if type(base) is not int or base < 1 or type(kicked) is not int or kicked <= base:
+        raise ValueError("Kicked divided prevention requires positive ints with kicked > base")
+    return eff
+
+
+def kicked_divided_prevention_node_capabilities(
+    *,
+    effects: Sequence[Any],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Sequence[str],
+) -> tuple[str, ...]:
+    """Return existing capability dependencies for a kicked divided-prevention node."""
+    try:
+        eff = extract_kicked_divided_prevention_effect(effects)
+    except (TypeError, ValueError):
+        return ()
+    if eff is None:
+        return ()
+    expected = divided_prevention_target_schema(eff["kicked_amount"])
+    if not isinstance(target_schema, Mapping) or dict(target_schema) != expected:
+        return ()
+    if not set(DIVIDED_PREVENTION_MECHANICS).issubset(set(mechanic_ids)):
+        return ()
+    return DIVIDED_PREVENTION_DEPENDENCIES
+
+
+def bind_kicked_divided_prevention_option(
+    program: Any,
+    option: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Bind the exact base or kicked division schema to one cast cost option."""
+    eff = extract_kicked_divided_prevention_effect(getattr(program, "effects", ()))
+    if eff is None:
+        return None
+    kicked = option.get("kind") == "kicker"
+    total = eff["kicked_amount"] if kicked else eff["base_amount"]
+    expected = divided_prevention_target_schema(total)
+    existing = option.get("target_schema")
+    if existing is not None and dict(existing) != expected:
+        raise ValueError("Kicked divided prevention option changed its target schema")
+    return {**deepcopy(dict(option)), "target_schema": expected}
+
+
+def execute_kicked_divided_prevention(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> None:
+    """Resolve one sealed kicked divided-prevention spell instruction."""
+    eff = extract_kicked_divided_prevention_effect((raw_effect,))
+    if eff is None:
+        raise ValueError("Missing kicked divided prevention effect")
+    context = getattr(item, "context", None)
+    if not isinstance(context, Mapping) or context.get("targets_revalidated") is not True:
+        raise ValueError("Kicked divided prevention requires revalidated target slots")
+    kicked = context.get("kicked")
+    if type(kicked) is not bool:
+        raise ValueError("Kicked divided prevention requires a strict boolean kicked fact")
+    total = eff["kicked_amount"] if kicked else eff["base_amount"]
+    targets = tuple(getattr(item, "targets", ()))
+    shares = DamageAllocationSpec(total).read_announcement(
+        context.get(ANNOUNCED_DAMAGE_CONTEXT),
+        count=len(targets),
+    )
+    live_alloc: dict[str, int] = {}
+    for ref, share in zip(targets, shares, strict=True):
+        if ref is None:
+            continue
+        if type(ref) is not str or not ref or ref in live_alloc:
+            raise ValueError("Kicked divided prevention requires distinct live targets")
+        live_alloc[ref] = share
+    effect_payload: dict[str, Any] = {
+        "op": "create_damage_prevention_shield",
+        "source": item.ref,
+        "mode": "amount",
+        "amount": sum(live_alloc.values()),
+        "duration": "until_end_of_turn",
+    }
+    if live_alloc:
+        effect_payload["allocations"] = live_alloc
+    _apply_create_damage_prevention_shield(
+        host,
+        effect_payload,
+        actor=item.controller,
+        operation="create_damage_prevention_shield",
+        reason=item.ref,
+    )
+
+
 def kicker_sac_land_prevention_capabilities(spec: KickerSacLandPreventionSpec) -> tuple[str, ...]:
     """Return existing capability dependencies for ``spec`` (zero new caps)."""
     return spec.dependencies()
@@ -391,6 +601,9 @@ def kicker_sac_land_prevention_capabilities(spec: KickerSacLandPreventionSpec) -
 
 __all__ = [
     "CORE_MECHANICS",
+    "DIVIDED_PREVENTION_DEPENDENCIES",
+    "DIVIDED_PREVENTION_MECHANICS",
+    "DIVIDED_PREVENTION_TEMPLATE",
     "FALLING_TIMBER_DEPENDENCIES",
     "FIELD",
     "KickerSacLandPreventionResult",
@@ -403,7 +616,13 @@ __all__ = [
     "SPEC_FIELD",
     "TEMPLATE",
     "VERSION",
+    "bind_kicked_divided_prevention_option",
+    "compile_kicked_divided_prevention_clause",
     "compile_kicker_sac_land_prevention",
+    "divided_prevention_target_schema",
+    "execute_kicked_divided_prevention",
+    "extract_kicked_divided_prevention_effect",
+    "kicked_divided_prevention_node_capabilities",
     "kicker_sac_land_prevention_capabilities",
     "resolve_kicker_sac_land_prevention",
     "validate_kicker_sac_land_targets",

@@ -1430,6 +1430,11 @@ class TargetSelectionOwnerMixin:
             schema = bind_life_gained_counter_schema(self, item, program, schema)
         except (TypeError, KeyError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+        from ..rules.etb_divided_damage_per_controller_power import bind_etb_divided_damage_target_schema
+        try:
+            schema = bind_etb_divided_damage_target_schema(self, item, program, schema)
+        except (TypeError, KeyError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
         schema = bind_distinct_turn_trigger_modes(self.state, item, schema)
         return bind_any_number_target_schema(schema,
             len(self.state.cards)+len(self.state.players)+len(self.state.stack))

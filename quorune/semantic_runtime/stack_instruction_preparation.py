@@ -188,6 +188,14 @@ def _prepare_event_and_announced_effect(host, item, raw_effect, instruction_poin
             return True, bind_announced_damage_draw(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.kicker_sac_land_prevention import FIELD as KSLP_FIELD, execute_kicked_divided_prevention
+
+    if KSLP_FIELD in raw_effect:
+        try:
+            execute_kicked_divided_prevention(host, item, raw_effect)
+            return True, None
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     return None
 
 
@@ -237,6 +245,10 @@ def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.attack_return_linked_exile import OPERATION as ATTACK_RETURN_LINKED_EXILE_OP, bind_attack_return_linked_exile
     from ..rules.etb_counter_on_convoke_payers import OPERATION as ETB_CONVOKE_PAYERS_OP, bind_etb_counter_on_convoke_payers
     from ..rules.etb_grouped_target_counters import OPERATION as ETB_GROUPED_COUNTERS_OP, bind_etb_grouped_target_counters
+    from ..rules.etb_divided_damage_per_controller_power import (
+        OPERATION as ETB_DIVIDED_DAMAGE_OP,
+        bind_etb_divided_damage_per_controller_power,
+    )
     from ..rules.variable_kicker_effects import (
         OP_ETB_COUNTERS as VAR_KICKER_ETB_COUNTERS_OP,
         OP_ETB_TOKENS as VAR_KICKER_ETB_TOKENS_OP,
@@ -273,6 +285,7 @@ def _prepare_op_bound_effect(host, item, raw_effect):
         ATTACK_RETURN_LINKED_EXILE_OP: bind_attack_return_linked_exile,
         ETB_CONVOKE_PAYERS_OP: bind_etb_counter_on_convoke_payers,
         ETB_GROUPED_COUNTERS_OP: bind_etb_grouped_target_counters,
+        ETB_DIVIDED_DAMAGE_OP: bind_etb_divided_damage_per_controller_power,
         VAR_KICKER_ETB_COUNTERS_OP: _bind_var_kicker_entry,
         VAR_KICKER_ETB_TOKENS_OP: _bind_var_kicker_entry,
     }.get(raw_effect.get("op"))

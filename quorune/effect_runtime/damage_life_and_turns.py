@@ -1989,4 +1989,8 @@ HANDLERS = {
     'put_counters_on_grouped_targets': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.etb_grouped_target_counters', fromlist=('execute_etb_grouped_target_counters_effect',),
     ).execute_etb_grouped_target_counters_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'etb_divided_damage_per_controller_power': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.etb_divided_damage_per_controller_power',
+        fromlist=('execute_etb_divided_damage_per_controller_power_effect',),
+    ).execute_etb_divided_damage_per_controller_power_effect(host, effect, actor=actor, operation=operation, reason=reason),
 }

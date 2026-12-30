@@ -194,6 +194,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     from .dies_distribute_source_counters import DEPENDENCIES as DDSC_DEPS, MECHANIC as DDSC_MECH
     from .etb_counter_on_convoke_payers import DEPENDENCIES as ECP_DEPS, MECHANIC as ECP_MECH
     from .etb_grouped_target_counters import DEPENDENCIES as EGTC_DEPS, MECHANIC as EGTC_MECH
+    from .etb_divided_damage_per_controller_power import DEPENDENCIES as ETB_DD_DEPS, MECHANIC as ETB_DD_MECH
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .variable_kicker_effects import (
         ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
@@ -241,6 +242,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (DDSC_DEPS, DDSC_MECH),
         (ECP_DEPS, ECP_MECH),
         (EGTC_DEPS, EGTC_MECH),
+        (ETB_DD_DEPS, ETB_DD_MECH),
         (ETB_MADNESS_GY_DEPS, ETB_MADNESS_GY_MECH),
         (VK_ETB_CTR_DEPS, VK_ETB_CTR_MECH),
         (VK_ETB_TOK_DEPS, VK_ETB_TOK_MECH),

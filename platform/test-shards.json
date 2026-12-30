@@ -2875,7 +2875,8 @@
       "test_variable_actual_life_transfer",
       "test_void_counter_play",
       "test_wave_b1d_case_gift_transform",
-      "test_wave_b2k_general_costs_expansion"
+      "test_wave_b2k_general_costs_expansion",
+      "tests.test_kicker_sac_land_prevention_e2e"
     ],
     "functional-06": [
       "test_a290_3_test_casualty_compiler",
@@ -3681,7 +3682,8 @@
       "test_white_plume_adventurer",
       "test_zone_exchange",
       "test_zone_transition_owner",
-      "tests.test_verse_counter_upkeep_enchantment"
+      "tests.test_verse_counter_upkeep_enchantment",
+      "tests.test_etb_divided_damage_per_controller_power_e2e"
     ],
     "functional-08": [
       "test_702_disguise",
@@ -4084,7 +4086,8 @@
       "test_waterbender_ascension",
       "test_wave_b2e_subgame_restart_stickers",
       "test_wave_b2n_tail_sweep_a",
-      "test_zone_trigger_events"
+      "test_zone_trigger_events",
+      "tests.test_attacker_declared_defender_token_e2e"
     ],
     "functional-09": [
       "test_a290_4_test_announced_damage",

@@ -1325,6 +1325,13 @@ def _early_trigger_node(*, material_line, **kwargs):
             **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
         ):
             return node
+    if "divided as you choose among up to x target creatures, where x is its power" in folded:
+        from .etb_divided_damage_per_controller_power_templates import etb_divided_damage_node
+        if node := etb_divided_damage_node(
+            material_line=material_line,
+            **{k: v for k, v in kwargs.items() if k in {"node_id", "line", "span", "capability_registry", "capability_profile", "residuals"}},
+        ):
+            return node
     if (
         "at the beginning of combat on your turn" in folded
         and "choose an opponent at random" in folded

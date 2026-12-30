@@ -132,6 +132,11 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
                                                   compile_effect=compile_effect)
         if body is not None and declared(body, card_name=source_name)[0] == VARIABLE_DAMAGE_TEMPLATE_ID:
             return None
+    if spell and "divided as you choose" in material_line.casefold():
+        from ..rules.kicker_sac_land_prevention import compile_kicked_divided_prevention_clause
+
+        if compile_kicked_divided_prevention_clause(material_line) is not None:
+            return None
     if spell and "spell is countered this way" in material_line.casefold():
         from ..rules.stack_counter_followup import (
             STACK_LIBRARY_COUNTER_POSITION_CAPABILITY, stack_counter_followup_node_capabilities,

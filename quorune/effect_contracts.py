@@ -177,6 +177,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "return_linked_exile_to_owner_hand",
                 "put_counters_on_convoke_payers",
                 "put_counters_on_grouped_targets",
+                "etb_divided_damage_per_controller_power",
                 "upkeep_destroy_least_power_self_sac",
                 "upkeep_counter_set_pt_keyword",
                 "upkeep_each_mill_exile_copy",

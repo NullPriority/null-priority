@@ -835,6 +835,15 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.exile.linked_ability_pair",
         )
+    if operation == "etb_divided_damage_per_controller_power":
+        return (
+            "damage.batch.announced_allocation",
+            "damage.creature_power.fixed_interaction",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        )
     if operation == "put_counters_on_grouped_targets":
         return (
             "counter.producer.fixed_effect",

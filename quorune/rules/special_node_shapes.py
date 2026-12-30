@@ -1282,6 +1282,14 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         MECHANIC as ETB_GROUPED_COUNTERS_MECH,
         etb_grouped_target_counters_node_capabilities,
     )
+    from .etb_divided_damage_per_controller_power import (
+        MECHANIC as ETB_DIVIDED_DAMAGE_MECH,
+        etb_divided_damage_node_capabilities,
+    )
+    from .kicker_sac_land_prevention import (
+        FIELD as KSLP_FIELD,
+        kicked_divided_prevention_node_capabilities,
+    )
     from .etb_counter_on_convoke_payers import (
         MECHANIC as ETB_CONVOKE_PAYERS_MECH,
         etb_counter_on_convoke_payers_node_capabilities,
@@ -1420,6 +1428,16 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
             effects=effects,
             target_schema=target_schema,
             cost_schema=cost_schema,
+        )
+    if ETB_DIVIDED_DAMAGE_MECH in mechanics:
+        return etb_divided_damage_node_capabilities(
+            effects=effects,
+            target_schema=target_schema,
+            cost_schema=cost_schema,
+        )
+    if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
+        return kicked_divided_prevention_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
     if ETB_CONVOKE_PAYERS_MECH in mechanics:
         return etb_counter_on_convoke_payers_node_capabilities(
