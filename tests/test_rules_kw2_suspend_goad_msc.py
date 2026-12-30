@@ -239,19 +239,35 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
             self.assertNotIn(CAP_SUSPEND_EXTERNAL_GRANT, node.capability_dependencies)
             self.assertFalse(compile_oracle_card(reveal, capability_registry=None).faces[0].nodes[0].exact)
 
-            # Keep every other staged external suspend authority closed.
-            for name in (
-                "Clockspinning", "Fury Charm", "Dust of Moments", "Timecrafting", "Timebender",
-                "Amy Pond", "Jhoira's Timebug", "Venser's Diffusion",
+            for name, operation, count in (
+                ("Clockspinning", "adjust_time_counter_choice", 1),
+                ("Jhoira's Timebug", "adjust_time_counter_choice", 1),
+                ("Fury Charm", "adjust_time_counters", 1),
+                ("Dust of Moments", "adjust_time_counters", 2),
+                ("Timecrafting", "adjust_time_counters", 2),
+                ("Timebender", "adjust_time_counters", 2),
+                ("Amy Pond", "combat_damage_remove_time_counters", 1),
+                ("Venser's Diffusion", "return_nonland_or_suspended", 1),
             ):
                 with self.subTest(card=name):
-                    rec = db.lookup(name)
+                    rec = db.lookup(name, fuzzy=False)
                     self.assertIsNotNone(rec)
-                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
-                    kw_nodes = [n for n in ir.faces[0].nodes if n.template_id and n.template_id.startswith("kw2-suspend-")]
-                    self.assertTrue(kw_nodes, f"{name} missing kw2-suspend-* node")
-                    self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
+                    ir = compile_oracle_card(
+                        rec, capability_registry=self.registry, capability_profile="commander_review"
+                    )
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    owners = []
+                    for node in ir.faces[0].nodes:
+                        self.assertFalse((node.template_id or "").startswith("kw2-suspend-"))
+                        self.assertNotIn(CAP_SUSPEND_TIME_COUNTER_MANIPULATION, node.capability_dependencies)
+                        effects = list(node.effects)
+                        for mode in (node.target_schema or {}).get("modes", {}).values():
+                            effects.extend(mode["effects"])
+                        owners.extend(node for effect in effects if effect.get("op") == operation)
+                    self.assertEqual(count, len(owners), operation)
+                    self.assertTrue(all(node.exact and node.lowerable for node in owners))
 
+            # Staged external grants still require their authority.
             for name in (
                 "Jhoira of the Ghitu", "The Face of Boe", "Rory Williams",
                 "Sinister Concierge", "Alaundo the Seer",
