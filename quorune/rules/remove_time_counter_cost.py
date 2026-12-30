@@ -30,7 +30,6 @@ from ..counter_removal import (
     plan_counter_removal_effect,
 )
 from ..errors import GameRuleError
-from ..semantic_runtime.counter_permissions import removal_prohibited
 from ..util import stable_json
 from .suspend_external import is_suspended_card
 
@@ -151,6 +150,8 @@ def remove_time_counter_cost_runtime_dependencies(program: Any) -> tuple[str, ..
 
 def is_eligible_time_counter_cost_card(host: Any, card: Any, *, actor: str) -> bool:
     """Return True iff ``card`` can legally pay one time counter for ``actor``."""
+    from ..semantic_runtime.counter_permissions import removal_prohibited
+
     if card is None or int(card.counters.get("time", 0)) < 1:
         return False
     if removal_prohibited(host, card, "time"):

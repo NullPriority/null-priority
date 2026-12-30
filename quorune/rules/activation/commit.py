@@ -759,10 +759,12 @@ def _pay_selected_object_costs(host, proposal, source, ability, response):
         return pay_announced_selected_zone_cost(host, seat, ability, choice, response)
     from ..selected_counter_costs import (
         DISTRIBUTED_PLUS_COUNTER_COST_KIND, SELECTED_PLUS_COUNTER_COST_KIND,
-        SELECTED_PERMANENT_COUNTER_COST_KIND, pay_selected_counter_cost,
+        SELECTED_PERMANENT_COUNTER_COST_KIND, TIME_COUNTER_COST_KIND,
+        pay_selected_counter_cost,
     )
     if any(choice.kind in {
-        SELECTED_PLUS_COUNTER_COST_KIND, DISTRIBUTED_PLUS_COUNTER_COST_KIND, SELECTED_PERMANENT_COUNTER_COST_KIND,
+        SELECTED_PLUS_COUNTER_COST_KIND, DISTRIBUTED_PLUS_COUNTER_COST_KIND,
+        SELECTED_PERMANENT_COUNTER_COST_KIND, TIME_COUNTER_COST_KIND,
     }
            for choice in ability.choices):
         try:

@@ -7,6 +7,9 @@ from collections.abc import Mapping
 from ..native_rules import native
 from .blight_model import BLIGHT_COUNTER, blight_creature_predicate
 
+TIME_COUNTER_COST_KIND = "remove_one_time_counter_from_controlled_permanent_or_owned_suspended_card"
+TIME_COUNTER_PAYMENT_FIELD = "time_counter_cost_payment"
+
 SELECTED_PLUS_COUNTER_COST_KIND = "remove_one_plus_one_counter"
 SELECTED_MINUS_COUNTER_COST_KIND = "remove_one_minus_one_counter"
 SELECTED_COUNTER_COST_CAPABILITY = "activation.selected_counter_removal.fixed"
@@ -27,6 +30,7 @@ SELECTED_COUNTER_COST_CAPABILITIES = {
     SELECTED_MINUS_COUNTER_COST_KIND: SELECTED_COUNTER_COST_CAPABILITY,
     DISTRIBUTED_PLUS_COUNTER_COST_KIND: DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY,
     BLIGHT_ACTIVATION_COST_KIND: BLIGHT_ACTIVATION_COST_CAPABILITY,
+    TIME_COUNTER_COST_KIND: SELECTED_COUNTER_COST_CAPABILITY,
 }
 
 
@@ -34,6 +38,8 @@ def _payer_card_types(kind):
     if kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         return ("permanent", "nonland permanent", "creature", "other creature",
                 "permanent:+1/+1|charge", "permanent:quest")
+    if kind == TIME_COUNTER_COST_KIND:
+        return ("permanent",)
     if kind == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         return ("creature", "artifact")
     return ("creature",)
@@ -85,6 +91,10 @@ def selected_counter_cost_candidates(host, actor, choice, *, exclude_object_id=N
     )
 
     validate_selected_counter_choice(choice)
+    if choice.kind == TIME_COUNTER_COST_KIND:
+        from .remove_time_counter_cost import eligible_time_counter_cost_cards
+
+        return tuple(card.ref for card in eligible_time_counter_cost_cards(host, actor))
     if choice.kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         return tuple(dict.fromkeys(card.ref for card, _payment in selected_permanent_counter_payments(
             host, actor, card_type=choice.card_type, exclude_object_id=exclude_object_id,
@@ -285,6 +295,20 @@ def pay_selected_counter_cost(host, actor, source, ability, response):
     from ..counter_removal import CounterRemoval, commit_counter_removals, plan_counter_removals
 
     counter_name = REMOVAL_COUNTER_NAMES.get(ability.choices[0].kind, "+1/+1")
+    if ability.choices[0].kind == TIME_COUNTER_COST_KIND:
+        from .remove_time_counter_cost import pay_time_counter_cost, time_counter_cost_choice_schema
+
+        schema = time_counter_cost_choice_schema(host, actor)[TIME_COUNTER_PAYMENT_FIELD]
+        choice_id = response.get(TIME_COUNTER_PAYMENT_FIELD)
+        if type(choice_id) is not str or choice_id not in schema["ref_map"]:
+            raise ValueError("Choose an eligible permanent you control or suspended card you own")
+        paid = pay_time_counter_cost(
+            host,
+            actor=actor,
+            chosen_ref=schema["ref_map"][choice_id],
+            source_ref=source.ref,
+        )
+        return [paid["payer_object_id"]]
     if ability.choices[0].kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         card, counter_name, amount = _selected_permanent_counter_payment(
             host, actor, response, card_type=ability.choices[0].card_type,
@@ -356,6 +380,17 @@ def selected_counter_cost_choice_schema(ability, hint, *, host=None, actor=None,
     if len(choices) != 1 or len(ability.choices) != 1:
         raise ValueError("Selected counter costs require one isolated public selection")
     choice = choices[0]
+    if choice.kind == TIME_COUNTER_COST_KIND:
+        if host is None or actor is None:
+            raise ValueError("A selected time counter cost requires its current payer")
+        from .remove_time_counter_cost import time_counter_cost_choice_schema
+
+        schema = time_counter_cost_choice_schema(host, actor)[TIME_COUNTER_PAYMENT_FIELD]
+        return {TIME_COUNTER_PAYMENT_FIELD: {
+            "label": schema["label"],
+            "legal_values": list(schema["legal_values"]),
+            "option_labels": dict(schema["option_labels"]),
+        }}
     if choice.kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         from .activation.source_counter_choices import SOURCE_COUNTER_PAYMENT_FIELD
 

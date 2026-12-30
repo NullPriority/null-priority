@@ -14,6 +14,7 @@ from ..rules.selected_counter_costs import (
     SELECTED_MINUS_COUNTER_COST_KIND,
     SELECTED_PLUS_COUNTER_COST_KIND,
     SELECTED_PERMANENT_COUNTER_COST_KIND,
+    TIME_COUNTER_COST_KIND,
     blight_activation_cost_is_closed,
 )
 from ..rules.activation_counter_cost import SourceCounterRemovalCost
@@ -147,6 +148,12 @@ def fixed_selected_counter_activation(ability):
     elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
         card_type = distributed
+    elif re.fullmatch(
+        r'Remove (?:a|one|1) time counter from a permanent you control or suspended card you own',
+        clause, re.I,
+    ):
+        kind = TIME_COUNTER_COST_KIND
+        card_type = "permanent"
     elif ((permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))
           and (permanent in ("other creature", "permanent:+1/+1|charge", "permanent:quest")
                or (ability.tap_source and not any(ability.mana.values())))):

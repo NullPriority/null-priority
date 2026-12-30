@@ -242,7 +242,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
             # Keep every other staged external suspend authority closed.
             for name in (
                 "Clockspinning", "Fury Charm", "Dust of Moments", "Timecrafting", "Timebender",
-                "Rift Elemental", "Amy Pond", "Jhoira's Timebug", "Venser's Diffusion",
+                "Amy Pond", "Jhoira's Timebug", "Venser's Diffusion",
             ):
                 with self.subTest(card=name):
                     rec = db.lookup(name)

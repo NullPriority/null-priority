@@ -666,6 +666,102 @@ class SuspendTimeCounterActionsRuntimeAndE2ETests(InheritedNativeFixture, unitte
         assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
         assert_replay_hash_match(self, self, game)
 
+    def test_stca_e2e_catalog_action_rift_elemental(self) -> None:
+        rift_rec = require_catalog_card(self, self.db, "Rift Elemental")
+        self.assertEqual(rift_rec.oracle_id, "e9602731-2e8e-44ea-96a1-6b38e1efbbd9")
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            ir = compile_oracle_card(
+                rift_rec, capability_registry=self.registry, capability_profile=profile
+            )
+            self.assertEqual(ir.status, "exact", f"Rift Elemental compiled {ir.status!r} on {profile}")
+
+        suspended = require_catalog_card(self, self.db, _SUSPENDED_NAME)
+        game = self.session(70263022)
+        p1, p2 = "A", "B"
+        sentinel = make_unique_sentinel("stca-rift-live", "p2-hand")
+        hidden = self.add(game.engine, "Island", seat=p2, zone="hand", ref=sentinel)
+        hidden.annotations["privacy_sentinel"] = sentinel
+
+        elem = self.add(game.engine, rift_rec.name, seat=p1, zone="battlefield", ref="stca-rift-elem")
+        elem_id = elem.object_id
+        s_own = self.add(game.engine, suspended.name, seat=p1, zone="exile", ref="stca-rift-own-ex")
+        s_own.face_down = False
+        s_own.counters["time"] = 2
+        s_own_id = s_own.object_id
+        s_opp = self.add(game.engine, suspended.name, seat=p2, zone="exile", ref="stca-rift-opp-ex")
+        s_opp.face_down = False
+        s_opp.counters["time"] = 2
+        s_opp_id = s_opp.object_id
+        perm = self.add(game.engine, "Grizzly Bears", seat=p1, zone="battlefield", ref="stca-rift-perm")
+        perm.counters["time"] = 1
+        perm_id = perm.object_id
+
+        self.prepare(game, actor=p1, active=p1, mana={"R": 4})
+        self.checkpoint(game)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+
+        def _find_rift_action():
+            pkt = game.packet(f"pilot:{p1}", full=True)
+            for act in pkt["decision"]["ctx"]["legal"]["actions"]:
+                if act.get("source") == elem.ref and str(act.get("id", "")).startswith("activate:"):
+                    return act
+            return None
+
+        act1 = _find_rift_action()
+        self.assertIsNotNone(act1, "Expected live activate offer for Rift Elemental")
+        schema1 = act1["choice_schema"]["time_counter_cost_payment"]
+        labels = schema1["option_labels"]
+        # Two legal payers (own suspended card + own permanent); opponent's suspended card excluded.
+        self.assertEqual(len(labels), 2, f"Expected 2 legal time-counter payers, got {labels!r}")
+
+        def _opt_for(option_labels: dict[str, str], fragment: str) -> str:
+            for choice_id, lbl in option_labels.items():
+                if fragment in lbl:
+                    return choice_id
+            self.fail(f"Missing payment option matching {fragment!r} in {option_labels!r}")
+
+        # Negative rollback: bogus payment choice rejected with hash unchanged.
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(
+                f"pilot:{p1}",
+                {"action_id": act1["id"], "time_counter_cost_payment": "time-cost:bogus", "pay": "auto"},
+            ),
+        )
+
+        # Activation #1: pay from owned suspended card in exile -> 2->1, +2/+0 -> 3/1.
+        exile_opt = _opt_for(labels, "(exile)")
+        res1 = game.act(
+            f"pilot:{p1}",
+            {"action_id": act1["id"], "time_counter_cost_payment": exile_opt, "pay": "auto"},
+        )
+        self.assertTrue(res1.ok, res1.summary)
+        self.assertEqual(game.state.cards[s_own_id].counters.get("time", 0), 1)
+        _pass_all_priority(self, game)
+        eff1 = game.engine._effective_card_data(game.state.cards[elem_id])
+        self.assertEqual((int(eff1["power"]), int(eff1["toughness"])), (3, 1))
+
+        # Activation #2: pay from controlled battlefield permanent -> 1->0, +2/+0 -> 5/1.
+        act2 = _find_rift_action()
+        self.assertIsNotNone(act2, "Expected second live activate offer for Rift Elemental")
+        labels2 = act2["choice_schema"]["time_counter_cost_payment"]["option_labels"]
+        bf_opt = _opt_for(labels2, "(battlefield)")
+        res2 = game.act(
+            f"pilot:{p1}",
+            {"action_id": act2["id"], "time_counter_cost_payment": bf_opt, "pay": "auto"},
+        )
+        self.assertTrue(res2.ok, res2.summary)
+        self.assertEqual(game.state.cards[perm_id].counters.get("time", 0), 0)
+        _pass_all_priority(self, game)
+        eff2 = game.engine._effective_card_data(game.state.cards[elem_id])
+        self.assertEqual((int(eff2["power"]), int(eff2["toughness"])), (5, 1))
+
+        # Opponent's suspended card remained untouched and cannot pay further activations.
+        self.assertEqual(game.state.cards[s_opp_id].counters.get("time", 0), 2)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+        assert_replay_hash_match(self, self, game)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -313,45 +313,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-rift-elemental",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Rift Elemental",
-      "face_name": "Rift Elemental",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "{1}{R}, Remove a time counter from a permanent you control or suspended card you own:"
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "kw2-suspend-rift-elemental-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_remove_time_counter_cost_pump",
-              "power": 2,
-              "toughness": 0
-            }
-          ],
-          "mechanics": [
-            "suspend-time-counter-manipulation"
-          ],
-          "capability_deps": [
-            "counter.time.external_suspend_manipulation",
-            "counter.placement.quantity_replacement",
-            "counter.producer.fixed_effect",
-            "zone.change.destination_replacement",
-            "zone.move.fixed_public_set"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Rift Elemental removes a time counter from permanent or suspended card as cost"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-jhoira-of-the-ghitu",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Jhoira of the Ghitu",
