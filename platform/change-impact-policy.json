@@ -42743,9 +42743,7 @@
     },
     {
       "id": "wire-p2-b4-34-owner-controls",
-      "patterns": [
-        "quorune/compiler/p2_wire_specs/p2_b4_34.json"
-      ],
+      "patterns": [],
       "test_modules": [
         "test_face_up_exiled_card_owner_shuffle",
         "test_neutral_face_handler_registry",

@@ -155,6 +155,7 @@ class TestP2Sb154(unittest.TestCase):
         return SimpleNamespace(state=engine.state, db=self.db, actor=actor)
 
     def test_wire_spec_and_registration_p2_sb_154(self) -> None:
+        # p2_b4_34.json was retired once Road of Return moved to native fixed-entwine-modal compilation.
         spec_path = (
             Path(__file__).resolve().parent.parent
             / "quorune"
@@ -162,19 +163,13 @@ class TestP2Sb154(unittest.TestCase):
             / "p2_wire_specs"
             / "p2_b4_34.json"
         )
-        data = json.loads(spec_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["schema_version"], 1)
-        names = {h["card_name"] for h in data["handlers"]}
-        self.assertEqual(names, {ROAD_OF_RETURN_NAME})
-        for handler in data["handlers"]:
-            self.assertNotIn("oracle_id", handler)
-            self.assertNotIn("oracle_text_hash", handler)
+        self.assertFalse(spec_path.exists())
 
         loaded = load_p2_wire_spec_handlers()
         loaded_names: set[str] = set()
         for handler in loaded:
             loaded_names.update(handler.face_names)
-        self.assertIn(ROAD_OF_RETURN_NAME, loaded_names)
+        self.assertNotIn(ROAD_OF_RETURN_NAME, loaded_names)
         self.assertNotIn(RUNIC_REPETITION_NAME, loaded_names)
 
         registry = default_semantic_choice_registry()

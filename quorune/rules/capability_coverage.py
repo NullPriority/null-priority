@@ -207,6 +207,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         DEPENDENCIES as OTSS_DEPS,
         MECHANIC as OTSS_MECH,
     )
+    from .commander_return_choice import (
+        COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
+        COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
+    )
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .variable_kicker_effects import (
         ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
@@ -239,6 +243,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (VACT_DEPS, VACT_MECH),
         (OTSS_DEPS, OTSS_MECH),
+        ((CMD_RET_CAP,), CMD_RET_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),
         (EPD_DEPS, EPD_MECH),

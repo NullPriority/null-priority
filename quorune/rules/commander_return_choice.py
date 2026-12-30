@@ -95,6 +95,15 @@ def commander_return_runtime_dependencies(program):
         return required
     from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
 
+    if (
+        (program.event, program.active_zone) == ("resolve", "stack")
+        and not program.handlers
+        and isinstance(program.cost_schema, Mapping)
+        and "entwine" in program.cost_schema
+        and any(is_commander_return_effect(effect) for effect in nested_effects(program.effects))
+        and COMMANDER_RETURN_CAPABILITY in getattr(program, "capability_dependencies", ())
+    ):
+        return (COMMANDER_RETURN_CAPABILITY,)
     price = program.cost_schema
     if (
         (program.event, program.active_zone) != ("activate", "battlefield")
