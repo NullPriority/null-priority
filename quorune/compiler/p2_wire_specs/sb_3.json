@@ -2652,65 +2652,6 @@
       ]
     },
     {
-      "handler_id": "sb3-flyers-a-combat-calligrapher",
-      "card_name": "Combat Calligrapher",
-      "face_name": "Combat Calligrapher",
-      "source": "p2_wire_flyers_a",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever a player attacks one of your opponents, that attacking player creates a tapped 2/1 white and black Inkling creature token with flying that's attacking that opponent."
-          },
-          "node_index": 2,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "combat.player_attacked",
-          "event_condition": {
-            "field": "defending_player",
-            "op": "opponent_of",
-            "value": "$source.controller"
-          },
-          "template_id": "combat-calligrapher-inkling-attack-trigger-v1",
-          "effects": [
-            {
-              "op": "create_token",
-              "controller": "$context.player",
-              "quantity": 1,
-              "name": "Inkling",
-              "characteristics": {
-                "type_line": "Token Creature — Inkling",
-                "power": "2",
-                "toughness": "1",
-                "colors": [
-                  "W",
-                  "B"
-                ],
-                "keywords": [
-                  "Flying"
-                ]
-              },
-              "tapped": true,
-              "attacker_declared_defender_token_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-flyers-a-combat-calligrapher",
-            "attacker-declared-defender-token",
-            "cr-508-3a-player-attacks-trigger"
-          ],
-          "capability_deps": [
-            "token.creation.attacker_declared_defender",
-            "token.creation.combat_calligrapher_inkling_attack",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "fixed typed event-effect trigger lacks a trusted capability closure"
-        }
-      ]
-    },
-    {
       "handler_id": "sb3-flyers-a-conundrum-sphinx",
       "card_name": "Conundrum Sphinx",
       "face_name": "Conundrum Sphinx",
