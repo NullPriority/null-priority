@@ -920,6 +920,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
         self.assertEqual("exact", ir.status, ir.material_residuals)
         face, = ir.faces
         prefix, normal, paid = face.nodes
+        self.assertEqual(("front:n1", "front:n2", "front:overload"), tuple(node.node_id for node in face.nodes))
         self.assertEqual(text.index("Counter target"), normal.span.start)
         self.assertEqual(normal.span, paid.span)
         self.assertEqual("front:overload:line:3", normal.cost["overload"]["instance_id"])

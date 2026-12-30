@@ -5578,8 +5578,9 @@ capability shape, and declared capability closure to agree. The normal pinned
 corpus includes the fixed source Exploit result as a composing carrier; its
 inner target effect retains the same independent grammar and shape checks.
 For Overload, a leading intrinsic counter prohibition must have its own
-exact stack ability and matching source span. Both spell variants then
-start at the next printed line and retain the original line number of the
+exact stack ability and matching source span. The normal spell takes its
+node ID from the first line of its own span so that it remains distinct from
+the prohibition. Both spell variants retain the original line number of the
 alternative cost.
 Transform event wrappers also reconstruct their printed event binding, including
 the paired entry or death event when present.

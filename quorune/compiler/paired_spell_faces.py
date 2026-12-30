@@ -48,7 +48,7 @@ def paired_spell_face(*, kind, face_id, face_name, oracle_text, material_rows, v
     span = SourceSpan(material_rows[0][2].start, material_rows[-1][2].end, material_rows[0][2].line)
     nodes = []
     for index, ((template, effects, targets, mechanics), gate) in enumerate(zip(variants, gates, strict=True)):
-        nodes.append(OracleNode(node_id=f'{face_id}:n1' if index == 0 else f'{face_id}:{kind.value}',
+        nodes.append(OracleNode(node_id=f'{face_id}:n{span.line}' if index == 0 else f'{face_id}:{kind.value}',
             kind='spell_ability' if index == 0 else 'spell_variant', text=oracle_text, span=span,
             active_zone='stack', event='resolve', lowerable=True, exact=True,
             template_id=template, effects=effects, target_schema=targets,
