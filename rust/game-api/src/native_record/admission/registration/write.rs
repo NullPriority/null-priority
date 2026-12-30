@@ -186,4 +186,3 @@ fn read_draft_object_typed<T: DeserializeOwned>(
     }
     Ok(out)
 }
-
