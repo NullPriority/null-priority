@@ -741,6 +741,15 @@ def build_activation_proposal(
     )
     equip_payment = response.get(EQUIP_PAYMENT_FIELD)
     priced_ability = selected_equip_price(host, request.actor, source, ability, equip_payment)
+    from ..cycling_alt_cost import (
+        CYCLING_PAYMENT_FIELD,
+        ZERO_CYCLING_PAYMENT,
+        selected_cycling_price,
+    )
+
+    cycling_payment = response.get(CYCLING_PAYMENT_FIELD)
+    if priced_ability is ability:
+        priced_ability = selected_cycling_price(host, request.actor, source, ability, cycling_payment)
     if priced_ability is not ability and any(field in response for field in ("cost_cards", "cost_option")):
         raise ActivationProposalError("This Equip alternative does not pay the printed Equip cost", reason="equip_payment_fields")
     _validate_activation_cost_contract(host, request, source, ability, priced_ability=priced_ability)
@@ -822,6 +831,7 @@ def build_activation_proposal(
                 **price_details,
                 **({"matching_discard_price": matching_price} if matching_price is not None else {}),
                 **({EQUIP_PAYMENT_FIELD: equip_payment} if equip_payment == ZERO_EQUIP_PAYMENT else {}),
+                **({CYCLING_PAYMENT_FIELD: cycling_payment} if cycling_payment == ZERO_CYCLING_PAYMENT else {}),
                 **artifact_hand_details,
                 **(
                     {
@@ -1281,7 +1291,38 @@ def build_activation_offer(host, seat, source, ability, *, _catalog=None):
     printed = _build_priced_activation_offer(host, seat, source, ability, catalog=_catalog)
     alternate_price = zero_equip_price(host, seat, source, ability)
     if alternate_price is None:
-        return printed
+        from ..cycling_alt_cost import (
+            CYCLING_PAYMENT_OPTIONS,
+            PRINTED_CYCLING_PAYMENT,
+            ZERO_CYCLING_PAYMENT,
+            zero_cycling_price,
+        )
+
+        alt_cycle = zero_cycling_price(host, seat, source, ability)
+        if alt_cycle is None:
+            return printed
+        alt_res = _build_priced_activation_offer(
+            host, seat, source, ability, priced_ability=alt_cycle, catalog=_catalog,
+        )
+        if alt_res.offer is None:
+            return printed
+        variants = []
+        for result, name, label in (
+            (printed, PRINTED_CYCLING_PAYMENT, "Pay the cycling cost"),
+            (alt_res, ZERO_CYCLING_PAYMENT, "Pay {0} instead"),
+        ):
+            if result.offer is not None:
+                payload = thaw_json(result.offer.payload)
+                variants.append({"id": name, "label": label, **{
+                    field: payload[field] for field in ("cost_summary", "cost_options", "choice_schema", "target_schema", "target_costs")
+                    if field in payload
+                }})
+        chosen = printed if printed.offer is not None else alt_res
+        payload = thaw_json(chosen.offer.payload)
+        payload.pop("cost_options", None)
+        payload.pop("choice_schema", None)
+        payload[CYCLING_PAYMENT_OPTIONS] = variants
+        return replace(chosen, offer=replace(chosen.offer, payload=freeze_json(payload)))
     alternate = _build_priced_activation_offer(
         host, seat, source, ability, priced_ability=alternate_price, catalog=_catalog,
     )

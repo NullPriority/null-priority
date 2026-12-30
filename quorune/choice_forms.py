@@ -937,6 +937,17 @@ def _mana_pool_field(rows):
             "control": "mana_pool_payment", "required": False, "rows": copy.deepcopy(rows)}
 
 
+def _cycling_payment_variants(action, context):
+    from .rules.cycling_alt_cost import CYCLING_PAYMENT_FIELD, CYCLING_PAYMENT_OPTIONS
+
+    rows = _rows(action.get(CYCLING_PAYMENT_OPTIONS))
+    variants = _variant_form(rows, context)
+    if variants is None:
+        return None
+    variants.update(field=CYCLING_PAYMENT_FIELD, label="Cycling price")
+    return variants
+
+
 def _equip_payment_variants(action, context):
     from .rules.activation.equip_permissions import EQUIP_PAYMENT_FIELD, EQUIP_PAYMENT_OPTIONS
 
@@ -1008,7 +1019,7 @@ def build_action_form(
         for field in fields:
             if field["name"] == "fight_pairs" and field["control"] == "object_map" and "minimum" in field:
                 field.update(maximum=field["minimum"], distinct_options=True)
-    equip_variants = _equip_payment_variants(action, context) if action.get("action") == "activate" else None
+    equip_variants = (_equip_payment_variants(action, context) or _cycling_payment_variants(action, context)) if action.get("action") == "activate" else None
     if equip_variants is None and not any(field["name"] == "cost_cards" for field in fields):
         cost_field = _activation_cost_field(action, context)
         if cost_field is not None:

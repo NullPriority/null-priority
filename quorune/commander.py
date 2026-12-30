@@ -921,6 +921,7 @@ def _assemble_start(card_db, decks, first_player, player_names, config, semantic
             permanent_counter_receipt_history_version=1, draw_identity_history_version=1,
             exert_occurrence_history_version=1,
             equip_activation_history_version=1, loyalty_permission_history_version=1, crew_history_version=1,
+            cycling_history_version=1,
             permanent_entry_token_history_version=1, entry_creature_subtype_history_version=1,
             combat_phase_history_version=1, combat_phases_begun=0,
             first_combat_progress="pending"),

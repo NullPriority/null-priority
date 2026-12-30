@@ -210,6 +210,13 @@ def _permanent_static_runtime_node(
         residuals=residuals, source_is_permanent=True,
     ):
         return historic_cycling[0] if isinstance(historic_cycling, tuple) else historic_cycling
+    from .cycling_alt_cost_templates import compile_zero_cycling_alt_cost_nodes
+    if zero_cycling := compile_zero_cycling_alt_cost_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, source_is_permanent=True,
+    ):
+        return zero_cycling[0] if isinstance(zero_cycling, tuple) else zero_cycling
     from .first_face_down_cast_discount_templates import compile_first_face_down_cast_discount_nodes
     if fd_discount := compile_first_face_down_cast_discount_nodes(
         node_id=node_id, line=line, material_line=material_line, span=span,

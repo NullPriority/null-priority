@@ -229,6 +229,10 @@ def _revalidate_activation(
             raise ActivationProposalError("Loyalty price changed after proposal", reason="stale_loyalty_cost")
     original = ability
     ability = selected_equip_price(host, proposal.seat, source, original, details.get(EQUIP_PAYMENT_FIELD))
+    from ..cycling_alt_cost import CYCLING_PAYMENT_FIELD, record_card_cycled, selected_cycling_price
+
+    if ability is original:
+        ability = selected_cycling_price(host, proposal.seat, source, original, details.get(CYCLING_PAYMENT_FIELD))
     if ability.tap_source or ability.untap_source:
         from .proposal import validate_source_symbols
 
@@ -1136,6 +1140,9 @@ def _dispatch_cycling_event(
         if observer.object_id != source.object_id
     ) + (source,)
     trigger_batch: list[StackItem] = []
+    from ..cycling_alt_cost import record_card_cycled
+
+    record_card_cycled(host, proposal.seat, source.logical_object_id)
     host._dispatch_semantic_event(
         "card.cycled",
         {
