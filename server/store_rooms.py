@@ -50,8 +50,8 @@ def insert_room(
 ) -> tuple[str, str]:
     from . import store as _store
 
-    if player_count not in {2, 4}:
-        raise StoreConflict("A browser room must have capacity for 2 or 4 seats")
+    if player_count not in {2, 3, 4}:
+        raise StoreConflict("A browser room must have capacity for 2, 3, or 4 seats")
     if visibility not in {"invite", "public"}:
         raise StoreConflict("Choose an invite-only or public table")
     site_controls.require_match_capacity(connection)

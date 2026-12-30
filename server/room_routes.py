@@ -28,7 +28,7 @@ else:
 
 class RoomRequest(StrictModel):
     seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
-    player_count: Literal[2, 4] = 4
+    player_count: Literal[2, 3, 4] = 4
     visibility: Literal["invite", "public"] = "public"
 
 

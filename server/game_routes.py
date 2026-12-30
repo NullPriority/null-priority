@@ -181,7 +181,7 @@ def _register_game_read_routes(app: FastAPI) -> None:
 def _register_game_lifecycle_routes(app: FastAPI) -> None:
     @app.post(
         "/api/v1/games/{game_id}/stop",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_guest), Depends(_csrf)],
     )
     async def stop_game(
         game_id: str,
@@ -244,7 +244,7 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
 
     @app.post(
         "/api/v1/games/{game_id}/resume",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_guest), Depends(_csrf)],
     )
     async def resume_game(
         game_id: str,
@@ -285,7 +285,7 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
 def _register_game_command_route(app: FastAPI) -> None:
     @app.post(
         "/api/v1/games/{game_id}/commands",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_guest), Depends(_csrf)],
         response_model=dict[str, Any],
     )
     async def submit_command(

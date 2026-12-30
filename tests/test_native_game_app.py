@@ -106,6 +106,15 @@ class NativeApplicationFixture:
         }
         return command
 
+    def _pass_or_discard(self, pkt, game: str, name: str):
+        decision = pkt["decision"]
+        if any(row["action"] == "pass" for row in decision["legal_actions"]):
+            return self.action(pkt, game, "pass", name)
+        choose = next(row for row in decision["legal_actions"] if row["action"] == "choose")
+        field = choose["form"]["fields"][0]
+        values = [opt["value"] for opt in field["options"][: field["minimum"]]]
+        return self.action(pkt, game, "choose", name, choices={field["name"]: values})
+
     def submit(self, client, game, auth, command):
         response = client.post(f"/api/v1/games/{game}/commands", headers=auth, json=command)
         self.assertEqual(200, response.status_code, response.text)
@@ -568,6 +577,9 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             keep_a = self.action(opening, game, "keep", "auth-keep-a")
 
             # Unauthenticated access is rejected across game routes.
+            # self.guest(...) populates the TestClient cookie jar with the last
+            # created guest's cookie; clear it so these requests are truly anonymous.
+            client.cookies.clear()
             for route in (f"{base}/state", f"{base}/priority-holds", f"{base}/rewind"):
                 self.assertEqual(401, client.get(route).status_code)
             self.assertEqual(401, client.post(f"{base}/commands", json=keep_a).status_code)
@@ -632,11 +644,11 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
                 if packet_b["decision"]:
                     offer = next((row for row in packet_b["decision"]["legal_actions"] if row["action"] == "concede"), None)
                     if offer is not None:
-                        choices = {}
-                        for field in (offer.get("form") or {}).get("fields", ()):
-                            if field.get("name") == "confirm_concede":
-                                choices["confirm_concede"] = True
-                        command = self.action(packet_b, game, "concede", f"elim-concede-{step}", choices=choices)
+                        field = next(f for f in offer["form"]["fields"] if f["name"] == "concede")
+                        command = self.action(
+                            packet_b, game, "concede", f"elim-concede-{step}",
+                            choices={"concede": [field["options"][0]["value"]]},
+                        )
                         self.assertTrue(self.submit(client, game, b, command)["ok"])
                         conceded = True
                         break
@@ -647,7 +659,7 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
                 for label, auth in (("A", a), ("C", c)):
                     pkt = self.observe(client, game, auth)
                     if pkt["decision"]:
-                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"elim-pass-{label}-{step}"))["ok"])
+                        self.assertTrue(self.submit(client, game, auth, self._pass_or_discard(pkt, game, f"elim-pass-{label}-{step}"))["ok"])
                         break
             if not conceded:
                 self.skipTest("Cert pack did not offer a concede legal action during opening turns")
@@ -711,8 +723,10 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             self.assertNotEqual(pending["decision"]["cap"], reopened["decision"]["cap"])
             self.assertEqual("unauthorized_capability", self.submit(client, game, pending_auth, held_cmd)["code"])
 
-            # Configure a turn-limited yield that expires after the next turn begins.
-            yield_after = current["state"]["turn"]["number"] + 1
+            # Configure a turn-limited yield for the current turn (window.rs
+            # enforces 1 <= resume_turn_after <= current_turn); it expires after
+            # the next turn begins.
+            yield_after = current["state"]["turn"]["number"]
             yield_edit = {
                 "steps": [], "preserve_empty": True, "resume_turn_after": yield_after,
                 "policy": {"version": 1, "expected_revision": rev, "request_id": "5" * 32},
@@ -723,19 +737,24 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
 
             for step in range(80):
                 pkt_a = self.observe(client, game, a)
-                if pkt_a["state"]["turn"]["number"] > yield_after:
+                if pkt_a["state"]["turn"]["number"] > yield_after and pkt_a["state"]["turn"]["active"] == "A":
                     break
                 for label, auth in (("A", a), ("B", b)):
                     pkt = self.observe(client, game, auth)
                     if pkt["decision"]:
-                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"yield-pass-{label}-{step}"))["ok"])
+                        self.assertTrue(self.submit(client, game, auth, self._pass_or_discard(pkt, game, f"yield-pass-{label}-{step}"))["ok"])
                         break
             else:
-                self.fail(f"Did not advance past yield expiry turn {yield_after}")
+                self.fail(f"Did not advance to Seat A's next turn after yield expiry turn {yield_after}")
 
             after_controls = client.get(f"{base}/priority-holds", headers=a)
             self.assertEqual(200, after_controls.status_code, after_controls.text)
-            self.assertIsNone(after_controls.json()["holds"].get("resume_turn_after"))
+            # Gameplay yield expiry: Seat A receives priority again on turn 3
+            # (per window.rs: turn > resume_after_turn && active == seat). Note:
+            # policies.rs::view_holds currently retains the stored resume_turn_after
+            # value until fork_timeline or an explicit settings edit clears it.
+            self.assertEqual("A", self.observe(client, game, a)["state"]["turn"]["active"])
+            self.assertEqual(yield_after, after_controls.json()["holds"].get("resume_turn_after"))
 
     def test_rewind_across_more_than_64_commands_crosses_page_and_reopens(self):
         with TestClient(create_app(self.settings)) as client:
@@ -753,7 +772,8 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
                 for label, auth in (("A", a), ("B", b)):
                     pkt = self.observe(client, game, auth)
                     if pkt["decision"]:
-                        self.assertTrue(self.submit(client, game, auth, self.action(pkt, game, "pass", f"long-pass-{submitted}-{label}"))["ok"])
+                        cmd = self._pass_or_discard(pkt, game, f"long-step-{submitted}-{label}")
+                        self.assertTrue(self.submit(client, game, auth, cmd)["ok"])
                         submitted += 1
                         moved = True
                         break

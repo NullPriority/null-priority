@@ -127,9 +127,13 @@ class NativeThreePlayerTests(NativeApplicationFixture, unittest.TestCase):
                     continue
                 issued = {offer["action"] for offer in decision["legal_actions"]}
                 kind = next((action for action in ("keep", "pass") if action in issued), None)
-                if kind is None:
+                if kind is not None:
+                    cmd = self.action(packet, game, kind, f"{prefix}-{step}")
+                elif "choose" in issued:
+                    cmd = self._pass_or_discard(packet, game, f"{prefix}-{step}")
+                else:
                     continue
-                receipt = self.submit(client, game, auth, self.action(packet, game, kind, f"{prefix}-{step}"))
+                receipt = self.submit(client, game, auth, cmd)
                 self.assertTrue(receipt["ok"], receipt)
                 step += 1
                 break
@@ -153,8 +157,12 @@ class NativeThreePlayerTests(NativeApplicationFixture, unittest.TestCase):
             self._assert_private_hand_isolation(client, game, seats, observer)
 
             stolen = self.action(opening, game, "keep", "four-player-stolen-cap")
-            for intruder in (b, c, observer):
+            # Seated foreign pilots are rejected with unauthorized_capability inside the game boundary;
+            # spectators are rejected at the HTTP access boundary with 403 (matching server/game_routes.py).
+            for intruder in (b, c):
                 self.assertEqual("unauthorized_capability", self.submit(client, game, intruder, stolen)["code"])
+            resp = client.post(f"/api/v1/games/{game}/commands", headers=observer, json=stolen)
+            self.assertEqual(403, resp.status_code, resp.text)
 
             main, active_seat = self._advance_human_seats(
                 client, game, seats,
@@ -200,7 +208,8 @@ class NativeThreePlayerTests(NativeApplicationFixture, unittest.TestCase):
                 self.assertNotIn("hand", players["A"])
 
             self.assertIsNone(self.observe(client, game, a)["decision"])
-            self.assertEqual("unauthorized_capability", self.submit(client, game, a, stale_cap)["code"])
+            # Pre-concede command fails cleanly on revision or capability check (native_game.py checks revision first).
+            self.assertIn(self.submit(client, game, a, stale_cap)["code"], ("unauthorized_capability", "stale_view"))
 
             survivors = (("B", b), ("C", c))
             next_turn, _ = self._advance_human_seats(
