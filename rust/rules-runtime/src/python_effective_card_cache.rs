@@ -309,25 +309,42 @@ mod python_impl {
     }
 
     #[inline]
+    fn validate_instance_dict<'py>(
+        obj: &Bound<'py, PyAny>,
+        forbidden: &Bound<'py, PyTuple>,
+        allowed_slot: Option<&Bound<'py, PyString>>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Ok(raw_dict) = obj.getattr(intern!(obj.py(), "__dict__")) else {
+            return Ok(None);
+        };
+        let Ok(dict) = raw_dict.cast_into_exact::<PyDict>() else {
+            return Ok(None);
+        };
+        if !dict_has_only_str_keys(&dict) {
+            return Ok(None);
+        }
+        for name in forbidden.iter() {
+            if let Some(allowed) = allowed_slot
+                && let Ok(name_py) = name.cast_exact::<PyString>()
+                && let Ok(allowed_str) = allowed.to_str()
+                && let Ok(name_str) = name_py.to_str()
+                && name_str == allowed_str
+            {
+                continue;
+            }
+            if dict.contains(&name)? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(dict))
+    }
+
+    #[inline]
     fn no_forbidden_instance_attrs(
         obj: &Bound<'_, PyAny>,
         forbidden: &Bound<'_, PyTuple>,
     ) -> PyResult<bool> {
-        let Ok(raw_dict) = obj.getattr(intern!(obj.py(), "__dict__")) else {
-            return Ok(false);
-        };
-        let Ok(dict) = raw_dict.cast_exact::<PyDict>() else {
-            return Ok(false);
-        };
-        if !dict_has_only_str_keys(dict) {
-            return Ok(false);
-        }
-        for name in forbidden.iter() {
-            if dict.contains(&name)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(validate_instance_dict(obj, forbidden, None)?.is_some())
     }
 
     #[inline]
@@ -465,10 +482,21 @@ mod python_impl {
         {
             return Ok(None);
         }
+        let oracle_id_attr = intern!(py, "_oracle_lookup_identity");
         let semantics = host.getattr(intern!(py, "semantics"))?;
-        if !semantics.get_type().is(&semantics_cls)
-            || !no_forbidden_instance_attrs(&semantics, &semantics_forbidden)?
-        {
+        if !semantics.get_type().is(&semantics_cls) {
+            return Ok(None);
+        }
+        // `_oracle_lookup_identity` is the required per-registry epoch token set in
+        // `SemanticRegistry.__init__`, so permit it solely as a direct non-None
+        // instance dict slot while rejecting every other forbidden attribute and
+        // any class-level attribute/descriptor shadowing it.
+        let Some(semantics_dict) =
+            validate_instance_dict(&semantics, &semantics_forbidden, Some(oracle_id_attr))?
+        else {
+            return Ok(None);
+        };
+        if semantics_cls.getattr(oracle_id_attr).is_ok() {
             return Ok(None);
         }
         let compat_obj = semantics.getattr(intern!(py, "runtime_handler_compatibility_enabled"))?;
@@ -476,7 +504,9 @@ mod python_impl {
             return Ok(None);
         }
         let compat = compat_obj.is_truthy()?;
-        let semantics_identity = semantics.getattr(intern!(py, "_oracle_lookup_identity"))?;
+        let Some(semantics_identity) = semantics_dict.get_item(oracle_id_attr)? else {
+            return Ok(None);
+        };
         if semantics_identity.is_none() {
             return Ok(None);
         }

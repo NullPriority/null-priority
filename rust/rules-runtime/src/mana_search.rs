@@ -9,6 +9,42 @@ pub type Bonus = (u8, Option<u8>, Pool, bool);
 type VisitKey = (usize, Pool, Pool, u128);
 const SEARCH_LIMIT: usize = 250_000;
 
+pub(crate) fn is_nonnegative_pool(pool: Pool) -> bool {
+    pool.iter().all(|&amount| amount >= 0)
+}
+
+pub(crate) fn checked_add_pools(left: Pool, right: Pool) -> Option<Pool> {
+    let mut out = [0i64; 6];
+    for i in 0..6 {
+        out[i] = left[i].checked_add(right[i])?;
+    }
+    Some(out)
+}
+
+pub(crate) fn pool_satisfies_required(pool: Pool, required: Pool, generic: i64) -> bool {
+    let mut surplus = 0i128;
+    for (available, needed) in pool.into_iter().zip(required) {
+        if available < needed {
+            return false;
+        }
+        surplus += i128::from(available - needed);
+    }
+    surplus >= i128::from(generic)
+}
+
+pub(crate) fn pool_satisfies_demand(pool: Pool, fixed: Pool, reserve: Pool, generic: i64) -> bool {
+    let mut surplus = 0i128;
+    for i in 0..6 {
+        let need = i128::from(fixed[i]) + i128::from(reserve[i]);
+        let have = i128::from(pool[i]);
+        if have < need {
+            return false;
+        }
+        surplus += have - need;
+    }
+    surplus >= i128::from(generic)
+}
+
 pub fn select_unit_sources(
     colors: &[usize],
     starting: Pool,
@@ -90,7 +126,7 @@ pub fn ordinary_mana_payment(
     generic: i64,
     explicit: Option<Pool>,
 ) -> Option<(Pool, Pool)> {
-    if generic < 0 || fixed.iter().any(|&amount| amount < 0) {
+    if generic < 0 || !is_nonnegative_pool(fixed) {
         return None;
     }
     let mut spent = explicit.unwrap_or(fixed);
@@ -136,8 +172,8 @@ impl ManaPaymentBundles {
             next: None,
         };
         if generic < 0
-            || fixed.iter().any(|&amount| amount < 0)
-            || capacity.iter().any(|&amount| amount < 0)
+            || !is_nonnegative_pool(fixed)
+            || !is_nonnegative_pool(capacity)
             || capacity
                 .iter()
                 .map(|&amount| i128::from(amount))

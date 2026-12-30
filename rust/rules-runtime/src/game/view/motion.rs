@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::Observation;
+use super::{Observation, stack_ref};
 use crate::game::combat::CombatEvent;
 use crate::game::events::{
     self, DamageTarget, Event, EventId, EventKind, event_at_rows as receipt,
@@ -143,10 +143,6 @@ pub(super) struct MotionRow {
     pub motion: Option<Value>,
     pub entry_cues: Option<Value>,
     proof: CueProof,
-}
-
-fn stack_ref(id: StackId) -> String {
-    format!("S{}", id.0)
 }
 
 fn stack_entry_code(kind: StackKind) -> &'static str {

@@ -1,6 +1,6 @@
 //! Bounded turn witnesses derived from committed token creation and upkeep.
 
-use super::{EventError, EventId, EventKind, emit_caused, event_at};
+use super::{EventError, EventId, EventKind, emit_caused, event_at, history::event_kind_at};
 use crate::game::scheduler::{SchedulerEvent, Step};
 use crate::game::state::{ObjectKind, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,24 @@ pub(super) struct TurnOccurrences {
     last_upkeeps: BTreeMap<SeatId, EventId>,
 }
 
+fn is_upkeep_step(state: &State, event: EventId, owner: SeatId) -> bool {
+    matches!(
+        event_kind_at(state, event),
+        Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep }))
+            if *active == owner
+    )
+}
+
+fn upkeep_anchor_timestamp(state: &State, event: EventId, owner: SeatId) -> Option<u64> {
+    let EventKind::UpkeepAnchored {
+        active, timestamp, ..
+    } = event_kind_at(state, event)?
+    else {
+        return None;
+    };
+    (*active == owner).then_some(*timestamp)
+}
+
 impl TurnOccurrences {
     pub(super) fn is_empty(&self) -> bool {
         self.created_tokens.is_empty() && self.last_upkeeps.is_empty()
@@ -30,7 +48,7 @@ impl TurnOccurrences {
     pub(super) fn validate(&self, state: &State) -> Result<(), EventError> {
         for (&creator, mark) in &self.created_tokens {
             if mark.turn_sequence > state.turn_sequence()
-                || !matches!(event_at(state, mark.event).map(|row| &row.kind),
+                || !matches!(event_kind_at(state, mark.event),
                     Some(EventKind::TokensCreated { creator: actor, turn_sequence, objects })
                         if (*actor, *turn_sequence) == (creator, mark.turn_sequence) && !objects.is_empty())
             {
@@ -71,8 +89,9 @@ impl TurnOccurrences {
                             } else {
                                 None
                             })
-                || !matches!(actual.and_then(|row| row.cause).and_then(|cause| event_at(state, cause)).map(|row| &row.kind),
-                    Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep })) if *active == seat)
+                || !actual
+                    .and_then(|row| row.cause)
+                    .is_some_and(|cause| is_upkeep_step(state, cause, seat))
             {
                 return Err(EventError::Invalid(
                     "upkeep anchor lacks its actual step boundary",
@@ -100,7 +119,7 @@ pub(super) fn record_created_tokens(
             || card.owner != creator
             || card.kind != ObjectKind::Token
             || card.zone != Zone::Battlefield
-            || !matches!(event_at(state, occurrence).map(|row| &row.kind),
+            || !matches!(event_kind_at(state, occurrence),
                 Some(EventKind::ZoneChanged { from: None, origin: Zone::Outside,
                     to: Some(entered), destination: Zone::Battlefield, details: Some(details), .. })
                     if *entered == object && details.token)
@@ -147,9 +166,7 @@ pub(super) fn record_upkeep(
     owner: SeatId,
     event: EventId,
 ) -> Result<(), EventError> {
-    if !matches!(event_at(state, event).map(|row| &row.kind),
-        Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep })) if *active == owner)
-    {
+    if !is_upkeep_step(state, event, owner) {
         return Err(EventError::Invalid(
             "only an actual upkeep can advance its owner's anchor",
         ));
@@ -171,8 +188,7 @@ pub(super) fn record_upkeep(
         (None, None) => {}
         (Some(stamp), Some(anchor))
             if anchor < event
-                && matches!(event_at(state, anchor).map(|row| &row.kind),
-                Some(EventKind::UpkeepAnchored {active,timestamp,..}) if (*active,*timestamp)==(owner,stamp.control_clock)) =>
+                && upkeep_anchor_timestamp(state, anchor, owner) == Some(stamp.control_clock) =>
             {}
         _ => {
             return Err(EventError::Invalid(
@@ -262,26 +278,13 @@ fn echo_upkeep(state: &State, step: EventId, owner: SeatId) -> Option<(Option<u6
     };
     if *active != owner
         || row.cause != Some(step)
-        || !matches!(event_at(state, step).map(|row| &row.kind),
-            Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep })) if *active == owner)
+        || !is_upkeep_step(state, step, owner)
     {
         return None;
     }
     let previous = match previous {
         None => *imported_previous_control_clock,
-        Some(event) if *event < step => {
-            let prior = event_at(state, *event)?;
-            let EventKind::UpkeepAnchored {
-                active, timestamp, ..
-            } = &prior.kind
-            else {
-                return None;
-            };
-            if *active != owner {
-                return None;
-            }
-            Some(*timestamp)
-        }
+        Some(event) if *event < step => Some(upkeep_anchor_timestamp(state, *event, owner)?),
         Some(_) => return None,
     };
     Some((previous, echo_eligible))

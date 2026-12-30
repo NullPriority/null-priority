@@ -208,7 +208,7 @@ fn trigger_context(
                 && let (Some(definition), Some(name)) = (&card.definition, &card.name)
                 && let Some(artwork_seat) = label(observation, card.owner)
             {
-                previews.push(json!({"id": alias, "cid": definition.chars().take(8).collect::<String>(), "n": name, "artwork_seat": artwork_seat}));
+                previews.push(json!({"id": alias, "cid": super::short_card_id(definition), "n": name, "artwork_seat": artwork_seat}));
                 format!("{name} trigger")
             } else {
                 generic.clone()

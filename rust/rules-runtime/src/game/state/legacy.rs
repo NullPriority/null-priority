@@ -44,6 +44,7 @@ pub type LegacyCounterLedger = BTreeMap<String, u32>;
 pub struct LegacyPriorityPlayer {
     pub label: String,
     pub deck_name: Option<String>,
+    pub in_game: bool,
     pub life: i32,
     pub poison: u32,
     pub energy: u32,
@@ -245,6 +246,7 @@ impl LegacyPriorityCandidate {
         for (index, historical) in players.into_iter().enumerate() {
             let seat = SeatId(index as u16);
             let player = state.player_mut(seat)?;
+            player.in_game = historical.in_game;
             player.imported_deck_name = historical.deck_name;
             player.mana = historical.mana;
             player.poison = historical.poison;

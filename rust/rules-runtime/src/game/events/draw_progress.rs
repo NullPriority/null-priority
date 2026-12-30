@@ -1,5 +1,6 @@
 //! One actual draw attempt, routed through the ordinary zone replacement hold.
 
+use super::replacement_order::{apnap_ranks, require_nonzero_event};
 use super::{
     DepartureDemand, DepartureReceipt, DrawFacts, DrawMode, Event, EventError, EventId, EventKind,
     ZoneArrival, ZoneContinuation, ZoneDraft,
@@ -10,6 +11,7 @@ use crate::game::artifacts::{CardId, Catalog};
 use crate::game::scheduler::{SchedulerEvent, Step, turn};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Viewer;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,10 +47,26 @@ pub enum DrawReason {
     Occurrence(Option<EventId>),
 }
 
-fn requested_draw(state: &State, seat: SeatId) -> Result<Option<ZoneProposal>, EventError> {
+fn require_live_seat(
+    state: &State,
+    seat: SeatId,
+    message: &'static str,
+) -> Result<(), EventError> {
     if !state.player(seat)?.in_game {
-        return Err(EventError::Invalid("draw recipient is not live"));
+        return Err(EventError::Invalid(message));
     }
+    Ok(())
+}
+
+fn is_owner_draw_departure(draw: &DepartureReceipt, owner: SeatId, movement: EventId) -> bool {
+    draw.event == movement
+        && draw.before.owner == owner
+        && draw.before.origin == Zone::Library
+        && draw.destination == Zone::Hand
+}
+
+fn requested_draw(state: &State, seat: SeatId) -> Result<Option<ZoneProposal>, EventError> {
+    require_live_seat(state, seat, "draw recipient is not live")?;
     let Some(top) = state.top_of_library(seat) else {
         return Ok(None);
     };
@@ -233,10 +251,8 @@ fn occurrence_reason(state: &State, owner: SeatId, facts: Option<DrawFacts>, mov
 
 fn draw_departure(state: &State, owner: SeatId, movement: EventId) -> Option<&DepartureReceipt> {
     let previous = state.events.private_zone_links.get(&movement)?.owned_draw_predecessor(owner)?;
-    super::departure(state, previous).filter(|draw| {
-        draw.event == movement && draw.before.owner == owner && draw.before.origin == Zone::Library
-            && draw.destination == Zone::Hand && state.recognized_incarnation(draw.arrival)
-    })
+    super::departure(state, previous)
+        .filter(|draw| is_owner_draw_departure(draw, owner, movement) && state.recognized_incarnation(draw.arrival))
 }
 
 pub(super) fn validate_draw_arrival(
@@ -313,14 +329,354 @@ pub(crate) fn drawn_card_matches(
         return false;
     };
     matches!(&draw.kind, super::EventKind::CardDrawn { seat, .. } if *seat == owner)
-        && super::departure(state, predecessor).is_some_and(|departure| {
-            draw.cause == Some(departure.event)
-                && departure.arrival == card
-                && departure.before.owner == owner
-                && departure.before.origin == Zone::Library
-                && departure.destination == Zone::Hand
+        && draw.cause.is_some_and(|movement| {
+            super::departure(state, predecessor)
+                .is_some_and(|departure| is_owner_draw_departure(departure, owner, movement) && departure.arrival == card)
         })
         && state
             .object(card)
             .is_ok_and(|current| current.owner == owner && current.zone == Zone::Hand)
+}
+
+/// Typed classification for draw-replacement and draw-reveal continuations.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrawReplacementKind {
+    Discard,
+    Mill,
+    DredgeMill,
+    LibraryBottom,
+    LibraryKind,
+    MiracleReveal,
+    Reveal,
+}
+
+impl DrawReplacementKind {
+    /// Whether this kind replaces the draw move itself rather than offering a
+    /// reveal alongside or immediately after the draw.
+    pub fn replaces_draw(self) -> bool {
+        matches!(
+            self,
+            Self::Discard | Self::Mill | Self::DredgeMill | Self::LibraryBottom | Self::LibraryKind
+        )
+    }
+
+    pub fn requires_private_disclosure(self) -> bool {
+        matches!(self, Self::LibraryKind | Self::MiracleReveal | Self::Reveal)
+    }
+
+    pub fn decision_family(self) -> &'static str {
+        match self {
+            Self::Discard => "draw.discard",
+            Self::Mill | Self::DredgeMill => "draw.replacement",
+            Self::LibraryBottom => "draw.library_bottom",
+            Self::LibraryKind => "draw.library_kind",
+            Self::MiracleReveal => "draw.miracle_reveal",
+            Self::Reveal => "draw.reveal",
+        }
+    }
+
+    pub fn replacement_resume_tag(self) -> Option<&'static str> {
+        match self {
+            Self::Discard | Self::Mill => Some("draw_discard_or_mill"),
+            Self::DredgeMill => Some("draw_dredge_mill"),
+            Self::LibraryBottom | Self::LibraryKind => Some("draw_library_choice_move"),
+            Self::MiracleReveal | Self::Reveal => None,
+        }
+    }
+}
+
+/// Tracks one active draw-replacement continuation across suspension and resume.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawReplacementProgress {
+    pub seat: SeatId,
+    pub kind: DrawReplacementKind,
+    pub remaining_draws: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chosen_objects: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_event: Option<EventId>,
+}
+
+impl DrawReplacementProgress {
+    pub fn new(
+        seat: SeatId,
+        kind: DrawReplacementKind,
+        remaining_draws: u32,
+        cause: Option<EventId>,
+    ) -> Result<Self, EventError> {
+        if remaining_draws == 0 {
+            return Err(EventError::Invalid(
+                "draw replacement progress requires at least one pending draw",
+            ));
+        }
+        if let Some(event) = cause {
+            require_nonzero_event(
+                event,
+                "draw replacement progress has an invalid cause event",
+            )?;
+        }
+        Ok(Self {
+            seat,
+            kind,
+            remaining_draws,
+            cause,
+            chosen_objects: Vec::new(),
+            choice_key: None,
+            applied_event: None,
+        })
+    }
+
+    pub fn validate(&self, state: &State) -> Result<(), EventError> {
+        require_live_seat(
+            state,
+            self.seat,
+            "draw replacement recipient is not live",
+        )?;
+        if self.remaining_draws == 0 {
+            return Err(EventError::Invalid(
+                "draw replacement progress has no remaining draws",
+            ));
+        }
+        if self
+            .cause
+            .is_some_and(|event| super::event_at(state, event).is_none())
+        {
+            return Err(EventError::Invalid(
+                "draw replacement progress lacks its committed cause",
+            ));
+        }
+        validate_chosen_objects(state, self.seat, &self.chosen_objects)
+    }
+
+    pub fn record_choice(
+        &mut self,
+        state: &State,
+        objects: Vec<ObjectRef>,
+        choice_key: Option<String>,
+    ) -> Result<(), EventError> {
+        if self.applied_event.is_some() {
+            return Err(EventError::Invalid(
+                "draw replacement choice was already applied",
+            ));
+        }
+        validate_chosen_objects(state, self.seat, &objects)?;
+        self.chosen_objects = objects;
+        self.choice_key = choice_key;
+        Ok(())
+    }
+
+    /// Records the committed replacement event and decrements the pending draw
+    /// count. Returns `true` when all draws in this progress batch are settled.
+    pub fn advance_after_commit(&mut self, event: EventId) -> Result<bool, EventError> {
+        require_nonzero_event(
+            event,
+            "draw replacement commit requires a real event ID",
+        )?;
+        self.remaining_draws = self
+            .remaining_draws
+            .checked_sub(1)
+            .ok_or(EventError::Invalid(
+                "draw replacement progress already completed",
+            ))?;
+        self.applied_event = Some(event);
+        Ok(self.remaining_draws == 0)
+    }
+}
+
+fn validate_chosen_objects(
+    state: &State,
+    seat: SeatId,
+    objects: &[ObjectRef],
+) -> Result<(), EventError> {
+    let mut seen = BTreeSet::new();
+    for &reference in objects {
+        if !seen.insert(reference)
+            || !state
+                .object(reference)
+                .is_ok_and(|card| card.owner == seat)
+        {
+            return Err(EventError::Invalid(
+                "draw replacement objects must be distinct and owned by the drawing seat",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Ordered team/shared draw sequence with per-seat remaining draw counts.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamDrawOrder {
+    pub team_seats: Vec<SeatId>,
+    pub cursor: usize,
+    pub draws_per_seat: BTreeMap<SeatId, u32>,
+}
+
+impl TeamDrawOrder {
+    pub fn next_seat(&self) -> Option<SeatId> {
+        self.team_seats
+            .get(self.cursor..)
+            .and_then(|slice| slice.iter().copied().find(|&seat| self.remaining_for(seat) > 0))
+    }
+
+    pub fn remaining_for(&self, seat: SeatId) -> u32 {
+        self.draws_per_seat.get(&seat).copied().unwrap_or(0)
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.next_seat().is_none()
+    }
+
+    /// Consumes one draw for the next ordered seat and advances the cursor
+    /// when that seat's remaining draw count reaches zero.
+    pub fn advance_one(&mut self) -> Result<Option<SeatId>, EventError> {
+        while let Some(&seat) = self.team_seats.get(self.cursor) {
+            let remaining = self.draws_per_seat.get_mut(&seat).ok_or(EventError::Invalid(
+                "team draw order references a seat with no draw entry",
+            ))?;
+            if *remaining == 0 {
+                self.cursor += 1;
+                continue;
+            }
+            *remaining -= 1;
+            if *remaining == 0 {
+                self.cursor += 1;
+            }
+            return Ok(Some(seat));
+        }
+        Ok(None)
+    }
+}
+
+/// Build a validated draw order for simultaneous/team draws. If
+/// `preferred_order` is supplied it must be an exact permutation of the live
+/// seats with positive draws; otherwise APNAP order is used.
+pub fn order_team_draws(
+    state: &State,
+    draws: &[(SeatId, u32)],
+    apnap: &[SeatId],
+    preferred_order: Option<&[SeatId]>,
+) -> Result<TeamDrawOrder, EventError> {
+    let ranks = apnap_ranks(apnap, "team draw APNAP order repeats a seat")?;
+
+    let mut draws_per_seat = BTreeMap::<SeatId, u32>::new();
+    for &(seat, count) in draws {
+        require_live_seat(state, seat, "team draw recipient is not live")?;
+        if count == 0 {
+            continue;
+        }
+        if !ranks.contains_key(&seat) {
+            return Err(EventError::Invalid(
+                "team draw recipient is absent from APNAP order",
+            ));
+        }
+        let total = draws_per_seat.entry(seat).or_default();
+        *total = total
+            .checked_add(count)
+            .ok_or(EventError::Invalid("team draw count overflow"))?;
+    }
+
+    let team_seats = if let Some(preferred) = preferred_order {
+        let mut seen = BTreeSet::new();
+        for &seat in preferred {
+            if !seen.insert(seat) || !draws_per_seat.contains_key(&seat) {
+                return Err(EventError::Invalid(
+                    "team draw preferred order does not match active drawing seats",
+                ));
+            }
+        }
+        if seen.len() != draws_per_seat.len() {
+            return Err(EventError::Invalid(
+                "team draw preferred order omits a drawing seat",
+            ));
+        }
+        preferred.to_vec()
+    } else {
+        let mut ordered: Vec<_> = draws_per_seat.keys().copied().collect();
+        ordered.sort_by_key(|seat| ranks[seat]);
+        ordered
+    };
+
+    Ok(TeamDrawOrder {
+        team_seats,
+        cursor: 0,
+        draws_per_seat,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draw_replacement_kind_metadata_matches_resume_tags() {
+        assert!(DrawReplacementKind::Discard.replaces_draw());
+        assert!(DrawReplacementKind::Mill.replaces_draw());
+        assert!(DrawReplacementKind::DredgeMill.replaces_draw());
+        assert!(DrawReplacementKind::LibraryBottom.replaces_draw());
+        assert!(DrawReplacementKind::LibraryKind.replaces_draw());
+        assert!(!DrawReplacementKind::MiracleReveal.replaces_draw());
+        assert!(!DrawReplacementKind::Reveal.replaces_draw());
+
+        assert_eq!(
+            DrawReplacementKind::Discard.replacement_resume_tag(),
+            Some("draw_discard_or_mill")
+        );
+        assert_eq!(
+            DrawReplacementKind::Mill.replacement_resume_tag(),
+            Some("draw_discard_or_mill")
+        );
+        assert_eq!(
+            DrawReplacementKind::DredgeMill.replacement_resume_tag(),
+            Some("draw_dredge_mill")
+        );
+        assert_eq!(
+            DrawReplacementKind::LibraryBottom.replacement_resume_tag(),
+            Some("draw_library_choice_move")
+        );
+        assert_eq!(
+            DrawReplacementKind::LibraryKind.replacement_resume_tag(),
+            Some("draw_library_choice_move")
+        );
+        assert_eq!(DrawReplacementKind::MiracleReveal.replacement_resume_tag(), None);
+        assert_eq!(DrawReplacementKind::Reveal.replacement_resume_tag(), None);
+    }
+
+    #[test]
+    fn draw_replacement_progress_advances_to_completion() {
+        let mut progress =
+            DrawReplacementProgress::new(SeatId(0), DrawReplacementKind::DredgeMill, 2, None)
+                .unwrap();
+        assert!(!progress.advance_after_commit(EventId(10)).unwrap());
+        assert_eq!(progress.remaining_draws, 1);
+        assert_eq!(progress.applied_event, Some(EventId(10)));
+        assert!(progress.advance_after_commit(EventId(11)).unwrap());
+        assert_eq!(progress.remaining_draws, 0);
+        assert!(progress.advance_after_commit(EventId(12)).is_err());
+        assert!(
+            DrawReplacementProgress::new(SeatId(0), DrawReplacementKind::Discard, 0, None).is_err()
+        );
+    }
+
+    #[test]
+    fn team_draw_order_advances_seat_by_seat() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let mut order = TeamDrawOrder {
+            team_seats: vec![b, a],
+            cursor: 0,
+            draws_per_seat: BTreeMap::from([(a, 1), (b, 2)]),
+        };
+        assert_eq!(order.next_seat(), Some(b));
+        assert_eq!(order.advance_one().unwrap(), Some(b));
+        assert_eq!(order.advance_one().unwrap(), Some(b));
+        assert_eq!(order.advance_one().unwrap(), Some(a));
+        assert_eq!(order.advance_one().unwrap(), None);
+        assert!(order.is_complete());
+    }
 }

@@ -210,14 +210,14 @@ pub enum YieldStopStep {
 }
 
 impl YieldStopStep {
-    fn phase(self) -> Phase {
+    pub(crate) fn phase(self) -> Phase {
         match self {
             Self::Exact(step) => step.phase(),
             Self::EitherCombatDamage => Phase::Combat,
         }
     }
 
-    fn matches(self, current: Step) -> bool {
+    pub(crate) fn matches(self, current: Step) -> bool {
         match self {
             Self::Exact(step) => step == current,
             Self::EitherCombatDamage => {
@@ -225,6 +225,15 @@ impl YieldStopStep {
             }
         }
     }
+}
+
+pub(crate) fn is_valid_stop(phase: Phase, step: Option<YieldStopStep>) -> bool {
+    if phase == Phase::Opening {
+        return false;
+    }
+    step.is_none_or(|stop| {
+        stop.phase() == phase && !matches!(stop, YieldStopStep::Exact(Step::Opening | Step::Untap))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -405,9 +414,12 @@ impl<S: Copy + Eq, D: Copy, A: Eq, T: Eq> YieldConsent<S, D, A, T> {
         if policy.mode == YieldMode::None {
             return Err(YieldError::InactivePolicy);
         }
-        if let Some(step) = policy.stop_step
-            && (policy.stop_phase != Some(step.phase())
-                || matches!(step, YieldStopStep::Exact(Step::Opening | Step::Untap)))
+        if policy.stop_phase == Some(Phase::Opening)
+            || policy.stop_step.is_some_and(|step| {
+                !policy
+                    .stop_phase
+                    .is_some_and(|phase| is_valid_stop(phase, Some(step)))
+            })
         {
             return Err(YieldError::BadStop);
         }
@@ -490,5 +502,145 @@ impl<S: Eq, A: Eq, T: Eq> YieldPolicy<S, A, T> {
             return Some(YieldInvalidation::ActionChange);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_window<'a>(
+        seat: u8,
+        active: u8,
+        step: Step,
+        turn_sequence: u64,
+    ) -> YieldWindow<'a, u8, (), ()> {
+        YieldWindow {
+            scope: ControlScope {
+                seat,
+                actor: seat,
+                timeline_generation: 1,
+                occupant_generation: 1,
+                control_generation: 1,
+            },
+            time: WindowTime {
+                revision: 2,
+                event_sequence: 4,
+                opportunity_sequence: 1,
+                turn: TurnClock {
+                    turn_sequence,
+                    step_occurrence: 1,
+                    step,
+                },
+                priority_epoch: 1,
+            },
+            active_player: Some(active),
+            holder_on_active_turn: seat == active,
+            epochs: ChangeEpochs::default(),
+            land_plays_remaining: 0,
+            action_signature: &(),
+            stack_signature: &(),
+        }
+    }
+
+    fn test_grant(seat: u8, active: u8, step: Step, turn_sequence: u64) -> OpenGrant<u8, u64> {
+        OpenGrant {
+            scope: ControlScope {
+                seat,
+                actor: seat,
+                timeline_generation: 1,
+                occupant_generation: 1,
+                control_generation: 1,
+            },
+            decision: 1,
+            active_player: Some(active),
+            issued_at: WindowTime {
+                revision: 1,
+                event_sequence: 3,
+                opportunity_sequence: 1,
+                turn: TurnClock {
+                    turn_sequence,
+                    step_occurrence: 1,
+                    step,
+                },
+                priority_epoch: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn rejects_opening_phase_stop_even_without_stop_step() {
+        let grant = test_grant(2, 1, Step::Upkeep, 1);
+        let window = test_window(2, 1, Step::Upkeep, 1);
+        let err = YieldConsent::issue(
+            grant,
+            &window,
+            YieldMode::UntilPublicChange,
+            Some(YieldStop {
+                phase: Phase::Opening,
+                step: None,
+            }),
+            String::new(),
+        )
+        .unwrap_err();
+        assert_eq!(err, YieldError::BadStop);
+    }
+
+    #[test]
+    fn either_combat_damage_and_upkeep_stops_match_precisely() {
+        let grant = test_grant(2, 1, Step::PrecombatMain, 1);
+        let window = test_window(2, 1, Step::PrecombatMain, 1);
+        let combat = YieldConsent::issue(
+            grant,
+            &window,
+            YieldMode::UntilPublicChange,
+            Some(YieldStop {
+                phase: Phase::Combat,
+                step: Some(YieldStopStep::EitherCombatDamage),
+            }),
+            String::new(),
+        )
+        .unwrap();
+        let combat_window = |step: Step, occurrence: u64| {
+            let mut w = test_window(2, 1, step, 1);
+            w.time.turn.step_occurrence = occurrence;
+            w
+        };
+        assert_eq!(
+            combat.invalidation(&combat_window(Step::FirstStrikeDamage, 2), false),
+            Some(YieldInvalidation::Phase)
+        );
+        assert_eq!(
+            combat.invalidation(&combat_window(Step::CombatDamage, 3), false),
+            Some(YieldInvalidation::Phase)
+        );
+        assert_eq!(
+            combat.invalidation(&combat_window(Step::DeclareBlockers, 2), false),
+            None
+        );
+        assert_eq!(
+            combat.invalidation(&combat_window(Step::EndCombat, 4), false),
+            None
+        );
+
+        let upkeep = YieldConsent::issue(
+            grant,
+            &window,
+            YieldMode::UntilPublicChange,
+            Some(YieldStop {
+                phase: Phase::Beginning,
+                step: Some(YieldStopStep::Exact(Step::Upkeep)),
+            }),
+            String::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            upkeep.invalidation(&combat_window(Step::Upkeep, 2), false),
+            Some(YieldInvalidation::Phase)
+        );
+        assert_eq!(
+            upkeep.invalidation(&combat_window(Step::Draw, 3), false),
+            None
+        );
     }
 }

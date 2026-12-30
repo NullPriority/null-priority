@@ -420,15 +420,8 @@ impl Policy {
         match offer.action {
             Action::Keep => Some(100),
             Action::Mulligan => {
-                let me = view
-                    .players
-                    .iter()
-                    .find(|player| player.seat == self.seat)?;
-                let lands = me
-                    .hand
-                    .iter()
-                    .filter(|card| card.card_types.contains(&CardType::Land))
-                    .count();
+                let me = view.player(self.seat)?;
+                let lands = land_count(&me.hand);
                 // Keep a known playable hand. Never infer a hidden hand from counts.
                 (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
             }
@@ -511,6 +504,9 @@ impl Policy {
                     .or_else(|| forced_value(slot))
                     .into_iter()
                     .collect(),
+                Action::Choose if slot.id == "battle_protector" => {
+                    self.battle_protector(view, slot)
+                }
                 Action::Choose if self.version != PolicyVersion::V1 && slot.id == "replacement" => {
                     vec![replacement_choice(slot)?]
                 }
@@ -593,17 +589,30 @@ impl Policy {
         // The admitted player-target spell is burn. The present view has no
         // directional hint for creature-only spells, which cover both buffs
         // and removal. Leave those decisions to the human or fixed input path.
-        let ChoiceValue::Target {
-            target: Target::Player { seat },
-        } = value
-        else {
-            return None;
-        };
-        if *seat == self.seat {
+        let seat = choice_player(value)?;
+        if seat == self.seat {
             return None;
         }
-        view.player(*seat)
-            .map(|player| player.life.saturating_neg())
+        view.player(seat).map(|player| player.life.saturating_neg())
+    }
+
+    fn battle_protector(&self, view: &Observation, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
+        if slot.min != 1 || slot.max != 1 {
+            return Vec::new();
+        }
+        slot.options
+            .iter()
+            .filter_map(|option| {
+                let seat = choice_player(option)?;
+                if seat == self.seat {
+                    return None;
+                }
+                Some((opponent_defense_key(view, seat)?, option))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, choice)| choice.clone())
+            .into_iter()
+            .collect()
     }
 
     fn attack(&self, view: &Observation, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
@@ -616,19 +625,8 @@ impl Policy {
         slot.options
             .iter()
             .filter_map(|option| {
-                let ChoiceValue::Target {
-                    target: Target::Player { seat },
-                } = option
-                else {
-                    return None;
-                };
-                let player = view.players.iter().find(|player| player.seat == *seat)?;
-                let defenders = player
-                    .battlefield
-                    .iter()
-                    .filter(|card| !card.tapped && card.power.is_some())
-                    .count();
-                Some(((defenders, player.life, *seat), option))
+                let seat = choice_player(option)?;
+                Some((opponent_defense_key(view, seat)?, option))
             })
             .min_by_key(|(score, _)| *score)
             .map(|(_, choice)| choice.clone())
@@ -649,27 +647,18 @@ impl Policy {
             .options
             .iter()
             .filter_map(|option| {
-                let ChoiceValue::Target {
-                    target: Target::Object { object },
-                } = option
-                else {
-                    return None;
-                };
-                let attacker = battlefield_card(view, *object)?;
-                if already_blocked.contains(object) || attacker.keywords.contains(&Keyword::Menace)
+                let object = choice_object(option)?;
+                let attacker = battlefield_card(view, object)?;
+                if already_blocked.contains(&object) || attacker.keywords.contains(&Keyword::Menace)
                 {
                     return None;
                 }
                 let (power, toughness) = (attacker.power?, attacker.toughness?);
                 let (block_power, block_toughness) = (blocker.power?, blocker.toughness?);
-                let life = view
-                    .players
-                    .iter()
-                    .find(|player| player.seat == self.seat)?
-                    .life;
+                let life = view.player(self.seat)?.life;
                 let favorable =
                     block_power >= toughness || block_toughness > power || power >= life;
-                favorable.then_some((power, *object, option))
+                favorable.then_some((power, object, option))
             })
             .max_by_key(|(power, _, _)| *power);
         if let Some((_, object, choice)) = best {
@@ -719,10 +708,73 @@ fn forced_value(slot: &ChoiceSlot) -> Option<ChoiceValue> {
                 minimum, maximum, ..
             },
         ] if minimum == maximum => Some(ChoiceValue::Number { value: *minimum }),
-        [ChoiceValue::NumberRange { .. }] => None,
+        [
+            ChoiceValue::WideNumberRange {
+                minimum, maximum, ..
+            },
+        ] if minimum == maximum => Some(ChoiceValue::WideNumber { value: *minimum }),
+        [
+            ChoiceValue::NumberRange { .. }
+            | ChoiceValue::WideNumberRange { .. }
+            | ChoiceValue::NonEmptyText,
+        ] => None,
         [choice] => Some(choice.clone()),
         _ => None,
     }
+}
+
+fn find_slot<'a>(offer: &'a Offer, id: &str) -> Option<&'a ChoiceSlot> {
+    offer.choices.iter().find(|slot| slot.id == id)
+}
+
+fn has_slot(offer: &Offer, id: &str) -> bool {
+    find_slot(offer, id).is_some()
+}
+
+fn choice_object(value: &ChoiceValue) -> Option<ObjectRef> {
+    match value {
+        ChoiceValue::Target {
+            target: Target::Object { object },
+        } => Some(*object),
+        _ => None,
+    }
+}
+
+fn choice_player(value: &ChoiceValue) -> Option<SeatId> {
+    match value {
+        ChoiceValue::Target {
+            target: Target::Player { seat },
+        } => Some(*seat),
+        _ => None,
+    }
+}
+
+fn mana_cost_units(cost: super::artifacts::ManaCost) -> u32 {
+    u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
+}
+
+fn land_count(cards: &[CardView]) -> usize {
+    cards
+        .iter()
+        .filter(|card| card.card_types.contains(&CardType::Land))
+        .count()
+}
+
+fn untapped_creature_count(cards: &[CardView]) -> usize {
+    cards
+        .iter()
+        .filter(|card| !card.tapped && card.card_types.contains(&CardType::Creature))
+        .count()
+}
+
+fn opponent_defense_key(view: &Observation, seat: SeatId) -> Option<(usize, i32, SeatId)> {
+    let player = view.player(seat)?;
+    let defenders = player
+        .battlefield
+        .iter()
+        .filter(|card| !card.tapped && card.power.is_some())
+        .count();
+    Some((defenders, player.life, seat))
 }
 
 fn damage_amount(slot: &ChoiceSlot) -> Option<ChoiceValue> {
@@ -959,6 +1011,9 @@ mod tests {
                             },
                             tap_source: true,
                             sacrifice_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(output)),
                     },

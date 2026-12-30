@@ -31,22 +31,42 @@ fn claim(
     false
 }
 
+enum OfferGroupBound {
+    Ready,
+    Skip,
+    Unsatisfiable,
+}
+
+fn accumulate_offer_bounds(
+    minimum: usize,
+    count: usize,
+    required: &mut usize,
+    offered: &mut usize,
+) -> Option<OfferGroupBound> {
+    if count < minimum {
+        return Some(OfferGroupBound::Unsatisfiable);
+    }
+    if minimum == 0 {
+        return Some(OfferGroupBound::Skip);
+    }
+    *required = required.checked_add(minimum)?;
+    *offered = offered.checked_add(count)?;
+    if *required > MAX_SLOTS || *offered > MAX_OFFERS {
+        return None;
+    }
+    Some(OfferGroupBound::Ready)
+}
+
 pub fn distinct_target_assignment(groups: &[(usize, Vec<&str>)]) -> Option<bool> {
     let mut references = HashMap::new();
     let mut domains = Vec::new();
     let mut required = 0usize;
     let mut offers = 0usize;
     for (minimum, candidates) in groups {
-        if candidates.len() < *minimum {
-            return Some(false);
-        }
-        if *minimum == 0 {
-            continue;
-        }
-        required = required.checked_add(*minimum)?;
-        offers = offers.checked_add(candidates.len())?;
-        if required > MAX_SLOTS || offers > MAX_OFFERS {
-            return None;
+        match accumulate_offer_bounds(*minimum, candidates.len(), &mut required, &mut offers)? {
+            OfferGroupBound::Unsatisfiable => return Some(false),
+            OfferGroupBound::Skip => continue,
+            OfferGroupBound::Ready => {}
         }
         let mut domain = Vec::with_capacity(candidates.len());
         for &reference in candidates {
@@ -75,7 +95,7 @@ pub fn distinct_target_assignment(groups: &[(usize, Vec<&str>)]) -> Option<bool>
 
 #[cfg(feature = "python")]
 pub(crate) mod python {
-    use super::{MAX_OFFERS, MAX_SLOTS, distinct_target_assignment};
+    use super::{OfferGroupBound, accumulate_offer_bounds, distinct_target_assignment};
     use pyo3::prelude::*;
     use pyo3::types::{PyInt, PyList, PySequence, PyString, PyTuple};
     use std::collections::{HashMap, HashSet};
@@ -170,16 +190,10 @@ pub(crate) mod python {
             }
             let candidates = candidates.cast_into::<PySequence>().ok()?;
             let count = candidates.len().ok()?;
-            if count < minimum {
-                return Some(false);
-            }
-            if minimum == 0 {
-                continue;
-            }
-            required = required.checked_add(minimum)?;
-            offered = offered.checked_add(count)?;
-            if required > MAX_SLOTS || offered > MAX_OFFERS {
-                return None;
+            match accumulate_offer_bounds(minimum, count, &mut required, &mut offered)? {
+                OfferGroupBound::Unsatisfiable => return Some(false),
+                OfferGroupBound::Skip => continue,
+                OfferGroupBound::Ready => {}
             }
             rows.push(Offer {
                 minimum,

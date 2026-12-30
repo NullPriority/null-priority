@@ -155,8 +155,7 @@ pub(super) fn score_factorized_effect(
                 .iter()
                 .find(|entry| entry.id == stack && entry.controller != seat)?;
             let opponent = view.player(item.controller)?;
-            let units =
-                u32::from(price.generic) + price.colored.into_iter().map(u32::from).sum::<u32>();
+            let units = super::mana_cost_units(*price);
             let floating = opponent.mana.into_iter().fold(0u32, u32::saturating_add);
             let baseline = score_effect(
                 view,

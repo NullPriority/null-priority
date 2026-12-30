@@ -6,7 +6,7 @@ use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::private_selection::{
     HandSelection, LandPlacement, LandSelector, LibrarySelection,
 };
-use crate::game::artifacts::{CardType, Catalog, Operation};
+use crate::game::artifacts::{CardDefinition, CardType, Catalog, Operation};
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{
     ObjectRef, PrivateDomain, PrivateZoneScope, SeatId, StackId, State, Zone,
@@ -131,6 +131,25 @@ impl PrivateOperand {
     }
 }
 
+pub(super) fn matches_land_selector(
+    definition: &CardDefinition,
+    selector: Option<LandSelector>,
+) -> bool {
+    definition.has_type(CardType::Land)
+        && match selector {
+            None => true,
+            Some(LandSelector::Basic) => definition.basic,
+            Some(LandSelector::Forest) => definition
+                .subtypes
+                .iter()
+                .any(|subtype| subtype == "forest"),
+            Some(LandSelector::Plains) => definition
+                .subtypes
+                .iter()
+                .any(|subtype| subtype == "plains"),
+        }
+}
+
 impl PrivateChoice {
     pub(crate) fn begin(
         state: &State,
@@ -237,20 +256,7 @@ impl PrivateChoice {
             let definition = catalog.card(&card.definition).ok_or_else(|| {
                 invalid_state("private selection lacks its authorized immutable card facts")
             })?;
-            let matches = definition.has_type(CardType::Land)
-                && match selector {
-                    None => true,
-                    Some(LandSelector::Basic) => definition.basic,
-                    Some(LandSelector::Forest) => definition
-                        .subtypes
-                        .iter()
-                        .any(|subtype| subtype == "forest"),
-                    Some(LandSelector::Plains) => definition
-                        .subtypes
-                        .iter()
-                        .any(|subtype| subtype == "plains"),
-                };
-            if matches {
+            if matches_land_selector(definition, selector) {
                 candidates.push(reference);
             }
         }
@@ -686,6 +692,26 @@ impl PrivateMove {
     }
 }
 
+fn private_actor(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+) -> Result<Option<SeatId>, Error> {
+    if let Operation::Library {
+        instruction: LibraryInstruction::SearchTargetControllerBasic { slot },
+    } = path::operation_at(catalog, entry, path)?
+    {
+        return super::batch::bound_player(
+            state,
+            catalog,
+            entry,
+            &crate::game::artifacts::RecipientRef::TargetController { slot: *slot },
+        );
+    }
+    Ok(Some(entry.object.controller))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,24 +764,4 @@ mod tests {
         );
         assert!(!search_move(object, LandPlacement::Battlefield, 0).reveal);
     }
-}
-
-fn private_actor(
-    state: &State,
-    catalog: &Catalog,
-    entry: &StackEntry,
-    path: &InstructionPath,
-) -> Result<Option<SeatId>, Error> {
-    if let Operation::Library {
-        instruction: LibraryInstruction::SearchTargetControllerBasic { slot },
-    } = path::operation_at(catalog, entry, path)?
-    {
-        return super::batch::bound_player(
-            state,
-            catalog,
-            entry,
-            &crate::game::artifacts::RecipientRef::TargetController { slot: *slot },
-        );
-    }
-    Ok(Some(entry.object.controller))
 }

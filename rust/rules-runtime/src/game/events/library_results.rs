@@ -1,9 +1,10 @@
 //! Typed library outcomes after approved State mutations. Card identities
 //! remain in the private selection or in their actual zone arrival receipt.
 
-use super::{EventError, EventId, EventKind, ZoneArrival, ZoneProposal, emit, emit_caused};
+use super::library_disclosure::{emit_optional_cause, require_live_seat, require_optional_cause};
+use super::{EventError, EventId, EventKind, ZoneArrival, ZoneProposal};
 use crate::game::artifacts::Catalog;
-use crate::game::state::{SeatId, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +26,21 @@ pub enum LibraryActionKind {
         moved: u32,
         shuffled: bool,
     },
+    Surveil {
+        requested: u32,
+        looked: u32,
+        graveyard: u32,
+    },
+    Mill {
+        requested: u32,
+        milled: u32,
+    },
+    Explore {
+        subject: ObjectRef,
+        revealed_land: bool,
+        graveyard: bool,
+        counter_placed: bool,
+    },
 }
 
 impl LibraryActionKind {
@@ -40,6 +56,24 @@ impl LibraryActionKind {
                 moved,
                 shuffled,
             } => searched || (moved == 0 && shuffled),
+            Self::Surveil {
+                requested,
+                looked,
+                graveyard,
+            } => requested > 0 && looked <= requested && graveyard <= looked,
+            Self::Mill { requested, milled } => requested > 0 && milled <= requested,
+            Self::Explore {
+                revealed_land,
+                graveyard,
+                counter_placed,
+                ..
+            } => {
+                if revealed_land {
+                    !graveyard && !counter_placed
+                } else {
+                    counter_placed
+                }
+            }
         };
         if !valid {
             return Err(EventError::Invalid(
@@ -67,26 +101,30 @@ pub fn publish_library_result(
     result: CommittedLibraryAction,
 ) -> Result<EventId, EventError> {
     result.kind.validate()?;
-    if !state.player(result.actor)?.in_game || !state.player(result.library_owner)?.in_game {
+    if let LibraryActionKind::Explore { subject, .. } = result.kind
+        && !state.recognized_incarnation(subject)
+    {
         return Err(EventError::Invalid(
-            "library event has an inactive authorized participant",
+            "explore event names an unrecognized subject",
         ));
     }
-    if result
-        .cause
-        .is_some_and(|cause| super::event_at(state, cause).is_none())
-    {
-        return Err(EventError::Invalid("library event cause is unavailable"));
-    }
+    require_live_seat(
+        state,
+        result.actor,
+        "library event has an inactive authorized participant",
+    )?;
+    require_live_seat(
+        state,
+        result.library_owner,
+        "library event has an inactive authorized participant",
+    )?;
+    require_optional_cause(state, result.cause, "library event cause is unavailable")?;
     let kind = EventKind::LibraryAction {
         actor: result.actor,
         owner: result.library_owner,
         action: result.kind,
     };
-    let event = match result.cause {
-        Some(cause) => emit_caused(state, cause, kind)?,
-        None => emit(state, kind)?,
-    };
+    let event = emit_optional_cause(state, result.cause, kind)?;
     super::occurrences::publish_library_subscribers(state, catalog, event, result)?;
     Ok(event)
 }
@@ -158,6 +196,144 @@ mod tests {
                 searched: false,
                 moved: 1,
                 shuffled: true
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn surveil_mill_and_explore_validate_committed_results() {
+        let subject = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 1,
+        };
+        assert!(
+            LibraryActionKind::Surveil {
+                requested: 2,
+                looked: 0,
+                graveyard: 0
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Surveil {
+                requested: 2,
+                looked: 2,
+                graveyard: 1
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Surveil {
+                requested: 0,
+                looked: 0,
+                graveyard: 0
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LibraryActionKind::Surveil {
+                requested: 1,
+                looked: 1,
+                graveyard: 2
+            }
+            .validate()
+            .is_err()
+        );
+
+        assert!(
+            LibraryActionKind::Mill {
+                requested: 3,
+                milled: 0
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Mill {
+                requested: 3,
+                milled: 3
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Mill {
+                requested: 0,
+                milled: 0
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LibraryActionKind::Mill {
+                requested: 2,
+                milled: 3
+            }
+            .validate()
+            .is_err()
+        );
+
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: true,
+                graveyard: false,
+                counter_placed: false
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: false,
+                graveyard: true,
+                counter_placed: true
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: false,
+                graveyard: false,
+                counter_placed: true
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: true,
+                graveyard: false,
+                counter_placed: true
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: true,
+                graveyard: true,
+                counter_placed: false
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                revealed_land: false,
+                graveyard: false,
+                counter_placed: false
             }
             .validate()
             .is_err()

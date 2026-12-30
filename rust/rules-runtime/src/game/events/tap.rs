@@ -1,10 +1,10 @@
 //! Actual tap and untap receipts. Entering tapped does not use this path.
 
+use super::counters::{CounterDirection, ResolvedCounterLeg, commit_counters, prepare_resolved_counters};
 use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
-use crate::game::artifacts::Catalog;
-use crate::game::artifacts::{AbilityId, cost::CostSlotId};
+use crate::game::artifacts::{AbilityId, Catalog, CounterKind, cost::CostSlotId};
 use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -299,28 +299,61 @@ pub fn commit_ordinary_taps(
     }
     let mut seen = BTreeSet::new();
     let mut plans = Vec::new();
+    let mut stun_legs = Vec::new();
     for &object in objects {
         if !seen.insert(object) {
             return Err(EventError::Invalid("tap cohort repeats an object"));
         }
-        if let Some(plan) = TapPlan::prepare(state, catalog, object, tapped)? {
+        let Some(plan) = TapPlan::prepare(state, catalog, object, tapped)? else {
+            continue;
+        };
+        // CR 122.1d: if a tapped permanent with a stun counter would become
+        // untapped, instead remove a stun counter from it.
+        if !tapped && state.has_stun_counter(object) {
+            stun_legs.push(ResolvedCounterLeg {
+                object,
+                counter: CounterKind::Stun,
+                direction: CounterDirection::Remove,
+                amount: 1,
+                cause: None,
+            });
+        } else {
             plans.push(plan);
         }
     }
+    let stun_count = stun_legs.len();
+    let prepared_stun = if stun_legs.is_empty() {
+        None
+    } else {
+        Some(prepare_resolved_counters(state, stun_legs)?)
+    };
+    let expected_events = u64::try_from(plans.len())
+        .ok()
+        .and_then(|count| count.checked_add(u64::try_from(stun_count).ok()?))
+        .ok_or(EventError::Invalid("tap event allocation overflow"))?;
     tail(state)
         .0
-        .checked_add(plans.len() as u64)
+        .checked_add(expected_events)
         .ok_or(EventError::Invalid("tap event allocation overflow"))?;
     for plan in &plans {
         state.set_tapped(plan.subject.reference, tapped)?;
     }
-    let events = plans
+    let mut events = if let Some(prepared) = prepared_stun {
+        commit_counters(state, prepared)?
+            .into_iter()
+            .map(|receipt| receipt.event)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let tap_events = plans
         .iter()
         .map(|plan| append_committed_tap(state, plan, cause))
         .collect::<Result<Vec<_>, EventError>>()?;
-    for (&event, plan) in events.iter().zip(&plans) {
+    for (&event, plan) in tap_events.iter().zip(&plans) {
         publish_tap_observers(state, catalog, event, plan, cause)?;
     }
+    events.extend(tap_events);
     Ok(events)
 }
 

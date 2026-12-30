@@ -18,8 +18,26 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum CounterKind {
     PlusOnePlusOne,
+    MinusOneMinusOne,
     Page,
     Shield,
+    Stun,
+    Loyalty,
+    Lore,
+    Charge,
+    Fate,
+    Oil,
+    Time,
+    Finality,
+    Quest,
+    Age,
+    Verse,
+    Storage,
+    Ice,
+    Blaze,
+    Spore,
+    Level,
+    Defense,
     Keyword(CounterKeyword),
 }
 
@@ -27,8 +45,26 @@ impl CounterKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::PlusOnePlusOne => "+1/+1",
+            Self::MinusOneMinusOne => "-1/-1",
             Self::Page => "page",
             Self::Shield => "shield",
+            Self::Stun => "stun",
+            Self::Loyalty => "loyalty",
+            Self::Lore => "lore",
+            Self::Charge => "charge",
+            Self::Fate => "fate",
+            Self::Oil => "oil",
+            Self::Time => "time",
+            Self::Finality => "finality",
+            Self::Quest => "quest",
+            Self::Age => "age",
+            Self::Verse => "verse",
+            Self::Storage => "storage",
+            Self::Ice => "ice",
+            Self::Blaze => "blaze",
+            Self::Spore => "spore",
+            Self::Level => "level",
+            Self::Defense => "defense",
             Self::Keyword(keyword) => keyword.name(),
         }
     }
@@ -36,8 +72,26 @@ impl CounterKind {
     pub fn for_name(name: &str) -> Option<Self> {
         match name {
             "+1/+1" => Some(Self::PlusOnePlusOne),
+            "-1/-1" => Some(Self::MinusOneMinusOne),
             "page" => Some(Self::Page),
             "shield" => Some(Self::Shield),
+            "stun" => Some(Self::Stun),
+            "loyalty" => Some(Self::Loyalty),
+            "lore" => Some(Self::Lore),
+            "charge" => Some(Self::Charge),
+            "fate" => Some(Self::Fate),
+            "oil" => Some(Self::Oil),
+            "time" => Some(Self::Time),
+            "finality" => Some(Self::Finality),
+            "quest" => Some(Self::Quest),
+            "age" => Some(Self::Age),
+            "verse" => Some(Self::Verse),
+            "storage" => Some(Self::Storage),
+            "ice" => Some(Self::Ice),
+            "blaze" => Some(Self::Blaze),
+            "spore" => Some(Self::Spore),
+            "level" => Some(Self::Level),
+            "defense" => Some(Self::Defense),
             _ => CounterKeyword::from_name(name).map(Self::Keyword),
         }
     }
@@ -111,6 +165,7 @@ pub enum Operation {
     UntapTarget {
         target: u8,
     },
+    UntapSource,
     AdditionalLandPlay,
     AddOneMana,
     MovePublicZoneSet {
@@ -155,8 +210,12 @@ pub enum Operation {
     Regenerate {
         target: u8,
     },
+    RegenerateSource,
     GrantDeclarationRestriction {
         target: u8,
+        restriction: crate::game::combat::declaration_rules::DeclarationRestriction,
+    },
+    GrantSelfDeclarationRestriction {
         restriction: crate::game::combat::declaration_rules::DeclarationRestriction,
     },
     Echo {
@@ -187,6 +246,18 @@ pub enum Operation {
     },
     CreateTokenThenAttachSource {
         token: CardId,
+    },
+    CreateTokenFightOpponents {
+        token: CardId,
+    },
+    Explore,
+    RemoveAllCounters {
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter: Option<CounterKind>,
+    },
+    DrawEachPlayer {
+        amount: u32,
     },
     CreateTokenAmount {
         token: CardId,
@@ -246,6 +317,9 @@ pub enum Operation {
     AttachSource {
         target: u8,
     },
+    ControlledAttachmentSet {
+        target: u8,
+    },
     ModifyTarget {
         target: u8,
         modifier: Modifier,
@@ -258,6 +332,12 @@ pub enum Operation {
     ModifySelection {
         predicate: ObjectPredicate,
         modifier: Modifier,
+    },
+    ModifySelectionDynamic {
+        predicate: ObjectPredicate,
+        amount: AmountExpr,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
     },
 }
 
@@ -272,21 +352,33 @@ impl Operation {
     pub(crate) fn requires_v6(&self) -> bool {
         match self {
             Self::SoulbondChoice
-            | Self::AddCounters {
-                kind: CounterKind::Shield | CounterKind::Keyword(_),
-                ..
-            }
-            | Self::AddSourceCounters {
-                kind: CounterKind::Shield | CounterKind::Keyword(_),
-                ..
-            }
             | Self::AllocatedDamage { .. }
             | Self::CounterUnlessPaid { .. }
             | Self::UntapTarget { .. }
+            | Self::UntapSource
+            | Self::RegenerateSource
+            | Self::GrantSelfDeclarationRestriction { .. }
             | Self::AdditionalLandPlay
             | Self::AddOneMana
             | Self::MovePublicZoneSet { .. }
-            | Self::CreateTokenThenAttachSource { .. } => true,
+            | Self::ControlledAttachmentSet { .. }
+            | Self::CreateTokenThenAttachSource { .. }
+            | Self::CreateTokenFightOpponents { .. }
+            | Self::Explore
+            | Self::RemoveAllCounters { .. }
+            | Self::DrawEachPlayer { .. }
+            | Self::ModifySelectionDynamic { .. } => true,
+            Self::AddCounters { kind, .. } | Self::AddSourceCounters { kind, .. } => {
+                super::quantity::counter_requires_v6(*kind)
+            }
+            Self::Reanimate {
+                entry_counter: Some(entry),
+                ..
+            } => super::quantity::counter_requires_v6(entry.kind),
+            Self::LifeBatch { batch } => matches!(
+                batch.losers,
+                RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+            ),
             Self::SelectFromHand {
                 instruction: HandSelection::PutLandTapped,
             } => true,
@@ -397,11 +489,16 @@ impl Operation {
             | Self::AddCounters { target, .. }
             | Self::CounterStackTarget { target }
             | Self::AttachSource { target }
+            | Self::ControlledAttachmentSet { target }
             | Self::ModifyTarget { target, .. } => Some(usize::from(*target)),
             Self::CreateToken { recipient, .. } | Self::CreateTokenAmount { recipient, .. } => {
                 recipient.as_ref().and_then(RecipientRef::announced_slot)
             }
             Self::DestructionBatch { batch } => batch.recipients.announced_slot(),
+            Self::LifeBatch { batch } => match batch.losers {
+                RecipientRef::AnnouncedTarget { slot } => Some(usize::from(slot)),
+                _ => None,
+            },
             Self::GainLifeAmount { recipient, .. }
             | Self::DrawFor { recipient, .. }
             | Self::RevealLibraryTopFor { recipient }
@@ -419,7 +516,8 @@ impl Operation {
             Self::CreateToken { token, .. }
             | Self::CreateTokenAmount { token, .. }
             | Self::CreateTokenAttackThisCombat { token }
-            | Self::CreateTokenThenAttachSource { token } => Some(token),
+            | Self::CreateTokenThenAttachSource { token }
+            | Self::CreateTokenFightOpponents { token } => Some(token),
             _ => None,
         }
     }
@@ -450,7 +548,8 @@ impl Operation {
         let (first, second) = match self {
             Self::DamageAmount { amount, .. }
             | Self::CreateTokenAmount { amount, .. }
-            | Self::GainLifeAmount { amount, .. } => (Some(amount), None),
+            | Self::GainLifeAmount { amount, .. }
+            | Self::ModifySelectionDynamic { amount, .. } => (Some(amount), None),
             Self::DamageBatch { batch } => (Some(&batch.amount), None),
             Self::LifeBatch { batch } => (
                 Some(&batch.amount),
@@ -481,4 +580,118 @@ impl Operation {
 
 fn requires_v4_recipient(recipient: &RecipientRef) -> bool {
     matches!(recipient, RecipientRef::Battlefield { predicate } if predicate.requires_v4())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::combat::declaration_rules::DeclarationRestriction;
+
+    #[test]
+    fn r19_operations_serde_and_v6_gating() {
+        let remove_fate = Operation::RemoveAllCounters {
+            predicate: ObjectPredicate::default(),
+            counter: Some(CounterKind::Fate),
+        };
+        assert!(remove_fate.requires_v6());
+        let json = serde_json::to_value(&remove_fate).unwrap();
+        assert_eq!(json["counter"], "fate");
+        assert_eq!(
+            serde_json::from_value::<Operation>(json).unwrap(),
+            remove_fate
+        );
+
+        let untap_source = Operation::UntapSource;
+        assert!(untap_source.requires_v6());
+        let json = serde_json::to_value(&untap_source).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Operation>(json).unwrap(),
+            untap_source
+        );
+
+        let self_restriction = Operation::GrantSelfDeclarationRestriction {
+            restriction: DeclarationRestriction::CantBeBlocked,
+        };
+        assert!(self_restriction.requires_v6());
+        let json = serde_json::to_value(&self_restriction).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Operation>(json).unwrap(),
+            self_restriction
+        );
+
+        let legacy_remove: Operation = serde_json::from_value(serde_json::json!({
+            "op": "remove_all_counters",
+            "predicate": {}
+        }))
+        .unwrap();
+        assert!(matches!(
+            legacy_remove,
+            Operation::RemoveAllCounters { counter: None, .. }
+        ));
+    }
+
+    #[test]
+    fn counters_and_life_batch_v6_and_target_slot() {
+        assert!(!Operation::AddCounters {
+            target: 0,
+            kind: CounterKind::PlusOnePlusOne,
+            count: 1,
+        }
+        .requires_v6());
+        assert!(!Operation::AddCounters {
+            target: 0,
+            kind: CounterKind::Page,
+            count: 1,
+        }
+        .requires_v6());
+        assert!(Operation::AddCounters {
+            target: 0,
+            kind: CounterKind::Oil,
+            count: 1,
+        }
+        .requires_v6());
+        assert!(Operation::AddSourceCounters {
+            kind: CounterKind::Shield,
+            count: 1,
+        }
+        .requires_v6());
+        assert!(Operation::Reanimate {
+            target: 0,
+            entry_counter: Some(EntryCounterOperand {
+                kind: CounterKind::Finality,
+                count: 1,
+                required_type: CardType::Creature,
+            }),
+        }
+        .requires_v6());
+        assert!(!Operation::Reanimate {
+            target: 0,
+            entry_counter: Some(EntryCounterOperand {
+                kind: CounterKind::Page,
+                count: 1,
+                required_type: CardType::Creature,
+            }),
+        }
+        .requires_v6());
+
+        let targeted_life = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::AnnouncedTarget { slot: 1 },
+                gain: CompanionGain::None,
+            },
+        };
+        assert!(targeted_life.requires_v6());
+        assert_eq!(targeted_life.target_slot(), Some(1));
+
+        let opp_life = Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(3),
+                losers: RecipientRef::Opponents,
+                gain: CompanionGain::None,
+            },
+        };
+        assert!(!opp_life.requires_v6());
+        assert_eq!(opp_life.target_slot(), None);
+    }
 }

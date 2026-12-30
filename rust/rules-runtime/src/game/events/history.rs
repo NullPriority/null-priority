@@ -1,12 +1,17 @@
 //! One borrowed event lookup, including a verified imported history suffix.
 
-use super::{Event, EventId, journal};
+use super::{Event, EventId, EventKind, journal};
 use crate::game::state::State;
 
 /// Fetch an exact retained event without copying an occurrence or assuming
 /// the imported journal begins at event one.
 pub fn event_at(state: &State, id: EventId) -> Option<&Event> {
     event_at_rows(journal(state), id)
+}
+
+/// Fetch the payload of an exact retained event without copying it.
+pub(super) fn event_kind_at(state: &State, id: EventId) -> Option<&EventKind> {
+    event_at(state, id).map(|event| &event.kind)
 }
 
 pub(crate) fn event_at_rows(rows: &[Event], id: EventId) -> Option<&Event> {
@@ -22,7 +27,6 @@ pub(crate) fn event_at_rows(rows: &[Event], id: EventId) -> Option<&Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::events::EventKind;
     use crate::game::state::SeatId;
 
     #[test]

@@ -430,6 +430,18 @@ pub fn defenders(state: &State) -> Vec<SeatId> {
         .collect()
 }
 
+pub(super) fn all_defenders_declared(state: &State) -> bool {
+    defenders(state)
+        .iter()
+        .all(|seat| state.combat.blockers_declared.contains(seat))
+}
+
+pub(super) fn is_blocking_step_ready(state: &State) -> bool {
+    state.combat.attackers_declared
+        && super::scheduler::turn(state).step == super::scheduler::Step::DeclareBlockers
+        && all_defenders_declared(state)
+}
+
 /// Validate live relationships and any pending, not-yet-committed assignments on restore.
 pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), CombatError> {
     let combat = &state.combat;
@@ -443,7 +455,8 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
         };
     };
     if active != state.active_player()
-        || (catalog.schema_version() >= 5) != combat.beginning.is_some()
+        || rule_modes::CombatRuleModes::schema_requires_beginning_receipt(catalog.schema_version())
+            != combat.beginning.is_some()
         || (!combat.had_attackers && (!combat.attacks.is_empty() || !combat.blocks.is_empty()))
     {
         return Err(invalid_state(
@@ -453,43 +466,7 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
     attack_obligations::validate_grants(state, active)?;
     attack_events::validate_unblocked(state)?;
     attack_events::validate_blocking(state, catalog)?;
-    let mut attacks = BTreeMap::new();
-    for attack in &combat.attacks {
-        let AttackAssignment {
-            attacker, defender, ..
-        } = attack.assignment;
-        let aim_valid = match attack.assignment.recipient() {
-            AttackRecipient::Player(seat) => {
-                !attack.recipient_removed && state.player(seat).is_ok_and(|player| player.in_game)
-            }
-            AttackRecipient::Object(aim) => {
-                attack.recipient_removed || aims::object_aim_is_current(state, catalog, aim)?
-            }
-        };
-        if defender == active
-            || !aim_valid
-            || !stabilization::live_combatant(catalog, state, attacker, active)?
-            || attacks
-                .insert(attacker, (defender, attack.was_blocked))
-                .is_some()
-        {
-            return Err(invalid_state("Invalid restored attacker or defender"));
-        }
-    }
-    let mut blocks = BTreeSet::new();
-    for block in &combat.blocks {
-        let BlockAssignment { blocker, attacker } = block.assignment;
-        if block.controller == active
-            || !combat.blockers_declared.contains(&block.controller)
-            || !stabilization::live_combatant(catalog, state, blocker, block.controller)?
-            || !blocks.insert(blocker)
-            || attacks
-                .get(&attacker)
-                .is_some_and(|(defender, blocked)| *defender != block.controller || !blocked)
-        {
-            return Err(invalid_state("Invalid restored blocker or counterpart"));
-        }
-    }
+    stabilization::validate_restored_combatants(catalog, state, active)?;
     attack_events::validate_declared_entries(state)?;
     attack_events::validate_declaration(state)?;
     declarations::validate_saved_bands(state)?;
@@ -498,6 +475,123 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
 
 pub fn declaration_slot_id(source: ObjectRef) -> String {
     format!("{}:{}", source.id.0, source.incarnation)
+}
+
+/// Deterministic typed option encoding for a dual-role Planeswalker+Battle
+/// attack aim so `offer` and `submit` stay unambiguous without altering
+/// single-role `ChoiceValue::Target` wire compatibility.
+pub fn attack_aim_option_id(object: ObjectRef, kind: AttackedPermanentKind) -> String {
+    let role = match kind {
+        AttackedPermanentKind::Planeswalker => "planeswalker",
+        AttackedPermanentKind::Battle => "battle",
+    };
+    format!("aim:{}:{}:{}", object.id.0, object.incarnation, role)
+}
+
+/// Decode a canonical typed dual-role attack aim option id.
+pub fn parse_attack_aim_option_id(id: &str) -> Option<(ObjectRef, AttackedPermanentKind)> {
+    let rest = id.strip_prefix("aim:")?;
+    let mut parts = rest.split(':');
+    let object_id = parts.next()?.parse::<u64>().ok()?;
+    let incarnation = parts.next()?.parse::<u32>().ok()?;
+    let kind = match parts.next()? {
+        "planeswalker" => AttackedPermanentKind::Planeswalker,
+        "battle" => AttackedPermanentKind::Battle,
+        _ => return None,
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+    let object = ObjectRef {
+        id: super::state::ObjectId(object_id),
+        incarnation,
+    };
+    (attack_aim_option_id(object, kind) == id).then_some((object, kind))
+}
+
+fn dual_role_attack_objects(aims: &[AttackRecipient]) -> BTreeSet<ObjectRef> {
+    let mut roles = BTreeMap::<ObjectRef, (bool, bool)>::new();
+    for aim in aims {
+        if let AttackRecipient::Object(object) = aim {
+            let entry = roles.entry(object.permanent.object).or_default();
+            match object.permanent.kind {
+                AttackedPermanentKind::Planeswalker => entry.0 = true,
+                AttackedPermanentKind::Battle => entry.1 = true,
+            }
+        }
+    }
+    roles
+        .into_iter()
+        .filter_map(|(object, (planeswalker, battle))| (planeswalker && battle).then_some(object))
+        .collect()
+}
+
+fn attack_choice_value(aim: AttackRecipient, dual_roles: &BTreeSet<ObjectRef>) -> ChoiceValue {
+    match aim {
+        AttackRecipient::Object(object) if dual_roles.contains(&object.permanent.object) => {
+            ChoiceValue::Option {
+                id: attack_aim_option_id(object.permanent.object, object.permanent.kind),
+            }
+        }
+        other => ChoiceValue::Target {
+            target: other.target(),
+        },
+    }
+}
+
+fn build_attack_choice_slot(option: &AttackOption) -> ChoiceSlot {
+    let dual_roles = dual_role_attack_objects(&option.aims);
+    ChoiceSlot {
+        id: declaration_slot_id(option.attacker),
+        min: u16::from(option.required),
+        max: 1,
+        options: option
+            .aims
+            .iter()
+            .copied()
+            .map(|aim| attack_choice_value(aim, &dual_roles))
+            .collect(),
+    }
+}
+
+fn resolve_attack_choice(
+    offer: &AttackOption,
+    value: &ChoiceValue,
+    dual_roles: &BTreeSet<ObjectRef>,
+) -> Option<AttackAssignment> {
+    let selected = match value {
+        ChoiceValue::Target { target } => {
+            if let Target::Object { object } = target
+                && dual_roles.contains(object)
+            {
+                return None;
+            }
+            let mut aims = offer
+                .aims
+                .iter()
+                .copied()
+                .filter(|aim| aim.target() == *target);
+            let aim = aims.next()?;
+            aims.next().is_none().then_some(aim)?
+        }
+        ChoiceValue::Option { id } => {
+            let (object, kind) = parse_attack_aim_option_id(id)?;
+            if !dual_roles.contains(&object) {
+                return None;
+            }
+            let mut aims = offer.aims.iter().copied().filter(|aim| {
+                matches!(
+                    aim,
+                    AttackRecipient::Object(target)
+                        if target.permanent.object == object && target.permanent.kind == kind
+                )
+            });
+            let aim = aims.next()?;
+            aims.next().is_none().then_some(aim)?
+        }
+        _ => return None,
+    };
+    Some(AttackAssignment::for_recipient(offer.attacker, selected))
 }
 
 fn optional_target_slot(
@@ -526,14 +620,10 @@ pub fn offer(
     let (action, choices) = match prompt {
         CombatPrompt::Attackers => {
             let options = attacker_offers(catalog, state, actor)?;
-            let mut slots = options.iter().map(|option| {
-                let mut slot = optional_target_slot(
-                    option.attacker,
-                    option.aims.iter().copied().map(AttackRecipient::target),
-                );
-                slot.min = u16::from(option.required);
-                slot
-            }).collect::<Vec<_>>();
+            let mut slots = options
+                .iter()
+                .map(build_attack_choice_slot)
+                .collect::<Vec<_>>();
             slots.extend(declarations::attack_band_slots(&options));
             (Action::DeclareAttackers, slots)
         }
@@ -576,20 +666,13 @@ pub fn submit(
         CombatPrompt::Attackers => {
             let options = attacker_offers(catalog, state, actor)?;
             let bands = declarations::take_attack_band_choices(&options, &mut inputs)?;
-            let assignments = declaration_targets(
+            let assignments = declaration_values(
                 inputs,
                 options.iter().map(|option| option.attacker),
-                |attacker, target| {
+                |attacker, value| {
                     let offer = options.iter().find(|option| option.attacker == attacker)?;
-                    let mut aims = offer
-                        .aims
-                        .iter()
-                        .copied()
-                        .filter(|aim| aim.target() == target);
-                    let selected = aims.next()?;
-                    aims.next()
-                        .is_none()
-                        .then(|| AttackAssignment::for_recipient(attacker, selected))
+                    let dual_roles = dual_role_attack_objects(&offer.aims);
+                    resolve_attack_choice(offer, value, &dual_roles)
                 },
             )?;
             declarations::commit_attackers(catalog, state, actor, &options, assignments, bands)
@@ -627,19 +710,19 @@ fn selection_inputs(selection: &Selection) -> Result<SlotInputs<'_>, CombatError
     Ok(inputs)
 }
 
-fn declaration_targets<T>(
+fn declaration_values<T>(
     mut inputs: SlotInputs<'_>,
     sources: impl IntoIterator<Item = ObjectRef>,
-    assignment: impl Fn(ObjectRef, Target) -> Option<T>,
+    assignment: impl Fn(ObjectRef, &ChoiceValue) -> Option<T>,
 ) -> Result<Vec<T>, CombatError> {
     let mut selected = Vec::new();
     for source in sources {
         if let Some(values) = inputs.remove(declaration_slot_id(source).as_str()) {
             match values {
                 [] => {}
-                [ChoiceValue::Target { target }] => {
-                    selected.push(assignment(source, *target).ok_or_else(|| {
-                        invalid_selection("Invalid target kind for this combat declaration")
+                [value] => {
+                    selected.push(assignment(source, value).ok_or_else(|| {
+                        invalid_selection("Invalid target kind or ambiguous role for this combat declaration")
                     })?);
                 }
                 _ => {
@@ -656,6 +739,17 @@ fn declaration_targets<T>(
     Ok(selected)
 }
 
+fn declaration_targets<T>(
+    inputs: SlotInputs<'_>,
+    sources: impl IntoIterator<Item = ObjectRef>,
+    assignment: impl Fn(ObjectRef, Target) -> Option<T>,
+) -> Result<Vec<T>, CombatError> {
+    declaration_values(inputs, sources, |source, value| match value {
+        ChoiceValue::Target { target } => assignment(source, *target),
+        _ => None,
+    })
+}
+
 fn emit(state: &mut State, event: CombatEvent) -> Result<(), CombatError> {
     events::emit(state, EventKind::Combat(event))
         .map(|_| ())
@@ -668,4 +762,145 @@ fn invalid_selection(detail: impl Into<String>) -> CombatError {
 
 fn invalid_state(detail: impl Into<String>) -> CombatError {
     Error::new(ErrorCode::InvalidState, detail)
+}
+
+#[cfg(test)]
+pub(in crate::game::combat) fn test_obj(id: u64, incarnation: u32) -> ObjectRef {
+    ObjectRef {
+        id: super::state::ObjectId(id),
+        incarnation,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dual_role_planeswalker_battle_aims_encode_and_resolve_deterministically() {
+        let attacker = test_obj(1, 1);
+        let hybrid = test_obj(42, 3);
+        let single_pw = test_obj(99, 1);
+        let pw_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: hybrid,
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(1),
+        });
+        let battle_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: hybrid,
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: SeatId(2),
+        });
+        let single_pw_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: single_pw,
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(1),
+        });
+        let option = AttackOption {
+            attacker,
+            aims: vec![
+                AttackRecipient::Player(SeatId(1)),
+                pw_aim,
+                battle_aim,
+                single_pw_aim,
+            ],
+            required: false,
+            band_leader: false,
+        };
+        let dual_roles = dual_role_attack_objects(&option.aims);
+        assert_eq!(dual_roles, BTreeSet::from([hybrid]));
+
+        let slot = build_attack_choice_slot(&option);
+        let pw_option_id = attack_aim_option_id(hybrid, AttackedPermanentKind::Planeswalker);
+        let battle_option_id = attack_aim_option_id(hybrid, AttackedPermanentKind::Battle);
+        assert_eq!(
+            parse_attack_aim_option_id(&pw_option_id),
+            Some((hybrid, AttackedPermanentKind::Planeswalker))
+        );
+        assert_eq!(
+            parse_attack_aim_option_id(&battle_option_id),
+            Some((hybrid, AttackedPermanentKind::Battle))
+        );
+        assert_eq!(parse_attack_aim_option_id("aim:42:3:other"), None);
+        assert_eq!(parse_attack_aim_option_id("aim:042:3:battle"), None);
+
+        assert_eq!(
+            slot.options,
+            vec![
+                ChoiceValue::Target {
+                    target: Target::Player { seat: SeatId(1) },
+                },
+                ChoiceValue::Option {
+                    id: pw_option_id.clone(),
+                },
+                ChoiceValue::Option {
+                    id: battle_option_id.clone(),
+                },
+                ChoiceValue::Target {
+                    target: Target::Object { object: single_pw },
+                },
+            ]
+        );
+
+        let chosen_pw = resolve_attack_choice(
+            &option,
+            &ChoiceValue::Option { id: pw_option_id },
+            &dual_roles,
+        )
+        .expect("planeswalker role resolves");
+        assert_eq!(chosen_pw.defender, SeatId(1));
+        assert_eq!(
+            chosen_pw.permanent,
+            Some(AttackedPermanent {
+                object: hybrid,
+                kind: AttackedPermanentKind::Planeswalker,
+            })
+        );
+
+        let chosen_battle = resolve_attack_choice(
+            &option,
+            &ChoiceValue::Option { id: battle_option_id },
+            &dual_roles,
+        )
+        .expect("battle role resolves");
+        assert_eq!(chosen_battle.defender, SeatId(2));
+        assert_eq!(
+            chosen_battle.permanent,
+            Some(AttackedPermanent {
+                object: hybrid,
+                kind: AttackedPermanentKind::Battle,
+            })
+        );
+
+        // Bare Target::Object for a dual-role permanent must remain rejected as ambiguous.
+        assert_eq!(
+            resolve_attack_choice(
+                &option,
+                &ChoiceValue::Target {
+                    target: Target::Object { object: hybrid },
+                },
+                &dual_roles,
+            ),
+            None
+        );
+
+        // Single-role targets continue resolving as ChoiceValue::Target.
+        assert_eq!(
+            resolve_attack_choice(
+                &option,
+                &ChoiceValue::Target {
+                    target: Target::Object { object: single_pw },
+                },
+                &dual_roles,
+            )
+            .map(AttackAssignment::recipient),
+            Some(single_pw_aim)
+        );
+    }
 }

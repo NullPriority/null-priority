@@ -25,3 +25,8 @@ serde_json = { version = "1.0.154", features = ["arbitrary_precision", "raw_valu
 name = "np_native"
 path = "src/bin/np_native.rs"
 required-features = ["native-game"]
+
+[[bin]]
+name = "np_project"
+path = "src/bin/np_project.rs"
+required-features = ["native-game"]

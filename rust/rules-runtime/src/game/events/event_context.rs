@@ -1,4 +1,4 @@
-use super::{Event, EventError, EventId, EventKind, event_at, event_time, journal};
+use super::{Event, EventError, EventId, EventKind, event_at, history::event_kind_at, journal};
 use crate::game::combat::CombatEvent;
 use crate::game::sba::SbaEvent;
 use crate::game::scheduler::SchedulerEvent;
@@ -33,6 +33,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         EventKind::Scheduler(S::StackNoteAuthored { note, .. }) => EventScope::Seat(note.author),
         EventKind::Scheduler(
             S::StackConcluded { .. }
+            | S::SpellPlaced { .. }
             | S::TriggerDeclared { .. }
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
@@ -42,6 +43,7 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::TurnEntryBegan { .. },
         )
         | EventKind::TriggerDiscovered { .. }
+        | EventKind::TargetsAnnounced { .. }
         | EventKind::ZoneCohort { .. }
         | EventKind::UpkeepAnchored { .. } => EventScope::Internal,
         EventKind::Scheduler(
@@ -96,10 +98,12 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::PermanentGoaded { .. }
         | EventKind::SoulbondPaired { .. }
         | EventKind::AttachmentChanged { .. }
+        | EventKind::PlayerAttachmentChanged { .. }
         | EventKind::CounterRemoved { .. }
         | EventKind::CounterPlaced { .. }
         | EventKind::Damage { .. }
         | EventKind::RegenerationShieldCreated { .. }
+        | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::RegenerationApplied { .. }
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::DamageReplaced { .. }
@@ -145,10 +149,15 @@ pub struct ZoneChangeParticipants {
     pub controller: SeatId,
 }
 
+fn is_strictly_sorted(objects: &[ObjectRef]) -> bool {
+    !objects.windows(2).any(|pair| pair[0] >= pair[1])
+}
+
 pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), EventError> {
     use crate::game::scheduler::Step;
     use std::collections::BTreeSet;
 
+    let time_index = state.events.event_time.as_ref();
     let mut committed_boundaries = BTreeSet::new();
     for row in journal(state) {
         let EventKind::PermanentPhased { active, phased_in, phased_out } = &row.kind else {
@@ -158,14 +167,15 @@ pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), Event
         let mut affected = BTreeSet::new();
         if !boundary.is_some_and(|boundary| {
             committed_boundaries.insert(boundary.id)
-                && event_time(state, boundary.id) == event_time(state, row.id)
+                && time_index.and_then(|index| index.time(boundary.id))
+                    == time_index.and_then(|index| index.time(row.id))
                 && matches!(boundary.kind,
                     EventKind::Scheduler(SchedulerEvent::StepBegan { active: owner, step: Step::Untap })
                         if owner == *active)
         })
             || (phased_in.is_empty() && phased_out.is_empty())
-            || phased_in.windows(2).any(|pair| pair[0] >= pair[1])
-            || phased_out.windows(2).any(|pair| pair[0] >= pair[1])
+            || !is_strictly_sorted(phased_in)
+            || !is_strictly_sorted(phased_out)
             || !phased_in.iter().chain(phased_out)
                 .all(|&object| affected.insert(object) && state.recognized_incarnation(object))
         {
@@ -209,7 +219,7 @@ pub(super) fn validate_zone_participants(state: &State) -> Result<(), EventError
 }
 
 pub fn hand_change_owner(state: &State, id: EventId) -> Option<SeatId> {
-    match &event_at(state, id)?.kind {
+    match event_kind_at(state, id)? {
         EventKind::ZoneChanged { origin, destination, details: Some(details), .. }
             if *origin == Zone::Hand || *destination == Zone::Hand =>
         {
@@ -265,10 +275,16 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
                 result.object(*previous);
             }
         }
+        E::PlayerAttachmentChanged { source, target, previous } => {
+            result.object(*source);
+            result.player(*target);
+            if let Some(previous) = previous { result.player(*previous); }
+        }
         E::CounterPlaced { subject, .. }
         | E::CounterRemoved { subject, .. }
         | E::RegenerationApplied { subject, .. }
-        | E::RegenerationShieldCreated { subject, .. } => result.object(*subject),
+        | E::RegenerationShieldCreated { subject, .. }
+        | E::RegenerationSourceShieldCreated { subject, .. } => result.object(*subject),
         E::UmbraArmorApplied { subject, marked_damage, deathtouch_damage, .. }
             if *marked_damage > 0 || *deathtouch_damage => result.object(*subject),
         E::ManaUndone { seat, source, .. } | E::LandPlayed { seat, land: source } => {
@@ -298,7 +314,9 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         E::Damage { target, dealt, .. } if *dealt > 0 => result.combat_recipient(*target),
         E::TokensCreated { creator, objects, .. } => {
             result.player(*creator);
-            result.objects.extend_from_slice(objects);
+            for &object in objects {
+                result.object(object);
+            }
         }
         E::ObjectManifested { object, controller } => {
             result.object(*object);

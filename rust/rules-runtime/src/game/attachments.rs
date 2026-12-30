@@ -13,9 +13,10 @@ use super::combat::protection::{ProtectionSource, protected_from};
 use super::layers::{
     CharacteristicFacts, CharacteristicRead, MatchContext, matches, select_battlefield,
 };
-use super::state::{AttachmentEffect, AttachmentTarget, ObjectRef, SeatId, State, Zone};
+use super::state::{AttachmentEffect, AttachmentTarget, Card, ObjectRef, SeatId, State, Zone};
 use super::wire::{Error, ErrorCode, Target};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "object")]
@@ -110,9 +111,7 @@ pub fn prepare_aura_entry(
     entry: AuraEntry,
 ) -> Result<AuraEntryProgress, Error> {
     let card = state.object(source)?;
-    let admitted = catalog
-        .card(&card.definition)
-        .and_then(|definition| definition.aura_enchant.as_ref());
+    let admitted = aura_enchant(catalog, card);
     if admitted != Some(spec) {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -124,7 +123,7 @@ pub fn prepare_aura_entry(
             entry,
             AuraEntry::SpellTarget(_) | AuraEntry::SpellTargetPlayer(_)
         ) && (card.zone != Zone::Stack || card.controller != controller)
-        || !state.player(controller).is_ok_and(|player| player.in_game)
+        || !live_player(state, controller)
     {
         return Err(invalid_state(
             "Aura entry requires its exact source, origin and live entering controller",
@@ -171,7 +170,7 @@ pub fn prepare_aura_entry(
                 })
             }
             AuraEntry::EffectPlayer(player) => {
-                Ok(if state.player(player).is_ok_and(|seat| seat.in_game) {
+                Ok(if live_player(state, player) {
                     prepared(AttachmentTarget::Player(player), AuraPlacement::Effect)
                 } else {
                     no_aura_entry(origin)
@@ -507,10 +506,7 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         return Ok(has_subtype(facts, "aura")
             && aura_can_attach(facts)?
             && player.attachments().contains(&facts.reference)
-            && characteristics
-                .catalog()
-                .card(&source.definition)
-                .and_then(|definition| definition.aura_enchant.as_ref())
+            && aura_enchant(characteristics.catalog(), source)
                 .is_some_and(|enchant| enchant.player.is_some()));
     }
     let Some(link) = current_object_attachment(state, facts.reference)? else {
@@ -527,16 +523,12 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     }
     if has_subtype(facts, "aura") {
         let source = state.object(link.source)?;
-        let spec = characteristics
-            .catalog()
-            .card(&source.definition)
-            .and_then(|definition| definition.aura_enchant.as_ref())
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::InvalidArtifact,
-                    "An attached Aura has no admitted Enchant restriction",
-                )
-            })?;
+        let spec = aura_enchant(characteristics.catalog(), source).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidArtifact,
+                "An attached Aura has no admitted Enchant restriction",
+            )
+        })?;
         let Some(predicate) = &spec.predicate else {
             return Ok(false);
         };
@@ -560,6 +552,64 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         && recipient.has_type(CardType::Land))
 }
 
+/// One legal move in a resolving controlled Aura/Equipment choice.
+/// The resolving controller's order is sealed separately from this legality check.
+pub(crate) struct PreparedControlledAttachment {
+    pub(crate) source: ObjectRef,
+    pub(crate) recipient: AttachmentTarget,
+    pub(crate) previous: Option<AttachmentTarget>,
+    pub(crate) effect: Option<AttachmentEffect>,
+}
+
+pub(crate) fn prepare_controlled_attachments(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    recipient: AttachmentTarget,
+) -> Result<BTreeMap<ObjectRef, PreparedControlledAttachment>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut result = BTreeMap::new();
+    for source in state.battlefield().filter(|card| card.controller == actor && !card.phased_out) {
+        let reference = source.reference();
+        let Some(facts) = read.current(reference)? else { continue; };
+        let mut effect = None;
+        let legal = if has_subtype(&facts, "aura") {
+            let enchant = aura_enchant(catalog, source)
+                .ok_or_else(|| unsupported("A controlled Aura needs its admitted Enchant restriction"))?;
+            aura_can_attach(&facts)? && match recipient {
+                AttachmentTarget::Object(object) => {
+                    if let Some(predicate) = &enchant.predicate {
+                        eligible_attachment_recipient(&read, &facts, actor, object, predicate, true)?
+                    } else {
+                        false
+                    }
+                }
+                AttachmentTarget::Player(seat) => {
+                    enchant.player.is_some() && live_player(state, seat)
+                }
+            }
+        } else if has_subtype(&facts, "equipment") {
+            let AttachmentTarget::Object(object) = recipient else { continue; };
+            let Some(attach_effect) = resolve_equipment_mode(&read, &facts)? else { continue; };
+            effect = attach_effect;
+            eligible_attachment_recipient(
+                &read, &facts, actor, object, &creature_predicate(ControllerRelation::Any, false), true,
+            )?
+        } else {
+            false
+        };
+        if legal && match recipient {
+            AttachmentTarget::Object(object) => !state.attachment_chain_cycles(reference, object)?,
+            AttachmentTarget::Player(_) => true,
+        } {
+            result.insert(reference, PreparedControlledAttachment {
+                source: reference, recipient, previous: source.attached_to, effect,
+            });
+        }
+    }
+    Ok(result)
+}
+
 pub fn prepare_equipment_attachment(
     state: &State,
     catalog: &Catalog,
@@ -571,14 +621,12 @@ pub fn prepare_equipment_attachment(
     let Some(facts) = read.current(source)? else {
         return Ok(None);
     };
-    if facts.zone != Zone::Battlefield || !equipment_kind_can_attach(&facts)? || source == recipient
-    {
+    if facts.zone != Zone::Battlefield || source == recipient {
         return Ok(None);
     }
-    let reconfigure = current_reconfigure(&read, source)?;
-    if facts.has_type(CardType::Creature) && !reconfigure {
+    let Some(effect) = resolve_equipment_mode(&read, &facts)? else {
         return Ok(None);
-    }
+    };
     let legal = match purpose {
         AttachmentPurpose::Equip {
             activator,
@@ -624,7 +672,7 @@ pub fn prepare_equipment_attachment(
         source,
         recipient,
         previous,
-        effect: reconfigure.then_some(AttachmentEffect::RemoveCreatureType),
+        effect,
     }))
 }
 
@@ -697,11 +745,21 @@ fn eligible_object(
     recipient: ObjectRef,
     predicate: &ObjectPredicate,
 ) -> Result<bool, Error> {
+    eligible_attachment_recipient(read, source, controller, recipient, predicate, false)
+}
+
+fn eligible_attachment_recipient(
+    read: &CharacteristicRead<'_>,
+    source: &CharacteristicFacts,
+    controller: SeatId,
+    recipient: ObjectRef,
+    predicate: &ObjectPredicate,
+    public_face_down_allowed: bool,
+) -> Result<bool, Error> {
     if source.reference == recipient
-        || !read
-            .state()
-            .object(recipient)
-            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out && !card.face_down)
+        || !read.state().object(recipient).is_ok_and(|card| {
+            card.zone == Zone::Battlefield && !card.phased_out && (!card.face_down || public_face_down_allowed)
+        })
     {
         return Ok(false);
     }
@@ -761,6 +819,32 @@ fn equipment_kind_can_attach(source: &CharacteristicFacts) -> Result<bool, Error
     Ok(source.has_type(CardType::Artifact)
         && has_subtype(source, "equipment")
         && !source.has_type(CardType::Battle))
+}
+
+fn resolve_equipment_mode(
+    read: &CharacteristicRead<'_>,
+    facts: &CharacteristicFacts,
+) -> Result<Option<Option<AttachmentEffect>>, Error> {
+    if !equipment_kind_can_attach(facts)? {
+        return Ok(None);
+    }
+    let reconfigure = current_reconfigure(read, facts.reference)?;
+    if facts.has_type(CardType::Creature) && !reconfigure {
+        return Ok(None);
+    }
+    Ok(Some(
+        reconfigure.then_some(AttachmentEffect::RemoveCreatureType),
+    ))
+}
+
+fn aura_enchant<'a>(catalog: &'a Catalog, card: &Card) -> Option<&'a AuraEnchant> {
+    catalog
+        .card(&card.definition)
+        .and_then(|definition| definition.aura_enchant.as_ref())
+}
+
+fn live_player(state: &State, seat: SeatId) -> bool {
+    state.player(seat).is_ok_and(|player| player.in_game)
 }
 
 fn target_context(actor: SeatId, source: ObjectRef) -> TargetContext {

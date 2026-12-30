@@ -1,12 +1,15 @@
 //! Resolve ordered, named layer-six edits over one known baseline.
 
-use crate::game::artifacts::Keyword;
+use crate::game::artifacts::protection::ProtectionQuality;
+use crate::game::artifacts::{Keyword, ManaColor};
+use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy)]
 pub(super) enum KeywordEdit<'a> {
     Grant(&'a [Keyword]),
     GrantOne(Keyword),
     Remove(&'a [Keyword]),
+    RemoveDefensiveFamilies,
     RemoveAll,
 }
 
@@ -29,6 +32,9 @@ pub(super) fn apply_keyword_edits(
             KeywordEdit::Grant(added) => grant_keywords(keywords, added),
             KeywordEdit::GrantOne(keyword) => grant_keywords(keywords, &[keyword]),
             KeywordEdit::Remove(removed) => keywords.retain(|keyword| !removed.contains(keyword)),
+            KeywordEdit::RemoveDefensiveFamilies => {
+                keywords.retain(|keyword| !is_defensive_keyword(*keyword));
+            }
             KeywordEdit::RemoveAll => keywords.clear(),
         }
     }
@@ -40,6 +46,92 @@ pub(super) fn grant_keywords(keywords: &mut Vec<Keyword>, added: &[Keyword]) {
             keywords.push(keyword);
         }
     }
+}
+
+/// Typed defensive keywords covered by `remove_defensive_keyword_families`.
+pub const fn is_defensive_keyword(keyword: Keyword) -> bool {
+    match keyword {
+        Keyword::Hexproof | Keyword::Shroud | Keyword::Indestructible => true,
+        Keyword::Flying
+        | Keyword::Reach
+        | Keyword::Vigilance
+        | Keyword::Haste
+        | Keyword::Defender
+        | Keyword::FirstStrike
+        | Keyword::DoubleStrike
+        | Keyword::Trample
+        | Keyword::Deathtouch
+        | Keyword::Lifelink
+        | Keyword::Menace
+        | Keyword::Phasing
+        | Keyword::Banding => false,
+    }
+}
+
+/// Text label predicate matching `c10_turn_history::native_defensive_keyword_survivors`.
+pub fn is_defensive_keyword_label(label: &str) -> bool {
+    let value = label.to_ascii_lowercase();
+    value == "hexproof"
+        || value.starts_with("hexproof from ")
+        || value == "indestructible"
+        || value == "shroud"
+        || value == "protection"
+        || value.starts_with("protection from ")
+        || value == "ward"
+        || value.starts_with("ward ")
+        || value.starts_with("ward\u{2014}")
+}
+
+/// Layer 6 `remove_defensive_keyword_families` on typed characteristic vectors.
+pub fn remove_defensive_keyword_families(
+    keywords: &mut Vec<Keyword>,
+    protection: &mut Vec<ProtectionQuality>,
+    hexproof_from: &mut Vec<ManaColor>,
+) {
+    keywords.retain(|keyword| !is_defensive_keyword(*keyword));
+    protection.clear();
+    hexproof_from.clear();
+}
+
+/// Layer 6 `remove_defensive_keyword_families` on textual ability labels.
+pub fn remove_defensive_ability_labels(labels: &mut Vec<String>) {
+    labels.retain(|label| !is_defensive_keyword_label(label));
+}
+
+/// Layer 6 `remove_color_protection`: rejects colorless and strips the exact color quality.
+pub fn remove_color_protection(
+    protection: &mut Vec<ProtectionQuality>,
+    color: ManaColor,
+) -> Result<(), Error> {
+    if color == ManaColor::Colorless {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "remove_color_protection requires an actual color",
+        ));
+    }
+    protection.retain(|quality| *quality != ProtectionQuality::Color(color));
+    Ok(())
+}
+
+/// Layer 6 `add_rules_text`: appends a distinct trimmed rules line.
+pub fn add_rules_text_line(text: &mut String, line: &str) -> Result<(), Error> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "add_rules_text requires a non-empty rules line",
+        ));
+    }
+    if text.lines().any(|existing| existing.trim() == trimmed) {
+        return Ok(());
+    }
+    let current = text.trim();
+    if current.is_empty() {
+        *text = trimmed.to_owned();
+    } else {
+        *text = format!("{current}\n{trimmed}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

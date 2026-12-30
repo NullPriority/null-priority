@@ -73,6 +73,10 @@ impl TriggerState {
         self.pending.iter().flat_map(|batch| batch.triggers.iter())
     }
 
+    pub(super) fn waiting_from(&self, object: ObjectRef) -> bool {
+        self.waiting().any(|trigger| trigger.source == Some(object))
+    }
+
     pub(super) fn last_id(&self) -> u64 {
         self.last_trigger
     }
@@ -180,6 +184,35 @@ impl TriggerState {
     }
 }
 
+/// Return whether any waiting (not yet placed on the stack) trigger exists.
+pub fn has_waiting_triggers(state: &State) -> bool {
+    state.events.triggers.waiting().next().is_some()
+}
+
+/// Return whether any waiting (not yet placed on the stack) trigger originated from `object`.
+pub fn has_waiting_trigger_from(state: &State, object: ObjectRef) -> bool {
+    state.events.triggers.waiting_from(object)
+}
+
+fn next_batch_actor(batch: &TriggerBatch, apnap: &[SeatId]) -> Option<SeatId> {
+    apnap.iter().copied().find(|seat| {
+        batch
+            .triggers
+            .iter()
+            .any(|trigger| trigger.controller == *seat)
+    })
+}
+
+fn remove_actor_triggers(pending: &mut VecDeque<TriggerBatch>, actor: SeatId) {
+    let Some(batch) = pending.front_mut() else {
+        return;
+    };
+    batch.triggers.retain(|trigger| trigger.controller != actor);
+    if batch.triggers.is_empty() {
+        pending.pop_front();
+    }
+}
+
 /// Return the next APNAP controller group from the first pending batch.
 /// A singleton is placed automatically. Multiples need a pilot order.
 pub fn next_triggers(state: &mut State, apnap: &[SeatId]) -> Result<TriggerProgress, EventError> {
@@ -194,13 +227,7 @@ pub fn next_triggers(state: &mut State, apnap: &[SeatId]) -> Result<TriggerProgr
         batch
             .triggers
             .retain(|trigger| active.contains(&trigger.controller));
-        let actor = apnap.iter().copied().find(|seat| {
-            batch
-                .triggers
-                .iter()
-                .any(|trigger| trigger.controller == *seat)
-        });
-        let Some(actor) = actor else {
+        let Some(actor) = next_batch_actor(batch, apnap) else {
             pending.pop_front();
             continue;
         };
@@ -214,10 +241,7 @@ pub fn next_triggers(state: &mut State, apnap: &[SeatId]) -> Result<TriggerProgr
         if triggers.len() > 1 {
             return Ok(TriggerProgress::Awaiting(TriggerOrder { actor, triggers }));
         }
-        batch.triggers.retain(|trigger| trigger.controller != actor);
-        if batch.triggers.is_empty() {
-            pending.pop_front();
-        }
+        remove_actor_triggers(pending, actor);
         return Ok(TriggerProgress::Ready(triggers));
     }
     Ok(TriggerProgress::Ready(Vec::new()))
@@ -231,12 +255,7 @@ pub fn validate_trigger_order(state: &State, order: &TriggerOrder) -> Result<(),
     };
     if !batch.started
         || order.triggers.len() < 2
-        || apnap.iter().find(|seat| {
-            batch
-                .triggers
-                .iter()
-                .any(|trigger| trigger.controller == **seat)
-        }) != Some(&order.actor)
+        || next_batch_actor(batch, &apnap) != Some(order.actor)
     {
         return Err(EventError::Invalid(
             "trigger batch actor or boundary changed",
@@ -262,11 +281,6 @@ pub fn order_triggers(
     refs: &[TriggerId],
 ) -> Result<Vec<Trigger>, EventError> {
     validate_trigger_order(state, order)?;
-    let pending = &mut state.events.triggers.pending;
-    let batch = pending
-        .front_mut()
-        .ok_or(EventError::Invalid("trigger batch is absent"))?;
-
     let ids: BTreeSet<_> = refs.iter().copied().collect();
     if ids.len() != refs.len() || ids != order.triggers.iter().map(|trigger| trigger.id).collect() {
         return Err(EventError::Invalid(
@@ -278,12 +292,7 @@ pub fn order_triggers(
         .filter_map(|id| order.triggers.iter().find(|trigger| trigger.id == *id))
         .cloned()
         .collect();
-    batch
-        .triggers
-        .retain(|trigger| trigger.controller != order.actor);
-    if batch.triggers.is_empty() {
-        pending.pop_front();
-    }
+    remove_actor_triggers(&mut state.events.triggers.pending, order.actor);
     Ok(ordered)
 }
 
@@ -439,4 +448,76 @@ pub(super) fn validate_delayed_firings(state: &State) -> Result<(), EventError> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    #[test]
+    fn waiting_trigger_source_lookup_is_exact() {
+        let mut triggers = TriggerState::default();
+        let battle = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 1,
+        };
+        let other = ObjectRef {
+            id: ObjectId(2),
+            incarnation: 1,
+        };
+        let stale = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 0,
+        };
+        assert!(triggers.waiting().next().is_none());
+        assert!(!triggers.waiting_from(battle));
+
+        triggers
+            .enqueue(
+                TriggerSpec {
+                    source: Some(battle),
+                    controller: SeatId(0),
+                    card: "card-a".into(),
+                    ability: "ab-1".into(),
+                },
+                EventId(1),
+            )
+            .unwrap();
+
+        assert!(triggers.waiting().next().is_some());
+        assert!(triggers.waiting_from(battle));
+        assert!(!triggers.waiting_from(other));
+        assert!(!triggers.waiting_from(stale));
+    }
+
+    #[test]
+    fn apnap_helpers_pick_next_actor_and_remove_group() {
+        let mut triggers = TriggerState::default();
+        let apnap = [SeatId(1), SeatId(0)];
+        for (seat, ability) in [(SeatId(0), "s0"), (SeatId(1), "s1a"), (SeatId(1), "s1b")] {
+            triggers
+                .enqueue(
+                    TriggerSpec {
+                        source: None,
+                        controller: seat,
+                        card: "card".into(),
+                        ability: ability.into(),
+                    },
+                    EventId(1),
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            next_batch_actor(triggers.pending.front().unwrap(), &apnap),
+            Some(SeatId(1))
+        );
+        remove_actor_triggers(&mut triggers.pending, SeatId(1));
+        assert_eq!(
+            next_batch_actor(triggers.pending.front().unwrap(), &apnap),
+            Some(SeatId(0))
+        );
+        remove_actor_triggers(&mut triggers.pending, SeatId(0));
+        assert!(triggers.pending.is_empty());
+    }
 }

@@ -45,14 +45,10 @@ impl InfluenceSnapshot {
     }
 
     pub fn validate_for(&self, current: InfluenceTurn) -> Result<(), Error> {
-        if self.turn != current || current.sequence == 0
-            || self.seats.len() != self.radii.len()
-            || !self.seats.contains(&current.active)
-            || self.seats.iter().collect::<BTreeSet<_>>().len() != self.seats.len()
-        {
+        if self.turn != current {
             return Err(invalid("invalid or stale turn-start influence snapshot"));
         }
-        Ok(())
+        self.validate_ring()
     }
 
     pub fn seats(&self) -> &[SeatId] {
@@ -60,6 +56,7 @@ impl InfluenceSnapshot {
     }
 
     pub fn reaches(&self, controller: SeatId, subject: SeatId, origin: InfluenceOrigin) -> Result<bool, Error> {
+        self.validate_ring()?;
         let start = self.position(controller)?;
         let end = self.position(subject)?;
         if origin == InfluenceOrigin::Restart
@@ -70,6 +67,17 @@ impl InfluenceSnapshot {
         let distance = start.abs_diff(end);
         let distance = distance.min(self.seats.len() - distance);
         Ok(distance <= self.radii[start] as usize)
+    }
+
+    fn validate_ring(&self) -> Result<(), Error> {
+        if self.turn.sequence == 0
+            || self.seats.len() != self.radii.len()
+            || !self.seats.contains(&self.turn.active)
+            || self.seats.iter().collect::<BTreeSet<_>>().len() != self.seats.len()
+        {
+            return Err(invalid("invalid or stale turn-start influence snapshot"));
+        }
+        Ok(())
     }
 
     fn position(&self, seat: SeatId) -> Result<usize, Error> {

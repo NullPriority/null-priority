@@ -190,6 +190,31 @@ impl DepartureReceipt {
         self.facts.attachments.as_ref()
     }
 
+    pub fn was_attached_to(&self, target: AttachmentTarget) -> bool {
+        self.facts
+            .attachments
+            .as_ref()
+            .is_some_and(|facts| facts.attached_to == Some(target))
+    }
+
+    pub fn attached_object_before_departure(&self) -> Option<ObjectRef> {
+        match self.facts.attachments.as_ref()?.attached_to? {
+            AttachmentTarget::Object(object) => Some(object),
+            AttachmentTarget::Player(_) => None,
+        }
+    }
+
+    pub fn had_attachment(&self, attachment: ObjectRef) -> bool {
+        self.facts
+            .attachments
+            .as_ref()
+            .is_some_and(|facts| facts.attachments.contains(&attachment))
+    }
+
+    pub fn left_battlefield_to_graveyard(&self) -> bool {
+        self.before.origin == Zone::Battlefield && self.destination == Zone::Graveyard
+    }
+
     pub fn attack(&self, declaration: EventId) -> Option<AttackFacts> {
         self.facts
             .attack
@@ -253,6 +278,12 @@ impl DepartureReceipt {
         if !linked {
             return Err(EventError::Invalid(
                 "departure does not match its committed event",
+            ));
+        }
+
+        if self.before.discard_actor.is_some() && self.before.origin != Zone::Hand {
+            return Err(EventError::Invalid(
+                "discard actor requires a hand departure",
             ));
         }
 
@@ -750,6 +781,19 @@ pub(super) fn capture_batch(
     {
         let refs: std::collections::BTreeSet<_> =
             prior.iter().map(|departure| departure.object).collect();
+        let attached_departures: Vec<ObjectRef> = prior
+            .iter()
+            .filter(|departure| departure.origin == Zone::Battlefield)
+            .filter(|departure| {
+                state.object(departure.object).is_ok_and(|card| {
+                    card.attached_to.is_some() || !card.attachments.is_empty()
+                })
+            })
+            .map(|departure| departure.object)
+            .collect();
+        if !attached_departures.is_empty() {
+            capture_attachment_demand(&mut requests, &refs, attached_departures);
+        }
         for entry in stack(state) {
             note_attack(&mut requests, &refs, entry.trigger_context);
             if let Some(ability) = entry
@@ -805,6 +849,16 @@ pub(super) fn capture_batch(
     Ok(captured)
 }
 
+fn ensure_demand(
+    requests: &mut DepartureRequests,
+    subject: ObjectRef,
+) -> &mut DepartureDemand {
+    &mut requests
+        .entry(subject)
+        .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
+        .1
+}
+
 fn note_attack(
     requests: &mut DepartureRequests,
     refs: &std::collections::BTreeSet<ObjectRef>,
@@ -817,11 +871,19 @@ fn note_attack(
     } = context
     {
         if refs.contains(&attacker) {
-            requests
-                .entry(attacker)
-                .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-                .1
-                .attack_declaration = Some(declaration);
+            ensure_demand(requests, attacker).attack_declaration = Some(declaration);
+        }
+    }
+}
+
+pub(crate) fn capture_attachment_demand(
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    subjects: impl IntoIterator<Item = ObjectRef>,
+) {
+    for subject in subjects {
+        if refs.contains(&subject) {
+            ensure_demand(requests, subject).attachments = true;
         }
     }
 }
@@ -839,10 +901,7 @@ fn capture_mentor_power(
         .targets
         .contains(&crate::game::artifacts::TargetRequirement::MentorAttackingCreature)
     {
-        requests
-            .entry(source)
-            .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-            .1
+        ensure_demand(requests, source)
             .quantities
             .push(QuantityDemand::SourceStat(EffectiveStat::Power));
     }
@@ -858,16 +917,10 @@ fn add_program_demands<'a>(
     for operation in instructions {
         if let Some(source) = source.filter(|reference| refs.contains(reference)) {
             if operation.uses_damage_source() {
-                requests
-                    .entry(source)
-                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-                    .1
-                    .damage = true;
+                ensure_demand(requests, source).damage = true;
             }
             if matches!(operation, Operation::AddOneMana) {
-                requests.entry(source)
-                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-                    .1.effective = true;
+                ensure_demand(requests, source).effective = true;
             }
             for expression in operation.amount_operands() {
                 let demand = match expression {
@@ -882,12 +935,7 @@ fn add_program_demands<'a>(
                     _ => None,
                 };
                 if let Some(demand) = demand {
-                    requests
-                        .entry(source)
-                        .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
-                        .1
-                        .quantities
-                        .push(demand);
+                    ensure_demand(requests, source).quantities.push(demand);
                 }
             }
         }
@@ -896,9 +944,7 @@ fn add_program_demands<'a>(
             .and_then(|slot| targets.get(slot))
         {
             if refs.contains(object) {
-                requests
-                    .entry(*object)
-                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()));
+                let _ = ensure_demand(requests, *object);
             }
         }
         if let Operation::OptionalControlled { optional } = operation {
@@ -974,15 +1020,7 @@ pub(crate) fn capture_elimination_departures(
         .filter(|card| {
             seats.contains(&card.owner) && card.zone == Zone::Battlefield && !card.phased_out
         })
-        .map(|card| ZoneDeparture {
-            object: card.reference(),
-            origin: card.zone,
-            definition: card.definition.clone(),
-            owner: card.owner,
-            controller: card.controller,
-            physical: card.physical,
-            commander: card.commander,
-        })
+        .map(|card| ZoneDeparture::from_card(card, None))
         .collect();
     let before = capture_zone_before(state, catalog, &prior)?;
     let mut captures = capture_batch(state, catalog, &prior, BTreeMap::new())?;
@@ -1041,6 +1079,8 @@ pub(crate) fn publish_elimination_departures(
                     controller: before.controller,
                 },
             );
+            let before_facts = plan.before.facts(before.object);
+            let before_equipped = plan.before.equipped(before.object);
             leaves.push(super::emit_caused(
                 state,
                 *owner_event,
@@ -1050,14 +1090,12 @@ pub(crate) fn publish_elimination_departures(
                     to: None,
                     destination: Zone::Outside,
                     entry: None,
-                    details: Some(super::ZoneDetails {
+                    details: Some(super::ZoneDetails::departure(
                         participants,
-                        before: plan.before.facts(before.object),
+                        before_facts,
                         token,
-                        mana_value: None,
-                        commander: None,
-                        kicked_entry: None,
-                    }),
+                        before_equipped,
+                    )),
                 },
             )?);
         }
@@ -1102,6 +1140,7 @@ mod tests {
                 controller: owner,
                 physical: None,
                 commander: None,
+                discard_actor: None,
             },
             cause: DepartureCause::Move,
             facts: DepartureFacts::default(),
@@ -1159,6 +1198,7 @@ mod tests {
             controller,
             physical: Some(PhysicalCardId(45)),
             commander: None,
+            discard_actor: None,
         };
         let committed = |event, incarnation, destination, to| Event {
             id: EventId(event),

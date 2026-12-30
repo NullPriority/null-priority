@@ -7,7 +7,7 @@ use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationResult, ActivationTiming, CardType, Catalog,
-    ControllerRelation, ModeDefinition, ObjectPredicate, Operation, RecipientRef,
+    ControllerRelation, Keyword, ModeDefinition, ObjectPredicate, Operation, RecipientRef,
     TargetRequirement, TriggerEvent,
 };
 use crate::game::events;
@@ -168,6 +168,25 @@ pub(crate) fn admit_ability_body(
     }
 }
 
+fn is_spell_or_triggered(kind: &AbilityKind) -> bool {
+    matches!(
+        kind,
+        AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::Triggered { .. }
+    )
+}
+
+fn battlefield_only(predicate: &ObjectPredicate) -> bool {
+    predicate.zones == [Zone::Battlefield]
+}
+
+fn validate_battlefield_predicate(predicate: &ObjectPredicate, detail: &str) -> Result<(), Error> {
+    predicate.validate()?;
+    if !battlefield_only(predicate) {
+        return Err(invalid_artifact(detail));
+    }
+    Ok(())
+}
+
 fn validate_header(
     catalog: &Catalog,
     ability: &AbilityDefinition,
@@ -183,10 +202,8 @@ fn validate_header(
             ability.id
         )));
     }
-    if !matches!(
-        ability.kind,
-        AbilityKind::Spell | AbilityKind::OverloadedSpell { .. } | AbilityKind::Triggered { .. }
-    ) && !stack_activation(&ability.kind)
+    if !is_spell_or_triggered(&ability.kind)
+        && !stack_activation(&ability.kind)
         && (!instructions.is_empty() || !targets.is_empty())
     {
         return Err(invalid_artifact(format!(
@@ -211,8 +228,14 @@ fn validate_root(
     validate_target_reference(catalog, ability, targets, operation, previous)?;
     validate_damage(catalog, ability, targets, operation)?;
     validate_behavior(catalog, ability, targets, operation)?;
-    validate_modifiers(ability, targets, operation)?;
+    validate_modifiers(catalog.schema_version(), ability, targets, instructions, operation)?;
+    let uses_life_target = matches!(
+        operation,
+        Operation::LifeBatch { batch }
+            if matches!(batch.losers, RecipientRef::AnnouncedTarget { .. })
+    );
     Ok(operation.target_slot().is_some()
+        || uses_life_target
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation))
 }
@@ -253,6 +276,11 @@ fn validate_amounts(
 ) -> Result<(), Error> {
     for amount in operation.amount_operands() {
         amount.validate()?;
+        if catalog.schema_version() < 6 && amount.requires_v6() {
+            return Err(invalid_artifact(
+                "effect amount operand requires artifact schema 6",
+            ));
+        }
         if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
             && (catalog.schema_version() < 4
                 || !matches!(ability.kind, AbilityKind::Spell)
@@ -263,6 +291,18 @@ fn validate_amounts(
         {
             return Err(invalid_artifact(
                 "X operand lacks its exact declared spell price",
+            ));
+        }
+        if let AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) = amount
+            && (catalog.schema_version() < 6
+                || !matches!(ability.kind, AbilityKind::Spell)
+                || !ability
+                    .costs
+                    .as_ref()
+                    .is_some_and(|costs| costs.addons.iter().any(|addon| addon.slot == *slot)))
+        {
+            return Err(invalid_artifact(
+                "paid addon quantity lacks its declared spell addon slot",
             ));
         }
         if matches!(
@@ -344,7 +384,7 @@ fn validate_target_reference(
                         event: TriggerEvent::SelfAttacked
                     }
                 ));
-        if !operation_target_is_supported(operation, requirement)
+        if !operation_target_is_supported(operation, requirement, catalog.schema_version())
             || unqualified_mentor
             || (graveyard_exile && (!current || !matches!(ability.kind, AbilityKind::Spell)))
             || (widened_exile && catalog.schema_version() < 5)
@@ -417,12 +457,8 @@ fn validate_damage(
         }
         Operation::DamageBatch { batch }
             if !batch.has_closed_groups()
-                || !matches!(
-                    ability.kind,
-                    AbilityKind::Spell
-                        | AbilityKind::OverloadedSpell { .. }
-                        | AbilityKind::Triggered { .. }
-                ) =>
+                || !(is_spell_or_triggered(&ability.kind)
+                    || (catalog.schema_version() >= 6 && stack_activation(&ability.kind))) =>
         {
             return Err(invalid_artifact(
                 "scoped damage lacks a proved source or disjoint group",
@@ -440,6 +476,14 @@ fn validate_behavior(
     operation: &Operation,
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
+    if let Some(token) = operation.token_definition()
+        && catalog.token(token).is_none()
+    {
+        return Err(invalid_artifact(format!(
+            "ability {} has no token definition for {token}",
+            ability.id
+        )));
+    }
     match operation {
         Operation::CounterStackTarget { .. } if !matches!(ability.kind, AbilityKind::Spell) => {
             return Err(invalid_artifact(format!(
@@ -470,12 +514,8 @@ fn validate_behavior(
                 ability.id
             )));
         }
-        Operation::CreateToken {
-            token, recipient, ..
-        }
-        | Operation::CreateTokenAmount {
-            token, recipient, ..
-        } => {
+        Operation::CreateToken { recipient, .. }
+        | Operation::CreateTokenAmount { recipient, .. } => {
             if recipient.as_ref().is_some_and(|value| {
                 !matches!(
                     value,
@@ -486,25 +526,31 @@ fn validate_behavior(
                     "token creation has an unsupported controller binding",
                 ));
             }
-            if catalog.token(token).is_none() {
-                return Err(invalid_artifact(format!(
-                    "ability {} has no token definition for {token}",
-                    ability.id
-                )));
-            }
         }
-        Operation::LifeBatch { batch }
-            if !batch.has_closed_recipients()
-                || !matches!(
-                    ability.kind,
-                    AbilityKind::Spell
-                        | AbilityKind::OverloadedSpell { .. }
-                        | AbilityKind::Triggered { .. }
-                ) =>
-        {
-            return Err(invalid_artifact(
-                "scoped life lacks a proved source or recipients",
-            ));
+        Operation::RemoveAllCounters { predicate, .. } => {
+            validate_battlefield_predicate(
+                predicate,
+                "counter removal predicate is outside the battlefield",
+            )?;
+        }
+        Operation::LifeBatch { batch } => {
+            if !life_batch_recipients_admitted(catalog.schema_version(), batch)
+                || !is_spell_or_triggered(&ability.kind)
+            {
+                return Err(invalid_artifact(
+                    "scoped life lacks a proved source or recipients",
+                ));
+            }
+            if let RecipientRef::AnnouncedTarget { slot } = batch.losers
+                && !matches!(
+                    targets.get(usize::from(slot)),
+                    Some(TargetRequirement::Player)
+                )
+            {
+                return Err(invalid_artifact(
+                    "scoped life target must name a declared player slot",
+                ));
+            }
         }
         Operation::DestructionBatch { batch } if !batch.has_closed_recipients() => {
             return Err(invalid_artifact("destruction lacks a closed permanent set"));
@@ -553,8 +599,10 @@ fn validate_behavior(
 }
 
 fn validate_modifiers(
+    version: u16,
     ability: &AbilityDefinition,
     targets: &[TargetRequirement],
+    instructions: &[Operation],
     operation: &Operation,
 ) -> Result<(), Error> {
     match operation {
@@ -564,12 +612,10 @@ fn validate_modifiers(
             ..
         } => {
             if let Some(predicate) = condition {
-                predicate.validate()?;
-                if predicate.zones != [Zone::Battlefield] {
-                    return Err(invalid_artifact(
-                        "target modifier condition is outside the battlefield",
-                    ));
-                }
+                validate_battlefield_predicate(
+                    predicate,
+                    "target modifier condition is outside the battlefield",
+                )?;
             }
             if !modifier.is_valid() {
                 return Err(invalid_artifact("invalid temporary target modifier"));
@@ -581,7 +627,7 @@ fn validate_modifiers(
         } => {
             predicate.validate()?;
             let keyword_only = modifier.power == 0 && modifier.toughness == 0;
-            if predicate.zones != [Zone::Battlefield]
+            if !battlefield_only(predicate)
                 || (!keyword_only && !battlefield_creature(predicate))
                 || !modifier.is_valid()
             {
@@ -590,12 +636,25 @@ fn validate_modifiers(
                 ));
             }
         }
+        Operation::ModifySelectionDynamic { predicate, .. } => {
+            validate_battlefield_predicate(
+                predicate,
+                "dynamic selection modifier predicate is outside the battlefield",
+            )?;
+            if !battlefield_creature(predicate) {
+                return Err(invalid_artifact(
+                    "invalid dynamic creature selection modifier",
+                ));
+            }
+        }
         Operation::ModifySource { modifier } => {
-            if !modifier.is_valid()
-                || !targets.is_empty()
-                || !(stack_activation(&ability.kind)
-                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
-            {
+            let untargeted = targets.is_empty()
+                && (stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }));
+            let targeted_return = version >= 6
+                && stack_activation(&ability.kind)
+                && admits_return_then_indestructible(targets, instructions);
+            if !modifier.is_valid() || !(untargeted || targeted_return) {
                 return Err(invalid_artifact(
                     "fixed source modifier lacks a supported source frame",
                 ));
@@ -604,6 +663,23 @@ fn validate_modifiers(
         _ => {}
     }
     Ok(())
+}
+
+fn admits_return_then_indestructible(
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+) -> bool {
+    let controlled_human = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        subtypes_any: vec![String::from("human")],
+        ..ObjectPredicate::default()
+    };
+    matches!(targets, [TargetRequirement::Object { predicate }] if predicate == &controlled_human)
+        && matches!(instructions,
+            [Operation::ReturnToHand { target: 0 }, Operation::ModifySource { modifier }]
+                if modifier.power == 0 && modifier.toughness == 0
+                    && modifier.keywords == [Keyword::Indestructible])
 }
 
 fn validate_target_use(
@@ -644,6 +720,25 @@ fn validate_result_operands(
         }
         Operation::CounterUnlessPaid { price, .. } => {
             source && price.generic > 0 && price.colored == [0; 6]
+        }
+        Operation::ControlledAttachmentSet { target } => {
+            use crate::game::artifacts::trigger::PlayerRelation;
+            use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+            use crate::game::scheduler::Step;
+            catalog.schema_version() >= 6
+                && *target == 0
+                && targets == [TargetRequirement::PermanentOrPlayer]
+                && matches!(instructions, [Operation::ControlledAttachmentSet { target: 0 }])
+                && ability.costs.is_none()
+                && ability.modes.is_empty()
+                && ability.target_groups.is_empty()
+                && matches!(ability.kind, AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Step { step: Step::BeginningCombat, player: StepPlayer::Controller(PlayerRelation::Controller) },
+                        cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                    })
+                })
         }
         Operation::AddOneMana => {
             targets.is_empty() && matches!(ability.kind, AbilityKind::Triggered { .. })
@@ -693,9 +788,12 @@ fn validate_result_operands(
                 crate::game::artifacts::instruction::PublicZoneSelection::OpponentsGraveyardsToExile,
         } => targets.is_empty() && stack_activation(&ability.kind),
         Operation::UntapTarget { .. } => stack_activation(&ability.kind),
-        Operation::CreateTokenThenAttachSource { token } => {
+        Operation::UntapSource => {
+            catalog.schema_version() >= 6
+                && matches!(ability.kind, AbilityKind::Triggered { .. })
+        }
+        Operation::CreateTokenThenAttachSource { .. } => {
             targets.is_empty()
-                && catalog.token(token).is_some()
                 && catalog
                     .card_for_ability(&ability.id)
                     .is_some_and(|card| card.subtypes.iter().any(|subtype| subtype == "equipment"))
@@ -711,8 +809,11 @@ fn validate_result_operands(
                 && matches!(targets, [TargetRequirement::Object { predicate }]
                 if predicate.zones == [Zone::Graveyard])
         }
-        Operation::DrawFor { .. } => {
-            source && super::zone_results::is_retained_draw_body(targets, instructions)
+        Operation::DrawFor { recipient, .. } => {
+            (source && super::zone_results::is_retained_draw_body(targets, instructions))
+                || (catalog.schema_version() >= 6
+                    && matches!(recipient, RecipientRef::AnnouncedTarget { .. })
+                    && (is_spell_or_triggered(&ability.kind) || stack_activation(&ability.kind)))
         }
         Operation::ShuffleTargetIntoOwnerLibrary { .. } | Operation::RevealLibraryTopFor { .. } => {
             source
@@ -755,6 +856,17 @@ fn validate_result_operands(
                     && activation.result == ActivationResult::Stack)
         }
         Operation::Regenerate { .. } => has_selected_sacrifice(ability),
+        Operation::RegenerateSource => {
+            targets.is_empty()
+                && instructions == [Operation::RegenerateSource]
+                && matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == crate::game::artifacts::activation::ActivationAccess::BattlefieldController
+                        && activation.timing == ActivationTiming::Priority
+                        && activation.result == ActivationResult::Stack
+                        && activation.cost.costs_mana()
+                        && !activation.cost.reserves_source()
+                        && activation.requirements.is_empty())
+        }
         Operation::GrantDeclarationRestriction { restriction, .. } => {
             restriction.validate(catalog.schema_version())?;
             stack_activation(&ability.kind)
@@ -764,6 +876,17 @@ fn validate_result_operands(
                         event: TriggerEvent::SelfEnteredBattlefield
                     }
                 )
+        }
+        Operation::GrantSelfDeclarationRestriction { restriction } => {
+            restriction.validate(catalog.schema_version())?;
+            catalog.schema_version() >= 6
+                && (stack_activation(&ability.kind)
+                    || matches!(
+                        ability.kind,
+                        AbilityKind::Triggered {
+                            event: TriggerEvent::SelfEnteredBattlefield
+                        }
+                    ))
         }
         Operation::Echo { price } => {
             instructions.len() == 1
@@ -835,7 +958,7 @@ fn validate_result_operands(
                 && match mode {
                     CreatureDamageMode::OneSided => to.types_any == [CardType::Creature, CardType::Planeswalker],
                     CreatureDamageMode::Fight => battlefield_creature(to),
-                    CreatureDamageMode::TrampleExcess => false,
+                    CreatureDamageMode::TrampleExcess => battlefield_creature(to),
                 })
         }
         _ => return Ok(()),
@@ -892,42 +1015,70 @@ fn validate_ordered_leaf(
     Ok(())
 }
 
+fn life_batch_recipients_admitted(
+    version: u16,
+    batch: &crate::game::artifacts::recipient::LifeBatch,
+) -> bool {
+    if batch.has_closed_recipients() {
+        return true;
+    }
+    version >= 6
+        && matches!(
+            batch.losers,
+            RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+        )
+        && match &batch.gain {
+            crate::game::artifacts::recipient::CompanionGain::None => true,
+            crate::game::artifacts::recipient::CompanionGain::Simultaneous { recipient, .. }
+            | crate::game::artifacts::recipient::CompanionGain::CommittedLoss { recipient } => {
+                *recipient == RecipientRef::Controller
+            }
+        }
+}
+
 fn battlefield_creature(predicate: &ObjectPredicate) -> bool {
-    predicate.zones == [Zone::Battlefield]
+    battlefield_only(predicate)
         && (predicate.types_all.contains(&CardType::Creature)
             || predicate.types_any == [CardType::Creature])
 }
 
-fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequirement) -> bool {
+fn operation_target_is_supported(
+    operation: &Operation,
+    requirement: &TargetRequirement,
+    schema_version: u16,
+) -> bool {
     let creature = matches!(requirement, TargetRequirement::Creature)
         || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
+    let permanent = creature
+        || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_only(predicate));
     match operation {
         Operation::UntapTarget { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
-            if predicate.zones == [Zone::Battlefield] && predicate.subtypes_any == [String::from("forest")])
+            if battlefield_only(predicate) && predicate.subtypes_any == [String::from("forest")])
         }
         Operation::TapTarget { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
             if battlefield_creature(predicate) && predicate.controller == ControllerRelation::Opponent)
         }
         Operation::Reanimate { entry_counter, .. } => {
-            matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }
-            if predicate.zones == [Zone::Graveyard]
-                && if entry_counter.is_some() {
-                    predicate.types_any == [CardType::Artifact, CardType::Creature]
-                } else {
-                    predicate.types_any == [CardType::Creature]
-                })
+            if entry_counter.is_some() {
+                matches!(requirement, TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: Some(3) }
+                    if predicate.zones == [Zone::Graveyard]
+                        && predicate.types_any == [CardType::Artifact, CardType::Creature])
+            } else {
+                super::zone_results::is_bounded_own_graveyard_permanent_target(requirement, 3)
+            }
         }
         Operation::OptionalControlled { optional } => optional
             .body
             .first()
-            .is_some_and(|child| operation_target_is_supported(child, requirement)),
+            .is_some_and(|child| operation_target_is_supported(child, requirement, schema_version)),
         Operation::AddCounters {
             target: 0,
             kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
             count: 1,
         } => creature || matches!(requirement, TargetRequirement::MentorAttackingCreature),
+        Operation::AddCounters { .. } if schema_version >= 6 => permanent,
         Operation::Damage { .. } | Operation::DamageAmount { .. } => {
             creature
                 || matches!(
@@ -935,13 +1086,21 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
                     TargetRequirement::Player | TargetRequirement::AnyTarget
                 )
         }
+        Operation::DrawFor { recipient, .. } => {
+            if matches!(recipient, RecipientRef::AnnouncedTarget { .. }) && schema_version >= 6 {
+                matches!(requirement, TargetRequirement::Player)
+            } else {
+                permanent
+                    || matches!(requirement, TargetRequirement::Object { predicate }
+                        if predicate.zones == [Zone::Graveyard])
+            }
+        }
         Operation::Exile { .. }
         | Operation::ShuffleTargetIntoOwnerLibrary { .. }
-        | Operation::DrawFor { .. }
         | Operation::RevealLibraryTopFor { .. } => {
-            creature
+            permanent
                 || matches!(requirement, TargetRequirement::Object { predicate }
-                if predicate.zones == [Zone::Battlefield] || predicate.zones == [Zone::Graveyard])
+                if predicate.zones == [Zone::Graveyard])
         }
         Operation::ExtraTurn { .. } => matches!(requirement, TargetRequirement::Player),
         Operation::CounterUnlessPaid { .. } => matches!(
@@ -952,16 +1111,12 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
             }
         ),
         Operation::ReturnToHand { .. } => {
-            creature
-                || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
-                || matches!(requirement, TargetRequirement::Object { predicate } if predicate.zones == [Zone::Battlefield])
+            permanent || matches!(requirement, TargetRequirement::OwnGraveyard { .. })
         }
+        Operation::LifeBatch { .. } => matches!(requirement, TargetRequirement::Player),
         Operation::DestructionBatch { .. }
         | Operation::CreateToken { .. }
-        | Operation::CreateTokenAmount { .. } => {
-            creature
-                || matches!(requirement, TargetRequirement::Object { predicate } if predicate.zones == [Zone::Battlefield])
-        }
+        | Operation::CreateTokenAmount { .. } => permanent,
         Operation::CounterStackTarget { .. } => matches!(
             requirement,
             TargetRequirement::StackSpell {
@@ -969,6 +1124,7 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
                 ..
             }
         ),
+        Operation::ControlledAttachmentSet { .. } => matches!(requirement, TargetRequirement::PermanentOrPlayer),
         Operation::AttachSource { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
             if battlefield_creature(predicate) && predicate.controller == ControllerRelation::ContextController)
@@ -978,9 +1134,6 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
             condition,
             ..
         } => {
-            let permanent = creature
-                || matches!(requirement, TargetRequirement::Object { predicate }
-                if predicate.zones == [Zone::Battlefield]);
             let keyword_only = modifier.power == 0 && modifier.toughness == 0;
             permanent
                 && (keyword_only

@@ -1,5 +1,6 @@
 //! Thin Python transport adapter for the same native game used by the runner.
 
+use crate::game::artifacts::{ArtifactError, CapabilityProfile};
 use crate::game::authority::Capabilities;
 use crate::game::policy::{ExpectedPolicy, PilotError, Policy, PolicyCheckpoint, PolicyVersion};
 use crate::game::scheduler::{self, PriorityEdit};
@@ -7,7 +8,7 @@ use crate::game::state::{DeckSetup, RegisteredMatchSetup, SeatId, Snapshot};
 use crate::game::view::motion::{self, VisibleBoundary};
 use crate::game::view::{Observation, browser};
 use crate::game::wire::{Command, Error, Viewer};
-use crate::game::{Catalog, Game};
+use crate::game::{Catalog, Game, Transition};
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 
 use ring::digest::{SHA256, digest};
@@ -295,10 +296,9 @@ impl NativeGameCatalog {
     #[new]
     fn new(py: Python<'_>, data: Vec<u8>) -> PyResult<Self> {
         py.detach(move || {
-            let catalog = Catalog::from_json(&data).map_err(py_error)?;
-            Ok(Self {
-                catalog: Arc::new(catalog),
-            })
+            let catalog =
+                load_catalog_for_profile(&data, DEFAULT_CATALOG_PROFILE).map_err(py_error)?;
+            Ok(Self { catalog })
         })
     }
 
@@ -347,8 +347,8 @@ impl NativeGameCatalog {
 
     fn create(&self, py: Python<'_>, setup: Vec<u8>) -> PyResult<NativeGame> {
         py.detach(move || {
-            let setup: DeckSetup = serde_json::from_slice(&setup).map_err(py_error)?;
-            let game = Game::create(Arc::clone(&self.catalog), setup).map_err(py_error)?;
+            let setup: DeckSetup = decode_json(&setup)?;
+            let game = create_game(&self.catalog, setup).map_err(py_error)?;
             Ok(NativeGame::from_game(game, self.catalog.fingerprint()))
         })
     }
@@ -356,17 +356,16 @@ impl NativeGameCatalog {
     /// Trusted in-process private setup. No hosted command or browser payload routes here.
     fn _create_registered(&self, py: Python<'_>, setup: Vec<u8>) -> PyResult<NativeGame> {
         py.detach(move || {
-            let setup: RegisteredMatchSetup = serde_json::from_slice(&setup).map_err(py_error)?;
-            let game =
-                Game::create_registered(Arc::clone(&self.catalog), setup).map_err(py_error)?;
+            let setup: RegisteredMatchSetup = decode_json(&setup)?;
+            let game = create_registered_game(&self.catalog, setup).map_err(py_error)?;
             Ok(NativeGame::from_game(game, self.catalog.fingerprint()))
         })
     }
 
     fn restore(&self, py: Python<'_>, snapshot: Vec<u8>) -> PyResult<NativeGame> {
         py.detach(move || {
-            let snapshot: Snapshot = serde_json::from_slice(&snapshot).map_err(py_error)?;
-            let game = Game::restore(Arc::clone(&self.catalog), snapshot).map_err(py_error)?;
+            let snapshot: Snapshot = decode_json(&snapshot)?;
+            let game = restore_game(&self.catalog, snapshot).map_err(py_error)?;
             Ok(NativeGame::from_game(game, self.catalog.fingerprint()))
         })
     }
@@ -381,10 +380,10 @@ impl NativeGameCatalog {
         configurations: Vec<(u16, String, u64)>,
     ) -> PyResult<(NativeGame, bool)> {
         py.detach(move || {
-            let game_snapshot: Snapshot = serde_json::from_slice(&snapshot).map_err(py_error)?;
+            let game_snapshot: Snapshot = decode_json(&snapshot)?;
             let binding = (!configurations.is_empty())
                 .then(|| PilotBinding::new(&game_snapshot, &snapshot, self.catalog.fingerprint()));
-            let game = Game::restore(Arc::clone(&self.catalog), game_snapshot).map_err(py_error)?;
+            let game = restore_game(&self.catalog, game_snapshot).map_err(py_error)?;
             let mut handle = NativeGame::from_game(game, self.catalog.fingerprint());
             let Some(binding) = binding else {
                 return Ok((handle, true));
@@ -457,15 +456,11 @@ impl NativeGame {
     ) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
-            let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
-            let view = game.observe(viewer).map_err(py_error)?;
-            let mut capture = browser::capture(&view).map_err(py_error)?;
+            let viewer = viewer_from_seat(seat);
+            let (view, mut capture) = observe_browser(&game, viewer).map_err(py_error)?;
             self.add_capability(&view, &mut capture, seat, principal, false)?;
             if include_events {
-                let page = game
-                    .event_page(viewer, 0, 24, true, None)
-                    .map_err(py_error)?;
-                capture["events"] = json!(page.packet_tail(0));
+                capture["events"] = json!(snapshot_event_tail(&game, viewer).map_err(py_error)?);
             }
             encode(&capture)
         })?;
@@ -486,16 +481,12 @@ impl NativeGame {
         let previous = cursor.map(|cursor| Arc::clone(&cursor.boundary));
         let (payload, boundary) = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
-            let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
-            let view = game.observe(viewer).map_err(py_error)?;
-            let mut capture = browser::capture(&view).map_err(py_error)?;
+            let viewer = viewer_from_seat(seat);
+            let (view, mut capture) = observe_browser(&game, viewer).map_err(py_error)?;
             self.add_capability(&view, &mut capture, seat, principal, rebind)?;
             let state = game.trusted_state();
             let boundary = VisibleBoundary::capture(&view, state, timeline);
-            let snapshot_events = game
-                .event_page(viewer, 0, 24, true, None)
-                .map_err(py_error)?
-                .packet_tail(0);
+            let snapshot_events = snapshot_event_tail(&game, viewer).map_err(py_error)?;
             if let Some(previous) = previous
                 .as_deref()
                 .filter(|previous| boundary.follows(previous))
@@ -535,11 +526,7 @@ impl NativeGame {
     fn submit(&self, py: Python<'_>, seat: u16, data: Vec<u8>) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let mut game = self.game.lock().map_err(py_error)?;
-            let result = browser::submit(&mut game, SeatId(seat), &data);
-            match result {
-                Ok(result) => encode(&result),
-                Err(error) => encode(&json!({"ok": false, "code": error.code})),
-            }
+            encode_browser_result(browser::submit(&mut game, SeatId(seat), &data))
         })?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
@@ -547,10 +534,7 @@ impl NativeGame {
     fn quote_payment(&self, py: Python<'_>, seat: u16, data: Vec<u8>) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
-            match browser::quote_payment(&game, SeatId(seat), &data) {
-                Ok(result) => encode(&result),
-                Err(error) => encode(&json!({"ok": false, "code": error.code})),
-            }
+            encode_browser_result(browser::quote_payment(&game, SeatId(seat), &data))
         })?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
@@ -569,24 +553,17 @@ impl NativeGame {
             let actor = SeatId(seat);
             let result = browser::BrowserResponse::decode(&data, "Invalid payment quote encoding")
                 .and_then(|input| {
-                    capabilities.authorize(
+                    authorize_browser_request(
+                        &capabilities,
+                        &game,
                         principal,
                         actor,
-                        (
-                            game.trusted_state().revision(),
-                            scheduler::decision_role(game.trusted_state(), actor)?,
-                        ),
-                        input.expected_revision,
-                        input.decision_id,
-                        input.offer_id,
+                        &input,
                         capability,
                     )?;
                     browser::quote_payment_input(&game, actor, input)
                 });
-            match result {
-                Ok(result) => encode(&result),
-                Err(error) => encode(&json!({"ok": false, "code": error.code})),
-            }
+            encode_browser_result(result)
         })?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
@@ -667,16 +644,12 @@ impl NativeGame {
             let result =
                 browser::BrowserResponse::decode(&data, "Invalid native response encoding")
                     .and_then(|input| {
-                        capabilities.authorize(
+                        authorize_browser_request(
+                            &capabilities,
+                            &game,
                             principal,
                             actor,
-                            (
-                                game.trusted_state().revision(),
-                                scheduler::decision_role(game.trusted_state(), actor)?,
-                            ),
-                            input.expected_revision,
-                            input.decision_id,
-                            input.offer_id,
+                            &input,
                             capability,
                         )?;
                         browser::submit_recorded_input(&mut game, actor, input)
@@ -692,7 +665,7 @@ impl NativeGame {
     /// Apply only on a scratch match restored for an authorized rewind.
     fn _replay_recorded(&self, py: Python<'_>, input: Vec<u8>) -> PyResult<()> {
         py.detach(|| {
-            let input: RecordedInput = serde_json::from_slice(&input).map_err(py_error)?;
+            let input: RecordedInput = decode_json(&input)?;
             let mut game = self.game.lock().map_err(py_error)?;
             let mut pilots = self.pilots.lock().map_err(py_error)?;
             match input {
@@ -713,7 +686,7 @@ impl NativeGame {
                             ));
                         }
                     }
-                    game.submit(&command).map_err(py_error)?;
+                    submit_command(&mut game, &command).map_err(py_error)?;
                     if let Some(pilot) = pilot {
                         let configured = pilots
                             .get_mut(&pilot.seat)
@@ -731,13 +704,7 @@ impl NativeGame {
                     }
                 }
                 RecordedInput::Priority { seat, edit } => {
-                    let before = game.priority_status(Viewer::Seat(seat)).map_err(py_error)?;
-                    let after = game
-                        .edit_priority(Viewer::Seat(seat), &edit)
-                        .map_err(py_error)?;
-                    if before.policy_revision == after.policy_revision {
-                        return Err(py_error("The recorded priority change was not applied"));
-                    }
+                    apply_priority_edit(&mut game, seat, &edit)?;
                 }
             }
             Ok(())
@@ -757,7 +724,7 @@ impl NativeGame {
     ) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
-            let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
+            let viewer = viewer_from_seat(seat);
             encode(
                 &game
                     .event_page(viewer, after, limit, newest, before)
@@ -780,7 +747,7 @@ impl NativeGame {
     ) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
-            let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
+            let viewer = viewer_from_seat(seat);
             encode(
                 &game
                     .trace_page(viewer, after, limit, newest, before)
@@ -849,6 +816,96 @@ impl NativeGame {
             encode(&game.snapshot())
         })?;
         Ok(PyBytes::new(py, &bytes).unbind())
+    }
+}
+
+// Host-operation helpers mirroring `src/bin/np_native.rs`.
+// Keep signatures and core `Catalog`/`Game`/`browser` calls aligned until
+// `src/game/mod.rs` exposes a shared `game::host` module across both the
+// `python` cdylib and the CPython-free `np_native` binary.
+const DEFAULT_CATALOG_PROFILE: CapabilityProfile = CapabilityProfile::CommanderReview;
+
+fn decode_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> PyResult<T> {
+    serde_json::from_slice(bytes).map_err(py_error)
+}
+
+fn load_catalog_for_profile(
+    bytes: &[u8],
+    expected: CapabilityProfile,
+) -> Result<Arc<Catalog>, ArtifactError> {
+    Catalog::from_json_for(bytes, expected).map(Arc::new)
+}
+
+fn create_game(catalog: &Arc<Catalog>, setup: DeckSetup) -> Result<Game, Error> {
+    Game::create(Arc::clone(catalog), setup)
+}
+
+fn create_registered_game(
+    catalog: &Arc<Catalog>,
+    setup: RegisteredMatchSetup,
+) -> Result<Game, Error> {
+    Game::create_registered(Arc::clone(catalog), setup)
+}
+
+fn restore_game(catalog: &Arc<Catalog>, snapshot: Snapshot) -> Result<Game, Error> {
+    Game::restore(Arc::clone(catalog), snapshot)
+}
+
+fn viewer_from_seat(seat: Option<u16>) -> Viewer {
+    seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)))
+}
+
+fn observe_browser(game: &Game, viewer: Viewer) -> Result<(Observation, serde_json::Value), Error> {
+    let view = game.observe(viewer)?;
+    let capture = browser::capture(&view)?;
+    Ok((view, capture))
+}
+
+fn snapshot_event_tail(game: &Game, viewer: Viewer) -> Result<Vec<serde_json::Value>, Error> {
+    let page = game.event_page(viewer, 0, 24, true, None)?;
+    Ok(page.packet_tail(0))
+}
+
+fn submit_command(game: &mut Game, command: &Command) -> Result<Transition, Error> {
+    game.submit(command)
+}
+
+fn apply_priority_edit(game: &mut Game, seat: SeatId, edit: &PriorityEdit) -> PyResult<()> {
+    let viewer = Viewer::Seat(seat);
+    let before = game.priority_status(viewer).map_err(py_error)?;
+    let after = game.edit_priority(viewer, edit).map_err(py_error)?;
+    if before.policy_revision == after.policy_revision {
+        return Err(py_error("The recorded priority change was not applied"));
+    }
+    Ok(())
+}
+
+fn authorize_browser_request(
+    capabilities: &Capabilities,
+    game: &Game,
+    principal: &str,
+    actor: SeatId,
+    input: &browser::BrowserResponse,
+    capability: &str,
+) -> Result<(), Error> {
+    capabilities.authorize(
+        principal,
+        actor,
+        (
+            game.trusted_state().revision(),
+            scheduler::decision_role(game.trusted_state(), actor)?,
+        ),
+        input.expected_revision,
+        input.decision_id,
+        input.offer_id,
+        capability,
+    )
+}
+
+fn encode_browser_result(result: Result<serde_json::Value, Error>) -> PyResult<Vec<u8>> {
+    match result {
+        Ok(value) => encode(&value),
+        Err(error) => encode(&json!({"ok": false, "code": error.code})),
     }
 }
 

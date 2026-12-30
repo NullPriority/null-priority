@@ -1,13 +1,12 @@
 //! Stage a real land play without consuming its quota or scoped permission.
 
-use super::{PriorityContext, definition, live_player, reject};
-use crate::game::artifacts::{CardType, Catalog};
-use crate::game::events::{
-    EventKind, ZoneContinuation, ZoneDraft, ZoneProgress, ZoneProposal,
-    commit_permitted_zone_change, commit_zone_change, prepare_zone_change,
+use super::{
+    PriorityContext, commit_permitted_draft, definition, live_player, reject,
 };
+use crate::game::artifacts::{CardType, Catalog};
+use crate::game::events::{EventKind, ZoneContinuation, ZoneDraft, ZoneProgress, ZoneProposal};
 use crate::game::state::{Card, ObjectRef, PlayPermissionId, Player, SeatId, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 
 /// Persist only the exact live grant ID. State re-prepares it against its
@@ -36,7 +35,7 @@ pub(super) fn prepare_land_play(
 ) -> Result<(LandAnnouncement, ZoneProgress), Error> {
     let grant = land_announcement(state, catalog, actor, context, source)?;
     let proposal = ZoneProposal::for_object(state, source, Zone::Battlefield, Some(actor))?;
-    let progress = prepare_zone_change(state, catalog, vec![proposal])?;
+    let progress = crate::game::events::prepare_zone_change(state, catalog, vec![proposal])?;
     Ok((grant, progress))
 }
 
@@ -60,25 +59,17 @@ pub(crate) fn commit_land_play(
         ));
     }
     state.clear_mana_reversibility(current.actor)?;
-    let arrivals = if let Some(id) = current.permission {
-        let prepared = state.prepare_play_permission(current.actor, current.source, id)?;
-        let consumed = state.consume_play_permission(prepared)?;
-        commit_permitted_zone_change(state, catalog, ready, consumed)?
-    } else {
-        commit_zone_change(state, catalog, ready)?
-    };
-    let [arrival] = arrivals.as_slice() else {
-        return Err(Error::new(
-            ErrorCode::InvalidState,
-            "Land play did not produce one exact entry receipt",
-        ));
-    };
-    if arrival.previous != current.source || arrival.destination != Zone::Battlefield {
-        return Err(Error::new(
-            ErrorCode::InvalidState,
-            "Committed entry does not match its land announcement",
-        ));
-    }
+    let (arrival, _) = commit_permitted_draft(
+        state,
+        catalog,
+        current.actor,
+        current.source,
+        current.permission,
+        ready,
+        Zone::Battlefield,
+        "Land play did not produce one exact entry receipt",
+        "Committed entry does not match its land announcement",
+    )?;
     state.spend_land_play(current.actor)?;
     Ok(EventKind::LandPlayed {
         seat: current.actor,

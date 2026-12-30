@@ -90,29 +90,202 @@ fn has_first_strike(creature: &EffectiveCreature) -> bool {
     creature.has_keyword(Keyword::FirstStrike) || creature.has_keyword(Keyword::DoubleStrike)
 }
 
+fn step_metadata(step: DamageStep) -> (u8, bool) {
+    match step {
+        DamageStep::FirstStrike => (1, true),
+        DamageStep::Ordinary => (1, false),
+        DamageStep::OrdinaryAfterFirstStrike => (2, false),
+    }
+}
+
+fn next_damage_step(
+    previous: Option<&DamageStepState>,
+    any_first_strike: bool,
+) -> Result<DamageStep, CombatError> {
+    match previous {
+        None if any_first_strike => Ok(DamageStep::FirstStrike),
+        None => Ok(DamageStep::Ordinary),
+        Some(prev) if prev.finished && prev.step == DamageStep::FirstStrike => {
+            Ok(DamageStep::OrdinaryAfterFirstStrike)
+        }
+        Some(_) => Err(invalid_state("The next combat damage step is not available")),
+    }
+}
+
+fn creature_participates_in_step(
+    state: &State,
+    source: ObjectRef,
+    creature: &EffectiveCreature,
+    step: DamageStep,
+) -> bool {
+    match step {
+        DamageStep::FirstStrike => has_first_strike(creature),
+        DamageStep::OrdinaryAfterFirstStrike => {
+            state.combat.ordinary_second_damage.contains(&source)
+                || creature.has_keyword(Keyword::DoubleStrike)
+        }
+        DamageStep::Ordinary => true,
+    }
+}
+
+/// Unified combat-damage keyword traits for a source creature.
+/// Note: `infect`, `wither`, and `toxic` are modeled here so damage math is
+/// single-sourced; populating them from card data requires adding those
+/// keyword variants in `artifacts.rs` and counter application in `events/damage.rs`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CombatDamageTraits {
+    pub deathtouch: bool,
+    pub trample: bool,
+    pub lifelink: bool,
+    pub infect: bool,
+    pub wither: bool,
+    pub toxic: u32,
+    pub commander: Option<crate::game::state::CommanderDesignationId>,
+}
+
+impl CombatDamageTraits {
+    pub fn from_effective(
+        state: &State,
+        creature: &EffectiveCreature,
+        commander: Option<crate::game::state::CommanderDesignationId>,
+    ) -> Self {
+        Self {
+            deathtouch: creature.has_keyword(Keyword::Deathtouch),
+            trample: creature.has_keyword(Keyword::Trample),
+            lifelink: creature.has_keyword(Keyword::Lifelink),
+            infect: false,
+            wither: false,
+            toxic: 0,
+            commander: state
+                .rules_profile()
+                .combat_modes()
+                .resolve_commander_designation(commander),
+        }
+    }
+}
+
+/// Permanent types relevant to CR 120.3c/d/e/h damage results.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DamageRecipientKind {
+    pub creature: bool,
+    pub planeswalker: bool,
+    pub battle: bool,
+}
+
+impl DamageRecipientKind {
+    pub const CREATURE: Self = Self {
+        creature: true,
+        planeswalker: false,
+        battle: false,
+    };
+    pub const PLANESWALKER: Self = Self {
+        creature: false,
+        planeswalker: true,
+        battle: false,
+    };
+    pub const BATTLE: Self = Self {
+        creature: false,
+        planeswalker: false,
+        battle: true,
+    };
+}
+
+/// Rules-accurate breakdown of one positive or zero combat damage event.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DamageOutcomeBreakdown {
+    pub life_loss: u32,
+    pub poison_counters: u32,
+    pub marked_damage: u32,
+    pub deathtouch_mark: bool,
+    pub minus_one_counters: u32,
+    pub loyalty_counters_removed: u32,
+    pub defense_counters_removed: u32,
+    pub lifelink_gain: u32,
+    pub commander_damage: Option<(crate::game::state::CommanderDesignationId, u32)>,
+}
+
+/// Compute the exact MTG rules result of dealing `amount` damage with `traits`
+/// to `target` with explicit permanent-type flags (CR 120.3a-h / 702.2 / 702.15 /
+/// 702.80 / 702.90 / 702.164 / 903.10a).
+pub fn compute_damage_outcome_for_recipient(
+    traits: CombatDamageTraits,
+    target: DamageTarget,
+    recipient: DamageRecipientKind,
+    amount: u32,
+    combat: bool,
+) -> DamageOutcomeBreakdown {
+    if amount == 0 {
+        return DamageOutcomeBreakdown::default();
+    }
+    let mut out = DamageOutcomeBreakdown::default();
+    if traits.lifelink {
+        out.lifelink_gain = amount;
+    }
+    match target {
+        DamageTarget::Player(_) => {
+            if traits.infect {
+                out.poison_counters = amount;
+            } else {
+                out.life_loss = amount;
+            }
+            if combat && traits.toxic > 0 {
+                out.poison_counters = out.poison_counters.saturating_add(traits.toxic);
+            }
+            if combat && let Some(designation) = traits.commander {
+                out.commander_damage = Some((designation, amount));
+            }
+        }
+        DamageTarget::Object(_) => {
+            if recipient.creature {
+                if traits.infect || traits.wither {
+                    out.minus_one_counters = amount;
+                } else {
+                    out.marked_damage = amount;
+                    out.deathtouch_mark = traits.deathtouch;
+                }
+            }
+            if recipient.planeswalker {
+                out.loyalty_counters_removed = amount;
+            }
+            if recipient.battle {
+                out.defense_counters_removed = amount;
+            }
+        }
+    }
+    out
+}
+
+/// Compute the exact MTG rules result of dealing `amount` damage with `traits`
+/// to a player or creature `target` (CR 120.3 / 702.2 / 702.15 / 702.80 /
+/// 702.90 / 702.164 / 903.10a).
+pub fn compute_damage_outcome_breakdown(
+    traits: CombatDamageTraits,
+    target: DamageTarget,
+    amount: u32,
+    combat: bool,
+) -> DamageOutcomeBreakdown {
+    compute_damage_outcome_for_recipient(
+        traits,
+        target,
+        DamageRecipientKind::CREATURE,
+        amount,
+        combat,
+    )
+}
+
 pub fn begin_damage_step(catalog: &Catalog, state: &mut State) -> Result<(), CombatError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("combat.damage_step");
     let creatures = current_combatants(catalog, state)?;
-    let step = match &state.combat.damage {
-        None if creatures.values().any(has_first_strike) => {
-            state.combat.ordinary_second_damage = creatures
-                .iter()
-                .filter(|(_, creature)| !has_first_strike(creature))
-                .map(|(object, _)| *object)
-                .collect();
-            DamageStep::FirstStrike
-        }
-        None => DamageStep::Ordinary,
-        Some(previous) if previous.finished && previous.step == DamageStep::FirstStrike => {
-            DamageStep::OrdinaryAfterFirstStrike
-        }
-        Some(_) => {
-            return Err(invalid_state(
-                "The next combat damage step is not available",
-            ));
-        }
-    };
+    let any_first_strike = creatures.values().any(has_first_strike);
+    let step = next_damage_step(state.combat.damage.as_ref(), any_first_strike)?;
+    if step == DamageStep::FirstStrike {
+        state.combat.ordinary_second_damage = creatures
+            .iter()
+            .filter(|(_, creature)| !has_first_strike(creature))
+            .map(|(object, _)| *object)
+            .collect();
+    }
     let mut actors = Vec::new();
     for seat in crate::game::scheduler::apnap_order(state) {
         if !build_options(catalog, state, &creatures, seat, step)?.is_empty() {
@@ -143,12 +316,11 @@ pub fn public_damage_step(state: &State) -> (u8, bool) {
     if crate::game::scheduler::turn(state).step != crate::game::scheduler::Step::CombatDamage {
         return (0, false);
     }
-    match state.combat.damage.as_ref().map(|damage| damage.step) {
-        Some(DamageStep::FirstStrike) => (1, true),
-        Some(DamageStep::Ordinary) => (1, false),
-        Some(DamageStep::OrdinaryAfterFirstStrike) => (2, false),
-        None => (0, false),
-    }
+    state
+        .combat
+        .damage
+        .as_ref()
+        .map_or((0, false), |damage| step_metadata(damage.step))
 }
 
 /// Current damage state from its original combat epoch and the one assignment
@@ -166,27 +338,8 @@ pub struct DamageStageFacts<'a> {
 pub fn damage_stage_facts(state: &State) -> Option<DamageStageFacts<'_>> {
     let combat = &state.combat;
     let current = combat.damage.as_ref()?;
-    let (index, first_strike) = match current.step {
-        DamageStep::FirstStrike => (1, true),
-        DamageStep::Ordinary => (1, false),
-        DamageStep::OrdinaryAfterFirstStrike => (2, false),
-    };
-    let sequence = combat.beginning.or_else(|| {
-        // A verified old native combat has no separate save field for the
-        // epoch. Its actual beginning-step event is already authoritative.
-        events::journal(state)
-            .iter()
-            .rev()
-            .find(|event| {
-                matches!(
-                    event.kind,
-                    EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::StepBegan {
-                        active, step: crate::game::scheduler::Step::BeginningCombat,
-                    }) if Some(active) == combat.attacking_player
-                )
-            })
-            .map(|event| event.id)
-    });
+    let (index, first_strike) = step_metadata(current.step);
+    let sequence = super::beginning_combat_receipt(state);
     Some(DamageStageFacts {
         sequence,
         index,
@@ -274,7 +427,10 @@ fn build_options(
         let read = CharacteristicRead::new(state, catalog);
         for &object in creatures.keys() {
             if let Some(facts) = read.current(object)? {
-                bands.insert(object, super::declarations::current_band_facts(&facts));
+                bands.insert(
+                    object,
+                    super::declaration_rules::bands::band_facts_from_characteristics(&facts),
+                );
             }
         }
     }
@@ -316,14 +472,7 @@ fn build_options(
         }
         let creature = &creatures[&source];
         let power = creature.power.max(0) as u32;
-        let eligible = match step {
-            DamageStep::FirstStrike => has_first_strike(creature),
-            DamageStep::OrdinaryAfterFirstStrike => {
-                state.combat.ordinary_second_damage.contains(&source)
-                    || creature.has_keyword(Keyword::DoubleStrike)
-            }
-            DamageStep::Ordinary => true,
-        };
+        let eligible = creature_participates_in_step(state, source, creature, step);
         if eligible && power > 0 && !targets.is_empty() {
             options.push(DamageAssignmentOption {
                 source,
@@ -721,4 +870,152 @@ pub fn finish_damage_step(state: &mut State) -> Result<(), CombatError> {
         .ok_or_else(|| invalid_state("Missing combat damage step"))?;
     step.finished = true;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::{CommanderDesignationId, PhysicalCardId, SeatId};
+
+    #[test]
+    fn damage_step_sequencing_handles_first_strike_and_ordinary_steps() {
+        assert_eq!(next_damage_step(None, false).unwrap(), DamageStep::Ordinary);
+        assert_eq!(next_damage_step(None, true).unwrap(), DamageStep::FirstStrike);
+        assert_eq!(step_metadata(DamageStep::FirstStrike), (1, true));
+        assert_eq!(step_metadata(DamageStep::Ordinary), (1, false));
+        assert_eq!(step_metadata(DamageStep::OrdinaryAfterFirstStrike), (2, false));
+
+        let done_first = DamageStepState {
+            step: DamageStep::FirstStrike,
+            actors: Vec::new(),
+            cursor: 0,
+            assignments: Vec::new(),
+            finished: true,
+            receipt: None,
+        };
+        assert_eq!(
+            next_damage_step(Some(&done_first), true).unwrap(),
+            DamageStep::OrdinaryAfterFirstStrike
+        );
+        let unfinished_first = DamageStepState {
+            finished: false,
+            ..done_first
+        };
+        assert!(next_damage_step(Some(&unfinished_first), true).is_err());
+    }
+
+    #[test]
+    fn lethal_and_damage_outcome_breakdowns_cover_all_combat_keywords() {
+        assert_eq!(remaining_creature_lethal(4, 0, false), 4);
+        assert_eq!(remaining_creature_lethal(4, 2, false), 2);
+        assert_eq!(remaining_creature_lethal(4, 0, true), 1);
+        assert_eq!(remaining_creature_lethal(4, 4, true), 0);
+        assert_eq!(remaining_creature_lethal(-1, 0, true), 0);
+
+        let player = DamageTarget::Player(SeatId(1));
+        let creature = DamageTarget::Object(crate::game::combat::test_obj(9, 1));
+        let commander = CommanderDesignationId(PhysicalCardId(77));
+
+        let infect_lifelink = CombatDamageTraits {
+            lifelink: true,
+            infect: true,
+            toxic: 2,
+            commander: Some(commander),
+            ..CombatDamageTraits::default()
+        };
+        let to_player = compute_damage_outcome_breakdown(infect_lifelink, player, 3, true);
+        assert_eq!(to_player.life_loss, 0);
+        assert_eq!(to_player.poison_counters, 5);
+        assert_eq!(to_player.lifelink_gain, 3);
+        assert_eq!(to_player.commander_damage, Some((commander, 3)));
+
+        let noncombat = compute_damage_outcome_breakdown(infect_lifelink, player, 3, false);
+        assert_eq!(noncombat.poison_counters, 3);
+        assert_eq!(noncombat.commander_damage, None);
+
+        let to_creature = compute_damage_outcome_breakdown(infect_lifelink, creature, 3, true);
+        assert_eq!(to_creature.marked_damage, 0);
+        assert_eq!(to_creature.minus_one_counters, 3);
+        assert_eq!(to_creature.lifelink_gain, 3);
+
+        let wither = CombatDamageTraits {
+            wither: true,
+            deathtouch: true,
+            ..CombatDamageTraits::default()
+        };
+        let withered = compute_damage_outcome_breakdown(wither, creature, 2, true);
+        assert_eq!(withered.marked_damage, 0);
+        assert_eq!(withered.minus_one_counters, 2);
+        assert!(!withered.deathtouch_mark);
+
+        let ordinary = CombatDamageTraits {
+            deathtouch: true,
+            ..CombatDamageTraits::default()
+        };
+        let hit = compute_damage_outcome_breakdown(ordinary, creature, 1, true);
+        assert_eq!(hit.marked_damage, 1);
+        assert!(hit.deathtouch_mark);
+
+        assert_eq!(
+            compute_damage_outcome_breakdown(infect_lifelink, player, 0, true),
+            DamageOutcomeBreakdown::default()
+        );
+
+        let pw = compute_damage_outcome_for_recipient(
+            infect_lifelink,
+            creature,
+            DamageRecipientKind::PLANESWALKER,
+            3,
+            true,
+        );
+        assert_eq!(pw.loyalty_counters_removed, 3);
+        assert_eq!(pw.defense_counters_removed, 0);
+        assert_eq!(pw.marked_damage, 0);
+        assert_eq!(pw.minus_one_counters, 0);
+        assert!(!pw.deathtouch_mark);
+        assert_eq!(pw.lifelink_gain, 3);
+
+        let battle = compute_damage_outcome_for_recipient(
+            wither,
+            creature,
+            DamageRecipientKind::BATTLE,
+            4,
+            true,
+        );
+        assert_eq!(battle.defense_counters_removed, 4);
+        assert_eq!(battle.loyalty_counters_removed, 0);
+        assert_eq!(battle.marked_damage, 0);
+        assert_eq!(battle.minus_one_counters, 0);
+        assert!(!battle.deathtouch_mark);
+
+        let animated_pw = compute_damage_outcome_for_recipient(
+            ordinary,
+            creature,
+            DamageRecipientKind {
+                creature: true,
+                planeswalker: true,
+                battle: false,
+            },
+            2,
+            true,
+        );
+        assert_eq!(animated_pw.marked_damage, 2);
+        assert!(animated_pw.deathtouch_mark);
+        assert_eq!(animated_pw.loyalty_counters_removed, 2);
+
+        let animated_battle = compute_damage_outcome_for_recipient(
+            wither,
+            creature,
+            DamageRecipientKind {
+                creature: true,
+                planeswalker: false,
+                battle: true,
+            },
+            2,
+            true,
+        );
+        assert_eq!(animated_battle.minus_one_counters, 2);
+        assert_eq!(animated_battle.marked_damage, 0);
+        assert_eq!(animated_battle.defense_counters_removed, 2);
+    }
 }

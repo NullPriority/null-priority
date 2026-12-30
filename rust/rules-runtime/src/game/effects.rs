@@ -3,10 +3,12 @@
 use super::actions;
 use super::artifacts::instruction_path::{InstructionBranch, InstructionPath};
 use super::artifacts::library::LibraryInstruction;
+use super::artifacts::quantity::{AmountExpr, ObjectRead, QueryReduction};
 use super::artifacts::{
-    AbilityDefinition, AbilityId, AbilityKind, ActivationResult, CardId, Catalog, CounterKind,
-    Operation, RecipientRef, TargetRequirement,
+    AbilityDefinition, AbilityId, AbilityKind, ActivationResult, CardId, CardType, Catalog,
+    ControllerRelation, CounterKind, ObjectPredicate, Operation, RecipientRef, TargetRequirement,
 };
+use super::layers;
 use super::events::{
     self, DamageContinuation, DamageProgress, ZoneContinuation, ZoneProgress, ZoneProposal,
 };
@@ -21,6 +23,7 @@ mod amounts;
 mod batch;
 mod bindings;
 mod conditional_counter;
+mod controlled_attachment_set;
 pub(crate) mod delayed;
 pub mod designations;
 mod draws;
@@ -161,6 +164,9 @@ enum PendingInstruction {
     Soulbond {
         request: soulbond::SoulbondRequest,
     },
+    ControlledAttachmentSet {
+        request: controlled_attachment_set::ControlledAttachmentChoice,
+    },
     EffectMana,
 }
 
@@ -267,6 +273,7 @@ impl EffectContinuation {
             | PendingInstruction::CounterPayment { request } => {
                 return actions::resolution_mana_slots(state, catalog, request);
             }
+            PendingInstruction::ControlledAttachmentSet { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::EffectMana => effect_mana_slot(),
             PendingInstruction::Optional { .. } => scheduler::optional_effect_slot(),
             PendingInstruction::Library { request } => return request.slots(state, catalog, entry),
@@ -343,6 +350,7 @@ impl EffectContinuation {
             | PendingInstruction::CounterPayment { request } => request.payer,
             PendingInstruction::EffectMana => self.frame.controller,
             PendingInstruction::Soulbond { request } => request.actor(),
+            PendingInstruction::ControlledAttachmentSet { request } => request.actor(),
             PendingInstruction::RevealedAura { choice, .. } => choice.controller,
             PendingInstruction::Optional { request } => request.actor(),
             PendingInstruction::Library { request } => request.actor(),
@@ -390,16 +398,18 @@ pub(crate) fn public_group_destruction(
         return Ok(Vec::new());
     };
     let mut affected = Vec::new();
-    let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?.instructions;
-    for operation in body {
-        if let Operation::DestructionBatch { batch } = operation
-            && matches!(batch.recipients, RecipientRef::Battlefield { .. })
-        {
-            affected.extend(
-                batch::destruction_proposals(state, catalog, entry, batch)?
-                    .into_iter()
-                    .map(|proposal| proposal.object),
-            );
+    let parts = checked_mode_parts(ability, entry)?;
+    for part in parts {
+        for operation in part.instructions {
+            if let Operation::DestructionBatch { batch } = operation
+                && matches!(batch.recipients, RecipientRef::Battlefield { .. })
+            {
+                affected.extend(
+                    batch::destruction_proposals(state, catalog, entry, batch)?
+                        .into_iter()
+                        .map(|proposal| proposal.object),
+                );
+            }
         }
     }
     affected.sort_unstable();
@@ -824,6 +834,27 @@ fn completed(applied: bool) -> EffectProgress {
     })
 }
 
+pub(super) fn match_context(entry: &StackEntry) -> layers::MatchContext {
+    layers::MatchContext {
+        controller: entry.object.controller,
+        source: entry.object.source,
+    }
+}
+
+fn commit_counter_legs(
+    state: &mut State,
+    entry: &StackEntry,
+    legs: Vec<events::ResolvedCounterLeg>,
+) -> Result<bool, Error> {
+    if legs.is_empty() {
+        return Ok(false);
+    }
+    let prepared = events::prepare_resolved_counters(state, legs)
+        .map_err(|error| effect_error(entry, error))?;
+    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
 fn place_counters(
     state: &mut State,
     entry: &StackEntry,
@@ -834,8 +865,9 @@ fn place_counters(
     if count == 0 {
         return Ok(());
     }
-    let prepared = events::prepare_resolved_counters(
+    commit_counter_legs(
         state,
+        entry,
         vec![events::ResolvedCounterLeg {
             object: subject,
             counter: kind,
@@ -843,10 +875,169 @@ fn place_counters(
             amount: count,
             cause: None,
         }],
-    )
-    .map_err(|error| effect_error(entry, error))?;
-    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
+    )?;
     Ok(())
+}
+
+fn remove_all_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    counter: Option<CounterKind>,
+) -> Result<bool, Error> {
+    let targets = layers::select_battlefield(state, catalog, predicate, match_context(entry))?;
+    let mut legs = Vec::new();
+    for obj in targets {
+        let Ok(card) = state.object(obj) else {
+            continue;
+        };
+        for (name, &count) in &card.counters {
+            if count == 0 {
+                continue;
+            }
+            if let Some(kind) = CounterKind::for_name(name)
+                && counter.is_none_or(|only| only == kind)
+            {
+                legs.push(events::ResolvedCounterLeg {
+                    object: obj,
+                    counter: kind,
+                    direction: events::CounterDirection::Remove,
+                    amount: count,
+                    cause: None,
+                });
+            }
+        }
+    }
+    commit_counter_legs(state, entry, legs)
+}
+
+fn create_token_fight_opponents(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    token: &CardId,
+) -> Result<EffectProgress, Error> {
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Opponent,
+        types_any: vec![CardType::Creature],
+        ..Default::default()
+    };
+    let opponents = layers::select_battlefield(state, catalog, &predicate, match_context(entry))?;
+    if opponents.is_empty() {
+        return Ok(completed(false));
+    }
+    let count = u32::try_from(opponents.len())
+        .map_err(|_| invalid_state("too many opponent creatures for fight cohort"))?;
+    let created = tokens::create(
+        state,
+        catalog,
+        entry,
+        token,
+        entry.object.controller,
+        count,
+        false,
+    )?;
+    let pairs: Vec<(ObjectRef, ObjectRef)> =
+        created.into_iter().zip(opponents).collect();
+    let proposals =
+        crate::game::combat::creature_damage::prepare_fight_cohort(state, catalog, &pairs)?;
+    if proposals.is_empty() {
+        return Ok(completed(false));
+    }
+    let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
+        .map_err(|error| effect_error(entry, error))?;
+    finish_damage(state, catalog, entry, progress)
+}
+
+fn place_explore_counter(
+    state: &mut State,
+    entry: &StackEntry,
+    subject: ObjectRef,
+) -> Result<(), Error> {
+    commit_counter_legs(
+        state,
+        entry,
+        vec![events::ResolvedCounterLeg {
+            object: subject,
+            counter: CounterKind::PlusOnePlusOne,
+            direction: events::CounterDirection::Place,
+            amount: 1,
+            cause: cause(entry),
+        }],
+    )?;
+    Ok(())
+}
+
+fn explore_source(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let Some(source) = bindings::live_battlefield_source(state, entry) else {
+        return Ok(false);
+    };
+    let actor = state
+        .object(source)
+        .map_err(|error| effect_error(entry, error))?
+        .controller;
+    if !state
+        .player(actor)
+        .map_err(|error| effect_error(entry, error))?
+        .in_game
+    {
+        return Ok(false);
+    }
+    let top = state
+        .scry_candidates(actor, 1)
+        .map_err(|error| effect_error(entry, error))?;
+    let Some(&top_card) = top.first() else {
+        // CR 701.44b: exploring with an empty library puts a +1/+1 counter on the creature.
+        place_explore_counter(state, entry, source)?;
+        return Ok(true);
+    };
+    events::publish_selected_library_reveal(state, actor, &top, cause(entry))
+        .map_err(|error| effect_error(entry, error))?;
+    let is_land = {
+        let card = state
+            .object(top_card)
+            .map_err(|error| effect_error(entry, error))?;
+        let definition = catalog
+            .card(&card.definition)
+            .ok_or_else(|| invalid_state("explored card lacks its immutable definition"))?;
+        definition.has_type(CardType::Land)
+    };
+    if is_land {
+        // CR 701.44a: put the revealed land into hand as a zone move, not a draw.
+        let proposal = ZoneProposal::for_object(state, top_card, Zone::Hand, None)
+            .map_err(|error| effect_error(entry, error))?;
+        let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            state,
+            catalog,
+            vec![proposal],
+            events::ZoneOptions::default(),
+        )
+        .map_err(|error| effect_error(entry, error))?
+        else {
+            return Err(invalid_state(
+                "library zone move encountered an unrepresented destination choice",
+            ));
+        };
+        events::commit_zone_change_with_demands(
+            state,
+            catalog,
+            draft,
+            std::collections::BTreeMap::new(),
+        )
+        .map_err(|error| effect_error(entry, error))?;
+    } else {
+        // Legacy Operation::Explore cannot suspend for the optional graveyard prompt;
+        // use Operation::Library { instruction: LibraryInstruction::Explore { .. } }
+        // for full CR 701.44a top-vs-graveyard selection.
+        place_explore_counter(state, entry, source)?;
+    }
+    Ok(true)
 }
 
 fn create_token_for(
@@ -859,6 +1050,16 @@ fn create_token_for(
 ) -> Result<EffectProgress, Error> {
     if count == 0 {
         return Ok(completed(false));
+    }
+    if catalog.schema_version() >= 5
+        && catalog
+            .token(token)
+            .is_some_and(super::artifacts::token::is_exact_ability_token)
+    {
+        let created = tokens::create_predefined_ability_tokens(
+            state, catalog, entry, token, recipient, count,
+        )?;
+        return Ok(completed(!created.is_empty()));
     }
     let Some(controller) = batch::token_controller(state, catalog, entry, recipient)? else {
         return Ok(completed(false));
@@ -1097,9 +1298,25 @@ fn execute_instruction(
                 restriction.clone(),
             )?;
         }
+        Operation::GrantSelfDeclarationRestriction { restriction } => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(false));
+            };
+            crate::game::layers::add_declaration_restriction_until_end_of_turn(
+                state,
+                catalog,
+                source,
+                restriction.clone(),
+            )?;
+        }
         Operation::Regenerate { target } => {
             events::grant_regeneration_shield(state, catalog, entry, usize::from(*target))
                 .map_err(|error| effect_error(entry, error))?;
+        }
+        Operation::RegenerateSource => {
+            let applied = events::grant_source_regeneration_shield(state, catalog, entry)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(applied));
         }
         Operation::CounterUnlessPaid { target, price } => {
             return conditional_counter::begin(state, entry, usize::from(*target), price);
@@ -1126,6 +1343,21 @@ fn execute_instruction(
             .is_some();
             return Ok(completed(changed));
         }
+        Operation::UntapSource => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(false));
+            };
+            let changed = events::commit_ordinary_tap(
+                state,
+                catalog,
+                source,
+                false,
+                events::CommittedTapCause::Effect,
+            )
+            .map_err(|error| effect_error(entry, error))?
+            .is_some();
+            return Ok(completed(changed));
+        }
         Operation::AddCounters { kind, count, .. } => {
             place_counters(state, entry, object_operand(target)?, *kind, *count)?;
         }
@@ -1144,6 +1376,29 @@ fn execute_instruction(
         }
         Operation::CreateTokenThenAttachSource { token } => {
             tokens::create_then_attach(state, catalog, entry, token)?;
+        }
+        Operation::CreateTokenFightOpponents { token } => {
+            return create_token_fight_opponents(state, catalog, entry, token);
+        }
+        Operation::Explore => {
+            return Ok(completed(explore_source(state, catalog, entry)?));
+        }
+        Operation::RemoveAllCounters { predicate, counter } => {
+            return Ok(completed(remove_all_counters(
+                state, catalog, entry, predicate, *counter,
+            )?));
+        }
+        Operation::DrawEachPlayer { amount } => {
+            if *amount == 0 {
+                return Ok(completed(false));
+            }
+            let seats: Vec<SeatId> = state.live_seats().collect();
+            if seats.is_empty() {
+                return Ok(completed(false));
+            }
+            for seat in seats {
+                publish_draws_to(state, catalog, entry, seat, *amount)?;
+            }
         }
         Operation::CreateTokenAttackThisCombat { token } => {
             tokens::create(
@@ -1190,6 +1445,14 @@ fn execute_instruction(
                 catalog, state, entry, stack,
             )?));
         }
+        Operation::ControlledAttachmentSet { .. } => {
+            let Some(recipient) = target else { return Ok(completed(false)); };
+            let request = controlled_attachment_set::ControlledAttachmentChoice::prepare(state, catalog, entry, recipient)?;
+            return Ok(match request {
+                Some(request) => pending_effect(entry, PendingInstruction::ControlledAttachmentSet { request }),
+                None => completed(false),
+            });
+        }
         Operation::AttachSource { .. } => {
             return Ok(completed(modifiers::attach_source(
                 state,
@@ -1213,11 +1476,8 @@ fn execute_instruction(
             )?));
         }
         Operation::ModifySource { modifier } => {
-            let Some(source) = bindings::live_battlefield_source(state, entry) else {
-                return Ok(completed(false));
-            };
-            return Ok(completed(modifiers::modify_target(
-                state, catalog, entry, source, modifier, None,
+            return Ok(completed(modifiers::modify_source(
+                state, catalog, entry, modifier,
             )?));
         }
         Operation::ModifySelection {
@@ -1226,6 +1486,31 @@ fn execute_instruction(
         } => {
             return Ok(completed(modifiers::modify_selection(
                 state, catalog, entry, predicate, modifier,
+            )?));
+        }
+        Operation::ModifySelectionDynamic {
+            predicate,
+            amount,
+            keywords,
+        } => {
+            let magnitude = match amount {
+                AmountExpr::PublicQuery {
+                    quantity,
+                    read: ObjectRead::Current,
+                } if matches!(quantity.reduction, QueryReduction::Maximum(_)) => {
+                    amounts::snapshot_maximum_stat(state, catalog, entry, quantity)?.magnitude
+                }
+                _ => amounts::magnitude(state, catalog, entry, amount)?,
+            };
+            let delta = i32::try_from(magnitude)
+                .map_err(|_| invalid_state("dynamic selection modifier exceeds i32 range"))?;
+            let modifier = layers::Modifier {
+                power: delta,
+                toughness: delta,
+                keywords: keywords.clone(),
+            };
+            return Ok(completed(modifiers::modify_selection(
+                state, catalog, entry, predicate, &modifier,
             )?));
         }
     }
@@ -1375,6 +1660,22 @@ fn validate_continuation_binding(
                 ));
             }
         }
+        (
+            PendingInstruction::Damage { continuation },
+            Operation::CreateTokenFightOpponents { .. },
+        ) => {
+            if continuation.proposals().is_empty()
+                || continuation.proposals().iter().any(|proposal| {
+                    proposal.combat
+                        || proposal.source.object.is_none()
+                        || !matches!(proposal.target, events::DamageTarget::Object(_))
+                })
+            {
+                return Err(invalid_state(
+                    "fight-cohort damage continuation lost its creature-only proposals",
+                ));
+            }
+        }
         (PendingInstruction::Zone { continuation }, operation) => {
             let expected = movement_proposals(state, catalog, entry, operation, target)?;
             let options = ordinary_zone_options(catalog, entry, operation)?;
@@ -1462,6 +1763,9 @@ fn validate_continuation_binding(
             Operation::CounterUnlessPaid { target, price },
         ) => {
             conditional_counter::validate(state, entry, request, usize::from(*target), price)?;
+        }
+        (PendingInstruction::ControlledAttachmentSet { request }, Operation::ControlledAttachmentSet { target: 0 }) => {
+            request.validate(state, catalog, entry)?;
         }
         (PendingInstruction::EffectMana, Operation::AddOneMana) => {}
         (PendingInstruction::Soulbond { request }, Operation::SoulbondChoice) => {
@@ -1572,6 +1876,7 @@ pub(crate) fn resume_instruction(
             let paired = request.resume(state, catalog, entry, selection, grant.actor())?;
             Ok(completed(paired))
         }
+        PendingInstruction::ControlledAttachmentSet { request } => request.resolve(state, catalog, entry, selection),
         PendingInstruction::EffectMana => {
             let bundle = effect_mana_selection(selection)?;
             events::produce_effect_mana(state, catalog, entry, bundle)

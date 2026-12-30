@@ -2,7 +2,8 @@
 //! Only the original battlefield object is excluded. The same physical card
 //! returning as a new object, or now in the graveyard, can defeat the condition.
 use super::{
-    EventError, EventId, EventKind, InterveningCondition, TriggerContext, event_at, events_after,
+    EventError, EventId, EventKind, InterveningCondition, TriggerContext, events_after,
+    history::event_kind_at,
 };
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, TriggerEvent};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
@@ -37,24 +38,40 @@ pub(super) fn needs_departure_names(state: &State, catalog: &Catalog, subject: O
         })
 }
 
+/// Extract the prior battlefield characteristics from a `ZoneChanged`
+/// departure of `subject`. Returns `None` if the event is not a departure of
+/// `subject`, `Some(None)` if it is a departure missing valid prior facts, or
+/// `Some(Some(facts))` when valid prior facts are present.
+fn battlefield_departure_details(
+    kind: &EventKind,
+    subject: ObjectRef,
+) -> Option<Option<&CharacteristicFacts>> {
+    let EventKind::ZoneChanged {
+        origin: Zone::Battlefield,
+        from: Some(from),
+        details,
+        ..
+    } = kind
+    else {
+        return None;
+    };
+    if *from != subject {
+        return None;
+    }
+    Some(
+        details
+            .as_ref()
+            .and_then(|details| details.before.as_ref())
+            .filter(|prior| prior.reference == subject && prior.zone == Zone::Battlefield),
+    )
+}
+
 fn departure_name(state: &State, arrival: EventId, subject: ObjectRef) -> Result<&str, EventError> {
     for row in events_after(state, arrival) {
-        if let EventKind::ZoneChanged {
-            origin: Zone::Battlefield,
-            from: Some(from),
-            details,
-            ..
-        } = &row.kind
-            && *from == subject
-        {
-            return details
-                .as_ref()
-                .and_then(|details| details.before.as_ref())
-                .filter(|prior| prior.reference == subject && prior.zone == Zone::Battlefield)
-                .map(|prior| prior.name.as_str())
-                .ok_or(EventError::Invalid(
-                    "missing last public entrant characteristics",
-                ));
+        if let Some(prior) = battlefield_departure_details(&row.kind, subject) {
+            return prior.map(|prior| prior.name.as_str()).ok_or(EventError::Invalid(
+                "missing last public entrant characteristics",
+            ));
         }
     }
     Err(EventError::Invalid(
@@ -74,6 +91,20 @@ fn conflicts(facts: &CharacteristicFacts, entrant: ObjectRef, name: &str) -> boo
         && shares_name(name, &facts.name)
 }
 
+fn has_conflicting_name(
+    read: &CharacteristicRead<'_>,
+    reference: ObjectRef,
+    entrant: ObjectRef,
+    name: &str,
+    missing_message: &'static str,
+) -> Result<bool, EventError> {
+    let facts = read
+        .current(reference)
+        .map_err(EventError::Dependency)?
+        .ok_or(EventError::Invalid(missing_message))?;
+    Ok(conflicts(&facts, entrant, name))
+}
+
 /// The event proves which incarnation was admitted. Its name is evaluated
 /// again at resolution using the current object or its last public facts.
 pub(super) fn entrant_name_absent(
@@ -85,7 +116,7 @@ pub(super) fn entrant_name_absent(
     resolving: bool,
 ) -> Result<bool, EventError> {
     if !matches!(
-        event_at(state, event).map(|row| &row.kind),
+        event_kind_at(state, event),
         Some(EventKind::ZoneChanged {
             origin, to: Some(arrival), destination: Zone::Battlefield,
             entry: Some(entry), details: Some(details), ..
@@ -116,13 +147,13 @@ pub(super) fn entrant_name_absent(
             && !card.phased_out
             && !card.face_down
     }) {
-        let facts = read
-            .current(card.reference())
-            .map_err(EventError::Dependency)?
-            .ok_or(EventError::Invalid(
-                "missing public battlefield characteristics",
-            ))?;
-        if conflicts(&facts, subject, name) {
+        if has_conflicting_name(
+            &read,
+            card.reference(),
+            subject,
+            name,
+            "missing public battlefield characteristics",
+        )? {
             return Ok(false);
         }
     }
@@ -136,17 +167,71 @@ pub(super) fn entrant_name_absent(
         if card.kind != ObjectKind::Card || card.face_down || card.phased_out {
             continue;
         }
-        let facts = read
-            .current(card.reference())
-            .map_err(EventError::Dependency)?
-            .ok_or(EventError::Invalid(
-                "missing public graveyard characteristics",
-            ))?;
-        if conflicts(&facts, subject, name) {
+        if has_conflicting_name(
+            &read,
+            card.reference(),
+            subject,
+            name,
+            "missing public graveyard characteristics",
+        )? {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+fn is_equipment_facts(facts: &CharacteristicFacts) -> bool {
+    facts.has_type(CardType::Artifact)
+        && facts
+            .subtypes
+            .iter()
+            .any(|kind| kind.eq_ignore_ascii_case("equipment"))
+}
+
+/// Checks whether a permanent that just left the battlefield had at least one
+/// Equipment attached to it at departure time, handling both still-live and
+/// simultaneously departing Equipment via departure receipts and prior facts.
+#[allow(dead_code)]
+pub(super) fn departed_with_equipment(
+    state: &State,
+    catalog: &Catalog,
+    subject: ObjectRef,
+) -> Result<bool, EventError> {
+    let Some(receipt) = state.events.departures.get(subject) else {
+        return Ok(false);
+    };
+    let Some(attachments) = receipt.attachments() else {
+        return Ok(false);
+    };
+    if attachments.attachments.is_empty() {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    for &attachment in &attachments.attachments {
+        if let Some(current) = read.current(attachment).map_err(EventError::Dependency)?
+            && current.zone == Zone::Battlefield
+        {
+            if is_equipment_facts(&current) {
+                return Ok(true);
+            }
+            continue;
+        }
+        if let Some(departed) = state.events.departures.get(attachment) {
+            if let Some(facts) = departed.effective()
+                && is_equipment_facts(facts)
+            {
+                return Ok(true);
+            }
+            if event_kind_at(state, departed.event)
+                .and_then(|kind| battlefield_departure_details(kind, attachment))
+                .flatten()
+                .is_some_and(is_equipment_facts)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

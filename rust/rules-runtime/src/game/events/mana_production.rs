@@ -14,12 +14,12 @@ use crate::game::artifacts::{
     AbilityId, AbilityKind, CardType, Catalog, ManaBundle, ManaColor, ManaSpendRestriction,
 };
 use crate::game::attachments::current_object_attachment;
-use crate::game::layers::current_characteristics;
+use crate::game::layers::{CharacteristicFacts, current_characteristics};
 use crate::game::state::{
-    ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, State, Zone,
+    ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, SpentManaPortion, State, Zone,
 };
 use crate::game::wire::{Error, ManaModeId};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManaProductionProposal {
@@ -41,6 +41,7 @@ pub struct ManaLotSpec {
     pub bundle: ManaBundle,
     pub restriction: Option<ManaSpendRestriction>,
     pub snow: bool,
+    pub treasure: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,8 +49,10 @@ pub struct PreparedManaProduction {
     proposal: ManaProductionProposal,
     tap: Option<TapPlan>,
     sacrifice: Option<ZoneProposal>,
+    self_damage: Option<u32>,
     lots: Vec<ManaLotSpec>,
     base_snow: bool,
+    base_treasure: bool,
     can_ignore_in_priority: bool,
 }
 
@@ -106,6 +109,13 @@ pub(crate) fn mana_modes(
                 .commander_colors(catalog, actor)
                 .map_err(Error::from)?;
             commander.as_slice()
+        }
+        ManaOutput::Quantity { .. } => {
+            return Err(Error::unsupported(
+                "mana.activated.dynamic_quantity",
+                "mana_modes",
+                "dynamic quantity mana output requires color-domain binding",
+            ));
         }
     };
     if colors.is_empty() {
@@ -227,18 +237,16 @@ pub fn prepare_mana_production(
     } else {
         None
     };
-    let base_snow = if catalog.schema_version() < 5 {
-        false
-    } else if let Some(tap) = &tap {
-        tap.facts().snow
-    } else {
-        current_characteristics(state, catalog, proposal.source)
+    let live_facts = if catalog.schema_version() >= 5 && tap.is_none() {
+        Some(current_characteristics(state, catalog, proposal.source)
             .map_err(EventError::Dependency)?
-            .ok_or(EventError::Invalid(
-                "mana production lacks exact source characteristics",
-            ))?
-            .snow
+            .ok_or(EventError::Invalid("mana production lacks exact source characteristics"))?)
+    } else {
+        None
     };
+    let facts = tap.as_ref().map(TapPlan::facts).or(live_facts.as_ref());
+    let base_snow = catalog.schema_version() >= 5 && facts.is_some_and(|value| value.snow);
+    let base_treasure = facts.is_some_and(|value| treasure_mana_source(state, value));
     let mut lots = Vec::new();
     if positive(&proposal.replaced_bundle) {
         lots.push(ManaLotSpec {
@@ -247,6 +255,7 @@ pub fn prepare_mana_production(
             bundle: proposal.replaced_bundle,
             restriction: proposal.restriction.clone(),
             snow: base_snow,
+            treasure: base_treasure,
         });
         if tap
             .as_ref()
@@ -256,13 +265,30 @@ pub fn prepare_mana_production(
         }
     }
 
+    let self_damage = spec.requirements.mana_self_damage;
+    if self_damage == Some(0) {
+        return Err(EventError::Invalid("mana self-damage must be positive"));
+    }
+    if self_damage.is_some() {
+        if catalog.schema_version() < 6 {
+            return Err(EventError::Unsupported(
+                "mana self-damage requires schema version 6",
+            ));
+        }
+        if sacrifice.is_some() {
+            return Err(EventError::Unsupported("sacrificial mana self-damage"));
+        }
+    }
     let can_ignore_in_priority = match &tap {
         Some(plan)
-            if lots.len() == 1
-                && sacrifice.is_none()
-                && proposal.input_spent.is_none()
-                && proposal.restriction.is_none()
-                && matches!(output, ManaOutput::FixedBundle(_)) =>
+            if is_plain_single_lot_tap(
+                true,
+                sacrifice.is_some(),
+                self_damage.is_some(),
+                lots.len(),
+                proposal.input_spent.as_ref(),
+                proposal.restriction.as_ref(),
+            ) && matches!(output, ManaOutput::FixedBundle(_)) =>
         {
             !has_tap_observers(
                 state,
@@ -279,8 +305,10 @@ pub fn prepare_mana_production(
         proposal: proposal.clone(),
         tap,
         sacrifice,
+        self_damage,
         lots,
         base_snow,
+        base_treasure,
         can_ignore_in_priority,
     })
 }
@@ -324,15 +352,212 @@ fn gather_land_riders(
                 continue;
             };
             rider.validate().map_err(EventError::Dependency)?;
-            let ImmediateManaRider::AttachedLand { fixed_bundle } = rider;
+            let bundle = match rider {
+                ImmediateManaRider::AttachedLand { fixed_bundle } => *fixed_bundle,
+                ImmediateManaRider::AttachedChosenColor { subject, amount } => {
+                    let Some(land_facts) = current_characteristics(state, catalog, source)
+                        .map_err(EventError::Dependency)?
+                    else {
+                        continue;
+                    };
+                    let matches_subject = match subject {
+                        crate::game::artifacts::mana_rider::ManaRiderSubject::Land => {
+                            land_facts.has_type(CardType::Land)
+                        }
+                        crate::game::artifacts::mana_rider::ManaRiderSubject::Forest => {
+                            land_facts.has_type(CardType::Land)
+                                && land_facts
+                                    .subtypes
+                                    .iter()
+                                    .any(|subtype| subtype == "forest")
+                        }
+                    };
+                    if !matches_subject {
+                        continue;
+                    }
+                    let Some(color) = state.chosen_color(provider) else {
+                        continue;
+                    };
+                    let mut chosen = [0u32; 6];
+                    chosen[color as usize] = *amount;
+                    chosen
+                }
+            };
             lots.push(ManaLotSpec {
                 provider,
                 ability: ability.id.clone(),
-                bundle: *fixed_bundle,
+                bundle,
                 restriction: None,
                 snow: catalog.schema_version() >= 5 && facts.snow,
+                treasure: treasure_mana_source(state, &facts),
             });
         }
+    }
+    Ok(())
+}
+
+fn treasure_mana_source(state: &State, facts: &CharacteristicFacts) -> bool {
+    crate::game::actions::uses_native_mana_receipts(state) && facts.zone == Zone::Battlefield
+        && facts.has_type(CardType::Artifact) && facts.subtypes.iter().any(|kind| kind == "treasure")
+}
+
+struct CommittedManaProduction {
+    seat: SeatId,
+    provider: ObjectRef,
+    bundle: ManaBundle,
+    treasure: bool,
+}
+
+fn committed_mana_production(state: &State, event: EventId) -> Option<CommittedManaProduction> {
+    match super::event_at(state, event)?.kind {
+        EventKind::ManaProduced {
+            seat,
+            source,
+            bundle,
+            treasure,
+            ..
+        } => Some(CommittedManaProduction {
+            seat,
+            provider: source,
+            bundle,
+            treasure,
+        }),
+        EventKind::TriggeredManaProduced {
+            seat,
+            provider,
+            bundle,
+            treasure,
+            ..
+        } => Some(CommittedManaProduction {
+            seat,
+            provider,
+            bundle,
+            treasure,
+        }),
+        _ => None,
+    }
+}
+
+fn is_plain_single_lot_tap(
+    has_tap: bool,
+    has_sacrifice: bool,
+    has_self_damage: bool,
+    lot_count: usize,
+    input_spent: Option<&ManaBundle>,
+    restriction: Option<&ManaSpendRestriction>,
+) -> bool {
+    has_tap
+        && !has_sacrifice
+        && !has_self_damage
+        && lot_count == 1
+        && input_spent.is_none()
+        && restriction.is_none()
+}
+
+fn accumulate_bounded_bundle(
+    running: &mut ManaBundle,
+    delta: &ManaBundle,
+    limit: &ManaBundle,
+    overflow_message: &'static str,
+) -> Result<(), EventError> {
+    for color in 0..running.len() {
+        running[color] = running[color]
+            .checked_add(delta[color])
+            .filter(|&total| total <= limit[color])
+            .ok_or(EventError::Invalid(overflow_message))?;
+    }
+    Ok(())
+}
+
+/// Read only committed V6 production for this exact physical provider. Unknown
+/// earlier production stays unknown, even if a later incarnation is a Treasure.
+pub fn mana_was_produced_by_treasure(
+    state: &State,
+    event: EventId,
+    provider: ObjectRef,
+) -> Option<bool> {
+    super::event_time(state, event)?;
+    committed_mana_production(state, event)
+        .filter(|row| row.provider == provider)
+        .map(|row| row.treasure)
+}
+
+/// The action owner supplies the results of its final paid debit. Ambient mana
+/// with no provider does not acquire a synthetic lot, and filter inputs are separate.
+pub fn final_mana_sources(state: &State, action: EventId) -> Option<&[SpentManaPortion]> {
+    super::event_time(state, action)?;
+    action_spent(&super::event_at(state, action)?.kind).map(|(_, _, sources)| sources)
+}
+
+fn action_spent(kind: &EventKind) -> Option<(SeatId, ManaBundle, &[SpentManaPortion])> {
+    match kind {
+        EventKind::SpellCast { seat, spent, spent_sources, .. }
+        | EventKind::AbilityActivated { seat, spent, spent_sources, .. } =>
+            Some((*seat, *spent, spent_sources.as_slice())),
+        _ => None,
+    }
+}
+
+fn original_production(
+    state: &State,
+    event: EventId,
+    actor: SeatId,
+    provider: ObjectRef,
+) -> Option<ManaBundle> {
+    committed_mana_production(state, event)
+        .filter(|row| row.seat == actor && row.provider == provider)
+        .map(|row| row.bundle)
+}
+
+fn validate_final_mana(
+    state: &State,
+    prior_to: EventId,
+    kind: &EventKind,
+    debits: &mut BTreeMap<EventId, ManaBundle>,
+) -> Result<(), EventError> {
+    let Some((actor, spent, portions)) = action_spent(kind) else { return Ok(()) };
+    let mut attributed = [0_u32; 6];
+    for portion in portions {
+        if !state.recognized_incarnation(portion.source) || !positive(&portion.amounts) {
+            return Err(EventError::Invalid("final mana has no positive exact source"));
+        }
+        if let Some(production) = portion.production_event {
+            let original = original_production(state, production, actor, portion.source)
+                .filter(|_| production < prior_to)
+                .ok_or(EventError::Invalid("final mana has no matching prior production"))?;
+            let previous = debits.entry(production).or_default();
+            accumulate_bounded_bundle(
+                previous,
+                &portion.amounts,
+                &original,
+                "final debit uses more mana than the verified lot produced",
+            )?;
+        }
+        accumulate_bounded_bundle(
+            &mut attributed,
+            &portion.amounts,
+            &spent,
+            "mana attribution exceeds the actual paid action amount",
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_final_action_mana(state: &State, kind: &EventKind) -> Result<(), EventError> {
+    if action_spent(kind).is_none_or(|(_, _, sources)| sources.is_empty()) {
+        return Ok(());
+    }
+    if !crate::game::actions::uses_native_mana_receipts(state) {
+        return Err(EventError::Invalid("mana attribution requires current native history"));
+    }
+    let prior_to = EventId(tail(state).0.checked_add(1).ok_or(EventError::Invalid("event ID exhausted"))?);
+    validate_final_mana(state, prior_to, kind, &mut BTreeMap::new())
+}
+
+pub(super) fn validate_final_mana_history(state: &State) -> Result<(), EventError> {
+    let mut paid = BTreeMap::new();
+    for row in super::journal(state) {
+        validate_final_mana(state, row.id, &row.kind, &mut paid)?;
     }
     Ok(())
 }
@@ -361,9 +586,43 @@ pub fn commit_mana_production_with_undo(
         ));
     }
     let production = &prepared.proposal;
+    let self_damage_draft = if let Some(amount) = prepared.self_damage {
+        if prepared.sacrifice.is_some() {
+            return Err(EventError::Unsupported("sacrificial mana self-damage"));
+        }
+        let source = super::occurrences::damage_source_for_object(
+            state,
+            catalog,
+            production.source,
+        )?
+        .ok_or(EventError::Invalid(
+            "mana self-damage lacks its exact source",
+        ))?;
+        let proposal = super::damage::DamageProposal {
+            source,
+            target: super::damage::DamageTarget::Player(production.actor),
+            amount,
+            combat: false,
+        };
+        match super::damage::prepare_damage_with_catalog(state, catalog, vec![proposal])? {
+            super::damage::DamageProgress::Complete(draft) => Some(draft),
+            super::damage::DamageProgress::Awaiting(_) => {
+                return Err(EventError::Unsupported(
+                    "mana self-damage requires a damage replacement choice",
+                ));
+            }
+        }
+    } else {
+        None
+    };
     let minimum_events = u64::try_from(prepared.lots.len())
         .ok()
-        .and_then(|count| count.checked_add(2 + u64::from(prepared.sacrifice.is_some())))
+        .and_then(|count| {
+            count.checked_add(
+                2 + u64::from(prepared.sacrifice.is_some())
+                    + if prepared.self_damage.is_some() { 2 } else { 0 },
+            )
+        })
         .ok_or(EventError::Invalid("mana event allocation overflow"))?;
     tail(state)
         .0
@@ -371,12 +630,14 @@ pub fn commit_mana_production_with_undo(
         .ok_or(EventError::Invalid("mana event allocation overflow"))?;
 
     let reversible = reversible.filter(|stamp| {
-        prepared.tap.is_some()
-            && prepared.sacrifice.is_none()
-            && prepared.lots.len() == 1
-            && production.input_spent.is_none()
-            && production.restriction.is_none()
-            && stamp.ability == production.ability
+        is_plain_single_lot_tap(
+            prepared.tap.is_some(),
+            prepared.sacrifice.is_some(),
+            prepared.self_damage.is_some(),
+            prepared.lots.len(),
+            production.input_spent.as_ref(),
+            production.restriction.as_ref(),
+        ) && stamp.ability == production.ability
             && stamp.turn_sequence == state.turn_sequence()
             && stamp.before_pool
                 == state
@@ -450,6 +711,7 @@ pub fn commit_mana_production_with_undo(
         input_spent: production.input_spent,
         restriction: production.restriction.clone(),
         snow: prepared.base_snow,
+        treasure: prepared.base_treasure,
     };
     let base = if let Some(cause) = sacrifice.or(tap) {
         emit_caused(state, cause, base)?
@@ -469,12 +731,16 @@ pub fn commit_mana_production_with_undo(
                 ability: lot.ability.clone(),
                 bundle: lot.bundle,
                 snow: lot.snow,
+                treasure: lot.treasure,
             },
         )?);
     }
     if catalog.schema_version() >= 6 && !lots.is_empty() {
         let ids = std::iter::once(base).chain(immediate.iter().copied()).collect::<Vec<_>>();
         state.bind_mana_production_events(production.actor, first_new_lot, &ids)?;
+    }
+    if let Some(draft) = self_damage_draft {
+        super::damage::commit_damage_with_catalog_cause(state, catalog, draft, Some(base))?;
     }
     let observed_ordinary_tap = match (prepared.tap.as_ref(), tap, sacrifice) {
         (Some(plan), Some(tap), None) => {
@@ -553,8 +819,10 @@ pub(crate) fn produce_effect_mana(
     }
     let payer = entry.object.controller;
     let current = current_characteristics(state, catalog, source).map_err(EventError::Dependency)?;
-    let snow = current.as_ref().or_else(|| super::departure(state, source).and_then(|receipt| receipt.effective()))
-        .ok_or(EventError::Invalid("effect mana source lacks its exact characteristic receipt"))?.snow;
+    let facts = current.as_ref().or_else(|| super::departure(state, source).and_then(|receipt| receipt.effective()))
+        .ok_or(EventError::Invalid("effect mana source lacks its exact characteristic receipt"))?;
+    let snow = facts.snow;
+    let treasure = treasure_mana_source(state, facts);
     let cause = entry.trigger_occurrence.map(|receipt| receipt.discovery.unwrap_or(receipt.cause))
         .filter(|cause| super::event_at(state, *cause).is_some())
         .ok_or(EventError::Invalid("effect mana lacks its actual triggering occurrence"))?;
@@ -563,8 +831,47 @@ pub(crate) fn produce_effect_mana(
         source,bundle,restriction:None,snow,reversible:None,production_event:None,
     })?;
     let event = emit_caused(state,cause,EventKind::ManaProduced {
-        seat:payer,source,ability:ability.id.clone(),bundle,input_spent:None,restriction:None,snow,
+        seat: payer, source, ability: ability.id.clone(), bundle, input_spent: None, restriction: None, snow, treasure,
     })?;
     state.bind_mana_production_events(payer,first_new_lot,&[event])?;
     Ok(event)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_single_lot_tap_rejects_self_damage_and_extras() {
+        assert!(is_plain_single_lot_tap(true, false, false, 1, None, None));
+        assert!(!is_plain_single_lot_tap(true, false, true, 1, None, None));
+        assert!(!is_plain_single_lot_tap(true, true, false, 1, None, None));
+        assert!(!is_plain_single_lot_tap(false, false, false, 1, None, None));
+        assert!(!is_plain_single_lot_tap(true, false, false, 2, None, None));
+        assert!(!is_plain_single_lot_tap(
+            true,
+            false,
+            false,
+            1,
+            Some(&[0, 0, 0, 0, 0, 1]),
+            None,
+        ));
+    }
+
+    #[test]
+    fn bounded_bundle_enforces_component_limits() {
+        let mut running = [0; 6];
+        let limit = [1, 2, 0, 0, 0, 1];
+        accumulate_bounded_bundle(&mut running, &[1, 1, 0, 0, 0, 0], &limit, "overflow")
+            .unwrap();
+        assert_eq!(running, [1, 1, 0, 0, 0, 0]);
+        assert!(
+            accumulate_bounded_bundle(&mut running, &[0, 2, 0, 0, 0, 0], &limit, "overflow")
+                .is_err()
+        );
+        assert!(
+            accumulate_bounded_bundle(&mut running, &[0, 0, 0, 0, 0, 2], &limit, "overflow")
+                .is_err()
+        );
+    }
 }

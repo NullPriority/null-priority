@@ -18,7 +18,7 @@ pub enum SourceRoster {
 }
 
 impl SourceRoster {
-    fn zone(self) -> Zone {
+    pub(super) fn zone(self) -> Zone {
         match self {
             Self::Battlefield => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
@@ -112,6 +112,8 @@ pub enum Timing {
         token: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mana_value_at_most: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        equipped: Option<bool>,
     },
     Step {
         step: Step,
@@ -134,9 +136,20 @@ pub enum Timing {
     Attack {
         subject: AttackSubject,
     },
+    Block {
+        subject: BlockSubject,
+    },
     EquippedCombatDamageToPlayer,
     EquippedBlockedByCreature,
-    ControlledCombatDamageToPlayer { excluded_subtype: String },
+    ControlledCombatDamageToPlayer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excluded_subtype: Option<String>,
+    },
+    SelfCombatDamage {
+        recipient: SelfCombatDamageRecipient,
+        #[serde(default)]
+        opponents_only: bool,
+    },
     Echo,
     KickedEntry,
 }
@@ -147,6 +160,19 @@ pub enum AttackSubject {
     Source,
     OwnedCommander,
     EquippedCreature,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockSubject {
+    Source,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelfCombatDamageRecipient {
+    Player,
+    PlayerOrPlaneswalker,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -295,7 +321,16 @@ fn opponent_has_more_lands(
 
 impl Subscription {
     pub fn requires_v6(&self) -> bool {
-        matches!(self.timing, Timing::EquippedBlockedByCreature | Timing::ControlledCombatDamageToPlayer { .. })
+        matches!(
+            self.timing,
+            Timing::EquippedBlockedByCreature
+                | Timing::ControlledCombatDamageToPlayer { .. }
+                | Timing::SelfCombatDamage { .. }
+                | Timing::Zone {
+                    equipped: Some(_),
+                    ..
+                }
+        )
             || self.intervening.as_ref().is_some_and(InterveningCondition::needs_entry_member)
             || (matches!(self.intervening, Some(InterveningCondition::BattlefieldCountAtLeast { .. }))
                 && matches!(self.timing, Timing::Zone { transition: ZoneTiming::Enter, .. }))
@@ -305,6 +340,7 @@ impl Subscription {
             || matches!(
                 self.timing,
                 Timing::Attack { .. }
+                    | Timing::Block { .. }
                     | Timing::EquippedCombatDamageToPlayer
                     | Timing::KickedEntry
                     | Timing::Echo
@@ -318,12 +354,18 @@ impl Subscription {
     pub fn requires_v4(&self) -> bool {
         let timing = match &self.timing {
             Timing::Tap { .. } | Timing::Library { .. } => true,
-            Timing::Zone { predicate, .. } => predicate.requires_v4(),
+            Timing::Zone {
+                predicate,
+                equipped,
+                ..
+            } => predicate.requires_v4() || equipped.is_some(),
             Timing::Step { .. } | Timing::Draw { .. } => false,
             Timing::Attack { .. }
+            | Timing::Block { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::SelfCombatDamage { .. }
             | Timing::Echo
             | Timing::KickedEntry => true,
         };
@@ -375,8 +417,14 @@ impl Subscription {
                 subject,
                 predicate,
                 mana_value_at_most,
+                equipped,
                 ..
             } => {
+                if equipped.is_some() && *transition != ZoneTiming::Dies {
+                    return Err(EventError::Unsupported(
+                        "equipped filter requires a creature death timing",
+                    ));
+                }
                 if *subject == SubjectRelation::OwnedCommander && *transition != ZoneTiming::Enter {
                     return Err(EventError::Unsupported(
                         "commander relation requires actual arrival",
@@ -457,16 +505,42 @@ impl Subscription {
                 }
             }
             Timing::ControlledCombatDamageToPlayer { excluded_subtype } => {
-                if self.source != SourceRoster::Battlefield || self.limit.is_some()
+                let valid_subtype = excluded_subtype.as_deref().is_none_or(|value| {
+                    !value.is_empty()
+                        && value.len() <= 64
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                });
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
                     || self.intervening.is_some()
                     || self.cardinality != Cardinality::OneOrMore
-                    || excluded_subtype.is_empty() || excluded_subtype.len() > 64
-                    || !excluded_subtype.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                    || !valid_subtype
                 {
-                    return Err(EventError::Unsupported("unrepresented grouped combat-damage subscription"));
+                    return Err(EventError::Unsupported(
+                        "unrepresented grouped combat-damage subscription",
+                    ));
+                }
+            }
+            Timing::SelfCombatDamage {
+                recipient,
+                opponents_only,
+            } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.intervening.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                    || (*recipient == SelfCombatDamageRecipient::PlayerOrPlaneswalker
+                        && *opponents_only)
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented self combat-damage subscription",
+                    ));
                 }
             }
             Timing::Attack { .. }
+            | Timing::Block { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::Echo
@@ -495,7 +569,7 @@ impl Subscription {
         self.cardinality == Cardinality::EachMember && self.limit.is_none()
             && matches!(&self.timing, Timing::Zone {
                 transition: ZoneTiming::Enter, subject: SubjectRelation::Any, predicate,
-                token: Some(false), mana_value_at_most: None,
+                token: Some(false), mana_value_at_most: None, equipped: None,
             } if *predicate == exactly_controlled_creature)
     }
 
@@ -514,7 +588,7 @@ impl Subscription {
             && self.cardinality == Cardinality::EachMember && self.limit.is_none()
             && matches!(&self.timing, Timing::Zone {
                 transition: ZoneTiming::Enter, subject: SubjectRelation::Source, predicate,
-                token: None, mana_value_at_most: None,
+                token: None, mana_value_at_most: None, equipped: None,
             } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() })
     }
 
@@ -529,7 +603,7 @@ impl Subscription {
         self.cardinality == Cardinality::EachMember
             && self.limit.is_none()
             && matches!(&self.timing, Timing::Zone {
-                transition: ZoneTiming::Enter, subject, predicate, token: None, mana_value_at_most: None,
+                transition: ZoneTiming::Enter, subject, predicate, token: None, mana_value_at_most: None, equipped: None,
             } if *subject == (if other { SubjectRelation::Other } else { SubjectRelation::Source })
                  && *predicate == expected)
     }
@@ -542,9 +616,11 @@ impl Subscription {
             | Timing::Tap { .. }
             | Timing::Library { .. }
             | Timing::Attack { .. }
+            | Timing::Block { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::SelfCombatDamage { .. }
             | Timing::KickedEntry
             | Timing::Echo => ObservationWindow::AfterCommit,
         }
@@ -573,6 +649,7 @@ pub fn normalize_shipped_entry(event: &TriggerEvent) -> Option<Subscription> {
             predicate,
             token: None,
             mana_value_at_most: None,
+            equipped: None,
         },
         cardinality: Cardinality::EachMember,
         limit: None,
@@ -602,7 +679,28 @@ pub struct ZoneDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicked_entry: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipped: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) participants: Option<super::event_context::ZoneChangeParticipants>,
+}
+
+impl ZoneDetails {
+    pub(super) fn departure(
+        participants: Option<super::event_context::ZoneChangeParticipants>,
+        before: Option<CharacteristicFacts>,
+        token: bool,
+        equipped: Option<bool>,
+    ) -> Self {
+        Self {
+            before,
+            token,
+            mana_value: None,
+            commander: None,
+            kicked_entry: None,
+            equipped,
+            participants,
+        }
+    }
 }
 pub struct ZoneMember<'a> {
     pub event: EventId,
@@ -614,6 +712,7 @@ pub struct ZoneMember<'a> {
     pub mana_value: Option<u32>,
     pub commander_owner: Option<SeatId>,
     pub kicked_entry: bool,
+    pub equipped: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -643,21 +742,23 @@ pub fn match_zone_batch(
     window: ObservationWindow,
     members: &[ZoneMember<'_>],
 ) -> Result<Vec<SubscriptionContext>, EventError> {
-    let (transition, subject, predicate, token, mana_value_at_most) = match &subscription.timing {
+    let (transition, subject, predicate, token, mana_value_at_most, equipped) = match &subscription.timing {
         Timing::Zone {
             transition,
             subject,
             predicate,
             token,
             mana_value_at_most,
+            equipped,
         } => (
             *transition,
             *subject,
             Some(predicate),
             *token,
             *mana_value_at_most,
+            *equipped,
         ),
-        Timing::KickedEntry => (ZoneTiming::Enter, SubjectRelation::Source, None, None, None),
+        Timing::KickedEntry => (ZoneTiming::Enter, SubjectRelation::Source, None, None, None, None),
         _ => return Ok(Vec::new()),
     };
     if transition.window() != window || subscription.source.zone() != observer.zone {
@@ -704,6 +805,7 @@ pub fn match_zone_batch(
         if mana_value_at_most
             .is_none_or(|limit| member.mana_value.is_some_and(|value| value <= limit))
             && token.is_none_or(|value| value == member.token)
+            && equipped.is_none_or(|value| member.equipped == Some(value))
             && (!matches!(subscription.timing, Timing::KickedEntry) || member.kicked_entry)
             && (if subject == SubjectRelation::OwnedCommander {
                 member.commander_owner == Some(observer.controller)
@@ -964,6 +1066,7 @@ mod tests {
             band_qualities: Vec::new(),
             snow: false,
             hexproof_from: Vec::new(),
+            mana_value: None,
         }
     }
 
@@ -988,6 +1091,7 @@ mod tests {
                 },
                 token: None,
                 mana_value_at_most: None,
+                equipped: None,
             },
             cardinality: Cardinality::OneOrMore,
             limit: Some(UsageLimit::OncePerTurnEventIncarnation),
@@ -1018,6 +1122,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+                equipped: None,
             })
             .collect();
         assert_eq!(
@@ -1071,5 +1176,148 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&usage).unwrap()).unwrap();
         restored.validate(18).unwrap();
         assert_eq!(usage, restored);
+    }
+
+    #[test]
+    fn equipped_death_filter_requires_v6_and_checks_departure_equipment() {
+        let controller = SeatId(0);
+        let observer = Observer {
+            source: reference(1, 2),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let subscription = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Dies,
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: Some(true),
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        subscription.validate().unwrap();
+        assert!(subscription.requires_v6());
+        let json = serde_json::to_value(&subscription).unwrap();
+        assert_eq!(json["timing"]["equipped"], serde_json::json!(true));
+        let restored: Subscription = serde_json::from_value(json).unwrap();
+        assert_eq!(restored, subscription);
+
+        let mut enter_sub = subscription.clone();
+        if let Timing::Zone { transition, .. } = &mut enter_sub.timing {
+            *transition = ZoneTiming::Enter;
+        }
+        assert!(enter_sub.validate().is_err());
+
+        let rows = [
+            creature(2, controller),
+            creature(3, controller),
+            creature(4, controller),
+        ];
+        let members: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, facts)| ZoneMember {
+                event: EventId(index as u64 + 20),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: Some(facts),
+                arrival: None,
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: match index {
+                    0 => Some(true),
+                    1 => Some(false),
+                    _ => None,
+                },
+            })
+            .collect();
+        assert_eq!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::BeforeDeparture,
+                &members,
+            )
+            .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![BoundMember {
+                    event: EventId(20),
+                    subject: reference(2, 2),
+                }],
+            }],
+        );
+
+        let absent = ZoneDetails::departure(None, None, false, None);
+        let absent_json = serde_json::to_value(&absent).unwrap();
+        assert!(absent_json.get("equipped").is_none());
+        let present = ZoneDetails::departure(None, None, false, Some(true));
+        let present_json = serde_json::to_value(&present).unwrap();
+        assert_eq!(present_json["equipped"], serde_json::json!(true));
+        let decoded: ZoneDetails = serde_json::from_value(present_json).unwrap();
+        assert_eq!(decoded, present);
+    }
+
+    #[test]
+    fn combat_block_and_self_damage_wire_shapes_round_trip() {
+        let block: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": {"kind": "block", "subject": "source"},
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        block.validate().unwrap();
+        assert!(block.requires_v5());
+        assert!(!block.requires_v6());
+        assert_eq!(
+            block.timing,
+            Timing::Block {
+                subject: BlockSubject::Source,
+            }
+        );
+
+        let self_opp: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": {
+                "kind": "self_combat_damage",
+                "recipient": "player",
+                "opponents_only": true
+            },
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        self_opp.validate().unwrap();
+        assert!(self_opp.requires_v6());
+
+        let self_pw: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": {
+                "kind": "self_combat_damage",
+                "recipient": "player_or_planeswalker"
+            },
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        self_pw.validate().unwrap();
+        assert!(self_pw.requires_v6());
+        assert_eq!(
+            self_pw.timing,
+            Timing::SelfCombatDamage {
+                recipient: SelfCombatDamageRecipient::PlayerOrPlaneswalker,
+                opponents_only: false,
+            }
+        );
     }
 }

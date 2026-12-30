@@ -26,12 +26,13 @@ pub(crate) use policies::{ActiveYieldView, active_yield_for_seat, priority_auto_
 
 pub use departed_turns::{DepartedTurnBoundary, TurnDeparture, has_departed_turn_visit_after};
 pub use opening::{
-    MulliganStatus, OpeningDecisionKind, OpeningDecisionScope, mulligan_penalty, mulligan_round,
-    mulligan_status, opening_decision_scope,
+    MulliganStatus, OpeningDecisionKind, OpeningDecisionScope, OpeningHandAction,
+    OpeningHandActionKind, OpeningHandReply, mulligan_penalty, mulligan_round, mulligan_status,
+    opening_decision_scope,
 };
 pub use phase_insertion::PhaseBoundary;
 pub use rule_modes::{IdenticalTriggerOrder, MulliganBottomTiming, SchedulerRuleModes};
-pub(crate) use phase_insertion::{in_inserted_beginning, schedule_additional_beginning};
+pub(crate) use phase_insertion::in_inserted_beginning;
 pub use policies::{
     PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus,
     PriorityWindowOutcome,
@@ -41,11 +42,16 @@ pub(crate) use policies::{
 };
 pub use stabilization::{post_resolution_priority_seat, priority_concession_resume_from};
 pub use turn::{
-    active_player, apnap_order, current_turn_entry, extra_turns, last_normal_turn_player,
-    phase_index, scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, upkeep_completed,
+    active_player, apnap_order, apply_optional_untap_plan, classify_skip_resume,
+    current_turn_entry, extra_turns, last_normal_turn_player, phase_index, resolve_step_skip,
+    scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, turn_start_skip_required,
+    upkeep_completed, validate_optional_untap_sources,
 };
-pub(crate) use turn::{reverse_turn_order, schedule_extra_turn, schedule_turn_skip};
-pub use turn_agenda::{TurnEntry, TurnEntryId, TurnGrantSource};
+pub(crate) use turn::{schedule_extra_turn, schedule_turn_skip};
+pub use turn_agenda::{
+    BoundarySkipEntry, BoundarySkipQueue, OptionalUntapPlan, OptionalUntapSource,
+    SkippableBoundary, TurnEntry, TurnEntryId, TurnGrantSource, TurnSkipResumeKind,
+};
 pub use types::{
     DecisionRole, Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
     StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
@@ -54,14 +60,17 @@ pub use types::{
 pub(crate) use super::events::TriggerReceiptId;
 use choices::decision_for;
 pub(crate) use choices::{
-    damage_replacement_slot, decode_damage_replacement, decode_destruction_replacement,
-    decode_optional_effect, destruction_replacement_slot, optional_effect_slot, priority_context,
+    damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
+    optional_effect_slot, priority_context,
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::counter_stack;
 use execution::{Work, drive, run_response};
-pub(crate) use placement::{equivalent_trigger_order, public_stack_card, trigger_order_previews};
+pub(crate) use placement::{
+    ProvisionalCast, begin_cast_placement, equivalent_trigger_order, public_stack_card,
+    trigger_order_previews,
+};
 pub use placement::stack_note;
 use replies::{ReplyCompleteness, validate_reply};
 use std::fmt::Display;

@@ -7,13 +7,14 @@ use super::{
 };
 use crate::game::actions;
 use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
+use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
 use crate::game::effects;
 use crate::game::events::{
     self, EventKind, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress,
     TriggerReceiptId,
 };
 use crate::game::state::{SeatId, StackId, State, Zone};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 use std::collections::BTreeSet;
 
 pub(super) fn place_waiting(
@@ -232,12 +233,7 @@ fn place_trigger(
         None,
     )?;
     if !modes.is_empty() || !groups.is_empty() {
-        let entry = state
-            .scheduler
-            .stack
-            .last_mut()
-            .filter(|entry| entry.id == stack.0)
-            .ok_or_else(|| invalid_state("Announced trigger lost its current stack item"))?;
+        let entry = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?;
         entry.triggered_modes = modes;
         entry.triggered_target_groups = groups;
         let event = SchedulerEvent::TriggerDeclared {
@@ -249,12 +245,7 @@ fn place_trigger(
             targets: entry.object.targets.clone(),
         };
         let declaration = events::emit_caused(state, receipt.cause, EventKind::Scheduler(event))?;
-        state
-            .scheduler
-            .stack
-            .last_mut()
-            .filter(|entry| entry.id == stack.0)
-            .ok_or_else(|| invalid_state("Trigger declaration lost its matching stack item"))?
+        top_stack_mut(state, stack.0, "Trigger declaration lost its matching stack item")?
             .trigger_declaration = Some(declaration);
     }
     report_stack_added(state, stack, Some(receipt.cause), None)
@@ -293,6 +284,112 @@ pub(super) fn validate_trigger_declaration(
     Ok(())
 }
 
+/// In-flight receipt for the one ordinary cast transaction. It cannot be
+/// restored or sent to a pilot, and owns no independent gameplay state.
+pub(crate) struct ProvisionalCast {
+    id: StackId,
+    placement: events::EventId,
+    revision: u64,
+    object: StackObject,
+    declaration: CostDeclaration,
+    default_destination: Zone,
+}
+
+impl ProvisionalCast {
+    pub(crate) fn id(&self) -> StackId {
+        self.id
+    }
+
+    pub(crate) fn placement_event(&self) -> events::EventId {
+        self.placement
+    }
+}
+
+pub(crate) fn begin_cast_placement(
+    state: &mut State,
+    object: StackObject,
+    declaration: &CostDeclaration,
+    default_destination: Zone,
+    arrival: events::EventId,
+) -> Result<ProvisionalCast, Error> {
+    let controller = object.controller;
+    let source = object.source.ok_or_else(|| invalid_state("A placed spell requires its exact physical card"))?;
+    let card = state.object(source)?;
+    if !actions::uses_native_prepayment_placement(state)
+        || object.kind != StackKind::Spell
+        || !live(state, controller)
+        || super::turn(state).priority != Some(controller)
+        || state.scheduler.pending.is_some()
+        || card.zone != Zone::Stack
+        || card.controller != controller
+        || card.definition != object.program.card
+        || object.program.ability.is_none()
+        || stack(state).iter().any(|entry| entry.object.source == Some(source)
+            && entry.object.kind == StackKind::Spell)
+        || !matches!(default_destination, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
+        || !matches!(events::event_at(state, arrival).map(|event| &event.kind),
+            Some(EventKind::ZoneChanged { to: Some(placed), destination: Zone::Stack, .. })
+                if *placed == source)
+        || !events::event_time(state, arrival).is_some_and(|time| time.revision == state.revision())
+    {
+        return Err(invalid_state("Cast placement differs from the actual authorized physical spell"));
+    }
+    let (id, _) = insert_stack(
+        state, object.clone(), TriggerContext::None, None, None, None,
+    )?;
+    let placement = events::emit_caused(
+        state,
+        arrival,
+        EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack: id, actor: controller, source }),
+    )?;
+    Ok(ProvisionalCast {
+        id,
+        placement,
+        revision: state.revision(),
+        object,
+        declaration: declaration.clone(),
+        default_destination,
+    })
+}
+
+fn finish_cast_placement(
+    state: &mut State,
+    token: ProvisionalCast,
+    paid: PaidCostReceipt,
+) -> Result<(StackId, SeatId), Error> {
+    let current_revision = state.revision();
+    let placed = events::event_at(state, token.placement)
+        .ok_or_else(|| invalid_state("Prepayment placement lost its committed receipt"))?;
+    if !matches!(placed.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, actor, source })
+        if stack == token.id && actor == token.object.controller && Some(source) == token.object.source)
+    {
+        return Err(invalid_state("Prepayment placement changed its actual source receipt"));
+    }
+    let entry = state.scheduler.stack.last_mut()
+        .filter(|entry| entry.id == token.id && entry.object == token.object)
+        .ok_or_else(|| invalid_state("The prepayment spell is no longer the original top stack item"))?;
+    let source = entry.object.source
+        .ok_or_else(|| invalid_state("Prepayment placement lost its physical source"))?;
+    if current_revision != token.revision
+        || entry.action_announcement.is_some()
+        || entry.public_announcement.is_some()
+        || entry.paid_cost.is_some()
+        || entry.targets_checked
+        || entry.instruction != 0
+        || paid.payer != entry.object.controller
+        || entry.object.program.ability.as_ref() != Some(&paid.ability)
+        || paid.announced_source.id != source.id
+        || paid.announced_source.incarnation.checked_add(1) != Some(source.incarnation)
+        || paid.declaration != token.declaration
+        || paid.default_destination != Some(token.default_destination)
+    {
+        return Err(invalid_state("Payment changed the prepayment stack placement"));
+    }
+    let actual = (entry.id, entry.object.controller);
+    entry.paid_cost = Some(paid);
+    Ok(actual)
+}
+
 pub(super) fn publish_action(
     catalog: &Catalog,
     state: &mut State,
@@ -300,12 +397,21 @@ pub(super) fn publish_action(
     action_events: Vec<events::EventKind>,
     paid_cost: Option<crate::game::actions::PaidCostReceipt>,
     note: Option<actions::StackNote>,
+    provisional: Option<ProvisionalCast>,
 ) -> Result<(), Error> {
     // The committed cast event observes its own real stack occurrence.
     // Preserve journal ordering: publish the cast before reporting the push.
-    let stacked = object
-        .map(|object| insert_stack(state, object, TriggerContext::None, None, None, paid_cost))
-        .transpose()?;
+    let placed_before_payment = provisional.is_some();
+    let stacked = match (object, provisional, paid_cost) {
+        (None, Some(token), Some(paid)) => Some(finish_cast_placement(state, token, paid)?),
+        (Some(object), None, _) if actions::uses_native_prepayment_placement(state) && object.kind == StackKind::Spell => {
+            return Err(invalid_state("A current cast must already have placed its physical spell"));
+        }
+        (object, None, paid) => object
+            .map(|object| insert_stack(state, object, TriggerContext::None, None, None, paid))
+            .transpose()?,
+        _ => return Err(invalid_state("A cast must finish its one existing stack entry after payment")),
+    };
     if note.is_some() && (stacked.is_none() || catalog.schema_version() < 6) {
         return Err(invalid_state("A stack note requires an admitted authored stack action"));
     }
@@ -324,12 +430,8 @@ pub(super) fn publish_action(
         }
     }
     if let Some(stacked) = stacked {
-        let item = state
-            .scheduler
-            .stack
-            .last_mut()
-            .ok_or_else(|| invalid_state("Action stack disappeared before announcement"))?;
-        if item.id != stacked.0 || item.paid_cost.is_some() && announced.is_none() {
+        let item = top_stack_mut(state, stacked.0, "Action stack disappeared before announcement")?;
+        if item.paid_cost.is_some() && announced.is_none() {
             return Err(invalid_state(
                 "Paid stack action lacks its exact announcement",
             ));
@@ -349,13 +451,58 @@ pub(super) fn publish_action(
                 action,
                 EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { stack: stacked.0, note }),
             )?;
-            state.scheduler.stack.last_mut()
-                .ok_or_else(|| invalid_state("Authored note lost its stack entry"))?
+            top_stack_mut(state, stacked.0, "Authored note lost its stack entry")?
                 .note = Some(receipt);
         }
-        report_stack_added(state, stacked, None, public_activation)?;
+        let cause = if placed_before_payment { announced } else { None };
+        report_stack_added(state, stacked, cause, public_activation)?;
     }
     Ok(())
+}
+
+pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
+    let mut placements = events::journal(state).iter().filter(|event| matches!(
+        event.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, .. }) if stack == entry.id
+    ));
+    let receipt = placements.next();
+    if catalog.schema_version() < 6
+        || !actions::uses_native_prepayment_placement(state)
+        || entry.object.kind != StackKind::Spell
+    {
+        return if receipt.is_none() { Ok(()) } else {
+            Err(invalid_state("A noncurrent spell carried an unadmitted placement receipt"))
+        };
+    }
+    let source = entry.object.source.ok_or_else(|| invalid_state("Placed spell has no physical object"))?;
+    let announced = entry.action_announcement
+        .ok_or_else(|| invalid_state("Placed spell has no actual cast announcement"))?;
+    let receipt = receipt
+        .ok_or_else(|| invalid_state("Current spell is missing its prepayment placement receipt"))?;
+    if placements.next().is_some()
+        || !matches!(receipt.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, actor, source: placed })
+            if (stack, actor, placed) == (entry.id, entry.object.controller, source))
+        || receipt.id >= announced
+        || !receipt.cause.is_some_and(|arrival| arrival < receipt.id && matches!(
+            events::event_at(state, arrival).map(|event| &event.kind),
+            Some(EventKind::ZoneChanged { to: Some(placed), destination: Zone::Stack, .. }) if *placed == source
+        ))
+    {
+        return Err(invalid_state("Saved cast placement differs from its real prepayment move"));
+    }
+    Ok(())
+}
+
+fn top_stack_mut<'a>(
+    state: &'a mut State,
+    expected: StackId,
+    missing: &str,
+) -> Result<&'a mut StackEntry, Error> {
+    state
+        .scheduler
+        .stack
+        .last_mut()
+        .filter(|entry| entry.id == expected)
+        .ok_or_else(|| invalid_state(missing))
 }
 
 fn insert_stack(
@@ -482,11 +629,7 @@ fn report_stack_added(
         events::emit(state, event)
     }?;
     if public {
-        state
-            .scheduler
-            .stack
-            .last_mut()
-            .ok_or_else(|| invalid_state("Stack announcement lost its entry"))?
+        top_stack_mut(state, stack_id, "Stack announcement lost its entry")?
             .public_announcement = Some(announced);
     }
     Ok(())

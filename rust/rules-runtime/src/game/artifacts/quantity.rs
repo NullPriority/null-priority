@@ -48,17 +48,44 @@ pub struct QueryQuantity {
     pub reduction: QueryReduction,
 }
 
+/// True for counter kinds admitted only under schema-v6 (Slice 5D and keyword/shield counters).
+pub(crate) fn counter_requires_v6(counter: CounterKind) -> bool {
+    !matches!(
+        counter,
+        CounterKind::PlusOnePlusOne | CounterKind::MinusOneMinusOne | CounterKind::Page
+    )
+}
+
+/// True when `predicate` restricts strictly to creatures (via `types_all` or exact `types_any`).
+pub(crate) fn is_creature_predicate(predicate: &ObjectPredicate) -> bool {
+    predicate.types_all.contains(&CardType::Creature)
+        || predicate.types_any.as_slice() == [CardType::Creature]
+}
+
+fn validate_stable_battlefield_predicate(predicate: &ObjectPredicate) -> Result<(), Error> {
+    predicate.validate()?;
+    if predicate.zones.as_slice() != [Zone::Battlefield] || predicate.needs_completed_facts() {
+        return Err(unsupported(
+            "stable condition requires earlier battlefield facts",
+        ));
+    }
+    Ok(())
+}
+
 impl QueryQuantity {
+    fn is_unfiltered_zone_count(&self, zone: Zone) -> bool {
+        let unfiltered = ObjectPredicate {
+            zones: vec![zone],
+            ..ObjectPredicate::default()
+        };
+        self.reduction == QueryReduction::Count && self.predicate == unfiltered
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         self.predicate.validate()?;
         if let QueryDomain::ControllerDevotion(color) = self.domain {
-            let unfiltered = ObjectPredicate {
-                zones: vec![Zone::Battlefield],
-                ..ObjectPredicate::default()
-            };
             return if color != ManaColor::Colorless
-                && self.reduction == QueryReduction::Count
-                && self.predicate == unfiltered
+                && self.is_unfiltered_zone_count(Zone::Battlefield)
             {
                 Ok(())
             } else {
@@ -68,11 +95,7 @@ impl QueryQuantity {
             };
         }
         if self.domain == QueryDomain::ControllerHandCount {
-            let unfiltered = ObjectPredicate {
-                zones: vec![Zone::Hand],
-                ..ObjectPredicate::default()
-            };
-            return if self.reduction == QueryReduction::Count && self.predicate == unfiltered {
+            return if self.is_unfiltered_zone_count(Zone::Hand) {
                 Ok(())
             } else {
                 Err(unsupported(
@@ -95,8 +118,7 @@ impl QueryQuantity {
         if matches!(
             self.reduction,
             QueryReduction::Maximum(_) | QueryReduction::Sum(_)
-        ) && !self.predicate.types_all.contains(&CardType::Creature)
-            && self.predicate.types_any.as_slice() != [CardType::Creature]
+        ) && !is_creature_predicate(&self.predicate)
         {
             return Err(unsupported("stat reduction requires a creature collection"));
         }
@@ -237,7 +259,13 @@ pub enum PublicCondition {
 
 impl PublicCondition {
     pub fn requires_v6(&self) -> bool {
-        matches!(self, Self::QuantityAtLeast { quantity, .. } if quantity.requires_v6())
+        match self {
+            Self::QuantityAtLeast { quantity, .. } => quantity.requires_v6(),
+            Self::SourceCounterAtLeast { counter, .. } => counter_requires_v6(*counter),
+            Self::ObjectMatches { .. }
+            | Self::ControllerControlsOwnCommander
+            | Self::ControllerCreatedTokenThisTurn => false,
+        }
     }
 
     pub fn requires_v4(&self) -> bool {
@@ -262,14 +290,7 @@ impl PublicCondition {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::ObjectMatches { predicate, .. } => {
-                predicate.validate()?;
-                if predicate.zones.as_slice() != [Zone::Battlefield]
-                    || predicate.needs_completed_facts()
-                {
-                    return Err(unsupported(
-                        "stable condition requires earlier battlefield facts",
-                    ));
-                }
+                validate_stable_battlefield_predicate(predicate)?;
             }
             Self::QuantityAtLeast {
                 subject,
@@ -337,4 +358,68 @@ impl QuantityModifier {
 
 fn unsupported(detail: &'static str) -> Error {
     Error::new(ErrorCode::UnsupportedCapability, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::instruction::CounterKeyword;
+
+    #[test]
+    fn source_counter_at_least_version_gating_covers_all_v6_counters() {
+        let plus_one = PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::PlusOnePlusOne,
+            minimum: 1,
+        };
+        assert!(plus_one.requires_v4());
+        assert!(!plus_one.requires_v5());
+        assert!(!plus_one.requires_v6());
+        assert!(plus_one.validate().is_ok());
+
+        let page = PublicCondition::SourceCounterAtLeast {
+            counter: CounterKind::Page,
+            minimum: 2,
+        };
+        assert!(page.requires_v5());
+        assert!(!page.requires_v6());
+        assert!(page.validate().is_ok());
+
+        for kind in [
+            CounterKind::Shield,
+            CounterKind::Stun,
+            CounterKind::Loyalty,
+            CounterKind::Lore,
+            CounterKind::Charge,
+            CounterKind::Fate,
+            CounterKind::Oil,
+            CounterKind::Time,
+            CounterKind::Finality,
+            CounterKind::Quest,
+            CounterKind::Age,
+            CounterKind::Verse,
+            CounterKind::Storage,
+            CounterKind::Ice,
+            CounterKind::Blaze,
+            CounterKind::Spore,
+            CounterKind::Level,
+            CounterKind::Defense,
+            CounterKind::Keyword(CounterKeyword::Flying),
+        ] {
+            let cond = PublicCondition::SourceCounterAtLeast {
+                counter: kind,
+                minimum: 1,
+            };
+            assert!(cond.requires_v6(), "{kind:?} should require schema-v6");
+            assert!(cond.validate().is_ok(), "{kind:?} should validate");
+        }
+
+        assert!(
+            PublicCondition::SourceCounterAtLeast {
+                counter: CounterKind::Loyalty,
+                minimum: 0,
+            }
+            .validate()
+            .is_err()
+        );
+    }
 }

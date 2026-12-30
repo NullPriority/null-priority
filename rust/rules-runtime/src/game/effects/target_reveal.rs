@@ -1,12 +1,19 @@
 //! Bind the ordinary zone arrival to its one later library disclosure.
 
-use super::{bindings, effect_error, invalid_state, path};
+use super::{
+    EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state, path,
+    pending_effect,
+};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::{CardType, Catalog, Operation, RecipientRef};
+use crate::game::attachments::{
+    AuraEntry, AuraEntryChoice, AuraEntryFailure, AuraEntryProgress, prepare_aura_entry,
+    resume_aura_entry,
+};
 use crate::game::events::{self, EventId, LibraryRevealReceipt, ZoneArrival, ZoneProposal};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::{SeatId, StackId, State, Zone};
-use crate::game::wire::{Error, Target};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Target};
 use serde::{Deserialize, Serialize};
 
 /// One adjacent result kept on the resolving stack entry. The event journal,
@@ -154,17 +161,11 @@ pub(crate) fn begin_top_reveal(
     let definition = catalog
         .card(receipt.card())
         .ok_or_else(|| invalid_state("revealed library member lacks its admitted definition"))?;
-    let permanent = definition.card_types.iter().any(|kind| {
-        matches!(
-            kind,
-            CardType::Artifact
-                | CardType::Battle
-                | CardType::Creature
-                | CardType::Enchantment
-                | CardType::Land
-                | CardType::Planeswalker
-        )
-    });
+    let permanent = definition
+        .card_types
+        .iter()
+        .copied()
+        .any(super::zone_results::is_permanent_card_type);
     let proposal = if permanent {
         Some(
             ZoneProposal::for_object(state, receipt.object(), Zone::Battlefield, Some(owner))
@@ -174,6 +175,39 @@ pub(crate) fn begin_top_reveal(
         None
     };
     Ok(Some(RevealedTop { receipt, proposal }))
+}
+
+fn validate_reveal_receipt(
+    state: &State,
+    entry: &StackEntry,
+    receipt: &LibraryRevealReceipt,
+    owner: SeatId,
+    cause: Option<EventId>,
+) -> Result<(), Error> {
+    if receipt.owner() != owner
+        || events::event_at(state, receipt.event()).and_then(|row| row.cause) != cause
+    {
+        return Err(invalid_state(
+            "held reveal belongs to a different owner or event",
+        ));
+    }
+    events::validate_held_public_library_reveal(state, receipt)
+        .map_err(|error| effect_error(entry, error))
+}
+
+fn prepare_reveal_zone_entry(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    receipt: &LibraryRevealReceipt,
+    proposal: ZoneProposal,
+) -> Result<events::ZoneProgress, Error> {
+    let options = events::ZoneOptions {
+        cause: Some(receipt.event()),
+        ..events::ZoneOptions::default()
+    };
+    events::prepare_zone_with_options(state, catalog, vec![proposal], options)
+        .map_err(|error| effect_error(entry, error))
 }
 
 pub(crate) fn validate_revealed_entry(
@@ -201,15 +235,7 @@ pub(crate) fn validate_revealed_entry(
             (owner, Some(shuffle), Zone::Battlefield)
         }
     };
-    if receipt.owner() != owner
-        || events::event_at(state, receipt.event()).and_then(|row| row.cause) != cause
-    {
-        return Err(invalid_state(
-            "held reveal belongs to a different owner or event",
-        ));
-    }
-    events::validate_held_public_library_reveal(state, receipt)
-        .map_err(|error| effect_error(entry, error))?;
+    validate_reveal_receipt(state, entry, receipt, owner, cause)?;
     let expected = ZoneProposal::for_object(
         state,
         receipt.object(),
@@ -227,13 +253,6 @@ pub(crate) fn validate_revealed_entry(
     }
     Ok(())
 }
-
-use super::{EffectProgress, PendingInstruction, completed, pending_effect};
-use crate::game::attachments::{
-    AuraEntry, AuraEntryChoice, AuraEntryFailure, AuraEntryProgress, prepare_aura_entry,
-    resume_aura_entry,
-};
-use crate::game::wire::{ChoiceSlot, ChoiceValue};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -311,12 +330,7 @@ pub(crate) fn prepare_revealed_entry(
             )),
         };
     }
-    let options = events::ZoneOptions {
-        cause: Some(receipt.event()),
-        ..events::ZoneOptions::default()
-    };
-    let progress = events::prepare_zone_with_options(state, catalog, vec![proposal], options)
-        .map_err(|error| effect_error(entry, error))?;
+    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal)?;
     finish_revealed_entry(state, catalog, entry, receipt, None, progress)
 }
 
@@ -333,15 +347,7 @@ pub(crate) fn validate_aura_choice(
         .as_ref()
         .ok_or_else(|| invalid_state("held Aura has no committed shuffle"))?;
     let (owner, event) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
-    if owner != receipt.owner()
-        || events::event_at(state, receipt.event()).and_then(|row| row.cause) != Some(event)
-    {
-        return Err(invalid_state(
-            "held Aura has a different library disclosure",
-        ));
-    }
-    events::validate_held_public_library_reveal(state, receipt)
-        .map_err(|error| effect_error(entry, error))?;
+    validate_reveal_receipt(state, entry, receipt, owner, Some(event))?;
     if !matches!(aura_choice(state, catalog, receipt)?, AuraEntryProgress::Choose(ref actual) if actual == choice)
     {
         return Err(invalid_state("revealed Aura host choice changed"));
@@ -396,12 +402,7 @@ pub(crate) fn accepted_aura_host(
         Some(receipt.owner()),
     )
     .map_err(|error| effect_error(entry, error))?;
-    let options = events::ZoneOptions {
-        cause: Some(receipt.event()),
-        ..events::ZoneOptions::default()
-    };
-    let progress = events::prepare_zone_with_options(state, catalog, vec![proposal], options)
-        .map_err(|error| effect_error(entry, error))?;
+    let progress = prepare_reveal_zone_entry(state, catalog, entry, &receipt, proposal)?;
     let approval = if matches!(progress, events::ZoneProgress::Awaiting(_)) {
         Some(grant.seal_effect_objects(state, entry, authored, &[recipient])?)
     } else {

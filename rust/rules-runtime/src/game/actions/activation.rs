@@ -15,10 +15,10 @@ use crate::game::artifacts::activation_requirements::{ActivationPriceOption, Pai
 use crate::game::artifacts::cost::{CostSlotId, PaidObjectCost};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationSpec,
-    ActivationTiming, CardType, Catalog, Keyword, ManaBundle, ManaOutput,
+    ActivationTiming, CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaOutput,
 };
 use crate::game::events::{
-    DepartureCause, DepartureDemand, EventKind, PaidDepartureKind, ZoneProposal,
+    DepartureCause, DepartureDemand, EventKind, PaidDepartureKind, ZoneProposal, can_pay_life,
     commit_mana_production_with_undo, damage_source_for_object, mana_modes, move_zone,
     move_zone_for_cost, pay_activation_life, prepare_mana_production, publish_action_event,
 };
@@ -46,7 +46,38 @@ pub(crate) fn creature_can_attack_or_use_tap(
     Ok(card.controller == actor && (has_haste || state.controlled_since_own_turn_start(card)?))
 }
 
-pub(super) fn available(
+fn other_zone_available(player: &Player, card: &Card, access: ActivationAccess) -> bool {
+    let zone = match access {
+        ActivationAccess::CyclingHand | ActivationAccess::HandOwner => Zone::Hand,
+        ActivationAccess::OwnGraveyard | ActivationAccess::GraveyardOwner => Zone::Graveyard,
+        ActivationAccess::ExileOwner => Zone::Exile,
+        ActivationAccess::BattlefieldController => unreachable!(),
+    };
+    card.zone == zone
+        && card.owner == player.id
+        && card.physical.is_some()
+        && card.known_to.contains(&player.id)
+        && !card.face_down
+}
+
+fn is_loyalty_ability(spec: &ActivationSpec) -> bool {
+    spec.requirements
+        .source_counter
+        .is_some_and(|cost| cost.counter == CounterKind::Loyalty)
+}
+
+fn loyalty_used_this_turn(
+    state: &State,
+    card: &Card,
+    def: &crate::game::artifacts::CardDefinition,
+) -> bool {
+    def.abilities.iter().any(|other| {
+        matches!(&other.kind, AbilityKind::Activated { activation } if is_loyalty_ability(activation))
+            && state.activation_used_this_turn(card.reference(), &other.id)
+    })
+}
+
+fn battlefield_available(
     state: &State,
     catalog: &Catalog,
     player: &Player,
@@ -55,24 +86,13 @@ pub(super) fn available(
     ability: &crate::game::artifacts::AbilityId,
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
-    if spec.access != ActivationAccess::BattlefieldController {
-        let zone = match spec.access {
-            ActivationAccess::CyclingHand => Zone::Hand,
-            ActivationAccess::OwnGraveyard => Zone::Graveyard,
-            ActivationAccess::BattlefieldController => unreachable!(),
-        };
-        return Ok(card.zone == zone
-            && card.owner == player.id
-            && card.physical.is_some()
-            && card.known_to.contains(&player.id)
-            && !card.face_down);
-    }
+    let loyalty = is_loyalty_ability(spec);
     if card.zone != Zone::Battlefield
         || card.controller != player.id
         || card.phased_out
         || card.face_down
         || (spec.cost.tap_source && card.tapped)
-        || (spec.timing == ActivationTiming::Sorcery
+        || ((spec.timing == ActivationTiming::Sorcery || loyalty)
             && !context.is_some_and(PriorityContext::sorcery_timing))
     {
         return Ok(false);
@@ -87,7 +107,11 @@ pub(super) fn available(
     {
         return Ok(false);
     }
-    if spec.cost.tap_source && definition(catalog, card)?.has_type(CardType::Creature) {
+    let def = definition(catalog, card)?;
+    if loyalty && loyalty_used_this_turn(state, card, def) {
+        return Ok(false);
+    }
+    if spec.cost.tap_source && def.has_type(CardType::Creature) {
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
             Error::new(ErrorCode::InvalidState, "Missing creature characteristics")
         })?;
@@ -101,6 +125,49 @@ pub(super) fn available(
         }
     }
     super::activation_requirements::holds(state, catalog, player.id, card, &spec.requirements)
+}
+
+pub(super) fn available(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    card: &Card,
+    spec: &ActivationSpec,
+    ability: &crate::game::artifacts::AbilityId,
+    context: Option<PriorityContext>,
+) -> Result<bool, Error> {
+    if spec.access != ActivationAccess::BattlefieldController {
+        if spec.timing == ActivationTiming::Sorcery
+            && !context.is_some_and(PriorityContext::sorcery_timing)
+        {
+            return Ok(false);
+        }
+        return Ok(other_zone_available(player, card, spec.access));
+    }
+    battlefield_available(state, catalog, player, card, spec, ability, context)
+}
+
+fn available_mana_modes(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    source: ObjectRef,
+    output: &ManaOutput,
+) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
+    let mut modes = mana_modes(state, catalog, player.id, source, output)?;
+    modes.retain(|(_, bundle)| pool_accepts(player, *bundle));
+    Ok(modes)
+}
+
+fn has_price_options(spec: &ActivationSpec) -> bool {
+    !spec.requirements.price_options.is_empty()
+}
+
+fn resolve_price_mana<'a>(
+    spec: &'a ActivationSpec,
+    price: &'a Option<ActivationPriceOption>,
+) -> &'a crate::game::artifacts::ManaCost {
+    price.as_ref().map_or(&spec.cost.mana, |option| &option.mana)
 }
 
 fn read_mana_mode(
@@ -158,14 +225,10 @@ fn window_for_price<'a>(
     mana: &crate::game::artifacts::ManaCost,
     discovered: &'a [FundingGroup],
 ) -> Result<PaymentWindow<'a>, Error> {
-    let restricted = if catalog.schema_version() >= 4 {
-        state.restricted_mana_pool(player.id).map_err(Error::from)?
-    } else {
-        [0; 6]
-    };
-    PaymentWindow::with_scope(
-        player.mana,
-        restricted,
+    PaymentWindow::for_player(
+        state,
+        player,
+        catalog,
         SpendScope::Other,
         Price::new(mana, 0),
         discovered,
@@ -180,29 +243,88 @@ fn price_value(option: ActivationPriceOption) -> ChoiceValue {
     }
 }
 
-fn price_is_available(option: ActivationPriceOption, player: &Player) -> bool {
+fn price_is_available(
+    state: &State,
+    option: ActivationPriceOption,
+    player: &Player,
+) -> Result<bool, Error> {
     // Snow allocation remains a separate payment role. Never treat its units as generic.
-    option.snow == 0 && (option.life == 0 || i64::from(player.life) >= i64::from(option.life))
+    if option.snow != 0 {
+        return Ok(false);
+    }
+    can_pay_life(state, player.id, option.life).map_err(Error::from)
 }
 
 fn selected_price(
+    state: &State,
     spec: &ActivationSpec,
     player: &Player,
     selection: &Selection,
 ) -> Result<Option<ActivationPriceOption>, Error> {
-    if spec.requirements.price_options.is_empty() {
+    if !has_price_options(spec) {
         return Ok(None);
     }
     let [received] = choice_values(selection, PRICE_SLOT) else {
         return Err(reject("Select one issued activation price"));
     };
-    spec.requirements
+    for &option in &spec.requirements.price_options {
+        if price_value(option) == *received && price_is_available(state, option, player)? {
+            return Ok(Some(option));
+        }
+    }
+    Err(reject("The selected activation price is unavailable"))
+}
+
+fn validate_price_option_receipt(
+    state: &State,
+    entry: &crate::game::scheduler::StackEntry,
+    paid: &PaidCostReceipt,
+    choice: PaidActivationPrice,
+    activation: &ActivationSpec,
+    invalid: impl Fn() -> Error,
+) -> Result<(), Error> {
+    let price = activation
+        .requirements
         .price_options
-        .iter()
-        .copied()
-        .find(|&option| price_value(option) == *received && price_is_available(option, player))
-        .map(Some)
-        .ok_or_else(|| reject("The selected activation price is unavailable"))
+        .get(usize::from(choice.option.0))
+        .filter(|price| price.id == choice.option)
+        .ok_or_else(&invalid)?;
+    if price.snow != 0
+        || paid
+            .mana_spent
+            .iter()
+            .zip(price.mana.colored)
+            .any(|(&spent, fixed)| spent < u32::from(fixed))
+        || paid.mana_spent.into_iter().map(u64::from).sum::<u64>()
+            != u64::from(price.mana.generic)
+                + price.mana.colored.into_iter().map(u64::from).sum::<u64>()
+    {
+        return Err(invalid());
+    }
+    match (price.life, choice.life_payment) {
+        (0, None) => Ok(()),
+        (amount, Some(id))
+            if amount != 0
+                && entry.action_announcement.is_some_and(|announced| id.0 < announced.0)
+                && crate::game::events::event_at(state, id).is_some_and(|event| {
+                    matches!(
+                        &event.kind,
+                        EventKind::ActivationLifePaid {
+                            seat,
+                            source,
+                            ability,
+                            amount: observed,
+                        } if *seat == paid.payer
+                            && *source == paid.announced_source
+                            && *ability == paid.ability
+                            && *observed == amount
+                    )
+                }) =>
+        {
+            Ok(())
+        }
+        _ => Err(invalid()),
+    }
 }
 
 pub(crate) fn validate_paid_activation_price(
@@ -225,7 +347,7 @@ pub(crate) fn validate_paid_activation_price(
             Err(invalid())
         };
     };
-    if activation.requirements.price_options.is_empty() {
+    if !has_price_options(activation) {
         return if choice.is_none() {
             Ok(())
         } else {
@@ -234,32 +356,7 @@ pub(crate) fn validate_paid_activation_price(
     }
     let paid = paid.ok_or_else(invalid)?;
     let choice = choice.ok_or_else(invalid)?;
-    let price = activation
-        .requirements
-        .price_options
-        .get(usize::from(choice.option.0))
-        .filter(|price| price.id == choice.option)
-        .ok_or_else(invalid)?;
-    if price.snow != 0
-        || paid
-            .mana_spent
-            .iter()
-            .zip(price.mana.colored)
-            .any(|(&spent, fixed)| spent < u32::from(fixed))
-        || paid.mana_spent.into_iter().map(u64::from).sum::<u64>()
-            != u64::from(price.mana.generic)
-                + price.mana.colored.into_iter().map(u64::from).sum::<u64>()
-    {
-        return Err(invalid());
-    }
-    match (price.life,choice.life_payment) {
-        (0,None)=>Ok(()),
-        (amount,Some(id)) if amount!=0 && entry.action_announcement.is_some_and(|announced|id.0<announced.0)
-            && crate::game::events::event_at(state,id).is_some_and(|event|matches!(&event.kind,
-                EventKind::ActivationLifePaid{seat,source,ability,amount:observed}
-                    if *seat==paid.payer && *source==paid.announced_source && *ability==paid.ability && *observed==amount)) => Ok(()),
-        _=>Err(invalid()),
-    }
+    validate_price_option_receipt(state, entry, paid, choice, activation, invalid)
 }
 
 fn available_price_slots(
@@ -270,7 +367,7 @@ fn available_price_slots(
     spec: &ActivationSpec,
     discovered: &[FundingGroup],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    if spec.requirements.price_options.is_empty() {
+    if !has_price_options(spec) {
         let payment = window(state, player, catalog, card, spec, discovered)?;
         return if payment.payable() {
             Ok(Some(payment.slots()?))
@@ -280,13 +377,10 @@ fn available_price_slots(
     }
     let mut slots = Vec::new();
     let mut options = Vec::new();
-    for choice in spec
-        .requirements
-        .price_options
-        .iter()
-        .copied()
-        .filter(|&price| price_is_available(price, player))
-    {
+    for &choice in &spec.requirements.price_options {
+        if !price_is_available(state, choice, player)? {
+            continue;
+        }
         let window =
             window_for_price(state, player, catalog, card, spec, &choice.mana, discovered)?;
         if window.payable() {
@@ -321,7 +415,7 @@ pub(super) fn quote_stack_payment(
     mut required: Vec<ChoiceSlot>,
     complete: bool,
 ) -> Result<super::PaymentQuote, Error> {
-    if !spec.requirements.price_options.is_empty() && choice_values(prefix, PRICE_SLOT).is_empty() {
+    if has_price_options(spec) && choice_values(prefix, PRICE_SLOT).is_empty() {
         required.extend(
             offer
                 .choices
@@ -336,8 +430,8 @@ pub(super) fn quote_stack_payment(
             updates: Vec::new(),
         });
     }
-    let choice = selected_price(spec, player, prefix)?;
-    let mana = choice.as_ref().map_or(&spec.cost.mana, |price| &price.mana);
+    let choice = selected_price(state, spec, player, prefix)?;
+    let mana = resolve_price_mana(spec, &choice);
     window_for_price(state, player, catalog, card, spec, mana, discovered)?.quote(
         prefix,
         &offer.choices,
@@ -372,8 +466,7 @@ pub(super) fn offer_choices(
     }
     match &spec.result {
         ActivationResult::Mana(output) => {
-            let mut modes = mana_modes(state, catalog, player.id, card.reference(), output)?;
-            modes.retain(|(_, bundle)| pool_accepts(player, *bundle));
+            let modes = available_mana_modes(state, catalog, player, card.reference(), output)?;
             if modes.is_empty() {
                 return Ok(None);
             }
@@ -428,6 +521,372 @@ pub(super) fn offer_choices(
     }
 }
 
+struct CommittedStackSourceCosts {
+    spent: ManaBundle,
+    payment_sources: Vec<SpentManaPortion>,
+    spent_sources: Vec<SpentManaPortion>,
+    activation_price: Option<PaidActivationPrice>,
+    counter: Option<crate::game::artifacts::activation_requirements::PaidCounterCost>,
+}
+
+fn lookup_activation<'a>(
+    state: &'a State,
+    catalog: &'a Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability_id: &str,
+    context: PriorityContext,
+) -> Result<(&'a Player, &'a Card, &'a crate::game::artifacts::CardDefinition, &'a AbilityDefinition, &'a ActivationSpec), Error> {
+    let player = live_player(state, actor)?;
+    let card = state
+        .object(source)
+        .map_err(|_| reject("Activation source is stale"))?;
+    let def = definition(catalog, card)?;
+    let ability = def
+        .abilities
+        .iter()
+        .find(|ability| ability.id == ability_id)
+        .ok_or_else(|| reject("The activation no longer belongs to the source"))?;
+    let AbilityKind::Activated { activation: spec } = &ability.kind else {
+        return Err(reject("The selected ability cannot be activated"));
+    };
+    if !available(state, catalog, player, card, spec, &ability.id, Some(context))? {
+        return Err(reject("The selected ability is no longer usable"));
+    }
+    Ok((player, card, def, ability, spec))
+}
+
+fn activate_mana(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+    spec: &ActivationSpec,
+    output: &ManaOutput,
+    selection: &Selection,
+) -> Result<ActionOutcome, Error> {
+    let player = live_player(state, actor)?;
+    let card = state
+        .object(source)
+        .map_err(|_| reject("Activation source is stale"))?;
+    let modes = available_mana_modes(state, catalog, player, source, output)?;
+    let (mode, bundle) = read_mana_mode(player, &modes, selection)?;
+    let paid_input = if spec.cost.costs_mana() {
+        let funding = super::funding::discover(state, catalog, player)?;
+        let plan = window(state, player, catalog, card, spec, &funding)?.plan(selection)?;
+        Some(commit_payment(state, catalog, actor, plan)?)
+    } else {
+        None
+    };
+    let event = produce(
+        state,
+        catalog,
+        actor,
+        FundingStep {
+            source,
+            ability: ability.id.clone(),
+            mode,
+            input: None,
+            restriction: spec.spend_restriction,
+            bundle,
+            quoted_lots: None,
+        },
+        paid_input,
+        true,
+    )?;
+    Ok(match event {
+        Some(event) => ActionOutcome::complete(event),
+        None => ActionOutcome {
+            stack: None,
+            provisional_cast: None,
+            events: Vec::new(),
+            paid_cost: None,
+            pending_land: None,
+            note: None,
+        },
+    })
+}
+
+fn declare_stack_targets_and_costs(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+    selection: &Selection,
+) -> Result<(Vec<crate::game::wire::Target>, Vec<crate::game::artifacts::cost::ModeId>, crate::game::artifacts::cost::CostDeclaration), Error> {
+    let target_context = TargetContext::announcing(actor, source);
+    let (modes, targets) = if ability.modes.is_empty() {
+        (
+            Vec::new(),
+            announced_targets(state, catalog, target_context, ability, selection)?,
+        )
+    } else {
+        let chosen = modal_targets::declare(state, catalog, target_context, ability, selection)?;
+        (chosen.modes, chosen.targets)
+    };
+    let mut declaration = super::object_payment::declare(
+        &CharacteristicRead::new(state, catalog),
+        actor,
+        source,
+        ability.costs.as_ref(),
+        selection,
+        super::declaration::Terms::default(),
+    )?;
+    modal_targets::record_modes(&mut declaration, ability, modes.clone());
+    Ok((targets, modes, declaration))
+}
+
+fn commit_stack_source_costs(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+    spec: &ActivationSpec,
+    selection: &Selection,
+) -> Result<CommittedStackSourceCosts, Error> {
+    let player = live_player(state, actor)?;
+    let card = state
+        .object(source)
+        .map_err(|_| reject("Activation source is stale"))?;
+    let funding = super::funding::discover(state, catalog, player)?;
+    let price = selected_price(state, spec, player, selection)?;
+    let mana = resolve_price_mana(spec, &price);
+    let plan = window_for_price(state, player, catalog, card, spec, mana, &funding)?.plan(selection)?;
+    state.clear_mana_reversibility(actor).map_err(Error::from)?;
+    if spec.cost.tap_source {
+        state.set_tapped(source, true).map_err(Error::from)?;
+    }
+    let payment = commit_payment_with_receipt(state, catalog, actor, plan)?;
+    let spent = payment.amounts;
+    let spent_sources = if super::uses_native_mana_receipts(state) {
+        payment.sources.clone()
+    } else {
+        Vec::new()
+    };
+    let activation_price = price
+        .map(|price| {
+            let life_payment = if price.life == 0 {
+                None
+            } else {
+                Some(pay_activation_life(
+                    state,
+                    catalog,
+                    actor,
+                    source,
+                    &ability.id,
+                    price.life,
+                )?)
+            };
+            Ok::<_, Error>(PaidActivationPrice {
+                option: price.id,
+                life_payment,
+            })
+        })
+        .transpose()?;
+    let counter = super::activation_requirements::pay_source_counter(
+        state,
+        actor,
+        source,
+        &ability.id,
+        spec.requirements.source_counter,
+    )?;
+    if spec.requirements.limit.is_some()
+        || (spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec))
+    {
+        state.record_activation_use(source, &ability.id)?;
+    }
+    if catalog.schema_version() >= 3 && spec.access == ActivationAccess::BattlefieldController {
+        state
+            .mark_permanent_activation(source)
+            .map_err(Error::from)?;
+    }
+    Ok(CommittedStackSourceCosts {
+        spent,
+        payment_sources: payment.sources,
+        spent_sources,
+        activation_price,
+        counter,
+    })
+}
+
+fn resolve_damage_source_witness(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+    modes: &[crate::game::artifacts::cost::ModeId],
+) -> Result<Option<crate::game::events::DamageSource>, Error> {
+    let parts = modal_targets::bound_mode_parts(ability, modes)?;
+    if !parts
+        .iter()
+        .flat_map(|part| part.instructions)
+        .any(|operation| operation.uses_damage_source())
+    {
+        return Ok(None);
+    }
+    damage_source_for_object(state, catalog, source)
+        .map_err(Error::from)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Activated damage source has no exact live witness",
+            )
+        })
+        .map(Some)
+}
+
+fn commit_source_departure(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability: &AbilityDefinition,
+    spec: &ActivationSpec,
+    demand: &DepartureDemand,
+) -> Result<Option<PaidObjectCost>, Error> {
+    let cycling = spec.access == ActivationAccess::CyclingHand;
+    if !spec.cost.sacrifice_source && !cycling {
+        return Ok(None);
+    }
+    let proposal = ZoneProposal::for_object(state, source, Zone::Graveyard, None).map_err(Error::from)?;
+    if catalog.schema_version() < 3 {
+        move_zone(state, catalog, proposal).map_err(Error::from)?;
+        return Ok(None);
+    }
+    let arrival = move_zone_for_cost(
+        state,
+        catalog,
+        proposal,
+        DepartureCause::PaidCost {
+            payer: actor,
+            ability: ability.id.clone(),
+            cost_slot: CostSlotId::SOURCE,
+            operation: if cycling {
+                PaidDepartureKind::Discard
+            } else {
+                PaidDepartureKind::Sacrifice
+            },
+        },
+        demand.clone(),
+    )
+    .map_err(Error::from)?;
+    Ok(Some(PaidObjectCost {
+        slot: CostSlotId::SOURCE,
+        occurrence: 0,
+        object: source,
+        departure_event: arrival.event,
+        tap_paid: false,
+    }))
+}
+
+fn build_activation_events(
+    actor: SeatId,
+    source: ObjectRef,
+    ability_id: &crate::game::artifacts::AbilityId,
+    cycling: bool,
+    source_payment: Option<PaidObjectCost>,
+    targets: &[crate::game::wire::Target],
+    spent: ManaBundle,
+    spent_sources: Vec<SpentManaPortion>,
+) -> Result<Vec<EventKind>, Error> {
+    let mut events = Vec::new();
+    if cycling {
+        let paid = source_payment
+            .ok_or_else(|| reject("Cycling lacks its authoritative discard receipt"))?;
+        events.push(EventKind::Cycled {
+            seat: actor,
+            source,
+            ability: ability_id.clone(),
+            discard_event: paid.departure_event,
+        });
+    }
+    events.push(EventKind::AbilityActivated {
+        seat: actor,
+        source,
+        ability: ability_id.clone(),
+        targets: targets.to_vec(),
+        spent,
+        spent_sources,
+    });
+    Ok(events)
+}
+
+fn activate_stack(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    card_id: crate::game::artifacts::CardId,
+    ability: &AbilityDefinition,
+    spec: &ActivationSpec,
+    selection: &Selection,
+) -> Result<ActionOutcome, Error> {
+    let note = super::submitted_stack_note(state, actor, selection)?;
+    let (targets, modes, declaration) =
+        declare_stack_targets_and_costs(state, catalog, actor, source, ability, selection)?;
+    let source_costs =
+        commit_stack_source_costs(state, catalog, actor, source, ability, spec, selection)?;
+    let source_damage =
+        resolve_damage_source_witness(state, catalog, source, ability, &modes)?;
+    let demand = DepartureDemand {
+        damage: source_damage.is_some(),
+        effective: catalog.schema_version() >= 4 && !targets.is_empty(),
+        ..DepartureDemand::default()
+    };
+    let source_payment =
+        commit_source_departure(state, catalog, actor, source, ability, spec, &demand)?;
+    let objects =
+        super::object_payment::commit(state, catalog, actor, source, ability, &declaration, demand)?;
+    let paid_cost = (catalog.schema_version() >= 3 || source_damage.is_some()).then(|| {
+        PaidCostReceipt {
+            payer: actor,
+            announced_source: source,
+            ability: ability.id.clone(),
+            declaration,
+            mana_spent: source_costs.spent,
+            spent_sources: source_costs.payment_sources,
+            default_destination: None,
+            intrinsic_counter_prohibition: false,
+            objects,
+            source_damage,
+            source_payment,
+            counter: source_costs.counter,
+            activation_price: source_costs.activation_price,
+            granted_play: None,
+        }
+    });
+    let events = build_activation_events(
+        actor,
+        source,
+        &ability.id,
+        spec.access == ActivationAccess::CyclingHand,
+        source_payment,
+        &targets,
+        source_costs.spent,
+        source_costs.spent_sources,
+    )?;
+    Ok(ActionOutcome {
+        stack: Some(StackObject {
+            controller: actor,
+            kind: StackKind::ActivatedAbility,
+            source: Some(source),
+            program: ProgramRef {
+                card: card_id,
+                ability: Some(ability.id.clone()),
+            },
+            targets,
+        }),
+        provisional_cast: None,
+        events,
+        paid_cost,
+        pending_land: None,
+        note,
+    })
+}
+
 pub(super) fn activate(
     state: &mut State,
     catalog: &Catalog,
@@ -437,261 +896,17 @@ pub(super) fn activate(
     ability_id: &str,
     selection: &Selection,
 ) -> Result<ActionOutcome, Error> {
-    let player = live_player(state, actor)?;
-    let card = state
-        .object(source)
-        .map_err(|_| reject("Activation source is stale"))?;
-    let definition = definition(catalog, card)?;
-    let ability = definition
-        .abilities
-        .iter()
-        .find(|ability| ability.id == ability_id)
-        .ok_or_else(|| reject("The activation no longer belongs to the source"))?;
-    let AbilityKind::Activated { activation: spec } = &ability.kind else {
-        return Err(reject("The selected ability cannot be activated"));
-    };
-    if !available(
-        state,
-        catalog,
-        player,
-        card,
-        spec,
-        &ability.id,
-        Some(context),
-    )? {
-        return Err(reject("The selected ability is no longer usable"));
-    }
+    let (_, _, def, ability, spec) =
+        lookup_activation(state, catalog, actor, source, ability_id, context)?;
+    let card_id = def.id.clone();
+    let ability = ability.clone();
+    let spec = spec.clone();
     match &spec.result {
         ActivationResult::Mana(output) => {
-            let mut modes = mana_modes(state, catalog, actor, source, output)?;
-            modes.retain(|(_, bundle)| pool_accepts(player, *bundle));
-            let (mode, bundle) = read_mana_mode(player, &modes, selection)?;
-            let paid_input = if spec.cost.costs_mana() {
-                let funding = super::funding::discover(state, catalog, player)?;
-                let plan = window(state, player, catalog, card, spec, &funding)?.plan(selection)?;
-                Some(commit_payment(state, catalog, actor, plan)?)
-            } else {
-                None
-            };
-            let event = produce(
-                state,
-                catalog,
-                actor,
-                FundingStep {
-                    source,
-                    ability: ability.id.clone(),
-                    mode,
-                    input: None,
-                    restriction: spec.spend_restriction,
-                    bundle,
-                    quoted_lots: None,
-                },
-                paid_input,
-                true,
-            )?;
-            Ok(match event {
-                Some(event) => ActionOutcome::complete(event),
-                None => ActionOutcome {
-                    stack: None,
-                    events: Vec::new(),
-                    paid_cost: None,
-                    pending_land: None,
-                    note: None,
-                },
-            })
+            activate_mana(state, catalog, actor, source, &ability, &spec, output, selection)
         }
         ActivationResult::Stack => {
-            let note = super::submitted_stack_note(state, actor, selection)?;
-            let target_context = TargetContext::announcing(actor, source);
-            let (mode, targets) = if ability.modes.is_empty() {
-                (
-                    Vec::new(),
-                    announced_targets(state, catalog, target_context, ability, selection)?,
-                )
-            } else {
-                let chosen =
-                    modal_targets::declare(state, catalog, target_context, ability, selection)?;
-                (chosen.modes, chosen.targets)
-            };
-            let parts = modal_targets::bound_mode_parts(ability, &mode)?;
-            let mut declaration = super::object_payment::declare(
-                &CharacteristicRead::new(state, catalog),
-                actor,
-                source,
-                ability.costs.as_ref(),
-                selection,
-                super::declaration::Terms::default(),
-            )?;
-            modal_targets::record_modes(&mut declaration, ability, mode);
-            let funding = super::funding::discover(state, catalog, player)?;
-            let price = selected_price(spec, player, selection)?;
-            let mana = price.as_ref().map_or(&spec.cost.mana, |price| &price.mana);
-            let plan = window_for_price(state, player, catalog, card, spec, mana, &funding)?
-                .plan(selection)?;
-            state.clear_mana_reversibility(actor).map_err(Error::from)?;
-            if spec.cost.tap_source {
-                state.set_tapped(source, true).map_err(Error::from)?;
-            }
-            let payment = commit_payment_with_receipt(state, catalog, actor, plan)?;
-            let spent = payment.amounts;
-            let activation_price = price
-                .map(|price| {
-                    let life_payment = if price.life == 0 {
-                        None
-                    } else {
-                        Some(pay_activation_life(
-                            state,
-                            catalog,
-                            actor,
-                            source,
-                            &ability.id,
-                            price.life,
-                        )?)
-                    };
-                    Ok::<_, Error>(PaidActivationPrice {
-                        option: price.id,
-                        life_payment,
-                    })
-                })
-                .transpose()?;
-            let counter = super::activation_requirements::pay_source_counter(
-                state,
-                actor,
-                source,
-                &ability.id,
-                spec.requirements.source_counter,
-            )?;
-            if spec.requirements.limit.is_some() {
-                state.record_activation_use(source, &ability.id)?;
-            }
-            let source_damage = if parts
-                .iter()
-                .flat_map(|part| part.instructions)
-                .any(|operation| operation.uses_damage_source())
-            {
-                Some(
-                    damage_source_for_object(state, catalog, source)
-                        .map_err(Error::from)?
-                        .ok_or_else(|| {
-                            Error::new(
-                                ErrorCode::InvalidState,
-                                "Activated damage source has no exact live witness",
-                            )
-                        })?,
-                )
-            } else {
-                None
-            };
-            let cycling = spec.access == ActivationAccess::CyclingHand;
-            if catalog.schema_version() >= 3
-                && spec.access == ActivationAccess::BattlefieldController
-            {
-                state
-                    .mark_permanent_activation(source)
-                    .map_err(Error::from)?;
-            }
-            let mut source_payment = None;
-            if spec.cost.sacrifice_source || cycling {
-                let proposal = ZoneProposal::for_object(state, source, Zone::Graveyard, None)
-                    .map_err(Error::from)?;
-                if catalog.schema_version() >= 3 {
-                    let arrival = move_zone_for_cost(
-                        state,
-                        catalog,
-                        proposal,
-                        DepartureCause::PaidCost {
-                            payer: actor,
-                            ability: ability.id.clone(),
-                            cost_slot: CostSlotId::SOURCE,
-                            operation: if cycling {
-                                PaidDepartureKind::Discard
-                            } else {
-                                PaidDepartureKind::Sacrifice
-                            },
-                        },
-                        DepartureDemand {
-                            damage: source_damage.is_some(),
-                            effective: catalog.schema_version() >= 4 && !targets.is_empty(),
-                            ..DepartureDemand::default()
-                        },
-                    )
-                    .map_err(Error::from)?;
-                    source_payment = Some(PaidObjectCost {
-                        slot: CostSlotId::SOURCE,
-                        occurrence: 0,
-                        object: source,
-                        departure_event: arrival.event,
-                        tap_paid: false,
-                    });
-                } else {
-                    move_zone(state, catalog, proposal).map_err(Error::from)?;
-                }
-            }
-            let objects = super::object_payment::commit(
-                state,
-                catalog,
-                actor,
-                source,
-                ability,
-                &declaration,
-                DepartureDemand {
-                    damage: source_damage.is_some(),
-                    effective: catalog.schema_version() >= 4 && !targets.is_empty(),
-                    ..DepartureDemand::default()
-                },
-            )?;
-            let paid_cost = (catalog.schema_version() >= 3 || source_damage.is_some()).then(|| {
-                PaidCostReceipt {
-                    payer: actor,
-                    announced_source: source,
-                    ability: ability.id.clone(),
-                    declaration,
-                    mana_spent: spent,
-                    spent_sources: payment.sources,
-                    default_destination: None,
-                    intrinsic_counter_prohibition: false,
-                    objects,
-                    source_damage,
-                    source_payment,
-                    counter,
-                    activation_price,
-                    granted_play: None,
-                }
-            });
-            let mut events = Vec::new();
-            if cycling {
-                let paid = source_payment
-                    .ok_or_else(|| reject("Cycling lacks its authoritative discard receipt"))?;
-                events.push(EventKind::Cycled {
-                    seat: actor,
-                    source,
-                    ability: ability.id.clone(),
-                    discard_event: paid.departure_event,
-                });
-            }
-            events.push(EventKind::AbilityActivated {
-                seat: actor,
-                source,
-                ability: ability.id.clone(),
-                targets: targets.clone(),
-                spent,
-            });
-            Ok(ActionOutcome {
-                stack: Some(StackObject {
-                    controller: actor,
-                    kind: StackKind::ActivatedAbility,
-                    source: Some(source),
-                    program: ProgramRef {
-                        card: definition.id.clone(),
-                        ability: Some(ability.id.clone()),
-                    },
-                    targets: targets.clone(),
-                }),
-                events,
-                paid_cost,
-                pending_land: None,
-                note,
-            })
+            activate_stack(state, catalog, actor, source, card_id, &ability, &spec, selection)
         }
     }
 }
@@ -975,6 +1190,7 @@ fn produce(
         input_spent,
         restriction: None,
         snow: false,
+        treasure: false,
     }))
 }
 

@@ -7,7 +7,26 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Card, ObjectId, ObjectRef, SeatId, State, StateError, Zone};
+use super::{Card, CardType, Catalog, ObjectId, ObjectKind, ObjectRef, SeatId, State, StateError, Zone};
+
+/// Non-mutating classification of the top library card for explore (CR 701.40).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ExplorePeek {
+    pub owner: SeatId,
+    pub card: Option<ObjectRef>,
+    pub is_land: bool,
+}
+
+/// Checked outcome of a filtered or unrestricted library search, including CR 701.19b fail-to-find.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LibrarySearchReceipt {
+    pub owner: SeatId,
+    pub issued_domain: Vec<ObjectRef>,
+    pub selected: Vec<ObjectRef>,
+    pub failed_to_find: bool,
+    pub filtered: bool,
+    pub max_matches: usize,
+}
 
 /// Private knowledge of an exact occurrence created by an authorized library look.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -32,21 +51,18 @@ impl State {
         owner: SeatId,
         count: usize,
     ) -> Result<Vec<ObjectRef>, StateError> {
-        let player = self.player(owner)?;
-        if !player.in_game {
-            return Err(StateError::InvalidMutation(
-                "library owner is out of the game",
-            ));
-        }
+        self.require_live_seat(owner, "library owner is out of the game")?;
         self.objects_in(owner, Zone::Library)
             .iter()
             .rev()
             .take(count)
             .map(|&id| {
-                let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
-                if card.zone != Zone::Library || card.owner != owner {
-                    return Err(StateError::InvalidSnapshot("invalid library membership"));
-                }
+                let card = self.require_owned_zone_card(
+                    id,
+                    owner,
+                    Zone::Library,
+                    "invalid library membership",
+                )?;
                 Ok(card.reference())
             })
             .collect()
@@ -59,11 +75,7 @@ impl State {
         owner: SeatId,
         reference: ObjectRef,
     ) -> Result<&Card, StateError> {
-        if !self.player(owner)?.in_game {
-            return Err(StateError::InvalidMutation(
-                "library owner is out of the game",
-            ));
-        }
+        self.require_live_seat(owner, "library owner is out of the game")?;
         let card = self.object(reference)?;
         if card.owner != owner
             || card.zone != Zone::Library
@@ -267,6 +279,230 @@ impl State {
             }
         }
         Ok(())
+    }
+
+    /// Install a private look for surveil (CR 701.42) over the exact current requested prefix.
+    pub(crate) fn begin_surveil_knowledge(
+        &mut self,
+        owner: SeatId,
+        requested: usize,
+        inspected: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        self.begin_scry_knowledge(owner, requested, inspected)
+    }
+
+    /// Complete surveil (CR 701.42) over the exact original top prefix.
+    /// `keep_top` is ordered top-to-bottom (first drawn to last drawn).
+    /// `to_graveyard` is moved to `owner`'s graveyard in slice order (last element on top of graveyard).
+    /// Returns the new graveyard occurrences in the order they were placed.
+    pub(crate) fn surveil_top(
+        &mut self,
+        owner: SeatId,
+        requested: usize,
+        original_top: &[ObjectRef],
+        keep_top: &[ObjectRef],
+        to_graveyard: &[ObjectRef],
+    ) -> Result<Vec<ObjectRef>, StateError> {
+        if self.scry_candidates(owner, requested)? != original_top {
+            return Err(StateError::InvalidMutation(
+                "surveil prefix no longer matches the requested library window",
+            ));
+        }
+        let original = original_top.iter().copied().collect::<BTreeSet<_>>();
+        let submitted = keep_top
+            .iter()
+            .chain(to_graveyard)
+            .copied()
+            .collect::<BTreeSet<_>>();
+        if original.len() != original_top.len()
+            || submitted.len() != keep_top.len() + to_graveyard.len()
+            || submitted != original
+        {
+            return Err(StateError::InvalidMutation(
+                "surveil orders must partition the original prefix",
+            ));
+        }
+        if original.is_empty() {
+            return Ok(Vec::new());
+        }
+        for reference in to_graveyard {
+            let card = self.library_candidate(owner, *reference)?;
+            if card.kind == ObjectKind::Token && card.has_left_battlefield {
+                return Err(StateError::InvalidMutation(
+                    "surveil graveyard card is not a movable library card",
+                ));
+            }
+            card.incarnation
+                .checked_add(1)
+                .ok_or(StateError::Limit("object incarnation"))?;
+        }
+        let moved_ids = to_graveyard
+            .iter()
+            .map(|reference| reference.id)
+            .collect::<BTreeSet<_>>();
+        let library = self.objects_in(owner, Zone::Library);
+        let post_removal = library
+            .iter()
+            .copied()
+            .filter(|id| !moved_ids.contains(id))
+            .collect::<Vec<_>>();
+        let post_positions = post_removal
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect::<BTreeMap<_, _>>();
+        let kept_len = keep_top.len();
+        let half = post_removal.len() - kept_len;
+        let mut remaining_library = Vec::with_capacity(post_removal.len());
+        remaining_library.extend_from_slice(&post_removal[..half]);
+        remaining_library.extend(keep_top.iter().rev().map(|reference| reference.id));
+        let obscured = self
+            .library_top_disclosures
+            .get(&owner)
+            .map(|disclosure| disclosure.occurrence.id)
+            .filter(|id| !moved_ids.contains(id) && remaining_library.last() != Some(id));
+        let mut renewals = Vec::new();
+        for (index, id) in remaining_library.iter().copied().enumerate() {
+            let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
+            if Some(id) == obscured
+                || (post_positions[&id] != index
+                    && original.contains(&card.reference())
+                    && !card.revealed_to.is_empty())
+            {
+                card.incarnation
+                    .checked_add(1)
+                    .ok_or(StateError::Limit("object incarnation"))?;
+                renewals.push(id);
+            }
+        }
+        self.check_zone_timestamps(to_graveyard.len() + renewals.len())?;
+
+        let mut moved = Vec::with_capacity(to_graveyard.len());
+        for &reference in to_graveyard {
+            moved.push(self.move_object(reference, Zone::Graveyard, None)?);
+        }
+        self.player_mut(owner)?
+            .zones
+            .insert(Zone::Library, remaining_library);
+        for id in renewals {
+            self.renew_revealed_library_occurrence(id);
+        }
+        for reference in keep_top {
+            let outsiders_remember = self
+                .card(reference.id)
+                .expect("surveilled library object")
+                .known_to
+                .iter()
+                .any(|&seat| seat != owner);
+            if outsiders_remember {
+                self.cards
+                    .get_mut(&reference.id)
+                    .expect("surveilled library object")
+                    .known_to
+                    .retain(|&seat| seat == owner);
+            }
+        }
+        Ok(moved)
+    }
+
+    /// Mill up to `count` cards from the top of `owner`'s library (CR 701.13),
+    /// moving them to `owner`'s graveyard in draw order (last milled ends on top).
+    /// Returns the new graveyard occurrences in milled order.
+    pub(crate) fn mill_top(
+        &mut self,
+        owner: SeatId,
+        count: usize,
+    ) -> Result<Vec<ObjectRef>, StateError> {
+        let targets = self.scry_candidates(owner, count)?;
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        for &reference in &targets {
+            let card = self.library_candidate(owner, reference)?;
+            if card.kind == ObjectKind::Token && card.has_left_battlefield {
+                return Err(StateError::InvalidMutation(
+                    "departed token cannot be milled",
+                ));
+            }
+            card.incarnation
+                .checked_add(1)
+                .ok_or(StateError::Limit("object incarnation"))?;
+        }
+        self.check_zone_timestamps(targets.len())?;
+        let mut milled = Vec::with_capacity(targets.len());
+        for reference in targets {
+            milled.push(self.move_object(reference, Zone::Graveyard, None)?);
+        }
+        Ok(milled)
+    }
+
+    /// Peek and classify the top card of `owner`'s library for explore (CR 701.40)
+    /// without mutating zone state, disclosures, incarnation, or RNG.
+    pub(crate) fn explore_top(
+        &self,
+        owner: SeatId,
+        catalog: &Catalog,
+    ) -> Result<ExplorePeek, StateError> {
+        self.require_live_seat(owner, "library owner is out of the game")?;
+        let Some(reference) = self.top_of_library(owner) else {
+            return Ok(ExplorePeek {
+                owner,
+                card: None,
+                is_land: false,
+            });
+        };
+        let card = self.library_candidate(owner, reference)?;
+        let definition = catalog.card(&card.definition).ok_or(StateError::InvalidSnapshot(
+            "explored library card lacks its catalog definition",
+        ))?;
+        Ok(ExplorePeek {
+            owner,
+            card: Some(reference),
+            is_land: definition.has_type(CardType::Land),
+        })
+    }
+
+    /// Validate a library search selection and emit a receipt recording whether
+    /// CR 701.19b fail-to-find occurred. Unrestricted searches (`filtered == false`)
+    /// must select `max_matches.min(issued.len())` cards.
+    pub(crate) fn validate_filtered_library_search(
+        &self,
+        owner: SeatId,
+        issued: &[ObjectRef],
+        selected: &[ObjectRef],
+        max_matches: usize,
+        filtered: bool,
+    ) -> Result<LibrarySearchReceipt, StateError> {
+        self.validate_library_selection(owner, issued, selected)?;
+        if selected.len() > max_matches {
+            return Err(StateError::InvalidMutation(
+                "library search selection exceeds maximum allowed count",
+            ));
+        }
+        let required_if_unfiltered = max_matches.min(issued.len());
+        if !filtered && selected.len() < required_if_unfiltered {
+            return Err(StateError::InvalidMutation(
+                "unrestricted library search cannot fail to find",
+            ));
+        }
+        Ok(LibrarySearchReceipt {
+            owner,
+            issued_domain: issued.to_vec(),
+            selected: selected.to_vec(),
+            failed_to_find: filtered && selected.len() < required_if_unfiltered,
+            filtered,
+            max_matches,
+        })
+    }
+
+    /// Construct a validated CR 701.19b fail-to-find receipt for a filtered search.
+    pub(crate) fn fail_to_find_receipt(
+        &self,
+        owner: SeatId,
+        issued: &[ObjectRef],
+        max_matches: usize,
+    ) -> Result<LibrarySearchReceipt, StateError> {
+        self.validate_filtered_library_search(owner, issued, &[], max_matches, true)
     }
 
     /// Retire a revealed identity after a private move or a shuffle. The

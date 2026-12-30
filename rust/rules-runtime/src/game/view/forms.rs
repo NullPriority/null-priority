@@ -197,10 +197,35 @@ pub(super) fn options<'a>(
                     "B" if slot.id == "entry_color" => "Black".into(),
                     "R" if slot.id == "entry_color" => "Red".into(),
                     "G" if slot.id == "entry_color" => "Green".into(),
-                    _ => crate::game::actions::mode_id(value).map_or_else(
-                        || format!("Option {}", index + 1),
-                        |mode| format!("Mode {}", mode.0),
-                    ),
+                    _ => {
+                        if let Some((object, kind)) =
+                            crate::game::combat::parse_attack_aim_option_id(id)
+                        {
+                            let card = observation.visible_card(object).ok_or_else(|| {
+                                Error::new(
+                                    ErrorCode::InvalidState,
+                                    "An issued attack aim is outside the scoped view",
+                                )
+                            })?;
+                            let role = match kind {
+                                crate::game::combat::AttackedPermanentKind::Planeswalker => {
+                                    "planeswalker"
+                                }
+                                crate::game::combat::AttackedPermanentKind::Battle => "battle",
+                            };
+                            let subject = if card.face_down {
+                                card.public_ref.as_str()
+                            } else {
+                                card.name.as_deref().unwrap_or(card.public_ref.as_str())
+                            };
+                            format!("{subject} ({role})")
+                        } else {
+                            crate::game::actions::mode_id(value).map_or_else(
+                                || format!("Option {}", index + 1),
+                                |mode| format!("Mode {}", mode.0),
+                            )
+                        }
+                    }
                 };
                 (format!("option-{}", index + 1), caption)
             }

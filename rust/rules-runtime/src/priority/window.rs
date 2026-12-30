@@ -257,6 +257,10 @@ pub fn plan_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
     if members.first() != Some(&position.scope.seat)
         || repeated(members)
         || repeated(facts.active_turn_members)
+        || facts.active_turn_members.is_empty()
+        || !position
+            .active_player
+            .is_some_and(|active| facts.active_turn_members.contains(&active))
         || position.holder_on_active_turn
             != facts.active_turn_members.contains(&position.scope.seat)
     {
@@ -615,6 +619,66 @@ mod tests {
         assert_eq!(
             Err(WindowError::StaleGrant(RequestError::StaleRevision)),
             plan_window(&facts, policies())
+        );
+    }
+
+    #[test]
+    fn ready_window_rejects_empty_or_mismatched_active_turn_roster() {
+        let scope = ControlScope {
+            seat: 2_u8,
+            actor: 2,
+            timeline_generation: 1,
+            occupant_generation: 1,
+            control_generation: 1,
+        };
+        let time = WindowTime {
+            revision: 1,
+            event_sequence: 1,
+            opportunity_sequence: 1,
+            turn: TurnClock {
+                turn_sequence: 1,
+                step_occurrence: 1,
+                step: Step::Upkeep,
+            },
+            priority_epoch: 1,
+        };
+        let offers = [OfferFact {
+            id: 1_u32,
+            meaning: OfferMeaning::Pass,
+        }];
+        let policies = || WindowPolicies {
+            rules: WindowRules::default(),
+            holds: None,
+            yielded: YieldInput::None,
+        };
+        let empty_active: WindowFacts<'_, u8, u64, u32, (), (), ()> = WindowFacts {
+            boundary: WindowBoundary::Ready { members: &[2] },
+            position: YieldWindow {
+                scope,
+                time,
+                active_player: Some(1),
+                holder_on_active_turn: false,
+                epochs: ChangeEpochs::default(),
+                land_plays_remaining: 0,
+                action_signature: &(),
+                stack_signature: &(),
+            },
+            active_turn_members: &[],
+            next_turn: NextTurn::NoTurn,
+            stack_waiting: false,
+            offers: &offers,
+        };
+        assert_eq!(
+            Err(WindowError::InvalidRoster),
+            plan_window(&empty_active, policies())
+        );
+        let missing_active = WindowFacts {
+            active_turn_members: &[3],
+            ..empty_active
+        };
+        assert_eq!(
+            Err(WindowError::InvalidRoster),
+            plan_window(&missing_active, policies())
         );
     }
 }

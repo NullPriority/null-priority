@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::game::state::StateError;
+use super::facts::battlefield_card;
+use super::modifiers::Duration;
+use crate::game::state::{Card, ObjectRef, SeatId, State, StateError};
+use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -57,11 +60,73 @@ impl SourceContinuityHistory {
         Ok(self)
     }
 
+    pub(super) fn phase_continues(self, captured: SourceContinuitySnapshot) -> bool {
+        self.phase_epoch == captured.phase_epoch
+    }
+
     pub fn control_continues(self, captured: SourceContinuitySnapshot) -> bool {
-        self.phase_epoch == captured.phase_epoch && self.control_epoch == captured.control_epoch
+        self.phase_continues(captured) && self.control_epoch == captured.control_epoch
     }
 
     pub fn tap_continues(self, captured: SourceContinuitySnapshot) -> bool {
-        self.phase_epoch == captured.phase_epoch && self.untap_epoch == captured.untap_epoch
+        self.phase_continues(captured) && self.untap_epoch == captured.untap_epoch
+    }
+}
+
+pub(super) fn card_control_continues(
+    card: &Card,
+    captured: SourceContinuitySnapshot,
+    missing_receipt: &'static str,
+) -> Result<bool, Error> {
+    card.source_continuity
+        .map(|history| history.control_continues(captured))
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, missing_receipt))
+}
+
+pub(super) fn battlefield_control_continues(
+    state: &State,
+    source: ObjectRef,
+    controller: SeatId,
+    captured: SourceContinuitySnapshot,
+    missing_receipt: &'static str,
+) -> Result<bool, Error> {
+    let Some(card) = battlefield_card(state, source)? else {
+        return Ok(false);
+    };
+    if card.controller != controller {
+        return Ok(false);
+    }
+    card_control_continues(card, captured, missing_receipt)
+}
+
+/// Evaluate whether a source-bound `Duration` remains active given recorded continuity epochs.
+/// Returns an error for durations that are not governed by source continuity.
+pub fn source_continuity_holds(
+    duration: Duration,
+    history: SourceContinuityHistory,
+    captured: SourceContinuitySnapshot,
+) -> Result<bool, Error> {
+    match duration {
+        Duration::WhileSourcePresent
+        | Duration::UntilSourceLeaves
+        | Duration::UntilSourceBattlefieldExit => Ok(history.phase_continues(captured)),
+        Duration::UntilSourceControlChanges => Ok(history.control_continues(captured)),
+        Duration::UntilSourceLeavesOrUntaps => Ok(history.tap_continues(captured)),
+        Duration::UntilSourceControlChangesOrUntaps => {
+            Ok(history.control_continues(captured) && history.tap_continues(captured))
+        }
+        Duration::UntilEndOfTurn
+        | Duration::UntilEndOfCombat
+        | Duration::UntilNextUpkeep
+        | Duration::UntilEndOfGame
+        | Duration::UntilNextTurn
+        | Duration::UntilEndOfNextTurn
+        | Duration::UntilRecipientControllerUntap
+        | Duration::UntilControlChange
+        | Duration::ZoneObject
+        | Duration::UntilUnattached => Err(Error::new(
+            ErrorCode::InvalidState,
+            "duration is not governed by source continuity",
+        )),
     }
 }

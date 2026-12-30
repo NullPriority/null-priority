@@ -1,8 +1,11 @@
-//! Resume a closed yes/no instruction using the ordinary effect cursor.
+//! Resume a closed yes/no instruction or optional resolution mana payment
+//! using the ordinary effect cursor and shared anchor validation.
 
 use super::{InstructionOutcome, invalid_state};
+use crate::game::actions::{ResolutionManaRequest, ResolutionPaymentAnswer};
 use crate::game::artifacts::instruction::Operation;
 use crate::game::artifacts::recipient::OptionalControlled;
+use crate::game::artifacts::{ManaCost, RecipientRef};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::{SeatId, StackId};
 use crate::game::wire::{Error, ErrorCode};
@@ -13,6 +16,85 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum OptionalAnswer {
     Apply,
     Decline,
+}
+
+/// Shared resolution anchor check for optional effect and optional mana prompts.
+pub(crate) fn optional_choice_anchor(entry: &StackEntry) -> Result<(StackId, usize), Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state(
+            "optional instruction has not reached resolution preflight",
+        ));
+    }
+    Ok((entry.id, entry.instruction))
+}
+
+/// Shared actor validation for `OptionalControlled` instructions.
+pub(crate) fn validate_optional_actor(
+    entry: &StackEntry,
+    operation: &OptionalControlled,
+    actor: SeatId,
+) -> Result<(), Error> {
+    if operation.actor == RecipientRef::Controller && actor != entry.object.controller {
+        return Err(invalid_state(
+            "optional offer no longer identifies this unresolved instruction",
+        ));
+    }
+    Ok(())
+}
+
+/// Build an anchored resolution-time mana payment request (e.g. Echo,
+/// CounterUnlessPaid, or optional fixed mana payment instructions).
+#[allow(dead_code)]
+pub(crate) fn prepare_optional_mana(
+    entry: &StackEntry,
+    payer: SeatId,
+    price: &ManaCost,
+    target_spell: Option<StackId>,
+) -> Result<ResolutionManaRequest, Error> {
+    let (resolving, _) = optional_choice_anchor(entry)?;
+    if target_spell == Some(resolving) {
+        return Err(invalid_state(
+            "optional mana payment cannot target its own resolution",
+        ));
+    }
+    Ok(ResolutionManaRequest {
+        resolving,
+        payer,
+        price: price.clone(),
+        target_spell,
+    })
+}
+
+/// Validate that a held resolution mana request still anchors the exact active
+/// instruction, payer, authored price, and optional target spell.
+#[allow(dead_code)]
+pub(crate) fn validate_optional_mana(
+    entry: &StackEntry,
+    request: &ResolutionManaRequest,
+    expected_payer: SeatId,
+    expected_price: &ManaCost,
+    expected_target: Option<StackId>,
+    error_detail: &'static str,
+) -> Result<(), Error> {
+    let (resolving, _) = optional_choice_anchor(entry)?;
+    if request.resolving != resolving
+        || request.payer != expected_payer
+        || &request.price != expected_price
+        || request.target_spell != expected_target
+    {
+        return Err(invalid_state(error_detail));
+    }
+    Ok(())
+}
+
+/// Map a committed resolution mana answer onto `OptionalAnswer`.
+/// Callers with "unless paid" semantics invert the branch.
+#[allow(dead_code)]
+pub(crate) fn answer_from_mana(answer: &ResolutionPaymentAnswer) -> OptionalAnswer {
+    match answer {
+        ResolutionPaymentAnswer::Paid(_) => OptionalAnswer::Apply,
+        ResolutionPaymentAnswer::Declined => OptionalAnswer::Decline,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -29,20 +111,17 @@ impl OptionalRequest {
         operation: &OptionalControlled,
         actor: SeatId,
     ) -> Result<Self, Error> {
-        if !entry.targets_checked {
-            return Err(invalid_state(
-                "optional instruction has not reached resolution preflight",
-            ));
-        }
+        let (stack, parent) = optional_choice_anchor(entry)?;
         if !operation.has_closed_body() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "optional instruction requires the closed controller choice and one supported free child",
             ));
         }
+        validate_optional_actor(entry, operation, actor)?;
         Ok(Self {
-            stack: entry.id,
-            parent: entry.instruction,
+            stack,
+            parent,
             actor,
         })
     }
@@ -56,11 +135,7 @@ impl OptionalRequest {
         entry: &StackEntry,
         operation: &OptionalControlled,
     ) -> Result<(), Error> {
-        let requires_controller =
-            operation.actor == crate::game::artifacts::RecipientRef::Controller;
-        if self != Self::prepare(entry, operation, self.actor)?
-            || requires_controller && self.actor != entry.object.controller
-        {
+        if self != Self::prepare(entry, operation, self.actor)? {
             return Err(invalid_state(
                 "optional offer no longer identifies this unresolved instruction",
             ));

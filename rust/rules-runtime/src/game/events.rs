@@ -58,14 +58,15 @@ pub use destruction_regeneration::{
     DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
     DestructionOption, DestructionOutcome, DestructionProgress, DestructionProposal,
     DestructionReplacement, DestructionSelection, commit_destructions, expire_regeneration_shields,
-    grant_regeneration_shield, prepare_destruction_progress, prepare_destructions,
+    grant_regeneration_shield, grant_source_regeneration_shield, prepare_destruction_progress,
+    prepare_destructions,
     resume_destruction, validate_destruction_continuation,
 };
 pub(crate) use draw_progress::drawn_card_matches;
 pub use draw_progress::{
-    DrawProgress, DrawReason, DrawResult, OpeningDrawReason, PrivateDrawOccurrence,
-    commit_draw_one, commit_opening_draw, owner_draw_occurrence, prepare_draw_one,
-    validate_draw_continuation,
+    DrawProgress, DrawReason, DrawReplacementKind, DrawReplacementProgress, DrawResult,
+    OpeningDrawReason, PrivateDrawOccurrence, TeamDrawOrder, commit_draw_one, commit_opening_draw,
+    order_team_draws, owner_draw_occurrence, prepare_draw_one, validate_draw_continuation,
 };
 pub use history::event_at;
 pub(crate) use history::event_at_rows;
@@ -80,16 +81,27 @@ pub use library_results::{
     CommittedLibraryAction, EntryRequirement, LibraryActionKind, move_zone_search_result,
     publish_library_result,
 };
-pub use life::{LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain};
+pub use life::{
+    LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain, can_pay_life, lose_life,
+    lose_life_batch, pay_life, pay_life_with_event,
+};
+pub use replacement_order::{
+    ReplacementResumeKind, ReplacementResumeTarget, next_offer_for_resume,
+    validate_resume_candidates,
+};
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
 pub(crate) use mana_production::{produce_effect_mana, publish_resolution_mana_paid};
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
-    commit_mana_production, commit_mana_production_with_undo, prepare_mana_production,
+    commit_mana_production, commit_mana_production_with_undo, final_mana_sources,
+    mana_was_produced_by_treasure,
+    prepare_mana_production,
 };
 pub use occurrences::{
-    TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, bound_soulbond_entry,
+    PreparedTargetAnnouncement, TargetedPermanent, TriggerContext, TriggerReceiptId,
+    attack_recipient_for_trigger, bound_soulbond_entry,
+    prepare_target_announcement, publish_target_announcement,
     bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
     commit_goad, commit_untap_phasing, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
@@ -98,16 +110,17 @@ pub use occurrences::{
 };
 pub use owner::change_permanent_control;
 pub use subscriptions::{
-    AttackSubject, BoundMember, Cardinality, DrawFacts, DrawMode, InterveningCondition,
-    SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails,
-    ZoneTiming,
+    AttackSubject, BlockSubject, BoundMember, Cardinality, DrawFacts, DrawMode,
+    InterveningCondition, SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation,
+    Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
-    advance_delays, next_triggers, order_triggers, schedule_trigger, schedule_registered_trigger,
-    validate_trigger_order, DelayRepetition, DelayedRegistration, DelayedTriggerRef,
+    advance_delays, has_waiting_trigger_from, next_triggers, order_triggers, schedule_trigger,
+    schedule_registered_trigger, validate_trigger_order, DelayRepetition, DelayedRegistration,
+    DelayedTriggerRef,
 };
 pub use turn_occurrences::controller_created_token_this_turn;
 
@@ -203,6 +216,8 @@ pub enum EventKind {
         restriction: Option<crate::game::artifacts::ManaSpendRestriction>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         snow: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        treasure: bool,
     },
     TriggeredManaProduced {
         seat: SeatId,
@@ -212,6 +227,8 @@ pub enum EventKind {
         bundle: crate::game::artifacts::ManaBundle,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         snow: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        treasure: bool,
     },
     TapChanged {
         before: CharacteristicFacts,
@@ -252,6 +269,16 @@ pub enum EventKind {
         ability: AbilityId,
         targets: Vec<Target>,
         spent: [u32; 6],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spent_sources: Vec<super::state::SpentManaPortion>,
+    },
+    TargetsAnnounced {
+        stack: super::state::StackId,
+        actor: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        targets: Vec<Target>,
+        permanents: Vec<TargetedPermanent>,
     },
     SpellCast {
         seat: SeatId,
@@ -260,6 +287,8 @@ pub enum EventKind {
         ability: AbilityId,
         targets: Vec<Target>,
         spent: [u32; 6],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spent_sources: Vec<super::state::SpentManaPortion>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         kicker_paid: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -388,6 +417,11 @@ pub enum EventKind {
         target: ObjectRef,
         previous: Option<ObjectRef>,
     },
+    PlayerAttachmentChanged {
+        source: ObjectRef,
+        target: SeatId,
+        previous: Option<SeatId>,
+    },
     CounterRemoved {
         subject: ObjectRef,
         counter: String,
@@ -420,6 +454,12 @@ pub enum EventKind {
         creator: SeatId,
         stack: crate::game::state::StackId,
         slot: u16,
+        expires_in_turn: u64,
+    },
+    RegenerationSourceShieldCreated {
+        subject: ObjectRef,
+        creator: SeatId,
+        stack: crate::game::state::StackId,
         expires_in_turn: u64,
     },
     RegenerationApplied {
@@ -591,6 +631,19 @@ impl EventState {
         }
         self.damage.validate()?;
         self.regeneration.validate(&self.journal)?;
+        if self.event_time.is_none()
+            && self.journal.iter().any(|row| matches!(&row.kind,
+                EventKind::SpellCast { spent_sources, .. }
+                    | EventKind::AbilityActivated { spent_sources, .. } if !spent_sources.is_empty()))
+        {
+            return Err(EventError::Invalid("final mana attribution requires current event history"));
+        }
+        if self.event_time.is_none() && self.journal.iter().any(|event| matches!(
+            event.kind, EventKind::ManaProduced { treasure: true, .. }
+                | EventKind::TriggeredManaProduced { treasure: true, .. }
+        )) {
+            return Err(EventError::Invalid("Treasure mana provenance requires the V6 event carrier"));
+        }
         for (id, link) in &self.private_zone_links {
             if !history::event_at_rows(&self.journal, *id)
                 .is_some_and(|event| link.validate_event(event))
@@ -621,7 +674,7 @@ impl EventState {
         if catalog.schema_version() < 6 && (self.event_time.is_some()
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
-                    | EventKind::SoulbondPaired { .. })))
+                    | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
         }
@@ -631,6 +684,7 @@ impl EventState {
             ));
         }
         occurrences::validate_soulbond_pair_events(&self.journal, catalog)?;
+        destruction_regeneration::validate_source_regeneration_receipts(&self.journal, catalog)?;
         self.triggers.validate_catalog(catalog)
     }
 
@@ -701,6 +755,8 @@ pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError>
         draw_progress::validate_draw_history(state)?;
         damage::validate_damage_outcomes(state)?;
         triggers::validate_delayed_firings(state)?;
+        occurrences::validate_target_announcements(state)?;
+        mana_production::validate_final_mana_history(state)?;
     }
     Ok(())
 }

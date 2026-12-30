@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::game::artifacts::{CardDefinition, ManaCost};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers::{
     CharacteristicRead, PermanentStatusChange, PermanentStatuses, PhaseReturn, PhaseStatusUpdate,
@@ -23,9 +24,161 @@ pub struct CopiedTokenForm {
     pub additional_type: Option<CardType>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FaceDownForm {
+    /// CR 701.34: Manifested permanent (2/2 colorless nameless creature; may turn face up for its mana cost if it is a creature card).
     Manifest,
+    /// CR 702.37: Face-down permanent cast with morph (2/2 colorless nameless creature; turns face up via morph cost special action).
+    Morph,
+    /// CR 702.168: Face-down permanent cast with disguise (2/2 colorless nameless creature with ward {2}; turns face up via disguise cost special action).
+    Disguise,
+    /// CR 701.58: Cloaked permanent (2/2 colorless nameless creature with ward {2}; may turn face up for its mana cost if it is a creature card).
+    Cloak,
+    /// CR 702.37b: Face-down permanent cast with megamorph (2/2 colorless nameless creature; turns face up via megamorph cost special action with a +1/+1 counter).
+    Megamorph,
+}
+
+impl FaceDownForm {
+    /// CR 708.2: Face-down permanents are 2/2 creatures by default.
+    pub const fn base_power_toughness(self) -> (i32, i32) {
+        (2, 2)
+    }
+
+    /// CR 708.2: Face-down permanents have no name, no colors, and no subtypes.
+    pub const fn is_colorless_nameless(self) -> bool {
+        true
+    }
+
+    /// CR 701.58a / 702.168a: Disguise and cloak grant ward {2} while face down.
+    pub const fn grants_ward_two(self) -> bool {
+        matches!(self, Self::Disguise | Self::Cloak)
+    }
+
+    /// CR 116.2b / 708.5 / 708.6: Turning these face-down forms face up is a special action.
+    pub const fn is_turn_face_up_special_action(self) -> bool {
+        matches!(
+            self,
+            Self::Manifest | Self::Morph | Self::Disguise | Self::Cloak | Self::Megamorph
+        )
+    }
+
+    /// CR 701.34b / 701.58b: Manifest and cloak turn face up by paying the card's printed mana cost if it is a creature card.
+    pub const fn uses_printed_mana_cost(self) -> bool {
+        matches!(self, Self::Manifest | Self::Cloak)
+    }
+
+    /// CR 702.37 / 702.168: Morph, disguise, and megamorph track an explicit turn-face-up keyword cost.
+    pub const fn uses_face_down_keyword_cost(self) -> bool {
+        matches!(self, Self::Morph | Self::Disguise | Self::Megamorph)
+    }
+
+    /// CR 702.37b: Turning a megamorph permanent face up puts a +1/+1 counter on it.
+    pub const fn grants_megamorph_counter(self) -> bool {
+        matches!(self, Self::Megamorph)
+    }
+
+    /// True when the printed definition may be turned face up via its printed mana cost (Manifest / Cloak).
+    pub fn can_turn_face_up_with_mana_cost(self, definition: &CardDefinition) -> bool {
+        self.uses_printed_mana_cost()
+            && definition.has_type(CardType::Creature)
+            && definition.mana_cost.is_some()
+    }
+}
+
+/// Fail-closed metadata describing a face-down permanent's form and turn-face-up eligibility.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FaceDownMetadata {
+    pub form: FaceDownForm,
+    /// Explicit turn-face-up cost for Morph / Disguise / Megamorph (must be `None` for Manifest / Cloak).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_face_up_cost: Option<ManaCost>,
+    /// Whether this face-down permanent currently qualifies for a turn-face-up special action.
+    pub can_turn_face_up: bool,
+    /// Whether the underlying card is a permanent card (Manifest / Cloak eligibility).
+    pub card_is_permanent: bool,
+    /// Whether the underlying card is a creature card (Manifest / Cloak printed-cost eligibility).
+    pub card_is_creature: bool,
+}
+
+impl FaceDownMetadata {
+    /// Construct validated face-down metadata from a card's printed definition.
+    pub fn from_definition(
+        form: FaceDownForm,
+        definition: &CardDefinition,
+        turn_face_up_cost: Option<ManaCost>,
+    ) -> Result<Self, StateError> {
+        let card_is_permanent = is_permanent_definition(definition);
+        let card_is_creature = definition.has_type(CardType::Creature);
+        let can_turn_face_up = match form {
+            FaceDownForm::Manifest | FaceDownForm::Cloak => {
+                if turn_face_up_cost.is_some() {
+                    return Err(StateError::InvalidMutation(
+                        "manifest and cloak use the printed mana cost, not a keyword cost",
+                    ));
+                }
+                card_is_creature && definition.mana_cost.is_some()
+            }
+            FaceDownForm::Morph | FaceDownForm::Disguise | FaceDownForm::Megamorph => {
+                turn_face_up_cost.is_some()
+            }
+        };
+        let metadata = Self {
+            form,
+            turn_face_up_cost,
+            can_turn_face_up,
+            card_is_permanent,
+            card_is_creature,
+        };
+        metadata.validate()?;
+        Ok(metadata)
+    }
+
+    /// Fail-closed invariant check for face-down metadata.
+    pub fn validate(&self) -> Result<(), StateError> {
+        if self.card_is_creature && !self.card_is_permanent {
+            return Err(StateError::InvalidSnapshot(
+                "creature card must be classified as a permanent card",
+            ));
+        }
+        match self.form {
+            FaceDownForm::Manifest | FaceDownForm::Cloak => {
+                if self.turn_face_up_cost.is_some() {
+                    return Err(StateError::InvalidSnapshot(
+                        "manifest and cloak cannot carry a separate keyword turn-face-up cost",
+                    ));
+                }
+                if self.can_turn_face_up && (!self.card_is_permanent || !self.card_is_creature) {
+                    return Err(StateError::InvalidSnapshot(
+                        "manifest and cloak turn-face-up requires a permanent creature card",
+                    ));
+                }
+            }
+            FaceDownForm::Morph | FaceDownForm::Disguise | FaceDownForm::Megamorph => {
+                if self.can_turn_face_up && self.turn_face_up_cost.is_none() {
+                    return Err(StateError::InvalidSnapshot(
+                        "morph, disguise, and megamorph turn-face-up requires a recorded cost",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn is_permanent_definition(definition: &CardDefinition) -> bool {
+    definition.card_types.iter().any(|kind| {
+        matches!(
+            kind,
+            CardType::Land
+                | CardType::Creature
+                | CardType::Artifact
+                | CardType::Enchantment
+                | CardType::Planeswalker
+                | CardType::Battle
+        )
+    })
 }
 
 pub(super) fn deserialize_soulbond_pairs<'de, D>(
@@ -43,11 +196,11 @@ impl State {
         object: ObjectRef,
         change: PermanentStatusChange,
     ) -> Result<PermanentStatuses, StateError> {
-        let current = self.object(object)?;
-        if self.rules_profile().edition() != super::RulesEdition::StateAuthority
-            || current.zone != Zone::Battlefield
-            || current.phased_out
-        {
+        let current = self.require_present_permanent(
+            object,
+            "permanent status change requires a present battlefield occurrence",
+        )?;
+        if self.rules_profile().edition() != super::RulesEdition::StateAuthority {
             return Err(StateError::InvalidMutation(
                 "permanent status change requires a present battlefield occurrence",
             ));
@@ -83,12 +236,15 @@ impl State {
     ) -> Result<SoulbondPair, StateError> {
         if self.rules_profile().state_modes().control_history
             != super::ControlHistoryMode::Continuity
-            || !self.player(prepared.controller)?.in_game
         {
             return Err(StateError::InvalidMutation(
                 "soulbond requires current continuity rules and an active controller",
             ));
         }
+        self.require_live_seat(
+            prepared.controller,
+            "soulbond requires current continuity rules and an active controller",
+        )?;
         let read = CharacteristicRead::new(self, catalog);
         let current = prepare_soulbond(
             &read,
@@ -171,12 +327,16 @@ impl State {
         object: ObjectRef,
         protector: SeatId,
     ) -> Result<(), StateError> {
-        let current = self.object(object)?;
+        let current = self.require_present_permanent(
+            object,
+            "Battle protector requires the current Battle and an eligible opponent",
+        )?;
+        self.require_live_seat(
+            protector,
+            "Battle protector requires the current Battle and an eligible opponent",
+        )?;
         if catalog.schema_version() < 6
-            || current.zone != Zone::Battlefield
-            || current.phased_out
             || protector == current.controller
-            || !self.player(protector)?.in_game
             || !catalog
                 .card(&current.definition)
                 .is_some_and(|card| card.has_type(CardType::Battle))
@@ -200,12 +360,11 @@ impl State {
                 "source continuity needs its active control rule mode",
             ));
         }
-        let card = self.object_mut(object)?;
-        if card.zone != Zone::Battlefield || card.phased_out {
-            return Err(StateError::InvalidMutation(
-                "source continuity needs a present battlefield occurrence",
-            ));
-        }
+        self.require_present_permanent(
+            object,
+            "source continuity needs a present battlefield occurrence",
+        )?;
+        let card = self.object_mut(object).expect("checked permanent");
         Ok(*card
             .source_continuity
             .get_or_insert_with(SourceContinuityHistory::default))
@@ -372,9 +531,95 @@ impl State {
         Ok(occurrence)
     }
 
+    /// Return the persisted `FaceDownForm` for a battlefield face-down occurrence,
+    /// defaulting legacy `face_down == true && face_down_form.is_none()` to `Manifest`.
     pub fn face_down_form(&self, occurrence: ObjectRef) -> Option<FaceDownForm> {
         let card = self.object(occurrence).ok()?;
-        (card.face_down && card.zone == Zone::Battlefield).then_some(FaceDownForm::Manifest)
+        (card.face_down && card.zone == Zone::Battlefield)
+            .then_some(card.face_down_form.unwrap_or(FaceDownForm::Manifest))
+    }
+
+    /// Return the persisted explicit turn-face-up keyword cost for a battlefield
+    /// face-down occurrence, if any.
+    pub fn turn_face_up_cost(&self, occurrence: ObjectRef) -> Option<ManaCost> {
+        let card = self.object(occurrence).ok()?;
+        (card.face_down && card.zone == Zone::Battlefield)
+            .then_some(card.turn_face_up_cost)
+            .flatten()
+    }
+
+    /// Validate a face-down entry for any supported `FaceDownForm` and derive its metadata.
+    pub(crate) fn validate_face_down_entry(
+        &self,
+        catalog: &Catalog,
+        card: &Card,
+        form: FaceDownForm,
+        turn_face_up_cost: Option<ManaCost>,
+    ) -> Result<FaceDownMetadata, StateError> {
+        if catalog.schema_version() < 6
+            || card.kind != ObjectKind::Card
+            || card.zone != Zone::Battlefield
+            || card.incarnation == 0
+            || card.face_down
+            || card.phased_out
+        {
+            return Err(StateError::InvalidMutation(
+                "face-down entry requires a new battlefield card occurrence",
+            ));
+        }
+        let definition = face_down_definition(catalog, card)?;
+        FaceDownMetadata::from_definition(form, definition, turn_face_up_cost)
+    }
+
+    /// Fail-closed check before paying and committing a turn-face-up special action.
+    pub(crate) fn validate_face_down_turn_face_up(
+        &self,
+        catalog: &Catalog,
+        actor: SeatId,
+        occurrence: ObjectRef,
+        form: FaceDownForm,
+        metadata: Option<&FaceDownMetadata>,
+    ) -> Result<(), StateError> {
+        let reason = "face-down permanent cannot turn face up with this actor or state";
+        let card = self.require_present_permanent(occurrence, reason)?;
+        self.require_live_seat(actor, reason)?;
+        if catalog.schema_version() < 6
+            || !card.face_down
+            || card.controller != actor
+            || !form.is_turn_face_up_special_action()
+        {
+            return Err(StateError::InvalidMutation(reason));
+        }
+        let definition = face_down_definition(catalog, card)?;
+        match form {
+            FaceDownForm::Manifest | FaceDownForm::Cloak => {
+                if !form.can_turn_face_up_with_mana_cost(definition) {
+                    return Err(StateError::InvalidMutation(
+                        "manifest or cloak cannot turn face up without a creature card mana cost",
+                    ));
+                }
+                if let Some(meta) = metadata {
+                    meta.validate()?;
+                    if meta.form != form || !meta.can_turn_face_up {
+                        return Err(StateError::InvalidMutation(
+                            "face-down metadata does not authorize turning face up",
+                        ));
+                    }
+                }
+            }
+            FaceDownForm::Morph | FaceDownForm::Disguise | FaceDownForm::Megamorph => {
+                let meta = metadata.ok_or(StateError::InvalidMutation(
+                    "morph, disguise, and megamorph require recorded turn-face-up metadata",
+                ))?;
+                meta.validate()?;
+                if meta.form != form || !meta.can_turn_face_up || meta.turn_face_up_cost.is_none() {
+                    return Err(StateError::InvalidMutation(
+                        "face-down metadata does not authorize turning face up",
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Called within the authorized library-to-battlefield transaction before
@@ -396,6 +641,8 @@ impl State {
             ));
         }
         card.face_down = true;
+        card.face_down_form = Some(FaceDownForm::Manifest);
+        card.turn_face_up_cost = None;
         card.known_to = BTreeSet::from([card.controller]);
         card.revealed_to.clear();
         Ok(())
@@ -428,11 +675,14 @@ impl State {
         occurrence: ObjectRef,
     ) -> Result<(), StateError> {
         let card = self.object(occurrence)?;
+        self.require_live_seat(
+            actor,
+            "manifest cannot turn face up with this actor or printed card",
+        )?;
         if catalog.schema_version() < 6
             || self.face_down_form(occurrence) != Some(FaceDownForm::Manifest)
             || card.manifest_arrival.is_none()
             || card.controller != actor
-            || !self.player(actor)?.in_game
             || !catalog.card(&card.definition).is_some_and(|definition| {
                 definition.has_type(CardType::Creature) && definition.mana_cost.is_some()
             })
@@ -444,6 +694,8 @@ impl State {
         let everyone: BTreeSet<_> = self.players().iter().map(|player| player.id).collect();
         let card = self.object_mut(occurrence)?;
         card.face_down = false;
+        card.face_down_form = None;
+        card.turn_face_up_cost = None;
         card.known_to = everyone.clone();
         card.revealed_to = everyone;
         self.reconcile_soulbond(catalog).map(|_| ())
@@ -454,17 +706,57 @@ impl State {
         catalog: &Catalog,
         card: &Card,
     ) -> Result<(), StateError> {
-        if (card.face_down || card.manifest_arrival.is_some())
-            && (catalog.schema_version() < 6
-                || card.zone != Zone::Battlefield
-                || card.kind != ObjectKind::Card
+        let has_face_down_state = card.face_down
+            || card.face_down_form.is_some()
+            || card.turn_face_up_cost.is_some()
+            || card.manifest_arrival.is_some();
+        if !has_face_down_state {
+            return Ok(());
+        }
+        if catalog.schema_version() < 6 {
+            return Err(StateError::Unsupported(
+                "face-down occurrences require catalog schema v6 or newer",
+            ));
+        }
+        if card.zone != Zone::Battlefield || card.kind != ObjectKind::Card {
+            return Err(StateError::InvalidSnapshot(
+                "unsupported or invalid face-down occurrence",
+            ));
+        }
+        if !card.face_down {
+            if card.face_down_form.is_some()
+                || card.turn_face_up_cost.is_some()
                 || !card
                     .manifest_arrival
                     .is_some_and(|event| self.manifest_receipt_matches(card, event, None))
-                || (card.face_down
-                    && (!card.known_to.iter().copied().eq([card.controller])
-                        || !card.revealed_to.is_empty())))
-        {
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "unsupported or invalid face-down occurrence",
+                ));
+            }
+            return Ok(());
+        }
+        if !card.known_to.iter().copied().eq([card.controller]) || !card.revealed_to.is_empty() {
+            return Err(StateError::InvalidSnapshot(
+                "unsupported or invalid face-down occurrence",
+            ));
+        }
+        let form = card.face_down_form.unwrap_or(FaceDownForm::Manifest);
+        let valid = match form {
+            FaceDownForm::Manifest => {
+                card.turn_face_up_cost.is_none()
+                    && card
+                        .manifest_arrival
+                        .is_some_and(|event| self.manifest_receipt_matches(card, event, None))
+            }
+            FaceDownForm::Cloak => {
+                card.turn_face_up_cost.is_none() && card.manifest_arrival.is_none()
+            }
+            FaceDownForm::Morph | FaceDownForm::Disguise | FaceDownForm::Megamorph => {
+                card.manifest_arrival.is_none()
+            }
+        };
+        if !valid {
             return Err(StateError::InvalidSnapshot(
                 "unsupported or invalid face-down occurrence",
             ));
@@ -524,6 +816,15 @@ pub(super) fn continued_source(
             .ok_or(StateError::Limit("source continuity timestamp"))?;
     }
     Ok(Some(history.observed(transition, *clock)?))
+}
+
+fn face_down_definition<'a>(
+    catalog: &'a Catalog,
+    card: &Card,
+) -> Result<&'a CardDefinition, StateError> {
+    catalog.card(&card.definition).ok_or(StateError::InvalidSnapshot(
+        "face-down card lacks its catalog definition",
+    ))
 }
 
 fn copiable_graveyard_creature(catalog: &Catalog, form: &CopiedTokenForm) -> bool {

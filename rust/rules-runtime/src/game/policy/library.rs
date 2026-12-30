@@ -8,7 +8,9 @@ use super::super::artifacts::private_selection::{HandSelection, LandPlacement, L
 use super::super::effects::PrivateOperand;
 use super::super::state::{ObjectRef, SeatId};
 use super::super::view::{LibraryCandidateView, Observation, PlayerView};
-use super::super::wire::{Action, ChoiceInput, ChoiceSlot, ChoiceValue, Offer, Selection, Target};
+use super::super::wire::{Action, ChoiceInput, ChoiceSlot, Offer, Selection};
+#[cfg(test)]
+use super::super::wire::ChoiceValue;
 
 /// Outer None is an ordinary offer. An authenticated library prompt that we cannot
 /// fill is a policy stop instead of an unchecked generic optional choice.
@@ -30,28 +32,30 @@ pub(super) fn selection(
             .any(|slot| {
                 matches!(
                     slot.id.as_str(),
-                    "scry_top" | "scry_bottom" | "search_cards"
+                    "scry_top"
+                        | "scry_bottom"
+                        | "surveil_top"
+                        | "surveil_graveyard"
+                        | "explore_top"
+                        | "explore_graveyard"
+                        | "search_cards"
                 )
             })
             .then_some(None);
     };
     Some((|| {
         let player = view.player(seat)?;
-        let hand_lands = player
-            .hand
-            .iter()
-            .filter(|card| card.card_types.contains(&CardType::Land))
-            .count();
-        let lands = player
-            .battlefield
-            .iter()
-            .filter(|card| card.card_types.contains(&CardType::Land))
-            .count();
+        let hand_lands = super::land_count(&player.hand);
+        let lands = super::land_count(&player.battlefield);
         let candidate = |reference| {
             advice
                 .options
                 .iter()
-                .find(|entry| object(&entry.issued) == Some(reference))
+                .find(|entry| super::choice_object(&entry.issued) == Some(reference))
+        };
+        let score_candidate = |reference| {
+            let entry = candidate(reference)?;
+            Some(draw_card_value(entry, hand_lands, lands, true))
         };
         let choices = match &advice.kind {
             LibraryInstruction::Scry { count } => {
@@ -62,26 +66,42 @@ pub(super) fn selection(
                 if top.options.len() != observed || advice.options.len() != observed {
                     return None;
                 }
-                let score = |reference| {
-                    let entry = candidate(reference)?;
-                    let land = entry.card_types.contains(&CardType::Land);
-                    Some(if land {
-                        if lands < 4 && hand_lands < 2 { 8 } else { -5 }
-                    } else {
-                        let mana = entry.mana_cost.map_or(0u32, |cost| {
-                            u32::from(cost.generic)
-                                + cost.colored.into_iter().map(u32::from).sum::<u32>()
-                        });
-                        if mana as usize > lands.saturating_add(2) {
-                            -3
-                        } else if entry.card_types.contains(&CardType::Creature) {
-                            4
-                        } else {
-                            1
-                        }
-                    })
+                scry(top, bottom, score_candidate)?.to_vec()
+            }
+            LibraryInstruction::Surveil { count } => {
+                let [top, graveyard] = offer.choices.as_slice() else {
+                    return None;
                 };
-                scry(top, bottom, score)?.to_vec()
+                let observed = usize::try_from(*count).ok()?.min(player.library_count);
+                if top.options.len() != observed || advice.options.len() != observed {
+                    return None;
+                }
+                partition_library_choice(
+                    top,
+                    graveyard,
+                    "surveil_top",
+                    "surveil_graveyard",
+                    false,
+                    score_candidate,
+                )?
+                .to_vec()
+            }
+            LibraryInstruction::Explore { .. } => {
+                let [top, graveyard] = offer.choices.as_slice() else {
+                    return None;
+                };
+                if top.options.len() != advice.options.len() {
+                    return None;
+                }
+                partition_library_choice(
+                    top,
+                    graveyard,
+                    "explore_top",
+                    "explore_graveyard",
+                    false,
+                    score_candidate,
+                )?
+                .to_vec()
             }
             LibraryInstruction::SearchBasicLand { .. } => {
                 let [slot] = offer.choices.as_slice() else {
@@ -127,21 +147,13 @@ pub(super) fn private_selection(
     let mut distinct = BTreeSet::new();
     if !observed
         .iter()
-        .all(|row| object(&row.issued).is_some_and(|reference| distinct.insert(reference)))
+        .all(|row| super::choice_object(&row.issued).is_some_and(|reference| distinct.insert(reference)))
     {
         return None;
     }
 
-    let hand_lands = player
-        .hand
-        .iter()
-        .filter(|card| card.card_types.contains(&CardType::Land))
-        .count();
-    let board_lands = player
-        .battlefield
-        .iter()
-        .filter(|card| card.card_types.contains(&CardType::Land))
-        .count();
+    let hand_lands = super::land_count(&player.hand);
+    let board_lands = super::land_count(&player.battlefield);
     let board_lands_named = |row: &LibraryCandidateView| {
         player
             .battlefield
@@ -155,8 +167,7 @@ pub(super) fn private_selection(
             let land = row.card_types.contains(&CardType::Land);
             let value = match operand {
                 PrivateOperand::Hand(HandSelection::Discard { .. }) => {
-                    let value = draw_card_value(row, hand_lands, board_lands);
-                    -value
+                    -draw_card_value(row, hand_lands, board_lands, false)
                 }
                 PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped)
                 | PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => {
@@ -168,7 +179,7 @@ pub(super) fn private_selection(
                 }
                 PrivateOperand::Library(
                     LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { .. },
-                ) => draw_card_value(row, hand_lands, board_lands),
+                ) => draw_card_value(row, hand_lands, board_lands, false),
             };
             Some((value, &row.issued))
         })
@@ -217,34 +228,31 @@ pub(super) fn private_selection(
     })
 }
 
-fn draw_card_value(candidate: &LibraryCandidateView, hand_lands: usize, board_lands: usize) -> i32 {
+fn draw_card_value(
+    candidate: &LibraryCandidateView,
+    hand_lands: usize,
+    board_lands: usize,
+    signed_keep: bool,
+) -> i32 {
     if candidate.card_types.contains(&CardType::Land) {
         return if board_lands < 4 && hand_lands < 2 {
-            11
+            if signed_keep { 8 } else { 11 }
+        } else if signed_keep {
+            -5
         } else {
             0
         };
     }
-    let demand = candidate.mana_cost.map_or(0, |cost| {
-        usize::from(cost.generic) + cost.colored.into_iter().map(usize::from).sum::<usize>()
-    });
+    let demand = candidate.mana_cost.map_or(0, super::mana_cost_units) as usize;
     if demand > board_lands.saturating_add(2) {
-        2
+        if signed_keep { -3 } else { 2 }
     } else if candidate.card_types.contains(&CardType::Creature) {
-        7
+        if signed_keep { 4 } else { 7 }
+    } else if signed_keep {
+        1
     } else {
         6
     }
-}
-
-fn object(choice: &ChoiceValue) -> Option<ObjectRef> {
-    let ChoiceValue::Target {
-        target: Target::Object { object },
-    } = choice
-    else {
-        return None;
-    };
-    Some(*object)
 }
 
 /// Keeps the better currently shown cards above the others. Controller supplies
@@ -254,33 +262,45 @@ pub(super) fn scry(
     bottom: &ChoiceSlot,
     value: impl Fn(ObjectRef) -> Option<i32>,
 ) -> Option<[ChoiceInput; 2]> {
-    if top.id != "scry_top" || bottom.id != "scry_bottom" {
+    // Scry wire order for `scry_bottom` is from the absolute bottom upward.
+    partition_library_choice(top, bottom, "scry_top", "scry_bottom", true, value)
+}
+
+fn partition_library_choice(
+    top: &ChoiceSlot,
+    other: &ChoiceSlot,
+    top_id: &str,
+    other_id: &str,
+    reverse_other: bool,
+    value: impl Fn(ObjectRef) -> Option<i32>,
+) -> Option<[ChoiceInput; 2]> {
+    if top.id != top_id || other.id != other_id {
         return None;
     }
     let mut rows = top
         .options
         .iter()
-        .map(|choice| Some((value(object(choice)?)?, choice)))
+        .map(|choice| Some((value(super::choice_object(choice)?)?, choice)))
         .collect::<Option<Vec<_>>>()?;
     let top_domain = top
         .options
         .iter()
-        .map(object)
+        .map(super::choice_object)
         .collect::<Option<BTreeSet<_>>>()?;
-    let bottom_domain = bottom
+    let other_domain = other
         .options
         .iter()
-        .map(object)
+        .map(super::choice_object)
         .collect::<Option<BTreeSet<_>>>()?;
-    if top_domain != bottom_domain
+    if top_domain != other_domain
         || top_domain.len() != top.options.len()
-        || bottom_domain.len() != bottom.options.len()
+        || other_domain.len() != other.options.len()
     {
         return None;
     }
     let count = rows.len();
-    let least = usize::from(top.min).max(count.saturating_sub(usize::from(bottom.max)));
-    let most = usize::from(top.max).min(count.checked_sub(usize::from(bottom.min))?);
+    let least = usize::from(top.min).max(count.saturating_sub(usize::from(other.max)));
+    let most = usize::from(top.max).min(count.checked_sub(usize::from(other.min))?);
     if least > most {
         return None;
     }
@@ -295,20 +315,20 @@ pub(super) fn scry(
         .iter()
         .map(|(_, choice)| (*choice).clone())
         .collect();
-    let hidden = rows[keep..]
-        .iter()
-        .rev()
-        .map(|(_, choice)| (*choice).clone())
-        .collect();
+    let rest_iter = rows[keep..].iter().map(|(_, choice)| (*choice).clone());
+    let displaced = if reverse_other {
+        rest_iter.rev().collect()
+    } else {
+        rest_iter.collect()
+    };
     Some([
         ChoiceInput {
             slot: top.id.clone(),
             values: kept,
         },
-        // Wire order is from the absolute bottom upward.
         ChoiceInput {
-            slot: bottom.id.clone(),
-            values: hidden,
+            slot: other.id.clone(),
+            values: displaced,
         },
     ])
 }
@@ -323,7 +343,7 @@ pub(super) fn basic_search(
     }
     let mut preferred = None;
     for choice in &slot.options {
-        let reference = object(choice)?;
+        let reference = super::choice_object(choice)?;
         if let Some(score) = value(reference)
             && score > 0
             && preferred
@@ -345,6 +365,7 @@ pub(super) fn basic_search(
 #[cfg(test)]
 mod tests {
     use super::super::super::state::ObjectId;
+    use super::super::super::wire::Target;
     use super::*;
 
     fn choice(id: u64) -> ChoiceValue {

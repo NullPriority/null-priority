@@ -10,9 +10,10 @@
 //! - Two-phase ordering (Phase A: priced/consuming; Phase B: unpriced B&B)
 //! - Bounded transposition table (`MAX_VISITED = 65_536`) and `VISIT_LIMIT = 250_000`
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
-use crate::mana_search::Pool;
+use crate::mana_search::{Pool, checked_add_pools, pool_satisfies_demand};
 
 pub const MANA_SOLVER_ABI: u32 = 1;
 pub const MAX_VISITED: usize = 65_536;
@@ -119,11 +120,7 @@ pub struct SolverDemand {
 
 impl SolverDemand {
     pub fn required_with_reserve(&self) -> Option<Pool> {
-        let mut out = [0i64; 6];
-        for i in 0..6 {
-            out[i] = self.fixed[i].checked_add(self.reserve[i])?;
-        }
-        Some(out)
+        checked_add_pools(self.fixed, self.reserve)
     }
 
     pub fn total_required(&self) -> i64 {
@@ -131,16 +128,7 @@ impl SolverDemand {
     }
 
     pub fn satisfied_by(&self, pool: Pool) -> bool {
-        let mut surplus = 0i128;
-        for i in 0..6 {
-            let need = i128::from(self.fixed[i]) + i128::from(self.reserve[i]);
-            let have = i128::from(pool[i]);
-            if have < need {
-                return false;
-            }
-            surplus += have - need;
-        }
-        surplus >= i128::from(self.generic)
+        pool_satisfies_demand(pool, self.fixed, self.reserve, self.generic)
     }
 }
 
@@ -164,6 +152,47 @@ pub struct SolverSolution {
     pub steps: Vec<SolverStep>,
     pub final_pool: Pool,
     pub score: PlanScore,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SolverStatus {
+    Optimal,
+    /// Search reached its visit limit with a valid feasible incumbent; optimality is not proven.
+    BoundedIncumbent,
+    Unpayable,
+    BudgetExceeded,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SolverReport {
+    pub status: SolverStatus,
+    pub solution: Option<SolverSolution>,
+    pub visits: usize,
+    pub budget_exceeded: bool,
+}
+
+impl SolverReport {
+    pub fn is_optimal(&self) -> bool {
+        self.status == SolverStatus::Optimal
+    }
+
+    pub fn has_incumbent(&self) -> bool {
+        self.solution.is_some()
+    }
+
+    /// Converts to the compatibility 3-variant `SolverOutcome`, never claiming
+    /// `Optimal` for a truncated `BoundedIncumbent`.
+    pub fn into_outcome(self) -> SolverOutcome {
+        match (self.status, self.solution) {
+            (SolverStatus::Optimal, Some(sol)) => SolverOutcome::Optimal(sol),
+            (SolverStatus::BoundedIncumbent | SolverStatus::BudgetExceeded, _) => {
+                SolverOutcome::BudgetExceeded
+            }
+            (SolverStatus::Optimal, None) | (SolverStatus::Unpayable, _) => {
+                SolverOutcome::Unpayable
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -574,6 +603,7 @@ struct SolverCtx<'a> {
     visit_limit: usize,
     visits: usize,
     budget_exceeded: bool,
+    followup_budget_exceeded: Cell<bool>,
     visited: HashMap<VisitKey, PlanScore>,
     best: Option<SolverSolution>,
     evaluate_followups: bool,
@@ -686,7 +716,7 @@ impl SolverCtx<'_> {
                     best_opt_life = Some(0);
                     break;
                 }
-                if let SolverOutcome::Optimal(sol) = solve_inner(
+                let report = solve_inner_report(
                     leftover_pool,
                     &remaining_sources,
                     opt,
@@ -696,7 +726,11 @@ impl SolverCtx<'_> {
                     rem_max_life_loss,
                     FOLLOWUP_VISIT_LIMIT,
                     false,
-                ) {
+                );
+                if report.budget_exceeded {
+                    self.followup_budget_exceeded.set(true);
+                }
+                if let Some(sol) = report.solution {
                     best_opt_life = Some(match best_opt_life {
                         None => sol.score.life_loss,
                         Some(prev) => prev.min(sol.score.life_loss),
@@ -868,13 +902,11 @@ impl SolverCtx<'_> {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
                 };
-                let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
-                let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
-                if self.life_budget.is_some_and(|b| next_life_paid > b)
-                    || self.max_life_loss.is_some_and(|b| next_life_loss > b)
-                {
+                let Some((next_score, next_life_paid)) =
+                    self.advance_score(pool, score, life_paid, mode)
+                else {
                     continue;
-                }
+                };
                 let payments = canonical_price_payments(
                     pool,
                     fixed_p,
@@ -886,19 +918,6 @@ impl SolverCtx<'_> {
                     any_priced_unpayable = true;
                     continue;
                 }
-                let needed_now = self.remaining_fixed_deficit(pool);
-                let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
-                let next_score = PlanScore {
-                    missed_followup_weight: 0,
-                    total_life_loss: next_life_loss,
-                    followup_life_loss: 0,
-                    life_loss: next_life_loss,
-                    consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                    activations: score.activations + 1,
-                    conditional_uses: score.conditional_uses + u16::from(mode.conditional),
-                    color_waste: score.color_waste.saturating_add(waste),
-                    flexibility_spent: score.flexibility_spent.saturating_add(flex),
-                };
                 for payment in payments {
                     let mut next_pool = pool;
                     for c in 0..6 {
@@ -949,27 +968,12 @@ impl SolverCtx<'_> {
             for (f_pos, bi, mi, _, _) in feeders {
                 let bucket = &self.buckets[bi];
                 let mode = &bucket.modes[mi];
-                let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
-                let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
-                if self.life_budget.is_some_and(|b| next_life_paid > b)
-                    || self.max_life_loss.is_some_and(|b| next_life_loss > b)
-                {
+                let Some((next_score, next_life_paid)) =
+                    self.advance_score(pool, score, life_paid, mode)
+                else {
                     continue;
-                }
-                let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
-                let needed_now = self.remaining_fixed_deficit(pool);
-                let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
-                let next_score = PlanScore {
-                    missed_followup_weight: 0,
-                    total_life_loss: next_life_loss,
-                    followup_life_loss: 0,
-                    life_loss: next_life_loss,
-                    consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                    activations: score.activations + 1,
-                    conditional_uses: score.conditional_uses + u16::from(mode.conditional),
-                    color_waste: score.color_waste.saturating_add(waste),
-                    flexibility_spent: score.flexibility_spent.saturating_add(flex),
                 };
+                let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
                 let mut next_pool = pool;
                 for c in 0..6 {
                     next_pool[c] += mode.gain[c];
@@ -1045,13 +1049,11 @@ impl SolverCtx<'_> {
                 let Some((fixed_p, generic_p)) = mode.price else {
                     continue;
                 };
-                let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
-                let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
-                if self.life_budget.is_some_and(|b| next_life_paid > b)
-                    || self.max_life_loss.is_some_and(|b| next_life_loss > b)
-                {
+                let Some((next_score, next_life_paid)) =
+                    self.advance_score(pool, score, life_paid, mode)
+                else {
                     continue;
-                }
+                };
                 let payments = canonical_price_payments(
                     pool,
                     fixed_p,
@@ -1063,19 +1065,6 @@ impl SolverCtx<'_> {
                     any_priced_unpayable = true;
                     continue;
                 }
-                let needed_now = self.remaining_fixed_deficit(pool);
-                let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
-                let next_score = PlanScore {
-                    missed_followup_weight: 0,
-                    total_life_loss: next_life_loss,
-                    followup_life_loss: 0,
-                    life_loss: next_life_loss,
-                    consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                    activations: score.activations + 1,
-                    conditional_uses: score.conditional_uses + u16::from(mode.conditional),
-                    color_waste: score.color_waste.saturating_add(waste),
-                    flexibility_spent: score.flexibility_spent.saturating_add(flex),
-                };
                 for payment in payments {
                     let mut next_pool = pool;
                     for c in 0..6 {
@@ -1112,27 +1101,12 @@ impl SolverCtx<'_> {
                     if mode.price.is_some() {
                         continue;
                     }
-                    let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
-                    let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
-                    if self.life_budget.is_some_and(|b| next_life_paid > b)
-                        || self.max_life_loss.is_some_and(|b| next_life_loss > b)
-                    {
+                    let Some((next_score, next_life_paid)) =
+                        self.advance_score(pool, score, life_paid, mode)
+                    else {
                         continue;
-                    }
-                    let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
-                    let needed_now = self.remaining_fixed_deficit(pool);
-                    let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
-                    let next_score = PlanScore {
-                        missed_followup_weight: 0,
-                        total_life_loss: next_life_loss,
-                        followup_life_loss: 0,
-                        life_loss: next_life_loss,
-                        consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                        activations: score.activations + 1,
-                        conditional_uses: score.conditional_uses + u16::from(mode.conditional),
-                        color_waste: score.color_waste.saturating_add(waste),
-                        flexibility_spent: score.flexibility_spent.saturating_add(flex),
                     };
+                    let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
                     let mut next_pool = pool;
                     for c in 0..6 {
                         next_pool[c] += mode.gain[c];
@@ -1169,6 +1143,38 @@ impl SolverCtx<'_> {
             out[i] = (self.required[i] - pool[i]).max(0);
         }
         out
+    }
+
+    fn advance_score(
+        &self,
+        pool: Pool,
+        score: PlanScore,
+        life_paid: i64,
+        mode: &SolverMode,
+    ) -> Option<(PlanScore, i64)> {
+        let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
+        let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
+        if self.life_budget.is_some_and(|b| next_life_paid > b)
+            || self.max_life_loss.is_some_and(|b| next_life_loss > b)
+        {
+            return None;
+        }
+        let needed_now = self.remaining_fixed_deficit(pool);
+        let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
+        Some((
+            PlanScore {
+                missed_followup_weight: 0,
+                total_life_loss: next_life_loss,
+                followup_life_loss: 0,
+                life_loss: next_life_loss,
+                consumed_sources: score.consumed_sources + u16::from(mode.consumed),
+                activations: score.activations + 1,
+                conditional_uses: score.conditional_uses + u16::from(mode.conditional),
+                color_waste: score.color_waste.saturating_add(waste),
+                flexibility_spent: score.flexibility_spent.saturating_add(flex),
+            },
+            next_life_paid,
+        ))
     }
 
     /// Phase B: unpriced sources only, using symmetry collapsing (`0..=counts[bi]`)
@@ -1240,26 +1246,12 @@ impl SolverCtx<'_> {
         // modes first finds optimal solutions quickly to tighten B&B pruning!).
         for (mi, _, _, _, _) in mode_order {
             let mode = &bucket.modes[mi];
-            let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
-            let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
-            if self.life_budget.is_some_and(|b| next_life_paid > b)
-                || self.max_life_loss.is_some_and(|b| next_life_loss > b)
-            {
+            let Some((next_score, next_life_paid)) =
+                self.advance_score(pool, score, life_paid, mode)
+            else {
                 continue;
-            }
-            let sid = bucket.source_ids[bucket.source_ids.len() - avail as usize];
-            let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
-            let next_score = PlanScore {
-                missed_followup_weight: 0,
-                total_life_loss: next_life_loss,
-                followup_life_loss: 0,
-                life_loss: next_life_loss,
-                consumed_sources: score.consumed_sources + u16::from(mode.consumed),
-                activations: score.activations + 1,
-                conditional_uses: score.conditional_uses + u16::from(mode.conditional),
-                color_waste: score.color_waste.saturating_add(waste),
-                flexibility_spent: score.flexibility_spent.saturating_add(flex),
             };
+            let sid = bucket.source_ids[bucket.source_ids.len() - avail as usize];
             let mut next_pool = pool;
             for c in 0..6 {
                 next_pool[c] += mode.gain[c];
@@ -1285,7 +1277,7 @@ impl SolverCtx<'_> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn solve_inner(
+fn solve_inner_report(
     pool: Pool,
     sources: &[SolverSource],
     primary: SolverDemand,
@@ -1295,9 +1287,14 @@ fn solve_inner(
     max_life_loss: Option<i64>,
     visit_limit: usize,
     evaluate_followups: bool,
-) -> SolverOutcome {
+) -> SolverReport {
     let Some(required) = primary.required_with_reserve() else {
-        return SolverOutcome::Unpayable;
+        return SolverReport {
+            status: SolverStatus::Unpayable,
+            solution: None,
+            visits: 0,
+            budget_exceeded: false,
+        };
     };
     let buckets = build_buckets(sources);
     let mut priced_indices = Vec::new();
@@ -1340,6 +1337,7 @@ fn solve_inner(
         visit_limit,
         visits: 0,
         budget_exceeded: false,
+        followup_budget_exceeded: Cell::new(false),
         visited: HashMap::new(),
         best: None,
         evaluate_followups,
@@ -1350,11 +1348,65 @@ fn solve_inner(
     } else {
         ctx.visit_phase_a(0, pool, &mut counts, &mut steps, PlanScore::ZERO, 0);
     }
-    match ctx.best {
-        Some(sol) => SolverOutcome::Optimal(sol),
-        None if ctx.budget_exceeded => SolverOutcome::BudgetExceeded,
-        None => SolverOutcome::Unpayable,
+    let truncated = ctx.budget_exceeded || ctx.followup_budget_exceeded.get();
+    let status = match (&ctx.best, truncated) {
+        (Some(_), false) => SolverStatus::Optimal,
+        (Some(_), true) => SolverStatus::BoundedIncumbent,
+        (None, true) => SolverStatus::BudgetExceeded,
+        (None, false) => SolverStatus::Unpayable,
+    };
+    SolverReport {
+        status,
+        solution: ctx.best,
+        visits: ctx.visits,
+        budget_exceeded: truncated,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn solve_mana_plan_with_visit_limit(
+    pool: Pool,
+    sources: &[SolverSource],
+    primary: SolverDemand,
+    followups: &[FollowupDemand],
+    scarcity: [u32; 6],
+    life_budget: Option<i64>,
+    max_life_loss: Option<i64>,
+    visit_limit: usize,
+) -> SolverReport {
+    solve_inner_report(
+        pool,
+        sources,
+        primary,
+        followups,
+        scarcity,
+        life_budget,
+        max_life_loss,
+        visit_limit,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn solve_mana_plan_with_report(
+    pool: Pool,
+    sources: &[SolverSource],
+    primary: SolverDemand,
+    followups: &[FollowupDemand],
+    scarcity: [u32; 6],
+    life_budget: Option<i64>,
+    max_life_loss: Option<i64>,
+) -> SolverReport {
+    solve_mana_plan_with_visit_limit(
+        pool,
+        sources,
+        primary,
+        followups,
+        scarcity,
+        life_budget,
+        max_life_loss,
+        VISIT_LIMIT,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1367,7 +1419,7 @@ pub fn solve_mana_plan(
     life_budget: Option<i64>,
     max_life_loss: Option<i64>,
 ) -> SolverOutcome {
-    solve_inner(
+    solve_mana_plan_with_report(
         pool,
         sources,
         primary,
@@ -1375,9 +1427,8 @@ pub fn solve_mana_plan(
         scarcity,
         life_budget,
         max_life_loss,
-        VISIT_LIMIT,
-        true,
     )
+    .into_outcome()
 }
 
 #[cfg(test)]
@@ -2036,5 +2087,52 @@ mod tests {
         assert_eq!(sol.score.followup_life_loss, 0);
         assert_eq!(sol.score.life_loss, 1);
         assert_eq!(sol.score.total_life_loss, 1);
+    }
+
+    #[test]
+    fn visit_cap_with_incumbent_reports_bounded_incumbent_not_optimal() {
+        // Two sources where the first-visited branch satisfies primary immediately
+        // (painland paying 1 life for {G}) while a better 0-life branch (Forest)
+        // lies behind it. Capping visits after finding the first incumbent must
+        // report `BoundedIncumbent` (and `BudgetExceeded` on legacy `SolverOutcome`),
+        // never `Optimal`.
+        let sources = vec![
+            painland(0, 1, 0, 4),
+            basic_land(1, 2, 4),
+        ];
+        let demand = SolverDemand {
+            fixed: [0, 0, 0, 0, 1, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let report = solve_mana_plan_with_visit_limit(
+            [0; 6],
+            &sources,
+            demand,
+            &[],
+            [2; 6],
+            None,
+            None,
+            4,
+        );
+        assert_eq!(report.status, SolverStatus::BoundedIncumbent);
+        assert!(report.budget_exceeded);
+        assert!(report.has_incumbent());
+        assert!(!report.is_optimal());
+        assert_eq!(report.into_outcome(), SolverOutcome::BudgetExceeded);
+
+        let unpayable_cap = solve_mana_plan_with_visit_limit(
+            [0; 6],
+            &sources,
+            demand,
+            &[],
+            [2; 6],
+            None,
+            None,
+            1,
+        );
+        assert_eq!(unpayable_cap.status, SolverStatus::BudgetExceeded);
+        assert!(!unpayable_cap.has_incumbent());
+        assert_eq!(unpayable_cap.into_outcome(), SolverOutcome::BudgetExceeded);
     }
 }

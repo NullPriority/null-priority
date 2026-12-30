@@ -1,16 +1,76 @@
 //! Announcement-time activation prerequisites and exact source counter payment.
 
 use crate::game::artifacts::activation_requirements::{
-    ActivationRequirements, PaidCounterCost, SourceCounterCost,
+    ActivationRequirements, AttachmentActivation, PaidCounterCost, SourceCounterCost,
 };
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::{AbilityId, Catalog};
+use crate::game::artifacts::{AbilityId, CardType, Catalog};
+use crate::game::attachments::current_object_attachment;
 use crate::game::events::{
     PaidCounterRemoval, commit_counters, counter_name, prepare_counter_payment,
 };
-use crate::game::layers::{MatchContext, public_condition_holds};
-use crate::game::state::{Card, ObjectRef, SeatId, State};
+use crate::game::layers::{CharacteristicRead, MatchContext, public_condition_holds};
+use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
+
+fn is_live_equipment(facts: &crate::game::layers::CharacteristicFacts) -> bool {
+    facts.zone == Zone::Battlefield
+        && facts.has_type(CardType::Artifact)
+        && !facts.has_type(CardType::Battle)
+        && facts
+            .subtypes
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("equipment"))
+}
+
+fn attachment_holds(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: &Card,
+    attachment: AttachmentActivation,
+) -> Result<bool, Error> {
+    if source.zone != Zone::Battlefield
+        || source.controller != actor
+        || source.phased_out
+        || source.face_down
+    {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(facts) = read.current(source.reference())? else {
+        return Ok(false);
+    };
+    if !is_live_equipment(&facts) {
+        return Ok(false);
+    }
+    match attachment {
+        AttachmentActivation::ReconfigureAttach => Ok(true),
+        AttachmentActivation::ReconfigureUnattach => {
+            let Some(link) = current_object_attachment(state, source.reference())? else {
+                return Ok(false);
+            };
+            Ok(read
+                .current(link.recipient)?
+                .is_some_and(|recipient| recipient.has_type(CardType::Creature)))
+        }
+        AttachmentActivation::Equip => {
+            if !facts.has_type(CardType::Creature) {
+                return Ok(true);
+            }
+            if catalog.schema_version() < 6 {
+                return Ok(false);
+            }
+            let Some(ability) = catalog
+                .card(&source.definition)
+                .and_then(|definition| definition.reconfigure_attach_ability())
+            else {
+                return Ok(false);
+            };
+            read.ability_available(source.reference(), &ability.id)
+        }
+    }
+}
 
 pub(super) fn holds(
     state: &State,
@@ -20,12 +80,23 @@ pub(super) fn holds(
     requirements: &ActivationRequirements,
 ) -> Result<bool, Error> {
     if let Some(cost) = requirements.source_counter {
+        if cost.amount == 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Source counter payment must be positive",
+            ));
+        }
         let current = source
             .counters
             .get(counter_name(cost.counter))
             .copied()
             .unwrap_or_default();
         if current < cost.amount {
+            return Ok(false);
+        }
+    }
+    if let Some(attachment) = requirements.attachment {
+        if !attachment_holds(state, catalog, actor, source, attachment)? {
             return Ok(false);
         }
     }
@@ -54,6 +125,12 @@ pub(super) fn pay_source_counter(
     let Some(price) = price else {
         return Ok(None);
     };
+    if price.amount == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Source counter payment must be positive",
+        ));
+    }
     let exact = prepare_counter_payment(
         state,
         &PaidCounterRemoval {

@@ -47,16 +47,32 @@ pub struct EventTimeStamp {
 }
 
 impl EventTimeStamp {
+    fn new(
+        revision: u64,
+        turn_sequence: u64,
+        active_player: Option<SeatId>,
+        step: Step,
+        step_occurrence: u64,
+    ) -> Self {
+        Self {
+            revision,
+            turn_sequence,
+            active_player,
+            phase: EventTimePhase::for_step(step),
+            step,
+            step_occurrence,
+        }
+    }
+
     pub(super) fn capture(state: &State) -> Self {
         let turn = turn(state);
-        Self {
-            revision: state.revision(),
-            turn_sequence: turn.number,
-            active_player: (turn.number != 0).then_some(turn.active),
-            phase: EventTimePhase::for_step(turn.step),
-            step: turn.step,
-            step_occurrence: state.scheduler.step_occurrence,
-        }
+        Self::new(
+            state.revision(),
+            turn.number,
+            (turn.number != 0).then_some(turn.active),
+            turn.step,
+            state.scheduler.step_occurrence,
+        )
     }
 
     fn is_valid(self, player_count: usize) -> bool {
@@ -92,14 +108,13 @@ struct TimeKey {
 
 impl TimeKey {
     fn stamp(self) -> EventTimeStamp {
-        EventTimeStamp {
-            revision: self.revision,
-            turn_sequence: self.turn_sequence,
-            active_player: self.active_player,
-            phase: EventTimePhase::for_step(self.step),
-            step: self.step,
-            step_occurrence: self.step_occurrence,
-        }
+        EventTimeStamp::new(
+            self.revision,
+            self.turn_sequence,
+            self.active_player,
+            self.step,
+            self.step_occurrence,
+        )
     }
 }
 
@@ -114,6 +129,12 @@ enum EventTimeVersion {
 struct TimeSegment {
     first: EventId,
     time: TimeKey,
+}
+
+fn clock_non_decreasing(previous: TimeSegment, next: TimeSegment) -> bool {
+    previous.first < next.first
+        && previous.time.revision <= next.time.revision
+        && previous.time.turn_sequence <= next.time.turn_sequence
 }
 
 /// One row per changed tuple, rather than one repeated timestamp per event.
@@ -144,40 +165,39 @@ impl EventTimeIndex {
             ));
         }
         let time = time.key();
+        let next = TimeSegment { first: event, time };
         if event.0 == 0
-            || self.segments.last().is_some_and(|prior| {
-                prior.first >= event
-                    || prior.time.revision > time.revision
-                    || prior.time.turn_sequence > time.turn_sequence
-            })
+            || self
+                .segments
+                .last()
+                .is_some_and(|&prior| !clock_non_decreasing(prior, next))
         {
             return Err(EventError::Invalid(
                 "event time regressed before journal append",
             ));
         }
         if self.segments.last().is_none_or(|prior| prior.time != time) {
-            self.segments.push(TimeSegment { first: event, time });
+            self.segments.push(next);
         }
         Ok(())
+    }
+
+    fn segment_count_through(&self, event: EventId) -> usize {
+        self.segments
+            .partition_point(|segment| segment.first <= event)
     }
 
     /// The caller verifies the actual source row with `events::event_at`.
     /// There is no extrapolation to absent old, future or redacted rows.
     pub(super) fn time(&self, event: EventId) -> Option<EventTimeStamp> {
-        let after = self
-            .segments
-            .partition_point(|segment| segment.first <= event);
-        after
+        self.segment_count_through(event)
             .checked_sub(1)
             .map(|index| self.segments[index].time.stamp())
     }
 
     /// `tail` is the last retained event after the same journal rollback.
     pub(super) fn truncate_after(&mut self, tail: Option<EventId>) {
-        let retained = tail.map_or(0, |tail| {
-            self.segments
-                .partition_point(|segment| segment.first <= tail)
-        });
+        let retained = tail.map_or(0, |tail| self.segment_count_through(tail));
         self.segments.truncate(retained);
     }
 
@@ -246,10 +266,7 @@ impl EventTimeIndex {
                 || segment.time.turn_sequence > turn_sequence
                 || index.checked_sub(1).is_some_and(|offset| {
                     let previous = self.segments[offset];
-                    previous.first >= segment.first
-                        || previous.time == segment.time
-                        || previous.time.revision > segment.time.revision
-                        || previous.time.turn_sequence > segment.time.turn_sequence
+                    previous.time == segment.time || !clock_non_decreasing(previous, *segment)
                 })
             {
                 return Err(EventError::Invalid(

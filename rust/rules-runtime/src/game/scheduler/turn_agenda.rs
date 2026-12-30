@@ -234,11 +234,7 @@ impl TurnAgenda {
         count: u32,
         is_live: impl Fn(SeatId) -> bool,
     ) -> Result<TurnSkip, Error> {
-        if !is_live(player) || count == 0 {
-            return Err(invalid_state(
-                "Whole-turn skip needs a live beneficiary and positive count",
-            ));
-        }
+        validate_skip_request(player, count, None, is_live)?;
         if let Some(skip) = self.skips.get_mut(&player) {
             skip.remaining = skip
                 .remaining
@@ -382,16 +378,15 @@ impl TurnAgenda {
         }
         let mut skip_ids = BTreeSet::new();
         for (&player, skip) in &self.skips {
-            if !known(player)
-                || skip.id == 0
-                || skip.id > self.next_skip
-                || skip.remaining == 0
-                || !skip_ids.insert(skip.id)
-            {
-                return Err(invalid_state(
-                    "Saved whole-turn skip lost its owner or count",
-                ));
-            }
+            validate_skip_record(
+                skip.id,
+                self.next_skip,
+                player,
+                skip.remaining,
+                None,
+                &known,
+                &mut skip_ids,
+            )?;
         }
         Ok(())
     }
@@ -399,6 +394,372 @@ impl TurnAgenda {
 
 pub(super) fn source_is_well_formed(source: &TurnGrantSource) -> bool {
     source.stack.0 > 0 && source.instruction.children().len() <= MAX_CHILD_DEPTH
+}
+
+fn validate_skip_request(
+    player: SeatId,
+    count: u32,
+    source: Option<&TurnGrantSource>,
+    is_live: impl Fn(SeatId) -> bool,
+) -> Result<(), Error> {
+    if !is_live(player) || count == 0 {
+        return Err(invalid_state(
+            "Skip grant requires a live player and positive count",
+        ));
+    }
+    if source.is_some_and(|grant| !source_is_well_formed(grant)) {
+        return Err(invalid_state("Skip grant source is malformed"));
+    }
+    Ok(())
+}
+
+fn validate_skip_record(
+    id: u64,
+    next_id: u64,
+    player: SeatId,
+    remaining: u32,
+    source: Option<&TurnGrantSource>,
+    known: impl Fn(SeatId) -> bool,
+    seen: &mut BTreeSet<u64>,
+) -> Result<(), Error> {
+    if !known(player)
+        || id == 0
+        || id > next_id
+        || remaining == 0
+        || !seen.insert(id)
+        || source.is_some_and(|grant| !source_is_well_formed(grant))
+    {
+        return Err(invalid_state(
+            "Saved skip grant lost its owner, identity, source, or count",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_boundary_skip_entry(
+    entry: &BoundarySkipEntry,
+    seen_ids: &mut BTreeSet<u64>,
+) -> Result<(), Error> {
+    if entry.id == 0
+        || entry.remaining == 0
+        || !seen_ids.insert(entry.id)
+        || entry
+            .source
+            .as_ref()
+            .is_some_and(|grant| !source_is_well_formed(grant))
+    {
+        return Err(invalid_state(
+            "Pending boundary skip queue contains an invalid, malformed, or duplicate grant",
+        ));
+    }
+    Ok(())
+}
+
+/// Turn or step boundaries that can be skipped by replacement effects (e.g.
+/// Fatespinner, Skip your draw step, Stasis/Chronatog, Stonehorn Dignitary).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippableBoundary {
+    UntapStep,
+    UpkeepStep,
+    DrawStep,
+    CombatPhase,
+    NextTurn,
+}
+
+impl SkippableBoundary {
+    pub fn matches_step(self, step: super::Step) -> bool {
+        use super::Step;
+        match self {
+            Self::UntapStep => step == Step::Untap,
+            Self::UpkeepStep => step == Step::Upkeep,
+            Self::DrawStep => step == Step::Draw,
+            Self::CombatPhase => step.is_combat(),
+            Self::NextTurn => false,
+        }
+    }
+
+    /// Returns the step entered directly when this boundary is skipped, or
+    /// `None` for whole-turn skips handled at the turn boundary.
+    pub fn skip_target_step(self) -> Option<super::Step> {
+        use super::Step;
+        match self {
+            Self::UntapStep => Some(Step::Upkeep),
+            Self::UpkeepStep => Some(Step::Draw),
+            Self::DrawStep => Some(Step::PrecombatMain),
+            Self::CombatPhase => Some(Step::PostcombatMain),
+            Self::NextTurn => None,
+        }
+    }
+}
+
+/// Distinguishes `turn_boundary_skip` and `turn_start_skip` replacement
+/// continuations for explicit `replacement.order` routing.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnSkipResumeKind {
+    TurnBoundarySkip,
+    TurnStartSkip,
+}
+
+impl TurnSkipResumeKind {
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::TurnBoundarySkip => "turn_boundary_skip",
+            Self::TurnStartSkip => "turn_start_skip",
+        }
+    }
+
+    pub fn for_boundary(boundary: SkippableBoundary) -> Self {
+        match boundary {
+            SkippableBoundary::NextTurn => Self::TurnStartSkip,
+            SkippableBoundary::UntapStep
+            | SkippableBoundary::UpkeepStep
+            | SkippableBoundary::DrawStep
+            | SkippableBoundary::CombatPhase => Self::TurnBoundarySkip,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundarySkipEntry {
+    pub id: u64,
+    pub player: SeatId,
+    pub boundary: SkippableBoundary,
+    pub remaining: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TurnGrantSource>,
+}
+
+impl BoundarySkipEntry {
+    pub fn resume_kind(&self) -> TurnSkipResumeKind {
+        TurnSkipResumeKind::for_boundary(self.boundary)
+    }
+
+    pub fn consume_one(&mut self) -> Result<bool, Error> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| invalid_state("Boundary skip entry is already exhausted"))?;
+        Ok(self.remaining == 0)
+    }
+}
+
+/// Standalone queue of scheduled step/phase/turn skips that preserves distinct
+/// grants so competing skip effects require explicit ordering.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundarySkipQueue {
+    #[serde(default, skip_serializing_if = "super::types::is_zero_u64")]
+    next_id: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entries: Vec<BoundarySkipEntry>,
+}
+
+impl BoundarySkipQueue {
+    pub fn entries(&self) -> &[BoundarySkipEntry] {
+        &self.entries
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// True only when no entries exist and no grant ID has ever been issued.
+    /// Safe for `skip_serializing_if` when mounted on a checkpointed state.
+    pub fn is_pristine(&self) -> bool {
+        self.next_id == 0 && self.entries.is_empty()
+    }
+
+    pub fn schedule(
+        &mut self,
+        player: SeatId,
+        boundary: SkippableBoundary,
+        count: u32,
+        source: Option<TurnGrantSource>,
+        is_live: impl Fn(SeatId) -> bool,
+    ) -> Result<u64, Error> {
+        validate_skip_request(player, count, source.as_ref(), is_live)?;
+        let id = super::increment(self.next_id, "Boundary skip identity exhausted")?;
+        self.next_id = id;
+        self.entries.push(BoundarySkipEntry {
+            id,
+            player,
+            boundary,
+            remaining: count,
+            source,
+        });
+        Ok(id)
+    }
+
+    pub fn pending_for(
+        &self,
+        player: SeatId,
+        boundary: SkippableBoundary,
+    ) -> Vec<&BoundarySkipEntry> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.player == player && entry.boundary == boundary && entry.remaining > 0)
+            .collect()
+    }
+
+    pub fn has_competing_choices(&self, player: SeatId, boundary: SkippableBoundary) -> bool {
+        self.pending_for(player, boundary).len() > 1
+    }
+
+    pub fn consume(
+        &mut self,
+        id: u64,
+        player: SeatId,
+        boundary: SkippableBoundary,
+    ) -> Result<BoundarySkipEntry, Error> {
+        let index = self
+            .entries
+            .iter()
+            .position(|entry| {
+                entry.id == id && entry.player == player && entry.boundary == boundary
+            })
+            .ok_or_else(|| invalid_state("Requested boundary skip entry is absent"))?;
+        let snapshot = self.entries[index].clone();
+        if self.entries[index].consume_one()? {
+            self.entries.remove(index);
+        }
+        Ok(snapshot)
+    }
+
+    pub fn retire_owner(&mut self, owner: SeatId) -> Vec<u64> {
+        let mut retired = Vec::new();
+        self.entries.retain(|entry| {
+            if entry.player == owner {
+                retired.push(entry.id);
+                false
+            } else {
+                true
+            }
+        });
+        retired
+    }
+
+    pub fn validate(&self, known: impl Fn(SeatId) -> bool) -> Result<(), Error> {
+        let mut seen = BTreeSet::new();
+        let mut prev_id = 0_u64;
+        for entry in &self.entries {
+            validate_skip_record(
+                entry.id,
+                self.next_id,
+                entry.player,
+                entry.remaining,
+                entry.source.as_ref(),
+                &known,
+                &mut seen,
+            )?;
+            if entry.id <= prev_id {
+                return Err(invalid_state(
+                    "Saved boundary skip queue changed its grant order",
+                ));
+            }
+            prev_id = entry.id;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn validate_optional_untap_entries(
+    actor: SeatId,
+    entries: &[OptionalUntapSource],
+) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for entry in entries {
+        if entry.controller != actor || !seen.insert(entry.object) {
+            return Err(invalid_state(
+                "Optional untap plan repeats an object or names another controller",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Tracks a tapped permanent whose controller may choose whether to untap it
+/// during the untap step (e.g. Manor Gargoyle, Basalt Monolith, Seedborn Muse).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalUntapSource {
+    pub object: ObjectRef,
+    pub controller: SeatId,
+    pub stays_tapped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ability: Option<crate::game::artifacts::AbilityId>,
+}
+
+/// Collected optional-untap decisions for one untap step occurrence.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalUntapPlan {
+    pub actor: SeatId,
+    pub step_occurrence: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<OptionalUntapSource>,
+}
+
+impl OptionalUntapPlan {
+    pub fn new(actor: SeatId, step_occurrence: u64) -> Self {
+        Self {
+            actor,
+            step_occurrence,
+            decisions: Vec::new(),
+        }
+    }
+
+    pub fn record(&mut self, choice: OptionalUntapSource) -> Result<(), Error> {
+        if self.step_occurrence == 0 {
+            return Err(invalid_state(
+                "Optional untap plan requires a nonzero step occurrence",
+            ));
+        }
+        if choice.controller != self.actor {
+            return Err(invalid_state(
+                "Optional untap decision belongs to another controller",
+            ));
+        }
+        if self
+            .decisions
+            .iter()
+            .any(|existing| existing.object == choice.object)
+        {
+            return Err(invalid_state(
+                "Optional untap plan repeats the same permanent",
+            ));
+        }
+        self.decisions.push(choice);
+        Ok(())
+    }
+
+    pub fn stays_tapped(&self, object: ObjectRef) -> bool {
+        self.decisions
+            .iter()
+            .any(|entry| entry.object == object && entry.stays_tapped)
+    }
+
+    pub fn filter_untapping(&self, candidates: impl IntoIterator<Item = ObjectRef>) -> Vec<ObjectRef> {
+        candidates
+            .into_iter()
+            .filter(|&object| !self.stays_tapped(object))
+            .collect()
+    }
+
+    pub fn validate(&self, expected_actor: SeatId, expected_step_occurrence: u64) -> Result<(), Error> {
+        if self.step_occurrence == 0
+            || expected_step_occurrence == 0
+            || self.actor != expected_actor
+            || self.step_occurrence != expected_step_occurrence
+        {
+            return Err(invalid_state(
+                "Optional untap plan differs from the active untap step",
+            ));
+        }
+        validate_optional_untap_entries(self.actor, &self.decisions)
+    }
 }
 
 #[cfg(test)]
@@ -418,6 +779,142 @@ mod tests {
             .prepare_extra(seat, source(event), turn, |_| true)
             .unwrap();
         agenda.commit_extra(planned, EventId(event)).unwrap()
+    }
+
+    #[test]
+    fn boundary_skip_queue_tracks_competing_skips_and_optional_untaps() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let mut queue = BoundarySkipQueue::default();
+        let first = queue
+            .schedule(a, SkippableBoundary::DrawStep, 2, Some(source(1)), |_| true)
+            .unwrap();
+        let second = queue
+            .schedule(a, SkippableBoundary::DrawStep, 1, None, |_| true)
+            .unwrap();
+        queue
+            .schedule(b, SkippableBoundary::NextTurn, 1, None, |_| true)
+            .unwrap();
+        assert!(queue.has_competing_choices(a, SkippableBoundary::DrawStep));
+        assert_eq!(
+            TurnSkipResumeKind::for_boundary(SkippableBoundary::DrawStep).tag(),
+            "turn_boundary_skip"
+        );
+        assert_eq!(
+            TurnSkipResumeKind::for_boundary(SkippableBoundary::NextTurn).tag(),
+            "turn_start_skip"
+        );
+        assert_eq!(
+            SkippableBoundary::CombatPhase.skip_target_step(),
+            Some(super::super::Step::PostcombatMain)
+        );
+        assert!(SkippableBoundary::CombatPhase.matches_step(super::super::Step::DeclareAttackers));
+        assert_eq!(SkippableBoundary::NextTurn.skip_target_step(), None);
+
+        let consumed = queue.consume(second, a, SkippableBoundary::DrawStep).unwrap();
+        assert_eq!(consumed.id, second);
+        assert!(!queue.has_competing_choices(a, SkippableBoundary::DrawStep));
+        queue.consume(first, a, SkippableBoundary::DrawStep).unwrap();
+        assert_eq!(queue.pending_for(a, SkippableBoundary::DrawStep).len(), 1);
+        assert_eq!(queue.retire_owner(b).len(), 1);
+        queue.validate(|_| true).unwrap();
+
+        let obj_keep = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 0,
+        };
+        let obj_untap = ObjectRef {
+            id: crate::game::state::ObjectId(2),
+            incarnation: 0,
+        };
+        let mut plan = OptionalUntapPlan::new(a, 5);
+        plan.record(OptionalUntapSource {
+            object: obj_keep,
+            controller: a,
+            stays_tapped: true,
+            ability: None,
+        })
+        .unwrap();
+        assert!(
+            plan.record(OptionalUntapSource {
+                object: obj_keep,
+                controller: a,
+                stays_tapped: false,
+                ability: None,
+            })
+            .is_err()
+        );
+        assert_eq!(plan.filter_untapping([obj_keep, obj_untap]), vec![obj_untap]);
+        plan.validate(a, 5).unwrap();
+        assert!(plan.validate(b, 5).is_err());
+        assert!(plan.validate(a, 0).is_err());
+        assert!(
+            OptionalUntapPlan::default()
+                .record(OptionalUntapSource {
+                    object: obj_untap,
+                    controller: SeatId(0),
+                    stays_tapped: false,
+                    ability: None,
+                })
+                .is_err()
+        );
+
+        let queue_json = serde_json::to_value(&queue).unwrap();
+        assert_eq!(
+            serde_json::from_value::<BoundarySkipQueue>(queue_json).unwrap(),
+            queue
+        );
+        let empty_queue = BoundarySkipQueue::default();
+        assert!(empty_queue.is_pristine());
+        assert_eq!(serde_json::to_value(&empty_queue).unwrap(), serde_json::json!({}));
+        let mut competing = BoundarySkipQueue::default();
+        competing
+            .schedule(a, SkippableBoundary::DrawStep, 1, None, |_| true)
+            .unwrap();
+        competing
+            .schedule(a, SkippableBoundary::DrawStep, 1, None, |_| true)
+            .unwrap();
+        let mut reordered = competing.clone();
+        reordered.entries.swap(0, 1);
+        assert!(reordered.validate(|_| true).is_err());
+        assert!(
+            super::super::turn::resolve_step_skip(
+                super::super::Step::Draw,
+                competing.entries(),
+                a,
+            )
+            .is_err()
+        );
+        let mut zero_remaining = queue.clone();
+        zero_remaining.entries[0].remaining = 0;
+        assert!(zero_remaining.validate(|_| true).is_err());
+        assert!(
+            serde_json::from_value::<BoundarySkipQueue>(serde_json::json!({
+                "entries": [{
+                    "id": 1,
+                    "player": 0,
+                    "boundary": "draw_step",
+                    "remaining": 1
+                }]
+            }))
+            .unwrap()
+            .validate(|_| true)
+            .is_err()
+        );
+        assert!(
+            super::super::turn::resolve_step_skip(
+                super::super::Step::Draw,
+                &zero_remaining.entries,
+                a,
+            )
+            .is_err()
+        );
+
+        let plan_json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(
+            serde_json::from_value::<OptionalUntapPlan>(plan_json).unwrap(),
+            plan
+        );
+        assert!(serde_json::from_str::<OptionalUntapPlan>("{}").is_err());
     }
 
     #[test]

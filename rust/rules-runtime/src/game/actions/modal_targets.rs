@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use super::grouped_targets::{self, GroupAnnouncement, GroupQuote};
-use super::payment::{PaymentQuote, QuoteDomainUpdate, QuotedSlotDomain};
+use super::grouped_targets::{self, GroupAnnouncement, GroupQuote, parse_canonical_u16};
+use super::payment::{PaymentQuote, QuoteDomainUpdate, invalid_selection};
 use super::targets::{announced_scoped_requirements, scoped_requirements_in};
 use super::{TargetContext, choice_values, target_is_legal};
 use crate::game::artifacts::action_targets::{DamageShare, DeclaredTargetGroup, TargetGroup};
@@ -46,8 +46,7 @@ pub fn mode_id(choice: &ChoiceValue) -> Option<ModeId> {
     let ChoiceValue::Option { id } = choice else {
         return None;
     };
-    let mode = ModeId(id.strip_prefix("mode_")?.parse().ok()?);
-    (&option(mode) == choice).then_some(mode)
+    Some(ModeId(parse_canonical_u16(id.strip_prefix("mode_")?)?))
 }
 
 pub fn mode_target_index(slot: &str) -> Option<(ModeId, usize)> {
@@ -57,8 +56,7 @@ pub fn mode_target_index(slot: &str) -> Option<(ModeId, usize)> {
 
 pub(super) fn mode_slot_parts(slot: &str) -> Option<(ModeId, &str)> {
     let (mode, target) = slot.strip_prefix("mode_")?.split_once('_')?;
-    let mode = ModeId(mode.parse().ok()?);
-    (scoped_slot(mode, target) == slot).then_some((mode, target))
+    Some((ModeId(parse_canonical_u16(mode)?), target))
 }
 
 pub fn offered_modal_branches<'a>(
@@ -100,12 +98,23 @@ fn branch_slots(
     }
 }
 
+fn check_unique_authored_modes(ability: &AbilityDefinition) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    for branch in &ability.modes {
+        if !seen.insert(branch.id) {
+            return Err(saved("Ability contains duplicate authored mode IDs"));
+        }
+    }
+    Ok(())
+}
+
 fn offer_in(
     frame: &CharacteristicRead<'_>,
     context: TargetContext,
     trigger: Option<&Trigger>,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    check_unique_authored_modes(ability)?;
     let mut options = Vec::new();
     let mut dependent = Vec::new();
     for branch in &ability.modes {
@@ -138,11 +147,23 @@ fn selected<'a>(
     selection: &Selection,
     complete: bool,
 ) -> Result<Vec<&'a ModeDefinition>, Error> {
+    check_unique_authored_modes(ability)?;
+    let exact = if ability.modes.is_empty() {
+        0
+    } else {
+        usize::from(count(ability))
+    };
+    if !ability.modes.is_empty() && (exact == 0 || exact > ability.modes.len()) {
+        return Err(invalid("Authored mode count is outside the available modes"));
+    }
     let mut selected = BTreeSet::new();
     for value in choice_values(selection, MODE_SLOT) {
         let mode = mode_id(value).ok_or_else(|| invalid("Expected an exact authored mode"))?;
         if !selected.insert(mode) {
             return Err(invalid("A mode was selected twice"));
+        }
+        if !ability.modes.iter().any(|branch| branch.id == mode) {
+            return Err(invalid("Selected mode does not belong to this ability"));
         }
     }
     let ordered: Vec<_> = ability
@@ -150,11 +171,6 @@ fn selected<'a>(
         .iter()
         .filter(|branch| selected.contains(&branch.id))
         .collect();
-    let exact = if ability.modes.is_empty() {
-        0
-    } else {
-        usize::from(count(ability))
-    };
     if ordered.len() != selected.len()
         || ordered.len() > exact
         || complete && ordered.len() != exact
@@ -216,10 +232,7 @@ fn quote_modes(
         if mode_slot_parts(&slot.id)
             .is_some_and(|(id, _)| !selected.iter().any(|branch| branch.id == id))
         {
-            result.updates.push(QuoteDomainUpdate {
-                slot: slot.id,
-                domain: QuotedSlotDomain::Inactive,
-            });
+            result.updates.push(QuoteDomainUpdate::inactive(slot.id));
         }
     }
     for branch in selected {
@@ -228,14 +241,7 @@ fn quote_modes(
                 .ok_or_else(|| illegal("Selected mode has no legal current target assignment"))?;
             for mut slot in slots {
                 slot.id = scoped_slot(branch.id, &slot.id);
-                result.updates.push(QuoteDomainUpdate {
-                    slot: slot.id.clone(),
-                    domain: QuotedSlotDomain::Constrained {
-                        min: slot.min,
-                        max: slot.max,
-                        options: slot.options.clone(),
-                    },
-                });
+                result.updates.push(QuoteDomainUpdate::constrained(&slot));
                 if choice_values(prefix, &slot.id).len() < usize::from(slot.min) {
                     result.complete = false;
                     result.next.push(slot);
@@ -362,6 +368,7 @@ pub(super) fn record_modes(
     ability: &AbilityDefinition,
     modes: Vec<ModeId>,
 ) {
+    debug_assert!(ability.mode_count.is_some() || modes.len() <= 1);
     if ability.mode_count.is_none() {
         declaration.mode = modes.first().copied();
     } else {
@@ -505,7 +512,12 @@ pub(crate) fn bound_mode_parts<'a>(
     ability: &'a AbilityDefinition,
     modes: &[ModeId],
 ) -> Result<Vec<BoundAbilityBody<'a>>, Error> {
-    if ability.modes.is_empty() && modes.is_empty() {
+    if ability.modes.is_empty() {
+        if ability.mode_count.is_some() || !modes.is_empty() {
+            return Err(saved(
+                "Saved modal declaration changed the exact mode count",
+            ));
+        }
         return Ok(vec![BoundAbilityBody {
             targets: &ability.targets,
             target_groups: &ability.target_groups,
@@ -513,15 +525,26 @@ pub(crate) fn bound_mode_parts<'a>(
             mode: None,
         }]);
     }
-    if ability.modes.is_empty() || modes.len() != usize::from(count(ability)) {
+    check_unique_authored_modes(ability)?;
+    let exact = usize::from(count(ability));
+    if exact == 0 || exact > ability.modes.len() || modes.len() != exact {
         return Err(saved(
             "Saved modal declaration changed the exact mode count",
         ));
     }
+    let mut seen = BTreeSet::new();
+    for mode in modes {
+        if !seen.insert(*mode) {
+            return Err(saved("Saved mode choices contain a duplicate mode"));
+        }
+        if !ability.modes.iter().any(|branch| branch.id == *mode) {
+            return Err(saved("Saved mode choice is outside the authored modes"));
+        }
+    }
     let selected: Vec<_> = ability
         .modes
         .iter()
-        .filter(|branch| modes.contains(&branch.id))
+        .filter(|branch| seen.contains(&branch.id))
         .collect();
     if !selected
         .iter()
@@ -561,18 +584,40 @@ pub(crate) fn bound_ability_body<'a>(
 }
 
 pub(crate) fn stack_mode_ids(entry: &StackEntry) -> &[ModeId] {
-    entry
-        .paid_cost
-        .as_ref()
-        .map_or(&entry.triggered_modes, |receipt| {
-            receipt.declaration.modes()
-        })
+    if !entry.triggered_modes.is_empty() {
+        &entry.triggered_modes
+    } else {
+        entry
+            .paid_cost
+            .as_ref()
+            .map_or(&[], |receipt| receipt.declaration.modes())
+    }
 }
 
 pub(crate) fn validate_stack_declaration(
     entry: &StackEntry,
     ability: &AbilityDefinition,
 ) -> Result<(), Error> {
+    if !entry.triggered_modes.is_empty()
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| !paid.declaration.modes().is_empty())
+    {
+        return Err(saved(
+            "Stack entry carries both triggered and paid modal choices",
+        ));
+    }
+    if !entry.triggered_target_groups.is_empty()
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| !paid.declaration.target_groups.is_empty())
+    {
+        return Err(saved(
+            "Stack entry carries both triggered and paid target groups",
+        ));
+    }
     let parts = bound_mode_parts(ability, stack_mode_ids(entry))?;
     let (groups, shares, addons) = entry.paid_cost.as_ref().map_or(
         (entry.triggered_target_groups.as_slice(), &[][..], &[][..]),
@@ -661,11 +706,131 @@ pub(crate) fn surviving_targets(
 }
 
 fn invalid(detail: impl Into<String>) -> Error {
-    Error::new(ErrorCode::InvalidSelection, detail)
+    invalid_selection(detail)
 }
 fn illegal(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::IllegalAction, detail)
 }
 fn saved(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::InvalidState, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::AbilityKind;
+
+    fn modal_ability(mode_count: Option<u16>, mode_ids: &[u16]) -> AbilityDefinition {
+        AbilityDefinition {
+            id: "test:modal".into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: mode_ids
+                .iter()
+                .map(|&id| ModeDefinition {
+                    id: ModeId(id),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw {
+                        amount: u32::from(id) + 1,
+                    }],
+                    target_groups: Vec::new(),
+                })
+                .collect(),
+            mode_count,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn mode_selection(ids: &[u16]) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: MODE_SLOT.into(),
+                values: ids.iter().map(|&id| option(ModeId(id))).collect(),
+            }],
+        }
+    }
+
+    #[test]
+    fn bound_mode_parts_enforces_cardinality_uniqueness_range_and_order() {
+        let ability = modal_ability(Some(2), &[0, 1, 2, 3]);
+        let parts = bound_mode_parts(&ability, &[ModeId(0), ModeId(3)]).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].mode, Some(ModeId(0)));
+        assert_eq!(parts[1].mode, Some(ModeId(3)));
+
+        assert!(bound_mode_parts(&ability, &[ModeId(0)]).is_err());
+        assert!(bound_mode_parts(&ability, &[ModeId(0), ModeId(1), ModeId(2)]).is_err());
+        assert!(bound_mode_parts(&ability, &[ModeId(1), ModeId(1)]).is_err());
+        assert!(bound_mode_parts(&ability, &[ModeId(1), ModeId(9)]).is_err());
+        assert!(bound_mode_parts(&ability, &[ModeId(3), ModeId(0)]).is_err());
+
+        let bad_zero = modal_ability(Some(0), &[0, 1]);
+        assert!(bound_mode_parts(&bad_zero, &[]).is_err());
+
+        let bad_high = modal_ability(Some(3), &[0, 1]);
+        assert!(bound_mode_parts(&bad_high, &[ModeId(0), ModeId(1)]).is_err());
+
+        let bad_dup = modal_ability(Some(1), &[0, 0]);
+        assert!(bound_mode_parts(&bad_dup, &[ModeId(0)]).is_err());
+
+        let bad_non_modal = modal_ability(Some(1), &[]);
+        assert!(bound_mode_parts(&bad_non_modal, &[]).is_err());
+    }
+
+    #[test]
+    fn selected_rejects_duplicate_out_of_range_and_unselected_dependent_slots() {
+        let ability = modal_ability(Some(2), &[0, 1, 2, 3]);
+        let ok = selected(&ability, &mode_selection(&[2, 0]), true).unwrap();
+        assert_eq!(
+            ok.iter().map(|branch| branch.id).collect::<Vec<_>>(),
+            vec![ModeId(0), ModeId(2)]
+        );
+        assert!(selected(&ability, &mode_selection(&[1, 1]), false).is_err());
+        assert!(selected(&ability, &mode_selection(&[4]), false).is_err());
+        assert!(selected(&ability, &mode_selection(&[0]), true).is_err());
+
+        let with_stray = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: MODE_SLOT.into(),
+                    values: vec![option(ModeId(0)), option(ModeId(1))],
+                },
+                ChoiceInput {
+                    slot: "mode_2_target_0".into(),
+                    values: vec![],
+                },
+            ],
+        };
+        assert!(selected(&ability, &with_stray, true).is_err());
+    }
+
+    #[test]
+    fn mode_slot_parsing_and_two_role_indices_reject_noncanonical_ids() {
+        assert_eq!(mode_id(&option(ModeId(3))), Some(ModeId(3)));
+        assert_eq!(
+            mode_id(&ChoiceValue::Option {
+                id: "mode_03".into(),
+            }),
+            None
+        );
+        assert_eq!(mode_target_index("mode_1_target_0"), Some((ModeId(1), 0)));
+        assert_eq!(mode_target_index("mode_1_target_1"), Some((ModeId(1), 1)));
+        assert_eq!(mode_target_index("mode_01_target_0"), None);
+        assert_eq!(mode_target_index("mode_1_target_00"), None);
+
+        // Single-mode (Elder Gargaroth) vs multi-mode (Austere Command) recording.
+        let single = modal_ability(None, &[0, 1, 2]);
+        let mut single_decl = CostDeclaration::default();
+        record_modes(&mut single_decl, &single, vec![ModeId(2)]);
+        assert_eq!(single_decl.mode, Some(ModeId(2)));
+        assert!(single_decl.declared_modes.is_empty());
+
+        let multi = modal_ability(Some(2), &[0, 1, 2, 3]);
+        let mut multi_decl = CostDeclaration::default();
+        record_modes(&mut multi_decl, &multi, vec![ModeId(1), ModeId(3)]);
+        assert_eq!(multi_decl.mode, None);
+        assert_eq!(multi_decl.declared_modes, vec![ModeId(1), ModeId(3)]);
+    }
 }

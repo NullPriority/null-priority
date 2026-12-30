@@ -28,6 +28,39 @@ impl RecipientRef {
             _ => None,
         }
     }
+
+    pub fn predicate(&self) -> Option<&ObjectPredicate> {
+        match self {
+            Self::Battlefield { predicate } => Some(predicate),
+            _ => None,
+        }
+    }
+
+    pub fn is_closed_damage_primary(&self) -> bool {
+        matches!(self, Self::Opponents | Self::Battlefield { .. })
+    }
+
+    pub fn is_closed_destruction_target(&self) -> bool {
+        matches!(
+            self,
+            Self::AnnouncedTarget { .. } | Self::Battlefield { .. }
+        )
+    }
+
+    pub fn is_opponent_group(&self) -> bool {
+        matches!(self, Self::Opponents)
+    }
+
+    pub fn requires_v4(&self) -> bool {
+        self.predicate().is_some_and(ObjectPredicate::requires_v4)
+    }
+
+    pub fn validate(&self) -> Result<(), crate::game::wire::Error> {
+        if let Some(predicate) = self.predicate() {
+            predicate.validate()?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -41,11 +74,13 @@ impl DamageBatch {
     /// A second explicit group is presently closed only when the primary
     /// group contains players and the second contains battlefield objects.
     pub fn has_closed_groups(&self) -> bool {
-        matches!(
-            self.recipients.as_slice(),
-            [RecipientRef::Opponents | RecipientRef::Battlefield { .. }]
-                | [RecipientRef::Opponents, RecipientRef::Battlefield { .. }]
-        )
+        match self.recipients.as_slice() {
+            [primary] => primary.is_closed_damage_primary(),
+            [primary, secondary] => {
+                primary.is_opponent_group() && secondary.predicate().is_some()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -71,8 +106,15 @@ pub struct LifeBatch {
 }
 
 impl LifeBatch {
+    /// Admits opponent-group loss in all versions; `Controller` and
+    /// `AnnouncedTarget` losers require schema-v6 (enforced by
+    /// `Operation::requires_v6()` and `effects/admission.rs`).
     pub fn has_closed_recipients(&self) -> bool {
-        self.losers == RecipientRef::Opponents
+        (self.losers.is_opponent_group()
+            || matches!(
+                self.losers,
+                RecipientRef::Controller | RecipientRef::AnnouncedTarget { .. }
+            ))
             && match &self.gain {
                 CompanionGain::None => true,
                 CompanionGain::Simultaneous { recipient, .. }
@@ -99,10 +141,7 @@ pub struct DestructionBatch {
 
 impl DestructionBatch {
     pub fn has_closed_recipients(&self) -> bool {
-        matches!(
-            self.recipients,
-            RecipientRef::AnnouncedTarget { .. } | RecipientRef::Battlefield { .. }
-        )
+        self.recipients.is_closed_destruction_target()
     }
 }
 
@@ -158,5 +197,42 @@ impl OptionalControlled {
                 }
                 _ => false,
             }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn life_batch_has_closed_recipients_covers_v6_losers() {
+        for losers in [
+            RecipientRef::Opponents,
+            RecipientRef::Controller,
+            RecipientRef::AnnouncedTarget { slot: 0 },
+        ] {
+            let batch = LifeBatch {
+                amount: AmountExpr::Fixed(2),
+                losers,
+                gain: CompanionGain::None,
+            };
+            assert!(batch.has_closed_recipients());
+        }
+        let with_controller_gain = LifeBatch {
+            amount: AmountExpr::Fixed(2),
+            losers: RecipientRef::AnnouncedTarget { slot: 0 },
+            gain: CompanionGain::CommittedLoss {
+                recipient: RecipientRef::Controller,
+            },
+        };
+        assert!(with_controller_gain.has_closed_recipients());
+        let bad_gain = LifeBatch {
+            amount: AmountExpr::Fixed(2),
+            losers: RecipientRef::AnnouncedTarget { slot: 0 },
+            gain: CompanionGain::CommittedLoss {
+                recipient: RecipientRef::Opponents,
+            },
+        };
+        assert!(!bad_gain.has_closed_recipients());
     }
 }

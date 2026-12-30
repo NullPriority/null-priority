@@ -1,16 +1,24 @@
 //! Resolve private library work through the shared State and Events owners.
 
-use super::{cause, effect_error, invalid_state, path};
+use super::{bindings, cause, effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
-use crate::game::artifacts::{CardType, Catalog, Operation};
+use crate::game::artifacts::private_selection::LandSelector;
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Operation};
 use crate::game::events::{
-    self, CommittedLibraryAction, EntryRequirement, LibraryActionKind, ZoneProposal,
+    self, CommittedLibraryAction, CounterDirection, EntryRequirement, LibraryActionKind,
+    ResolvedCounterLeg, ZoneProgress, ZoneProposal,
 };
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub(crate) const SURVEIL_TOP: &str = "surveil_top";
+pub(crate) const SURVEIL_GRAVEYARD: &str = "surveil_graveyard";
+pub(crate) const EXPLORE_TOP: &str = "explore_top";
+pub(crate) const EXPLORE_GRAVEYARD: &str = "explore_graveyard";
 
 #[derive(Clone, Debug)]
 pub(super) enum LibraryProgress {
@@ -32,6 +40,8 @@ pub(crate) struct LibraryRequest {
     path: InstructionPath,
     instruction: LibraryInstruction,
     inspected: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    subject: Option<ObjectRef>,
 }
 
 fn current_instruction(
@@ -70,7 +80,9 @@ fn inspect(
         ));
     }
     let inspected = match instruction {
-        LibraryInstruction::Scry { count } => state.scry_candidates(owner, usize::from(count)),
+        LibraryInstruction::Scry { count } | LibraryInstruction::Surveil { count } => {
+            state.scry_candidates(owner, usize::from(count))
+        }
         LibraryInstruction::SearchBasicLand { .. } => {
             state.library_objects(owner).map(|mut cards| {
                 // A search authorizes card identities; the offer needn't publish
@@ -86,6 +98,241 @@ fn inspect(
         }
     };
     inspected.map_err(|error| effect_error(entry, error))
+}
+
+/// Move a checked sequence of cards from library to `destination` through the
+/// ordinary zone-change event batch.
+fn move_library_cards(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cards: &[ObjectRef],
+    destination: Zone,
+) -> Result<(), Error> {
+    move_library_cards_with_cause(state, catalog, entry, cards, destination, None)
+}
+
+fn move_library_cards_with_cause(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cards: &[ObjectRef],
+    destination: Zone,
+    move_cause: Option<events::EventId>,
+) -> Result<(), Error> {
+    if cards.is_empty() {
+        return Ok(());
+    }
+    let proposals = cards
+        .iter()
+        .map(|&object| {
+            ZoneProposal::for_object(state, object, destination, None)
+                .map_err(|error| effect_error(entry, error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+        state,
+        catalog,
+        proposals,
+        events::ZoneOptions {
+            cause: move_cause,
+            ..events::ZoneOptions::default()
+        },
+    )
+    .map_err(|error| effect_error(entry, error))?
+    else {
+        return Err(invalid_state(
+            "library zone move encountered an unrepresented destination choice",
+        ));
+    };
+    events::commit_zone_change_with_demands(
+        state,
+        catalog,
+        draft,
+        std::collections::BTreeMap::new(),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(())
+}
+
+/// Put the top `count` cards of `owner`'s library into their graveyard (CR 701.13).
+pub(super) fn mill(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owner: SeatId,
+    count: usize,
+) -> Result<(), Error> {
+    if count == 0 {
+        return Ok(());
+    }
+    let cards = state
+        .scry_candidates(owner, count)
+        .map_err(|error| effect_error(entry, error))?;
+    move_library_cards(state, catalog, entry, &cards, Zone::Graveyard)
+}
+
+fn explore_subject(
+    state: &State,
+    entry: &StackEntry,
+    target: Option<u8>,
+) -> Result<Option<(ObjectRef, SeatId)>, Error> {
+    let subject = match target {
+        None => bindings::live_battlefield_source(state, entry),
+        Some(slot) => match bindings::current_bound_target(state, entry, usize::from(slot))? {
+            Some(Target::Object { object }) => Some(object),
+            Some(_) => {
+                return Err(invalid_state(
+                    "explore target must name a permanent object",
+                ));
+            }
+            None => None,
+        },
+    };
+    let Some(subject) = subject else {
+        return Ok(None);
+    };
+    let subject_card = state
+        .object(subject)
+        .map_err(|error| effect_error(entry, error))?;
+    if subject_card.zone != Zone::Battlefield || subject_card.phased_out {
+        return Ok(None);
+    }
+    let controller = subject_card.controller;
+    if !state
+        .player(controller)
+        .map_err(|error| effect_error(entry, error))?
+        .in_game
+    {
+        return Ok(None);
+    }
+    Ok(Some((subject, controller)))
+}
+
+fn place_explore_counter(
+    state: &mut State,
+    entry: &StackEntry,
+    subject: ObjectRef,
+) -> Result<(), Error> {
+    let prepared = events::prepare_resolved_counters(
+        state,
+        vec![ResolvedCounterLeg {
+            object: subject,
+            counter: CounterKind::PlusOnePlusOne,
+            direction: CounterDirection::Place,
+            amount: 1,
+            cause: cause(entry),
+        }],
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
+    Ok(())
+}
+
+/// Resolve Explore (CR 701.44): reveal the top card of the exploring permanent's
+/// controller's library; land goes to hand, otherwise place a +1/+1 counter and
+/// prompt for keeping on top vs putting into the graveyard. With an empty library,
+/// place a +1/+1 counter without prompting (CR 701.44b).
+fn begin_explore(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    instruction: LibraryInstruction,
+    target: Option<u8>,
+) -> Result<LibraryProgress, Error> {
+    let Some((subject, controller)) = explore_subject(state, entry, target)? else {
+        return Ok(LibraryProgress::Complete);
+    };
+    let top = state
+        .scry_candidates(controller, 1)
+        .map_err(|error| effect_error(entry, error))?;
+    let Some(&top_card) = top.first() else {
+        place_explore_counter(state, entry, subject)?;
+        return Ok(LibraryProgress::Complete);
+    };
+    events::publish_selected_library_reveal(state, controller, &top, cause(entry))
+        .map_err(|error| effect_error(entry, error))?;
+    let card = state
+        .object(top_card)
+        .map_err(|error| effect_error(entry, error))?;
+    let definition = catalog
+        .card(&card.definition)
+        .ok_or_else(|| invalid_state("explored card lacks its immutable definition"))?;
+    if definition.has_type(CardType::Land) {
+        move_library_cards(state, catalog, entry, &top, Zone::Hand)?;
+        return Ok(LibraryProgress::Complete);
+    }
+    place_explore_counter(state, entry, subject)?;
+    state
+        .begin_scry_knowledge(controller, 1, &top)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(LibraryProgress::Pending(LibraryRequest {
+        stack: entry.id,
+        actor: controller,
+        path,
+        instruction,
+        inspected: top,
+        subject: Some(subject),
+    }))
+}
+
+fn decode_library_partition(
+    selection: &Selection,
+    observed: &[ObjectRef],
+    top_slot: &str,
+    graveyard_slot: &str,
+) -> Result<(Vec<ObjectRef>, Vec<ObjectRef>), Error> {
+    let allowed: BTreeSet<ObjectRef> = observed.iter().copied().collect();
+    if allowed.len() != observed.len() {
+        return Err(invalid_state(
+            "issued library choice contains duplicate incarnations",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut top = Vec::new();
+    let mut graveyard = Vec::new();
+    let mut top_received = false;
+    let mut graveyard_received = false;
+    for choice in &selection.choices {
+        let lane = if choice.slot == top_slot && !top_received {
+            top_received = true;
+            &mut top
+        } else if choice.slot == graveyard_slot && !graveyard_received {
+            graveyard_received = true;
+            &mut graveyard
+        } else {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Unexpected or repeated library partition slot",
+            ));
+        };
+        for value in &choice.values {
+            let ChoiceValue::Target {
+                target: Target::Object { object },
+            } = value
+            else {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Expected an offered library object",
+                ));
+            };
+            if !allowed.contains(object) || !seen.insert(*object) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Library object was duplicated or outside the current offer",
+                ));
+            }
+            lane.push(*object);
+        }
+    }
+    if seen.len() != allowed.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Library partition must assign every observed card",
+        ));
+    }
+    Ok((top, graveyard))
 }
 
 fn publish(
@@ -151,26 +398,53 @@ pub(super) fn begin(
     instruction: LibraryInstruction,
 ) -> Result<LibraryProgress, Error> {
     current_instruction(catalog, entry, &path, instruction)?;
-    let inspected = inspect(state, entry, instruction)?;
-    if let LibraryInstruction::Scry { count } = instruction {
-        state
-            .begin_scry_knowledge(entry.object.controller, usize::from(count), &inspected)
-            .map_err(|error| effect_error(entry, error))?;
-        if inspected.is_empty() {
-            publish(
+    match instruction {
+        LibraryInstruction::Mill { count } => {
+            mill(
                 state,
                 catalog,
                 entry,
                 entry.object.controller,
-                entry.object.controller,
-                LibraryActionKind::Scry {
-                    requested: u32::from(count),
-                    looked: 0,
-                    bottom: 0,
-                },
+                usize::from(count),
             )?;
             return Ok(LibraryProgress::Complete);
         }
+        LibraryInstruction::Explore { target } => {
+            return begin_explore(state, catalog, entry, path, instruction, target);
+        }
+        _ => {}
+    }
+    let inspected = inspect(state, entry, instruction)?;
+    match instruction {
+        LibraryInstruction::Scry { count } => {
+            state
+                .begin_scry_knowledge(entry.object.controller, usize::from(count), &inspected)
+                .map_err(|error| effect_error(entry, error))?;
+            if inspected.is_empty() {
+                publish(
+                    state,
+                    catalog,
+                    entry,
+                    entry.object.controller,
+                    entry.object.controller,
+                    LibraryActionKind::Scry {
+                        requested: u32::from(count),
+                        looked: 0,
+                        bottom: 0,
+                    },
+                )?;
+                return Ok(LibraryProgress::Complete);
+            }
+        }
+        LibraryInstruction::Surveil { count } => {
+            state
+                .begin_scry_knowledge(entry.object.controller, usize::from(count), &inspected)
+                .map_err(|error| effect_error(entry, error))?;
+            if inspected.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+        }
+        _ => {}
     }
     // A mandatory restricted search may fail to find. Even with no matching
     // cards it retains the authorized inspection and completes the shuffle.
@@ -180,6 +454,7 @@ pub(super) fn begin(
         path,
         instruction,
         inspected,
+        subject: None,
     }))
 }
 
@@ -199,23 +474,49 @@ impl LibraryRequest {
         entry: &StackEntry,
     ) -> Result<(), Error> {
         current_instruction(catalog, entry, &self.path, self.instruction)?;
-        if entry.id != self.stack
-            || entry.object.controller != self.actor
+        if entry.id != self.stack {
+            return Err(invalid_state(
+                "library request no longer matches its stack entry",
+            ));
+        }
+        if let LibraryInstruction::Explore { target } = self.instruction {
+            if self
+                .subject
+                .is_none_or(|subject| {
+                    explore_subject(state, entry, target).ok().flatten()
+                        != Some((subject, self.actor))
+                })
+                || self.inspected.len() != 1
+                || state
+                    .scry_candidates(self.actor, 1)
+                    .map_err(|error| effect_error(entry, error))?
+                    != self.inspected
+                || !state.library_known_to(self.actor, self.inspected[0])
+            {
+                return Err(invalid_state(
+                    "held explore no longer matches its actor, subject, or revealed top card",
+                ));
+            }
+            return Ok(());
+        }
+        if entry.object.controller != self.actor
             || inspect(state, entry, self.instruction)? != self.inspected
         {
             return Err(invalid_state(
                 "library request no longer matches its actor, path, or inspected scope",
             ));
         }
-        if matches!(self.instruction, LibraryInstruction::Scry { .. })
-            && (self.inspected.is_empty()
-                || !self
-                    .inspected
-                    .iter()
-                    .all(|&reference| state.library_known_to(self.actor, reference)))
+        if matches!(
+            self.instruction,
+            LibraryInstruction::Scry { .. } | LibraryInstruction::Surveil { .. }
+        ) && (self.inspected.is_empty()
+            || !self
+                .inspected
+                .iter()
+                .all(|&reference| state.library_known_to(self.actor, reference)))
         {
             return Err(invalid_state(
-                "held scry lacks its owner's exact private look",
+                "held library look lacks its owner's exact private look",
             ));
         }
         Ok(())
@@ -263,7 +564,10 @@ impl LibraryRequest {
             let definition = catalog
                 .card(&card.definition)
                 .ok_or_else(|| invalid_state("search reference lacks its immutable definition"))?;
-            if definition.basic && definition.has_type(CardType::Land) {
+            if super::private_selection::matches_land_selector(
+                definition,
+                Some(LandSelector::Basic),
+            ) {
                 candidates.push(reference);
             }
         }
@@ -288,15 +592,29 @@ impl LibraryRequest {
                 })
                 .collect(),
         };
+        let partition_slots = |first_id: &str, second_id: &str, label: &str| -> Result<Vec<ChoiceSlot>, Error> {
+            let max = u16::try_from(self.inspected.len())
+                .map_err(|_| invalid_state(label))?;
+            Ok(vec![
+                slot(first_id, &self.inspected, max),
+                slot(second_id, &self.inspected, max),
+            ])
+        };
         match self.instruction {
-            LibraryInstruction::Scry { .. } => {
-                let max = u16::try_from(self.inspected.len())
-                    .map_err(|_| invalid_state("scry partition exceeds its issued bound"))?;
-                Ok(vec![
-                    slot(replies::SCRY_TOP, &self.inspected, max),
-                    slot(replies::SCRY_BOTTOM, &self.inspected, max),
-                ])
-            }
+            LibraryInstruction::Scry { .. } => partition_slots(
+                replies::SCRY_TOP,
+                replies::SCRY_BOTTOM,
+                "scry partition exceeds its issued bound",
+            ),
+            LibraryInstruction::Surveil { .. } => partition_slots(
+                SURVEIL_TOP,
+                SURVEIL_GRAVEYARD,
+                "surveil partition exceeds its issued bound",
+            ),
+            LibraryInstruction::Explore { .. } => Ok(vec![
+                slot(EXPLORE_TOP, &self.inspected, 1),
+                slot(EXPLORE_GRAVEYARD, &self.inspected, 1),
+            ]),
             LibraryInstruction::SearchBasicLand { .. } => {
                 let candidates = self.basic_candidates(state, catalog, entry)?;
                 Ok(vec![slot(
@@ -309,6 +627,68 @@ impl LibraryRequest {
                 "current library instruction has no legacy offer",
             )),
         }
+    }
+
+    fn select_basic_candidate(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selection: &Selection,
+    ) -> Result<Option<ObjectRef>, Error> {
+        let candidates = self.basic_candidates(state, catalog, entry)?;
+        let chosen = replies::decode_search_cards(
+            selection,
+            &candidates,
+            0,
+            usize::from(!candidates.is_empty()),
+        )?;
+        state
+            .validate_library_selection(self.actor, &self.inspected, &chosen)
+            .map_err(|error| effect_error(entry, error))?;
+        Ok(chosen.into_iter().next())
+    }
+
+    /// Move up to one authorized basic land from the actor's library to hand,
+    /// optionally revealing the chosen card publicly before shuffling.
+    pub(super) fn resume_search_basic_land_to_hand(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selection: &Selection,
+        reveal: bool,
+    ) -> Result<(), Error> {
+        self.validate(state, catalog, entry)?;
+        let chosen = self.select_basic_candidate(state, catalog, entry, selection)?;
+        if let Some(object) = chosen {
+            let cards = [object];
+            if reveal {
+                events::publish_selected_library_reveal(
+                    state,
+                    self.actor,
+                    &cards,
+                    cause(entry),
+                )
+                .map_err(|error| effect_error(entry, error))?;
+            }
+            move_library_cards_with_cause(
+                state,
+                catalog,
+                entry,
+                &cards,
+                Zone::Hand,
+                cause(entry),
+            )?;
+        }
+        finish_search(
+            state,
+            catalog,
+            entry,
+            self.actor,
+            self.actor,
+            usize::from(chosen.is_some()),
+        )
     }
 
     pub(super) fn resume(
@@ -344,23 +724,64 @@ impl LibraryRequest {
                     },
                 )
             }
+            LibraryInstruction::Surveil { count } => {
+                let (keep_top, to_graveyard) = decode_library_partition(
+                    selection,
+                    &self.inspected,
+                    SURVEIL_TOP,
+                    SURVEIL_GRAVEYARD,
+                )?;
+                let mut staged_top = Vec::with_capacity(self.inspected.len());
+                staged_top.extend_from_slice(&to_graveyard);
+                staged_top.extend_from_slice(&keep_top);
+                state
+                    .finish_scry(
+                        self.actor,
+                        usize::from(count),
+                        &self.inspected,
+                        &staged_top,
+                        &[],
+                    )
+                    .map_err(|error| effect_error(entry, error))?;
+                if !to_graveyard.is_empty() {
+                    let live_graveyard = to_graveyard
+                        .iter()
+                        .map(|old| {
+                            state
+                                .card(old.id)
+                                .ok_or_else(|| {
+                                    invalid_state("surveilled card vanished before graveyard move")
+                                })
+                                .map(|card| card.reference())
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    move_library_cards(state, catalog, entry, &live_graveyard, Zone::Graveyard)?;
+                }
+                Ok(())
+            }
+            LibraryInstruction::Explore { .. } => {
+                let (_keep_top, to_graveyard) = decode_library_partition(
+                    selection,
+                    &self.inspected,
+                    EXPLORE_TOP,
+                    EXPLORE_GRAVEYARD,
+                )?;
+                if !to_graveyard.is_empty() {
+                    move_library_cards(state, catalog, entry, &to_graveyard, Zone::Graveyard)?;
+                }
+                Ok(())
+            }
+            LibraryInstruction::SearchBasicLand {
+                destination: BasicLandDestination::HandRevealed,
+            } => self.resume_search_basic_land_to_hand(state, catalog, entry, selection, true),
             LibraryInstruction::SearchBasicLand {
                 destination: BasicLandDestination::BattlefieldTapped,
             } => {
-                let candidates = self.basic_candidates(state, catalog, entry)?;
-                let chosen = replies::decode_search_cards(
-                    selection,
-                    &candidates,
-                    0,
-                    usize::from(!candidates.is_empty()),
-                )?;
-                state
-                    .validate_library_selection(self.actor, &self.inspected, &chosen)
-                    .map_err(|error| effect_error(entry, error))?;
-                if let [object] = chosen.as_slice() {
+                let chosen = self.select_basic_candidate(state, catalog, entry, selection)?;
+                if let Some(object) = chosen {
                     let proposal = ZoneProposal::for_object(
                         state,
-                        *object,
+                        object,
                         Zone::Battlefield,
                         Some(self.actor),
                     )
@@ -373,7 +794,14 @@ impl LibraryRequest {
                     )
                     .map_err(|error| effect_error(entry, error))?;
                 }
-                finish_search(state, catalog, entry, self.actor, self.actor, chosen.len())
+                finish_search(
+                    state,
+                    catalog,
+                    entry,
+                    self.actor,
+                    self.actor,
+                    usize::from(chosen.is_some()),
+                )
             }
             _ => Err(invalid_state(
                 "current library instruction has no legacy reply",

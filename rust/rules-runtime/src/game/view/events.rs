@@ -306,6 +306,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::EffectChoiceAccepted { .. }
             | SchedulerEvent::EffectObjectsAccepted { .. }
             | SchedulerEvent::StackConcluded { .. }
+            | SchedulerEvent::SpellPlaced { .. }
             | SchedulerEvent::StackNoteAuthored { .. }
             | SchedulerEvent::TriggerDeclared { .. }
             | SchedulerEvent::TurnDepartureReconciled { .. }
@@ -701,6 +702,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             "A permanent became attached.".into(),
             1,
         ),
+        EventKind::PlayerAttachmentChanged { target, .. } => (
+            "attachment.changed",
+            None,
+            format!("A permanent became attached to {}.", player(*target)),
+            1,
+        ),
         EventKind::SoulbondPaired { controller, .. } => (
             "permanent.soulbond",
             actor(*controller),
@@ -797,11 +804,13 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         // incarnation reference. Never infer public visibility from today's zone.
         EventKind::ZoneChanged { .. }
         | EventKind::ZoneCohort { .. }
+        | EventKind::TargetsAnnounced { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::LibraryAction { .. }
         | EventKind::UpkeepAnchored { .. }
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::RegenerationShieldCreated { .. }
+        | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::RegenerationApplied { .. }
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::StateBased(_)
@@ -819,6 +828,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         } => (Some(*provider), Some(*producer)),
         EventKind::TapChanged { before, .. } => (Some(before.reference), None),
         EventKind::AttachmentChanged { source, target, .. } => (Some(*source), Some(*target)),
+        EventKind::PlayerAttachmentChanged { source, .. } => (Some(*source), None),
         EventKind::SoulbondPaired { first, second, .. } => (Some(*first), Some(*second)),
         EventKind::StateBased(SbaEvent::Detached {
             object,
@@ -864,12 +874,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
 
 fn public_alias(state: &State, reference: ObjectRef) -> Option<String> {
     let card = state.object(reference).ok()?;
-    (!card.face_down
-        && matches!(
-            card.zone,
-            Zone::Battlefield | Zone::Stack | Zone::Graveyard | Zone::Command | Zone::Exile
-        ))
-    .then(|| card.public_ref.clone())
+    (!card.face_down && super::is_public_zone(card.zone)).then(|| card.public_ref.clone())
 }
 
 fn label(state: &State, seat: SeatId) -> Option<&str> {
@@ -887,7 +892,13 @@ mod tests {
 
     #[test]
     fn configured_trace_filters_accepted_priority_bookkeeping_without_changing_live_activity() {
-        let catalog = Arc::new(fixture_catalog(Vec::new()).expect("valid empty trace catalog"));
+        let catalog = Arc::new(
+            fixture_catalog(vec![super::super::fixture_land_definition(
+                "60000000-0000-4000-8000-000000000002",
+                "Trace fixture Mountain",
+            )])
+            .expect("valid trace fixture catalog"),
+        );
         for level in [TraceLevel::Minimal, TraceLevel::Standard, TraceLevel::Debug] {
             let mut game = Game::from_checked_fixture(
                 Arc::clone(&catalog),

@@ -6,14 +6,17 @@ use super::replacement_order::{
 use super::tap::{CommittedTapCause, TapPlan, append_committed_tap, publish_tap_observers};
 use super::zone::commit_zone_change_before_publication;
 use super::{
-    Event, EventError, EventId, EventKind, ZoneArrival, ZoneDraft, ZoneOptions, ZoneProgress,
-    ZoneProposal, emit, emit_caused, event_at, prepare_zone_with_options, tail,
+    CounterAmountUpdate, Event, EventError, EventId, EventKind, ZoneArrival, ZoneDraft,
+    ZoneOptions, ZoneProgress, ZoneProposal, emit, emit_caused, event_at,
+    prepare_zone_with_options, tail,
 };
 use crate::game::artifacts::recipient::RegenerationPolicy;
-use crate::game::artifacts::{CardType, Catalog, Keyword, Operation};
+use crate::game::artifacts::{AbilityKind, CardType, Catalog, CounterKind, Keyword, Operation};
 use crate::game::combat;
 use crate::game::layers::{CharacteristicRead, current_characteristics};
-use crate::game::scheduler::{StackEntry, StackKind, apnap_order, stack};
+use crate::game::scheduler::{
+    SchedulerEvent, StackDisclosureBasis, StackEntry, StackKind, apnap_order, stack,
+};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Target;
 use serde::{Deserialize, Serialize};
@@ -90,17 +93,12 @@ impl RegenerationState {
                     "active regeneration shield lacks its creation receipt",
                 ));
             };
-            let EventKind::RegenerationShieldCreated {
-                subject,
-                expires_in_turn,
-                slot,
-                creator,
-                ..
-            } = created.kind
-            else {
-                return Err(EventError::Invalid(
-                    "shield receipt is not a regeneration grant",
-                ));
+            let (subject, expires_in_turn, creator, slot) = match created.kind {
+                EventKind::RegenerationShieldCreated { subject, expires_in_turn, creator, slot, .. } =>
+                    (subject, expires_in_turn, creator, Some(slot)),
+                EventKind::RegenerationSourceShieldCreated { subject, expires_in_turn, creator, .. } =>
+                    (subject, expires_in_turn, creator, None),
+                _ => return Err(EventError::Invalid("shield receipt is not a regeneration grant")),
             };
             let announced = created.cause.and_then(|cause| {
                 journal
@@ -108,14 +106,17 @@ impl RegenerationState {
                     .ok()
                     .map(|index| &journal[index].kind)
             });
-            if subject != row.subject
-                || expires_in_turn != row.expires_in_turn
-                || !matches!(announced, Some(EventKind::AbilityActivated {seat,targets,..})
-                    if *seat == creator && targets.get(usize::from(slot)) == Some(&Target::Object { object: subject }))
-            {
-                return Err(EventError::Invalid(
-                    "shield receipt lost its exact authorized target",
-                ));
+            let valid_recipient = match announced {
+                Some(EventKind::AbilityActivated { seat, source, targets, .. }) if *seat == creator => {
+                    match slot {
+                        Some(slot) => targets.get(usize::from(slot)) == Some(&Target::Object { object: subject }),
+                        None => targets.is_empty() && *source == subject,
+                    }
+                }
+                _ => false,
+            };
+            if subject != row.subject || expires_in_turn != row.expires_in_turn || !valid_recipient {
+                return Err(EventError::Invalid("shield receipt lost its exact authorized recipient"));
             }
         }
         if journal.iter().any(|row| {
@@ -177,6 +178,53 @@ pub(crate) fn prune_regeneration_shields(state: &mut State) {
     state.events.regeneration.0 = shields;
 }
 
+pub(super) fn validate_source_regeneration_receipts(
+    journal: &[Event],
+    catalog: &Catalog,
+) -> Result<(), EventError> {
+    for event in journal {
+        let EventKind::RegenerationSourceShieldCreated { subject, creator, stack, .. } = event.kind else {
+            continue;
+        };
+        if catalog.schema_version() < 6 {
+            return Err(EventError::Invalid("source regeneration receipt requires artifact schema 6"));
+        }
+        let Some(activation) = event.cause else {
+            return Err(EventError::Invalid("source regeneration lacks its activation provenance"));
+        };
+        let cause = journal.binary_search_by_key(&activation, |candidate| candidate.id).ok()
+            .map(|position| &journal[position].kind);
+        let Some(EventKind::AbilityActivated { seat, source, ability, targets, .. }) = cause else {
+            return Err(EventError::Invalid("source regeneration lacks its activation provenance"));
+        };
+        let mut placements = journal.iter().filter(|row| matches!(
+            row.kind,
+            EventKind::Scheduler(SchedulerEvent::StackAdded { stack: placed, .. }) if placed == stack
+        ));
+        let placed = placements.next().is_some_and(|row| {
+            activation < row.id && row.id < event.id
+                && matches!(&row.kind,
+                    EventKind::Scheduler(SchedulerEvent::StackAdded {
+                        controller, disclosure: Some(disclosure), ..
+                    }) if *controller == creator && disclosure.source == subject
+                        && disclosure.program.ability.as_deref() == Some(ability.as_str())
+                        && disclosure.basis == StackDisclosureBasis::PublicActivation { event: activation })
+        });
+        if !placed || placements.next().is_some() {
+            return Err(EventError::Invalid("source regeneration changed its exact activated stack item"));
+        }
+        if *seat != creator || *source != subject || !targets.is_empty()
+            || !catalog.ability(ability).is_some_and(|authorized| {
+                matches!(authorized.kind, AbilityKind::Activated { .. })
+                    && authorized.instructions == [Operation::RegenerateSource]
+            })
+        {
+            return Err(EventError::Invalid("source regeneration receipt changed its exact admitted ability"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_regeneration_targets(state: &State) -> Result<(), EventError> {
     for shield in &state.events.regeneration.0 {
         if state.object(shield.subject)?.zone != Zone::Battlefield {
@@ -188,19 +236,39 @@ pub(crate) fn validate_regeneration_targets(state: &State) -> Result<(), EventEr
     Ok(())
 }
 
-/// The first admitted grant is a checked activated ability with one exact
-/// announced target and a fixed Regenerate operation at its live cursor.
+/// Create a shield for the exactly announced object of a targeted activation.
 pub fn grant_regeneration_shield(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     slot: usize,
 ) -> Result<EventId, EventError> {
+    grant_regeneration(state, catalog, entry, Some(slot))?
+        .ok_or(EventError::Invalid("regeneration target is no longer live"))
+}
+
+/// Create a shield for the original activating occurrence if it is still present.
+pub fn grant_source_regeneration_shield(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, EventError> {
+    grant_regeneration(state, catalog, entry, None).map(|created| created.is_some())
+}
+
+fn grant_regeneration(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: Option<usize>,
+) -> Result<Option<EventId>, EventError> {
     let binding = &entry.object;
-    let Some(Target::Object { object: subject }) = binding.targets.get(slot).copied() else {
-        return Err(EventError::Invalid(
-            "regeneration lacks its announced object",
-        ));
+    let subject = match target_slot {
+        Some(slot) => match binding.targets.get(slot).copied() {
+            Some(Target::Object { object }) => object,
+            _ => return Err(EventError::Invalid("regeneration lacks its announced object")),
+        },
+        None => binding.source.ok_or(EventError::Invalid("regeneration lacks its activating source"))?,
     };
     let Some(ability) = binding
         .program
@@ -212,13 +280,18 @@ pub fn grant_regeneration_shield(
             "regeneration lacks its authored ability",
         ));
     };
+    let authored_instruction = match (target_slot, ability.instructions.get(entry.instruction)) {
+        (Some(slot), Some(Operation::Regenerate { target })) => usize::from(*target) == slot,
+        (None, Some(Operation::RegenerateSource)) => binding.targets.is_empty(),
+        _ => false,
+    };
     if stack(state).last() != Some(entry)
         || !entry.targets_checked
         || binding.kind != StackKind::ActivatedAbility
         || !catalog
             .card(&binding.program.card)
             .is_some_and(|card| card.abilities.iter().any(|member| member.id == ability.id))
-        || !matches!(ability.instructions.get(entry.instruction), Some(Operation::Regenerate { target }) if usize::from(*target) == slot)
+        || !authored_instruction
     {
         return Err(EventError::Invalid(
             "regeneration needs the exact resolving instruction",
@@ -235,36 +308,34 @@ pub fn grant_regeneration_shield(
             "regeneration activation receipt changed its exact source or target",
         ));
     }
-    let Some(facts) =
-        current_characteristics(state, catalog, subject).map_err(EventError::Dependency)?
-    else {
-        return Err(EventError::Invalid("regeneration target is no longer live"));
-    };
-    if facts.zone != Zone::Battlefield || !facts.has_type(CardType::Creature) {
-        return Err(EventError::Invalid(
-            "regeneration target is no longer a creature",
-        ));
-    }
     let expires_in_turn = state.turn_sequence();
-    let slot = u16::try_from(slot)
-        .map_err(|_| EventError::Invalid("regeneration target slot overflow"))?;
-    let event = emit_caused(
-        state,
-        cause,
+    let receipt = if let Some(slot) = target_slot {
+        let Some(facts) = current_characteristics(state, catalog, subject).map_err(EventError::Dependency)? else {
+            return Err(EventError::Invalid("regeneration target is no longer live"));
+        };
+        if facts.zone != Zone::Battlefield || !facts.has_type(CardType::Creature) {
+            return Err(EventError::Invalid("regeneration target is no longer a creature"));
+        }
+        let slot = u16::try_from(slot)
+            .map_err(|_| EventError::Invalid("regeneration target slot overflow"))?;
         EventKind::RegenerationShieldCreated {
-            subject,
-            creator: binding.controller,
-            stack: entry.id,
-            slot,
-            expires_in_turn,
-        },
-    )?;
+            subject, creator: binding.controller, stack: entry.id, slot, expires_in_turn,
+        }
+    } else {
+        if !state.object(subject).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+            return Ok(None);
+        }
+        EventKind::RegenerationSourceShieldCreated {
+            subject, creator: binding.controller, stack: entry.id, expires_in_turn,
+        }
+    };
+    let event = emit_caused(state, cause, receipt)?;
     state.events.regeneration.0.push(Shield {
         created: event,
         subject,
         expires_in_turn,
     });
-    Ok(event)
+    Ok(Some(event))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -295,13 +366,122 @@ pub struct DestructionOutcome {
     pub arrivals: Vec<ZoneArrival>,
     pub regenerated: Vec<ObjectRef>,
     pub umbra_protected: Vec<ObjectRef>,
+    pub shield_protected: Vec<ObjectRef>,
 }
+
+const SHIELD_COUNTER_RULE_ID: &str = "counter:shield";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DestructionReplacement {
     Regeneration { shield: EventId },
     UmbraArmor { aura: ObjectRef, stamp: u64 },
+    ShieldCounter,
+}
+
+enum DestructionDisposition {
+    /// CR 702.12b: indestructible prevents destruction before replacement effects.
+    PreventedByIndestructible,
+    /// CR 614 / 616: one or more applicable replacement effects apply.
+    Replaceable(Vec<(RuleOccurrence, DestructionReplacement)>),
+    /// No replacement applied; move to graveyard or exile if a finality counter is present (CR 122.1h).
+    DestroyTo(Zone),
+}
+
+/// Unified CR 701.8 / 614 / 122.1c / 122.1h destruction disposition classifier.
+#[allow(clippy::too_many_arguments)]
+fn classify_destruction_disposition(
+    state: &State,
+    catalog: &Catalog,
+    read: &CharacteristicRead<'_>,
+    proposal: DestructionProposal,
+    facts: &crate::game::layers::CharacteristicFacts,
+    turn: u64,
+    used_shields: &BTreeSet<EventId>,
+    used_shield_counters: &BTreeMap<ObjectRef, u32>,
+    inherited: &BTreeSet<RuleOccurrence>,
+) -> Result<DestructionDisposition, EventError> {
+    if facts.has_keyword(Keyword::Indestructible) {
+        return Ok(DestructionDisposition::PreventedByIndestructible);
+    }
+    let card = state.object(proposal.subject)?;
+    let mut options = Vec::new();
+    if proposal.regeneration == RegenerationPolicy::Allowed
+        && let Some(shield) = state.events.regeneration.0.iter().find(|shield| {
+            shield.subject == proposal.subject
+                && shield.expires_in_turn == turn
+                && !used_shields.contains(&shield.created)
+        })
+    {
+        options.push((
+            RuleOccurrence::Receipt {
+                event: shield.created,
+            },
+            DestructionReplacement::Regeneration {
+                shield: shield.created,
+            },
+        ));
+    }
+    // CR 122.1c: shield counters replace destruction from effects, lethal damage,
+    // and deathtouch damage by removing one shield counter instead of destroying.
+    let available_shield_counters = if state.rules_profile().edition()
+        == crate::game::rules_profile::RulesEdition::StateAuthority
+    {
+        card.counters
+            .get(CounterKind::Shield.name())
+            .copied()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let spent_shield_counters = used_shield_counters
+        .get(&proposal.subject)
+        .copied()
+        .unwrap_or(0);
+    if available_shield_counters > spent_shield_counters {
+        options.push((
+            RuleOccurrence::Artifact {
+                provider: proposal.subject,
+                ability: SHIELD_COUNTER_RULE_ID.into(),
+            },
+            DestructionReplacement::ShieldCounter,
+        ));
+    }
+    if catalog.schema_version() >= 6 {
+        for link in crate::game::attachments::current_umbra_sources(read, proposal.subject)
+            .map_err(EventError::Dependency)?
+        {
+            let rule = RuleOccurrence::Artifact {
+                provider: link.aura,
+                ability: link.ability,
+            };
+            if link.wearer != proposal.subject || link.affected_controller != card.controller {
+                return Err(EventError::Invalid(
+                    "Umbra replacement belongs to a foreign wearer",
+                ));
+            }
+            if !inherited.contains(&rule) {
+                options.push((
+                    rule,
+                    DestructionReplacement::UmbraArmor {
+                        aura: link.aura,
+                        stamp: link.attachment_timestamp,
+                    },
+                ));
+            }
+        }
+    }
+    if !options.is_empty() {
+        return Ok(DestructionDisposition::Replaceable(options));
+    }
+    // CR 122.1h: a permanent with a finality counter put into a graveyard from
+    // the battlefield is exiled instead.
+    let destination = if state.has_finality_counter(proposal.subject) {
+        Zone::Exile
+    } else {
+        Zone::Graveyard
+    };
+    Ok(DestructionDisposition::DestroyTo(destination))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -421,6 +601,7 @@ fn plan_destruction(
     let mut moved=BTreeSet::new();
     let mut moves=Vec::new();
     let mut used_shields=BTreeSet::new();
+    let mut used_shield_counters=BTreeMap::<ObjectRef, u32>::new();
     let mut replaced=Vec::new();
     let mut replay=selections.iter().copied();
     while !lanes.is_empty() {
@@ -442,38 +623,25 @@ fn plan_destruction(
                 DestructionCause::Deathtouch=>facts.toughness.is_some_and(|value|value>0) && card.deathtouch_damage,
             };
             if !actual {return Err(EventError::Invalid("destruction SBA does not match actual lethal state"));}
-            if facts.has_keyword(Keyword::Indestructible) {continue;}
-            if matches!(proposal.cause,DestructionCause::Effect{..})
-              && card.counters.get("shield").is_some_and(|&amount|amount>0) {
-                return Err(EventError::Unsupported("shield counter destruction replacement is not admitted"));
-            }
-
-            let mut options=Vec::new();
-            if proposal.regeneration==RegenerationPolicy::Allowed
-                && let Some(shield)=state.events.regeneration.0.iter().find(|shield| {
-                    shield.subject==proposal.subject && shield.expires_in_turn==turn
-                        && !used_shields.contains(&shield.created)
-                })
-            {
-                options.push((RuleOccurrence::Receipt{event:shield.created},DestructionReplacement::Regeneration{shield:shield.created}));
-            }
-            if catalog.schema_version()>=6 {
-                for link in crate::game::attachments::current_umbra_sources(&read,proposal.subject)
-                    .map_err(EventError::Dependency)? {
-                    let rule=RuleOccurrence::Artifact{provider:link.aura,ability:link.ability};
-                    if link.wearer!=proposal.subject || link.affected_controller!=card.controller {
-                        return Err(EventError::Invalid("Umbra replacement belongs to a foreign wearer"));
-                    }
-                    if !lane.inherited.contains(&rule) {
-                        options.push((rule,DestructionReplacement::UmbraArmor{aura:link.aura,stamp:link.attachment_timestamp}));
-                    }
+            let options = match classify_destruction_disposition(
+                state,
+                catalog,
+                &read,
+                proposal,
+                &facts,
+                turn,
+                &used_shields,
+                &used_shield_counters,
+                &lane.inherited,
+            )? {
+                DestructionDisposition::PreventedByIndestructible => continue,
+                DestructionDisposition::DestroyTo(destination) => {
+                    moved.insert(proposal.subject);
+                    moves.push(ZoneProposal::for_object(state, proposal.subject, destination, None)?);
+                    continue;
                 }
-            }
-            if options.is_empty() {
-                moved.insert(proposal.subject);
-                moves.push(ZoneProposal::for_object(state,proposal.subject,Zone::Graveyard,None)?);
-                continue;
-            }
+                DestructionDisposition::Replaceable(options) => options,
+            };
             for (rule,replacement) in options {
                 let application=Application{event:lane.path.clone(),rule};
                 candidates.push(Candidate {
@@ -500,6 +668,7 @@ fn plan_destruction(
                 let selection=DestructionSelection{subject:actual.proposal.subject,replacement:actual.replacement};
                 let label=match actual.replacement {
                     DestructionReplacement::Regeneration{..}=>"Use a regeneration shield".into(),
+                    DestructionReplacement::ShieldCounter=>"Remove a shield counter".into(),
                     DestructionReplacement::UmbraArmor{aura,..}=>{
                         let card=state.object(aura)?;
                         let definition=catalog.card(&card.definition).ok_or(EventError::Invalid("Umbra source definition is absent"))?;
@@ -525,6 +694,9 @@ fn plan_destruction(
         let mut lane=waiting.remove(index);
         match actual.replacement {
             DestructionReplacement::Regeneration{shield} => { used_shields.insert(shield); }
+            DestructionReplacement::ShieldCounter => {
+                *used_shield_counters.entry(actual.proposal.subject).or_default() += 1;
+            }
             DestructionReplacement::UmbraArmor{aura,..} => {
                 // An already doomed Aura has one physical departure. Its
                 // existing simultaneous destruction or departure retains its authority.
@@ -596,31 +768,56 @@ pub fn commit_destructions(
             "regeneration event allocation overflow",
         ));
     }
+    let shield_counter_updates: Vec<CounterAmountUpdate> =
+        super::counters::ordered_removal_updates(
+            state,
+            CounterKind::Shield,
+            draft.replaced.iter().filter_map(|row| {
+                matches!(row.replacement, DestructionReplacement::ShieldCounter)
+                    .then_some(row.proposal.subject)
+            }),
+        )?;
     let mut applied = Vec::new();
-    let mut apply_regeneration = |state: &mut State| {
+    let mut apply_replacements = |state: &mut State| {
+        state.commit_ordered_counter_amounts(&shield_counter_updates)?;
         for (row, tap) in draft.replaced.iter().zip(&taps) {
             let subject = row.proposal.subject;
-            let removed = if let DestructionReplacement::Regeneration { shield } = row.replacement {
-                state.events.regeneration.consume(Shield {created:shield,subject,expires_in_turn:draft.turn})?;
-                if tap.is_some() {
-                    state.set_tapped(subject, true)?;
+            let removed = match row.replacement {
+                DestructionReplacement::Regeneration { shield } => {
+                    state.events.regeneration.consume(Shield {
+                        created: shield,
+                        subject,
+                        expires_in_turn: draft.turn,
+                    })?;
+                    if tap.is_some() {
+                        state.set_tapped(subject, true)?;
+                    }
+                    let removed = combat::remove_from_combat(state, subject)
+                        .map_err(EventError::Dependency)?;
+                    state.clear_regeneration_damage(subject)?;
+                    removed
                 }
-                combat::remove_from_combat(state, subject).map_err(EventError::Dependency)?
-            } else { false };
-            state.clear_regeneration_damage(subject)?;
+                DestructionReplacement::UmbraArmor { .. } => {
+                    state.clear_regeneration_damage(subject)?;
+                    false
+                }
+                // CR 122.1c: removing a shield counter does not remove marked damage.
+                DestructionReplacement::ShieldCounter => false,
+            };
             applied.push(removed);
         }
         Ok(())
     };
     let arrivals = if let Some(zone) = draft.zone {
-        commit_zone_change_before_publication(state, catalog, zone, apply_regeneration)?
+        commit_zone_change_before_publication(state, catalog, zone, apply_replacements)?
     } else {
-        apply_regeneration(state)?;
+        apply_replacements(state)?;
         Vec::new()
     };
 
     let mut regenerated = Vec::new();
     let mut umbra_protected = Vec::new();
+    let mut shield_protected = Vec::new();
     for ((row, tap), removed_from_combat) in draft.replaced.iter().zip(taps).zip(applied) {
         let subject = row.proposal.subject;
         let kind = match row.replacement {
@@ -639,6 +836,15 @@ pub fn commit_destructions(
                     aura_departure: arrivals.iter().find(|arrival| arrival.previous == aura).map(|arrival| arrival.event),
                 }
             }
+            DestructionReplacement::ShieldCounter => {
+                shield_protected.push(subject);
+                EventKind::CounterRemoved {
+                    subject,
+                    counter: CounterKind::Shield.name().into(),
+                    amount: 1,
+                    payment: None,
+                }
+            }
         };
         let consumed = if let Some(cause) = row.proposal.cause.event() {
             emit_caused(state, cause, kind)?
@@ -655,5 +861,6 @@ pub fn commit_destructions(
         arrivals,
         regenerated,
         umbra_protected,
+        shield_protected,
     })
 }

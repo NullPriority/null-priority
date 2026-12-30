@@ -247,7 +247,7 @@ fn chirurgeon_shields_replace_day_but_not_wrath_or_exile() {
                     .iter()
                     .any(|row| row.cause == Some(*replacement)
                         && matches!(&row.kind, EventKind::TapChanged { before, tapped: true,
-                    cause: CommittedTapCause::Regeneration { receipt } }
+                    cause: CommittedTapCause::Regeneration { receipt }, .. }
                         if before.reference == subject && *receipt == *replacement))
             );
             assert!(!resolved.events.iter().any(|row| matches!(row.kind,

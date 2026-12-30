@@ -274,7 +274,7 @@ fn real_angelic_gift_enters_attached_and_distinguishes_targeting_at_resolution()
                 )
                 .unwrap();
                 assert!(matches!(noncast, AuraEntryProgress::Attach(prepared)
-                    if prepared.recipient == foreign && prepared.placement == AuraPlacement::Effect));
+                    if prepared.recipient == AttachmentTarget::Object(foreign) && prepared.placement == AuraPlacement::Effect));
             }
             continue;
         }
@@ -602,7 +602,7 @@ fn real_aura_noncast_preflight_keeps_zero_distinct_from_a_single_mandatory_choic
             let prepared = resume_aura_entry(&state, &catalog, spec, &choice, selected).unwrap();
             assert_eq!(
                 (prepared.source, prepared.recipient, prepared.placement),
-                (source, selected, AuraPlacement::Effect)
+                (source, AttachmentTarget::Object(selected), AuraPlacement::Effect)
             );
             assert_eq!(
                 resume_aura_entry(&state, &catalog, spec, &choice, source)

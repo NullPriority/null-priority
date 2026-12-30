@@ -26,6 +26,13 @@ pub(super) fn derivative_id(
     Ok(format!("token:v4:{}", fingerprint(&address, "")?))
 }
 
+pub(super) fn parse_flat_derivative_index(id: &str, ability: &str) -> Option<usize> {
+    let prefix = format!("token:{ability}:");
+    let raw = id.strip_prefix(&prefix)?;
+    let root: usize = raw.parse().ok()?;
+    (root.to_string() == raw).then_some(root)
+}
+
 pub(super) fn require_derivative_path(
     id: &str,
     ability: &str,
@@ -41,12 +48,7 @@ pub(super) fn require_derivative_path(
         Some(path) if schema_version >= 4 && !path.children().is_empty() => path.clone(),
         Some(_) => return Err(invalid()),
         None => {
-            let prefix = format!("token:{ability}:");
-            let index = id.strip_prefix(&prefix).ok_or_else(invalid)?;
-            let root: usize = index.parse().map_err(|_| invalid())?;
-            if root.to_string() != index {
-                return Err(invalid());
-            }
+            let root = parse_flat_derivative_index(id, ability).ok_or_else(invalid)?;
             InstructionPath::flat(root).ok_or_else(invalid)?
         }
     };

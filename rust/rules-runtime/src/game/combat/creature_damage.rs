@@ -1,10 +1,11 @@
 //! Prepare the actual participants of a bite or fight for the shared damage transaction.
 
 use super::damage::remaining_creature_lethal;
+use super::stabilization::is_live_battlefield_permanent;
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
-use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::state::{ObjectRef, State};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -77,9 +78,14 @@ fn prepare_pair(
     if mode == CreatureDamageMode::Fight && striker == other {
         // CR 701.14c. A self-fight is one hit for twice current power.
         return Ok(
-            proposal(read, &first, DamageTarget::Object(striker), first_power * 2)?
-                .into_iter()
-                .collect(),
+            proposal(
+                read,
+                &first,
+                DamageTarget::Object(striker),
+                first_power.saturating_mul(2),
+            )?
+            .into_iter()
+            .collect(),
         );
     }
     let Some(second) = live_recipient(read, other, mode)? else {
@@ -96,7 +102,7 @@ fn prepare_pair(
         }
         if first.has_keyword(Keyword::Trample) {
             first_power.min(excess_threshold(
-                &read,
+                read,
                 &second,
                 first.has_keyword(Keyword::Deathtouch),
             )?)
@@ -143,11 +149,7 @@ fn live_recipient(
     object: ObjectRef,
     mode: CreatureDamageMode,
 ) -> Result<Option<CharacteristicFacts>, Error> {
-    if !read
-        .state()
-        .object(object)
-        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
-    {
+    if !is_live_battlefield_permanent(read.state(), object) {
         return Ok(None);
     }
     Ok(read.current(object)?.filter(|facts| {
@@ -156,6 +158,9 @@ fn live_recipient(
     }))
 }
 
+/// Lethal-damage threshold for `TrampleExcess` (`Ram Through`).
+/// CR 702.2b / CR 702.12b: deathtouch sets lethal to 1 even against indestructible;
+/// without deathtouch, indestructible still uses `toughness - marked_damage`.
 fn excess_threshold(
     read: &CharacteristicRead<'_>,
     recipient: &CharacteristicFacts,
@@ -204,4 +209,312 @@ fn proposal(
         amount,
         combat: false,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, EntryRule, ManaColor, ManaCost,
+        fixture_ability, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, Zone,
+    };
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn test_uuid(id: &str) -> String {
+        let mut hex = String::with_capacity(32);
+        for byte in id.bytes().chain(std::iter::repeat(0u8)).take(16) {
+            use std::fmt::Write;
+            let _ = write!(hex, "{byte:02x}");
+        }
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
+    }
+
+    fn creature_def(
+        id: &str,
+        power: i32,
+        toughness: i32,
+        keywords: Vec<Keyword>,
+    ) -> CardDefinition {
+        let pin = "1".repeat(64);
+        CardDefinition {
+            id: test_uuid(id),
+            name: id.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords,
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{}:spell", test_uuid(id)),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn planeswalker_def(id: &str) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let uuid = test_uuid(id);
+        CardDefinition {
+            id: uuid.clone(),
+            name: id.into(),
+            card_types: vec![CardType::Planeswalker],
+            legendary: true,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(format!("{uuid}:spell"), AbilityKind::Spell, vec![], vec![]),
+                fixture_ability(
+                    format!("{uuid}:loyalty"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: crate::game::artifacts::instruction::CounterKind::Loyalty,
+                            amount: 4,
+                            required_type: None,
+                        },
+                    },
+                    vec![],
+                    vec![],
+                ),
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn setup(defs: Vec<CardDefinition>, cards: Vec<(&str, SeatId, Zone)>) -> (Catalog, State) {
+        let catalog = fixture_catalog_v6_with_tokens(defs, vec![]).unwrap();
+        let fixture = Fixture {
+            game_id: "creature-damage-tests".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards: cards
+                .into_iter()
+                .map(|(definition, owner, zone)| FixtureCard {
+                    definition: test_uuid(definition),
+                    owner,
+                    controller: owner,
+                    zone,
+                    tapped: false,
+                    commander: false,
+                })
+                .collect(),
+        };
+        let state = State::from_fixture(&catalog, fixture).unwrap();
+        (catalog, state)
+    }
+
+    fn ref_of(state: &State, def: &str) -> ObjectRef {
+        let uuid = test_uuid(def);
+        state
+            .battlefield()
+            .find(|card| card.definition == uuid)
+            .unwrap()
+            .reference()
+    }
+
+    #[test]
+    fn one_sided_hits_creature_or_planeswalker_and_does_not_double_self() {
+        let (catalog, state) = setup(
+            vec![
+                creature_def("striker", 4, 4, vec![]),
+                creature_def("zero", 0, 2, vec![]),
+                planeswalker_def("walker"),
+            ],
+            vec![
+                ("striker", A, Zone::Battlefield),
+                ("zero", A, Zone::Battlefield),
+                ("walker", B, Zone::Battlefield),
+            ],
+        );
+        let striker = ref_of(&state, "striker");
+        let zero = ref_of(&state, "zero");
+        let walker = ref_of(&state, "walker");
+
+        let hit_pw = prepare_creature_damage(
+            &state, &catalog, Some(striker), Some(walker), CreatureDamageMode::OneSided,
+        ).unwrap();
+        assert_eq!(hit_pw.len(), 1);
+        assert_eq!(hit_pw[0].target, DamageTarget::Object(walker));
+        assert_eq!(hit_pw[0].amount, 4);
+        assert!(!hit_pw[0].combat);
+
+        let self_bite = prepare_creature_damage(
+            &state, &catalog, Some(striker), Some(striker), CreatureDamageMode::OneSided,
+        ).unwrap();
+        assert_eq!(self_bite.len(), 1);
+        assert_eq!(self_bite[0].amount, 4);
+
+        let no_damage = prepare_creature_damage(
+            &state, &catalog, Some(zero), Some(walker), CreatureDamageMode::OneSided,
+        ).unwrap();
+        assert!(no_damage.is_empty());
+    }
+
+    #[test]
+    fn fight_self_doubles_power_and_cohort_rejects_duplicate_participants() {
+        let (catalog, state) = setup(
+            vec![
+                creature_def("beast1", 4, 4, vec![]),
+                creature_def("beast2", 4, 4, vec![]),
+                creature_def("foe1", 2, 2, vec![]),
+                creature_def("foe2", 3, 5, vec![]),
+            ],
+            vec![
+                ("beast1", A, Zone::Battlefield),
+                ("beast2", A, Zone::Battlefield),
+                ("foe1", B, Zone::Battlefield),
+                ("foe2", B, Zone::Battlefield),
+            ],
+        );
+        let beast1 = ref_of(&state, "beast1");
+        let beast2 = ref_of(&state, "beast2");
+        let foe1 = ref_of(&state, "foe1");
+        let foe2 = ref_of(&state, "foe2");
+
+        // CR 701.14c: self-fight deals 2x power in one proposal.
+        let self_fight = prepare_creature_damage(
+            &state, &catalog, Some(beast1), Some(beast1), CreatureDamageMode::Fight,
+        ).unwrap();
+        assert_eq!(self_fight.len(), 1);
+        assert_eq!(self_fight[0].target, DamageTarget::Object(beast1));
+        assert_eq!(self_fight[0].amount, 8);
+
+        // Distinct cohort pairs (Ezuri's Predation / Bushwhack / Kogla style).
+        let cohort = prepare_fight_cohort(&state, &catalog, &[(beast1, foe1), (beast2, foe2)]).unwrap();
+        assert_eq!(cohort.len(), 4);
+        assert_eq!(cohort[0].target, DamageTarget::Object(foe1));
+        assert_eq!(cohort[0].amount, 4);
+        assert_eq!(cohort[1].target, DamageTarget::Object(beast1));
+        assert_eq!(cohort[1].amount, 2);
+        assert_eq!(cohort[2].target, DamageTarget::Object(foe2));
+        assert_eq!(cohort[2].amount, 4);
+        assert_eq!(cohort[3].target, DamageTarget::Object(beast2));
+        assert_eq!(cohort[3].amount, 3);
+
+        // Duplicate participants across pairs or self-fight in cohort are rejected.
+        assert!(prepare_fight_cohort(&state, &catalog, &[(beast1, foe1), (beast1, foe2)]).is_err());
+        assert!(prepare_fight_cohort(&state, &catalog, &[(beast1, beast1)]).is_err());
+    }
+
+    #[test]
+    fn trample_excess_handles_deathtouch_and_indestructible_thresholds() {
+        let (catalog, mut state) = setup(
+            vec![
+                creature_def("trampler", 6, 6, vec![Keyword::Trample]),
+                creature_def("dt_trampler", 6, 6, vec![Keyword::Trample, Keyword::Deathtouch]),
+                creature_def("vanilla", 6, 6, vec![]),
+                creature_def("wall", 1, 4, vec![]),
+                creature_def("indestr", 1, 4, vec![Keyword::Indestructible]),
+                creature_def("ally", 2, 2, vec![]),
+            ],
+            vec![
+                ("trampler", A, Zone::Battlefield),
+                ("dt_trampler", A, Zone::Battlefield),
+                ("vanilla", A, Zone::Battlefield),
+                ("ally", A, Zone::Battlefield),
+                ("wall", B, Zone::Battlefield),
+                ("indestr", B, Zone::Battlefield),
+            ],
+        );
+        let trampler = ref_of(&state, "trampler");
+        let dt_trampler = ref_of(&state, "dt_trampler");
+        let vanilla = ref_of(&state, "vanilla");
+        let ally = ref_of(&state, "ally");
+        let wall = ref_of(&state, "wall");
+        let indestr = ref_of(&state, "indestr");
+
+        // Same controller is ignored in TrampleExcess.
+        assert!(
+            prepare_creature_damage(&state, &catalog, Some(trampler), Some(ally), CreatureDamageMode::TrampleExcess)
+                .unwrap()
+                .is_empty()
+        );
+
+        // Without trample, all 6 damage goes to the creature.
+        let no_trample = prepare_creature_damage(
+            &state, &catalog, Some(vanilla), Some(wall), CreatureDamageMode::TrampleExcess,
+        ).unwrap();
+        assert_eq!(no_trample.len(), 1);
+        assert_eq!(no_trample[0].target, DamageTarget::Object(wall));
+        assert_eq!(no_trample[0].amount, 6);
+
+        // Deathtouch + trample (CR 702.2b): lethal is 1, excess is 5 to controller.
+        let dt_wall = prepare_creature_damage(
+            &state, &catalog, Some(dt_trampler), Some(wall), CreatureDamageMode::TrampleExcess,
+        ).unwrap();
+        assert_eq!(dt_wall.len(), 2);
+        assert_eq!((dt_wall[0].target, dt_wall[0].amount), (DamageTarget::Object(wall), 1));
+        assert_eq!((dt_wall[1].target, dt_wall[1].amount), (DamageTarget::Player(B), 5));
+
+        // Indestructible without deathtouch: threshold = toughness - marked damage.
+        state.mark_damage(indestr, 1, false).unwrap();
+        let indestr_hit = prepare_creature_damage(
+            &state, &catalog, Some(trampler), Some(indestr), CreatureDamageMode::TrampleExcess,
+        ).unwrap();
+        assert_eq!(indestr_hit.len(), 2);
+        assert_eq!((indestr_hit[0].target, indestr_hit[0].amount), (DamageTarget::Object(indestr), 3));
+        assert_eq!((indestr_hit[1].target, indestr_hit[1].amount), (DamageTarget::Player(B), 3));
+
+        // Indestructible with deathtouch (CR 702.2b / CR 702.12b): lethal is still 1.
+        let dt_indestr = prepare_creature_damage(
+            &state, &catalog, Some(dt_trampler), Some(indestr), CreatureDamageMode::TrampleExcess,
+        ).unwrap();
+        assert_eq!(dt_indestr.len(), 2);
+        assert_eq!((dt_indestr[0].target, dt_indestr[0].amount), (DamageTarget::Object(indestr), 1));
+        assert_eq!((dt_indestr[1].target, dt_indestr[1].amount), (DamageTarget::Player(B), 5));
+    }
 }

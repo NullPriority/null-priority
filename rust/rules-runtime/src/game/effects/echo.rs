@@ -1,7 +1,7 @@
 //! One live source and one actual upkeep occurrence own an Echo reply.
 
 use super::{
-    EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state,
+    EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state, optional,
     pending_effect,
 };
 use crate::game::actions::{self, ResolutionManaRequest, ResolutionPaymentAnswer};
@@ -48,12 +48,7 @@ pub(super) fn begin(
     Ok(pending_effect(
         entry,
         PendingInstruction::Echo {
-            request: ResolutionManaRequest {
-                resolving: entry.id,
-                payer: entry.object.controller,
-                price: price.clone(),
-                target_spell: None,
-            },
+            request: optional::prepare_optional_mana(entry, entry.object.controller, price, None)?,
         },
     ))
 }
@@ -65,17 +60,19 @@ pub(super) fn validate(
     request: &ResolutionManaRequest,
     price: &ManaCost,
 ) -> Result<(), Error> {
-    if source(state, entry)?.is_none()
-        || request.resolving != entry.id
-        || request.payer != entry.object.controller
-        || &request.price != price
-        || request.target_spell.is_some()
-    {
+    if source(state, entry)?.is_none() {
         return Err(invalid_state(
             "Echo payment lost its actual source, payer, or price",
         ));
     }
-    Ok(())
+    optional::validate_optional_mana(
+        entry,
+        request,
+        entry.object.controller,
+        price,
+        None,
+        "Echo payment lost its actual source, payer, or price",
+    )
 }
 
 pub(super) fn resume(

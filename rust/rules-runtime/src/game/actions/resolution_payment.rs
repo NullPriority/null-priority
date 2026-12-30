@@ -2,13 +2,13 @@
 
 use super::activation::commit_payment;
 use super::funding;
-use super::payment::{PaymentQuote, PaymentWindow, Price};
+use super::payment::{PaymentQuote, PaymentWindow, Price, invalid_selection};
 use super::resources::SpendScope;
 use super::{choice_values, live_player};
 use crate::game::artifacts::{Catalog, ManaCost};
 use crate::game::scheduler::stack;
 use crate::game::state::{ManaPool, SeatId, StackId, State};
-use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
+use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Selection};
 use serde::{Deserialize, Serialize};
 
 const ANSWER: &str = "resolution_payment";
@@ -31,6 +31,12 @@ pub(crate) struct ResolutionManaRequest {
 pub(crate) enum ResolutionPaymentAnswer {
     Declined,
     Paid(ManaPool),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Answer {
+    Decline,
+    Pay,
 }
 
 fn answer_slot(payable: bool) -> ChoiceSlot {
@@ -71,10 +77,8 @@ pub(crate) fn resolution_mana_quote(
 ) -> Result<PaymentQuote, Error> {
     validate_resolving(state, request)?;
     match answer(prefix)? {
-        Some(DECLINE) => {
-            if prefix.choices.iter().any(|input| input.slot != ANSWER) {
-                return Err(invalid("Declining cannot submit a mana payment"));
-            }
+        Some(Answer::Decline) => {
+            ensure_only_answer_slot(prefix, "Declining cannot submit a mana payment")?;
             Ok(PaymentQuote {
                 updates: Vec::new(),
                 next: Vec::new(),
@@ -82,13 +86,12 @@ pub(crate) fn resolution_mana_quote(
                 price: None,
             })
         }
-        Some(PAY) => with_window(state, catalog, request, |payment| {
+        Some(Answer::Pay) => with_window(state, catalog, request, |payment| {
             if !payment.payable() {
                 return Err(invalid("The resolving price cannot be paid now"));
             }
             payment.quote(prefix, &payment.slots()?, Vec::new(), true)
         }),
-        Some(_) => Err(invalid("The resolving price cannot be paid now")),
         None => {
             if !prefix.choices.is_empty() {
                 return Err(invalid("Choose whether to pay before selecting funding"));
@@ -112,17 +115,25 @@ pub(crate) fn commit_resolution_mana(
 ) -> Result<ResolutionPaymentAnswer, Error> {
     validate_resolving(state, request)?;
     match answer(selection)? {
-        Some(DECLINE) if selection.choices.iter().all(|input| input.slot == ANSWER) => {
+        Some(Answer::Decline) => {
+            ensure_only_answer_slot(selection, "Declining cannot submit a mana payment")?;
             Ok(ResolutionPaymentAnswer::Declined)
         }
-        Some(PAY) => {
+        Some(Answer::Pay) => {
             let plan = with_window(state, catalog, request, |payment| payment.plan(selection))?;
             state.clear_mana_reversibility(request.payer)?;
             let spent = commit_payment(state, catalog, request.payer, plan)?;
             Ok(ResolutionPaymentAnswer::Paid(spent))
         }
-        _ => Err(invalid("Choose whether to pay the resolving price")),
+        None => Err(invalid("Choose whether to pay the resolving price")),
     }
+}
+
+fn ensure_only_answer_slot(selection: &Selection, detail: &str) -> Result<(), Error> {
+    if selection.choices.iter().any(|input| input.slot != ANSWER) {
+        return Err(invalid(detail));
+    }
+    Ok(())
 }
 
 fn with_window<R>(
@@ -133,9 +144,10 @@ fn with_window<R>(
 ) -> Result<R, Error> {
     let player = live_player(state, request.payer)?;
     let sources = funding::discover(state, catalog, player)?;
-    let payment = PaymentWindow::with_scope(
-        player.mana,
-        state.restricted_mana_pool(request.payer)?,
+    let payment = PaymentWindow::for_player(
+        state,
+        player,
+        catalog,
         SpendScope::Other,
         Price::new(&request.price, 0),
         &sources,
@@ -145,10 +157,11 @@ fn with_window<R>(
     read(payment)
 }
 
-fn answer(selection: &Selection) -> Result<Option<&str>, Error> {
+fn answer(selection: &Selection) -> Result<Option<Answer>, Error> {
     match choice_values(selection, ANSWER) {
         [] => Ok(None),
-        [ChoiceValue::Option { id }] if id == PAY || id == DECLINE => Ok(Some(id)),
+        [ChoiceValue::Option { id }] if id == PAY => Ok(Some(Answer::Pay)),
+        [ChoiceValue::Option { id }] if id == DECLINE => Ok(Some(Answer::Decline)),
         _ => Err(invalid("Resolution accepts one offered payment answer")),
     }
 }
@@ -187,5 +200,5 @@ fn validate_resolving(state: &State, request: &ResolutionManaRequest) -> Result<
 }
 
 fn invalid(detail: &str) -> Error {
-    Error::new(ErrorCode::InvalidSelection, detail)
+    invalid_selection(detail)
 }

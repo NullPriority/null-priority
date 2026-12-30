@@ -85,21 +85,7 @@ impl DrawHold {
             ));
         }
         for attempt in &self.committed {
-            let receipt = events::departure(state, attempt.previous)
-                .ok_or_else(|| invalid_state("draw attempt has no exact retained departure"))?;
-            let drawn = receipt.destination == Zone::Hand;
-            if receipt.event != attempt.movement
-                || receipt.arrival != attempt.arrival
-                || receipt.before.owner != seat
-                || receipt.before.origin != Zone::Library
-                || drawn != attempt.drawn.is_some()
-                || (!drawn && receipt.destination != Zone::Command)
-                || attempt.drawn.is_some_and(|event| {
-                    !events::drawn_card_matches(state, seat, attempt.arrival, event)
-                })
-            {
-                return Err(invalid_state("held draw has an unrelated committed result"));
-            }
+            validate_attempt(state, seat, attempt)?;
         }
         events::validate_draw_continuation(state, catalog, seat, Some(cause), &self.movement)
             .map_err(|error| effect_error(entry, error))
@@ -124,6 +110,25 @@ impl DrawHold {
             Some(DrawProgress::Zone(progress)),
         )
     }
+}
+
+fn validate_attempt(state: &State, seat: SeatId, attempt: &DrawAttempt) -> Result<(), Error> {
+    let receipt = events::departure(state, attempt.previous)
+        .ok_or_else(|| invalid_state("draw attempt has no exact retained departure"))?;
+    let drawn = receipt.destination == Zone::Hand;
+    if receipt.event != attempt.movement
+        || receipt.arrival != attempt.arrival
+        || receipt.before.owner != seat
+        || receipt.before.origin != Zone::Library
+        || drawn != attempt.drawn.is_some()
+        || (!drawn && receipt.destination != Zone::Command)
+        || attempt
+            .drawn
+            .is_some_and(|event| !events::drawn_card_matches(state, seat, attempt.arrival, event))
+    {
+        return Err(invalid_state("held draw has an unrelated committed result"));
+    }
+    Ok(())
 }
 
 pub(super) fn start(
@@ -168,23 +173,20 @@ fn run(
                 ));
             }
         };
-        match events::commit_draw_one(state, catalog, seat, DrawMode::DuringPlay, draft)
-            .map_err(|error| effect_error(entry, error))?
-        {
-            DrawResult::Empty => break,
-            DrawResult::Drawn { event, arrival, .. } => committed.push(DrawAttempt {
-                previous: arrival.previous,
-                arrival: arrival.object,
-                movement: arrival.event,
-                drawn: Some(event),
-            }),
-            DrawResult::Replaced { arrival } => committed.push(DrawAttempt {
-                previous: arrival.previous,
-                arrival: arrival.object,
-                movement: arrival.event,
-                drawn: None,
-            }),
-        }
+        let (arrival, drawn) =
+            match events::commit_draw_one(state, catalog, seat, DrawMode::DuringPlay, draft)
+                .map_err(|error| effect_error(entry, error))?
+            {
+                DrawResult::Empty => break,
+                DrawResult::Drawn { event, arrival, .. } => (arrival, Some(event)),
+                DrawResult::Replaced { arrival } => (arrival, None),
+            };
+        committed.push(DrawAttempt {
+            previous: arrival.previous,
+            arrival: arrival.object,
+            movement: arrival.event,
+            drawn,
+        });
     }
     Ok(completed(true))
 }

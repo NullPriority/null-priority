@@ -18,6 +18,15 @@ use crate::mana_solver::{
     solve_mana_plan,
 };
 
+const MAX_ORDERED_VISITS: usize = 200_000;
+const MAX_UNPRICED_VISITS: usize = 200_000;
+
+enum SearchOutcome<T> {
+    Found(T),
+    Infeasible,
+    Exhausted,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct FundingStep {
     pub source: ObjectRef,
@@ -52,11 +61,7 @@ impl FundingStep {
         }
     }
     pub(super) fn after_scoped(&self, pool: Funds) -> Option<Funds> {
-        pool.after(
-            self.input,
-            self.output_lots()
-                .map(|(bundle, restriction, _)| (bundle, restriction)),
-        )
+        pool.after_lots(self.input, self.output_lots())
     }
 
     pub(super) fn after(&self, pool: Pool) -> Option<Pool> {
@@ -201,25 +206,21 @@ pub(super) fn discover(
         if modes.is_empty() {
             continue;
         }
-        let paid = modes.iter().filter(|mode| mode.input.is_some()).count();
-        if paid > 0 {
-            let first = &modes[0];
-            if paid != modes.len()
-                || paid != ManaColor::ALL.len()
-                || modes
-                    .iter()
-                    .any(|mode| mode.ability != first.ability || mode.bundle != first.bundle)
-            {
-                return Err(Error::new(
-                    ErrorCode::UnsupportedCapability,
-                    "A priced source requires its single fixed bundle and distinct generic inputs",
-                ));
+        // Ensure every offered step on the same physical source has a distinct
+        // (ability, mode, input) identity. Priced sources with any subset of
+        // generic inputs, multiple fixed bundles, mixed free/paid modes, and
+        // mutually exclusive multi-unit bundles are all handled downstream by
+        // the exact solver and bounded branch-and-bound fallbacks.
+        {
+            let mut seen_steps = BTreeSet::new();
+            for step in &modes {
+                if !seen_steps.insert((step.ability.as_str(), step.mode, step.input)) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidState,
+                        "Duplicate mana funding mode discovered on the same source",
+                    ));
+                }
             }
-        } else if modes.len() > 1 && modes.iter().any(|mode| total(mode.bundle) > 1) {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "Mutually exclusive multi-unit bundles are outside the closed funding family",
-            ));
         }
         if catalog.schema_version() >= 4 {
             for step in &mut modes {
@@ -251,12 +252,18 @@ pub(super) fn upper_pool(start: Pool, groups: &[&FundingGroup]) -> Result<Pool, 
     let mut upper = start;
     for group in groups {
         for (index, amount) in upper.iter_mut().enumerate() {
-            *amount += group
+            let gain = group
                 .modes
                 .iter()
                 .map(|mode| mode.gross(index))
                 .max()
                 .unwrap_or_default();
+            *amount = amount.checked_add(gain).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Mana funding exceeds the native pool quantity bound",
+                )
+            })?;
         }
     }
     if upper.iter().any(|&quantity| quantity > i64::from(u32::MAX)) {
@@ -268,22 +275,72 @@ pub(super) fn upper_pool(start: Pool, groups: &[&FundingGroup]) -> Result<Pool, 
     Ok(upper)
 }
 
-/// Exact feasibility for fixed simultaneous bundles plus unit alternatives.
-///
-/// Positive modes are free. Credit single-output bundles for a quote. A
-/// remaining multi-mode source can contribute exactly one unit, so total
-/// capacity is independent of how its unit's color is assigned.
+fn has_multi_unit(groups: &[&FundingGroup]) -> bool {
+    groups
+        .iter()
+        .any(|group| group.modes.len() > 1 && group.modes.iter().any(|mode| total(mode.bundle) > 1))
+}
+
+/// Exact feasibility for fixed simultaneous bundles, unit alternatives,
+/// mutually exclusive multi-unit bundles, and priced sources.
 pub(super) fn payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> bool {
     if groups
         .iter()
         .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
     {
-        return exact_ordered(Funds::ordinary(start), groups, demand, SpendScope::Other).is_some();
+        if rated_plan(start, groups, demand).is_some() {
+            return true;
+        }
+        return matches!(
+            exact_ordered_outcome(Funds::ordinary(start), groups, demand, SpendScope::Other),
+            SearchOutcome::Found(_)
+        );
     }
     free_payable(start, groups, demand)
 }
 
 fn free_payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> bool {
+    matches!(
+        free_payable_outcome(start, groups, demand),
+        SearchOutcome::Found(())
+    )
+}
+
+fn unit_mask(modes: &[FundingStep]) -> usize {
+    modes.iter().fold(0usize, |mask, mode| {
+        mode.bundle
+            .iter()
+            .enumerate()
+            .fold(mask, |mask, (index, &amount)| {
+                mask | (usize::from(amount != 0) << index)
+            })
+    })
+}
+
+fn mask_buckets(masks: [i64; 64]) -> Vec<(u8, i64)> {
+    masks
+        .into_iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, count)| *count > 0)
+        .map(|(mask, count)| (mask as u8, count))
+        .collect()
+}
+
+fn can_cover_with_unit_buckets(
+    pool: Pool,
+    demand: SolverDemand,
+    unit_capacity: i64,
+    unit_buckets: &[(u8, i64)],
+) -> bool {
+    if pool.iter().sum::<i64>() + unit_capacity < demand.total_required() {
+        return false;
+    }
+    let deficit = std::array::from_fn(|c| (demand.fixed[c] + demand.reserve[c] - pool[c]).max(0));
+    can_cover_fixed_deficits_flow(deficit, unit_buckets)
+}
+
+fn free_payable_unit_only(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> bool {
     if demand.satisfied_by(start) {
         return true;
     }
@@ -292,14 +349,7 @@ fn free_payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> 
     let mut masks = [0i64; 64];
     for group in groups {
         let [one] = group.modes.as_slice() else {
-            let mask = group.modes.iter().fold(0usize, |mask, mode| {
-                mode.bundle
-                    .iter()
-                    .enumerate()
-                    .fold(mask, |mask, (index, &amount)| {
-                        mask | (usize::from(amount != 0) << index)
-                    })
-            });
+            let mask = unit_mask(&group.modes);
             if mask != 0 {
                 masks[mask] += 1;
                 capacity += 1;
@@ -308,19 +358,278 @@ fn free_payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> 
         };
         fixed_pool = plus(fixed_pool, one.bundle);
     }
-    if fixed_pool.iter().sum::<i64>() + capacity < demand.total_required() {
-        return false;
+    let buckets = mask_buckets(masks);
+    can_cover_with_unit_buckets(fixed_pool, demand, capacity, &buckets)
+}
+
+fn free_payable_outcome(
+    start: Pool,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+) -> SearchOutcome<()> {
+    if demand.satisfied_by(start) {
+        return SearchOutcome::Found(());
     }
-    let deficit =
-        std::array::from_fn(|c| (demand.fixed[c] + demand.reserve[c] - fixed_pool[c]).max(0));
-    let buckets: Vec<_> = masks
-        .into_iter()
-        .enumerate()
-        .skip(1)
-        .filter(|(_, count)| *count > 0)
-        .map(|(mask, count)| (mask as u8, count))
+    if !has_multi_unit(groups) {
+        return if free_payable_unit_only(start, groups, demand) {
+            SearchOutcome::Found(())
+        } else {
+            SearchOutcome::Infeasible
+        };
+    }
+    match unpriced_multi_unit_solve(start, groups, demand, false) {
+        SearchOutcome::Found(_) => SearchOutcome::Found(()),
+        SearchOutcome::Infeasible => SearchOutcome::Infeasible,
+        SearchOutcome::Exhausted => SearchOutcome::Exhausted,
+    }
+}
+
+fn unpriced_multi_unit_solve(
+    start: Pool,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+    want_witness: bool,
+) -> SearchOutcome<Vec<FundingStep>> {
+    let mut fixed_pool = start;
+    let mut fixed_steps = Vec::new();
+    let mut unit_groups = Vec::new();
+    let mut unit_capacity = 0i64;
+    let mut unit_color_cap = [0i64; 6];
+    let mut masks = [0i64; 64];
+    let mut reduced_multi: Vec<Vec<&FundingStep>> = Vec::new();
+
+    for &group in groups {
+        match group.modes.as_slice() {
+            [] => {}
+            [one] => {
+                fixed_pool = plus(fixed_pool, one.bundle);
+                if want_witness && total(one.bundle) > 0 {
+                    fixed_steps.push(one.clone());
+                }
+            }
+            modes if modes.iter().all(|mode| total(mode.bundle) <= 1) => {
+                let mask = unit_mask(modes);
+                if mask != 0 {
+                    masks[mask] += 1;
+                    unit_capacity += 1;
+                    for (color, cap) in unit_color_cap.iter_mut().enumerate() {
+                        if (mask >> color) & 1 != 0 {
+                            *cap += 1;
+                        }
+                    }
+                    unit_groups.push(group);
+                }
+            }
+            modes => {
+                // Deduplicate identical bundles and prune strictly dominated
+                // modes within the same unpriced physical source.
+                let mut candidates: Vec<&FundingStep> =
+                    modes.iter().filter(|mode| total(mode.bundle) > 0).collect();
+                candidates.sort_by(|a, b| {
+                    total(b.bundle)
+                        .cmp(&total(a.bundle))
+                        .then_with(|| a.bundle.cmp(&b.bundle))
+                });
+                let mut kept: Vec<&FundingStep> = Vec::new();
+                for candidate in candidates {
+                    let dominated = kept.iter().any(|existing| {
+                        (0..6).all(|color| existing.bundle[color] >= candidate.bundle[color])
+                    });
+                    if !dominated {
+                        kept.push(candidate);
+                    }
+                }
+                match kept.as_slice() {
+                    [] => {}
+                    [only] => {
+                        fixed_pool = plus(fixed_pool, only.bundle);
+                        if want_witness {
+                            fixed_steps.push((*only).clone());
+                        }
+                    }
+                    _ => reduced_multi.push(kept),
+                }
+            }
+        }
+    }
+
+    let buckets = mask_buckets(masks);
+
+    // Group sources sharing the exact same bundle shape so identical sources
+    // select mode indices in non-decreasing order (eliminating k! permutations).
+    let mut by_shape: BTreeMap<Vec<ManaBundle>, Vec<Vec<&FundingStep>>> = BTreeMap::new();
+    for kept in reduced_multi {
+        let shape: Vec<ManaBundle> = kept.iter().map(|step| step.bundle).collect();
+        by_shape.entry(shape).or_default().push(kept);
+    }
+    let classes: Vec<Vec<Vec<&FundingStep>>> = by_shape.into_values().collect();
+    let class_max_color: Vec<Pool> = classes
+        .iter()
+        .map(|class| {
+            let mut max = [0i64; 6];
+            if let Some(first) = class.first() {
+                for (color, slot) in max.iter_mut().enumerate() {
+                    *slot = first
+                        .iter()
+                        .map(|step| i64::from(step.bundle[color]))
+                        .max()
+                        .unwrap_or(0);
+                }
+            }
+            max
+        })
         .collect();
-    can_cover_fixed_deficits_flow(deficit, &buckets)
+    let class_max_total: Vec<i64> = classes
+        .iter()
+        .map(|class| {
+            class
+                .first()
+                .and_then(|first| first.iter().map(|step| total(step.bundle)).max())
+                .unwrap_or(0)
+        })
+        .collect();
+    let mut suffix_max_color = vec![[0i64; 6]; classes.len() + 1];
+    let mut suffix_max_total = vec![0i64; classes.len() + 1];
+    for idx in (0..classes.len()).rev() {
+        let count = classes[idx].len() as i64;
+        for color in 0..6 {
+            suffix_max_color[idx][color] =
+                suffix_max_color[idx + 1][color] + class_max_color[idx][color] * count;
+        }
+        suffix_max_total[idx] = suffix_max_total[idx + 1] + class_max_total[idx] * count;
+    }
+
+    let mut chosen = Vec::new();
+    let mut visited = 0usize;
+    let search = MultiUnitSearch {
+        classes: &classes,
+        class_max_color: &class_max_color,
+        class_max_total: &class_max_total,
+        suffix_max_color: &suffix_max_color,
+        suffix_max_total: &suffix_max_total,
+        unit_buckets: &buckets,
+        unit_capacity,
+        unit_color_cap,
+        demand,
+    };
+    match search.visit(0, 0, 0, fixed_pool, &mut chosen, &mut visited) {
+        SearchOutcome::Found(leaf_pool) => {
+            if !want_witness {
+                return SearchOutcome::Found(Vec::new());
+            }
+            let Some(unit_steps) = unit_witness(leaf_pool, &unit_groups, demand) else {
+                return SearchOutcome::Infeasible;
+            };
+            fixed_steps.extend(chosen);
+            fixed_steps.extend(unit_steps);
+            SearchOutcome::Found(fixed_steps)
+        }
+        SearchOutcome::Infeasible => SearchOutcome::Infeasible,
+        SearchOutcome::Exhausted => SearchOutcome::Exhausted,
+    }
+}
+
+struct MultiUnitSearch<'a> {
+    classes: &'a [Vec<Vec<&'a FundingStep>>],
+    class_max_color: &'a [Pool],
+    class_max_total: &'a [i64],
+    suffix_max_color: &'a [Pool],
+    suffix_max_total: &'a [i64],
+    unit_buckets: &'a [(u8, i64)],
+    unit_capacity: i64,
+    unit_color_cap: Pool,
+    demand: SolverDemand,
+}
+
+impl<'a> MultiUnitSearch<'a> {
+    fn visit(
+        &self,
+        class_idx: usize,
+        within_idx: usize,
+        min_mode_idx: usize,
+        pool: Pool,
+        chosen: &mut Vec<FundingStep>,
+        visited: &mut usize,
+    ) -> SearchOutcome<Pool> {
+        *visited += 1;
+        if *visited > MAX_UNPRICED_VISITS {
+            return SearchOutcome::Exhausted;
+        }
+        if class_idx == self.classes.len() {
+            return if can_cover_with_unit_buckets(
+                pool,
+                self.demand,
+                self.unit_capacity,
+                self.unit_buckets,
+            ) {
+                SearchOutcome::Found(pool)
+            } else {
+                SearchOutcome::Infeasible
+            };
+        }
+        let class = &self.classes[class_idx];
+        if within_idx == class.len() {
+            return self.visit(class_idx + 1, 0, 0, pool, chosen, visited);
+        }
+        let rem_in_class = (class.len() - within_idx) as i64;
+        let rem_total = self.suffix_max_total[class_idx + 1]
+            + self.class_max_total[class_idx] * rem_in_class;
+        if pool.iter().sum::<i64>() + rem_total + self.unit_capacity < self.demand.total_required()
+        {
+            return SearchOutcome::Infeasible;
+        }
+        for color in 0..6 {
+            let rem_color = self.suffix_max_color[class_idx + 1][color]
+                + self.class_max_color[class_idx][color] * rem_in_class;
+            if pool[color] + rem_color + self.unit_color_cap[color]
+                < self.demand.fixed[color] + self.demand.reserve[color]
+            {
+                return SearchOutcome::Infeasible;
+            }
+        }
+        let modes = &class[within_idx];
+        for (mode_idx, mode) in modes.iter().enumerate().skip(min_mode_idx) {
+            chosen.push((*mode).clone());
+            match self.visit(
+                class_idx,
+                within_idx + 1,
+                mode_idx,
+                plus(pool, mode.bundle),
+                chosen,
+                visited,
+            ) {
+                SearchOutcome::Found(leaf_pool) => return SearchOutcome::Found(leaf_pool),
+                SearchOutcome::Exhausted => return SearchOutcome::Exhausted,
+                SearchOutcome::Infeasible => {}
+            }
+            chosen.pop();
+        }
+        SearchOutcome::Infeasible
+    }
+}
+
+fn unit_witness(
+    mut pool: Pool,
+    unit_groups: &[&FundingGroup],
+    demand: SolverDemand,
+) -> Option<Vec<FundingStep>> {
+    let mut steps = Vec::new();
+    for (index, group) in unit_groups.iter().enumerate() {
+        if demand.satisfied_by(pool) {
+            break;
+        }
+        let tail = &unit_groups[index + 1..];
+        if free_payable_unit_only(pool, tail, demand) {
+            continue;
+        }
+        let mode = group
+            .modes
+            .iter()
+            .find(|mode| free_payable_unit_only(plus(pool, mode.bundle), tail, demand))?;
+        pool = plus(pool, mode.bundle);
+        steps.push(mode.clone());
+    }
+    demand.satisfied_by(pool).then_some(steps)
 }
 
 pub(super) fn manual_prefix(
@@ -502,12 +811,12 @@ type ModeTable = Vec<(
     Vec<(ManaBundle, Option<ManaSpendRestriction>, bool)>,
 )>;
 
-fn exact_ordered(
+fn exact_ordered_outcome(
     start: Funds,
     groups: &[&FundingGroup],
     demand: SolverDemand,
     scope: SpendScope,
-) -> Option<Vec<FundingStep>> {
+) -> SearchOutcome<Vec<FundingStep>> {
     let mut by_table: BTreeMap<ModeTable, Vec<&FundingGroup>> = BTreeMap::new();
     for group in groups {
         let mut shape = group
@@ -522,7 +831,8 @@ fn exact_ordered(
     let mut used = vec![0; classes.len()];
     let mut visited = HashSet::new();
     let mut witness = Vec::new();
-    ordered_visit(
+    let mut visited_count = 0usize;
+    match ordered_visit(
         start,
         demand,
         scope,
@@ -530,10 +840,15 @@ fn exact_ordered(
         &mut used,
         &mut visited,
         &mut witness,
-    )
-    .then_some(witness)
+        &mut visited_count,
+    ) {
+        SearchOutcome::Found(()) => SearchOutcome::Found(witness),
+        SearchOutcome::Infeasible => SearchOutcome::Infeasible,
+        SearchOutcome::Exhausted => SearchOutcome::Exhausted,
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ordered_visit(
     pool: Funds,
     demand: SolverDemand,
@@ -542,12 +857,14 @@ fn ordered_visit(
     used: &mut [usize],
     visited: &mut HashSet<(Vec<usize>, Funds)>,
     witness: &mut Vec<FundingStep>,
-) -> bool {
-    if pool.satisfies(scope, demand) {
-        return true;
+    visited_count: &mut usize,
+) -> SearchOutcome<()> {
+    *visited_count += 1;
+    if *visited_count > MAX_ORDERED_VISITS {
+        return SearchOutcome::Exhausted;
     }
-    if !visited.insert((used.to_vec(), pool)) {
-        return false;
+    if pool.satisfies(scope, demand) {
+        return SearchOutcome::Found(());
     }
     // Gross positive outputs are an optimistic bound. Spending a price
     // first cannot improve the bound; legality always uses after().
@@ -566,7 +883,10 @@ fn ordered_visit(
         }
     }
     if !demand.satisfied_by(upper) {
-        return false;
+        return SearchOutcome::Infeasible;
+    }
+    if !visited.insert((used.to_vec(), pool)) {
+        return SearchOutcome::Infeasible;
     }
     for (index, class) in classes.iter().enumerate() {
         let Some(group) = class.get(used[index]) else {
@@ -578,20 +898,57 @@ fn ordered_visit(
             };
             used[index] += 1;
             witness.push(mode.clone());
-            if ordered_visit(next_pool, demand, scope, classes, used, visited, witness) {
-                return true;
+            match ordered_visit(
+                next_pool,
+                demand,
+                scope,
+                classes,
+                used,
+                visited,
+                witness,
+                visited_count,
+            ) {
+                SearchOutcome::Found(()) => return SearchOutcome::Found(()),
+                SearchOutcome::Exhausted => return SearchOutcome::Exhausted,
+                SearchOutcome::Infeasible => {}
             }
             witness.pop();
             used[index] -= 1;
         }
     }
-    false
+    SearchOutcome::Infeasible
 }
 
 pub(super) fn includes_restricted(groups: &[&FundingGroup]) -> bool {
-    groups
-        .iter()
-        .any(|group| group.modes.iter().any(|mode| mode.restriction.is_some()))
+    groups.iter().any(|group| {
+        group.modes.iter().any(|mode| {
+            mode.output_lots()
+                .any(|(_, restriction, _)| restriction.is_some())
+        })
+    })
+}
+
+fn requires_scoped_search(pool: Funds, groups: &[&FundingGroup], scope: SpendScope) -> bool {
+    pool.has_restricted()
+        || scope.context().requires_snow
+        || groups
+            .iter()
+            .any(|group| group.modes.iter().any(FundingStep::special_output))
+}
+
+fn finish_search(
+    outcome: SearchOutcome<Vec<FundingStep>>,
+    infeasible_detail: &str,
+    exhausted_detail: &str,
+) -> Result<Vec<FundingStep>, Error> {
+    match outcome {
+        SearchOutcome::Found(plan) => Ok(plan),
+        SearchOutcome::Infeasible => Err(reject(infeasible_detail)),
+        SearchOutcome::Exhausted => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            exhausted_detail,
+        )),
+    }
 }
 
 pub(super) fn payable_scoped(
@@ -600,12 +957,11 @@ pub(super) fn payable_scoped(
     demand: SolverDemand,
     scope: SpendScope,
 ) -> bool {
-    if pool.has_restricted()
-        || groups
-            .iter()
-            .any(|group| group.modes.iter().any(FundingStep::special_output))
-    {
-        return exact_ordered(pool, groups, demand, scope).is_some();
+    if requires_scoped_search(pool, groups, scope) {
+        return matches!(
+            exact_ordered_outcome(pool, groups, demand, scope),
+            SearchOutcome::Found(_)
+        );
     }
     payable(pool.total(), groups, demand)
 }
@@ -617,13 +973,12 @@ pub(super) fn automatic_scoped(
     scope: SpendScope,
     legacy: bool,
 ) -> Result<Vec<FundingStep>, Error> {
-    if pool.has_restricted()
-        || groups
-            .iter()
-            .any(|group| group.modes.iter().any(FundingStep::special_output))
-    {
-        return exact_ordered(pool, groups, demand, scope)
-            .ok_or_else(|| reject("Not enough eligible ordered mana for this cost and reserve"));
+    if requires_scoped_search(pool, groups, scope) {
+        return finish_search(
+            exact_ordered_outcome(pool, groups, demand, scope),
+            "Not enough eligible ordered mana for this cost and reserve",
+            "Ordered mana funding search exceeded its supported bound",
+        );
     }
     automatic(pool.total(), groups, demand, legacy)
 }
@@ -642,12 +997,26 @@ pub(super) fn automatic(
             .iter()
             .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
     {
-        return rated_plan(pool, groups, demand)
-            .or_else(|| exact_ordered(Funds::ordinary(pool), groups, demand, SpendScope::Other))
-            .ok_or_else(|| reject("Not enough ordered mana for this cost and reserve"));
+        if let Some(plan) = rated_plan(pool, groups, demand) {
+            return Ok(plan);
+        }
+        return finish_search(
+            exact_ordered_outcome(Funds::ordinary(pool), groups, demand, SpendScope::Other),
+            "Not enough ordered mana for this cost and reserve",
+            "Ordered mana funding search exceeded its supported bound",
+        );
     }
-    if !free_payable(pool, groups, demand) {
-        return Err(reject("Not enough mana for this cost and reserve"));
+    match free_payable_outcome(pool, groups, demand) {
+        SearchOutcome::Found(()) => {}
+        SearchOutcome::Infeasible => {
+            return Err(reject("Not enough mana for this cost and reserve"));
+        }
+        SearchOutcome::Exhausted => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Mana funding search exceeded its supported bound",
+            ));
+        }
     }
     if legacy {
         return legacy_plan(pool, groups, demand).ok_or_else(|| {
@@ -662,19 +1031,44 @@ pub(super) fn automatic(
     }
     // Rank search can reach its budget. Construct a verified witness using
     // the exact bounded domain test, independent of rank-search exhaustion.
+    if has_multi_unit(groups) {
+        return match unpriced_multi_unit_solve(pool, groups, demand, true) {
+            SearchOutcome::Found(plan) => {
+                let mut check_pool = pool;
+                for step in &plan {
+                    check_pool = plus(check_pool, step.bundle);
+                }
+                if !demand.satisfied_by(check_pool) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidState,
+                        "Funding feasibility did not yield a complete plan",
+                    ));
+                }
+                Ok(plan)
+            }
+            SearchOutcome::Infeasible => Err(Error::new(
+                ErrorCode::InvalidState,
+                "Funding feasibility did not yield a legal step",
+            )),
+            SearchOutcome::Exhausted => Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Mana funding search exceeded its supported bound",
+            )),
+        };
+    }
     let mut result = Vec::new();
     for (index, group) in groups.iter().enumerate() {
         if demand.satisfied_by(pool) {
             break;
         }
         let tail = &groups[index + 1..];
-        if payable(pool, tail, demand) {
+        if free_payable_unit_only(pool, tail, demand) {
             continue;
         }
         let Some(mode) = group
             .modes
             .iter()
-            .find(|mode| payable(plus(pool, mode.bundle), tail, demand))
+            .find(|mode| free_payable_unit_only(plus(pool, mode.bundle), tail, demand))
         else {
             return Err(Error::new(
                 ErrorCode::InvalidState,
@@ -845,5 +1239,94 @@ mod priced_tests {
             by_input(&first, ManaColor::Green),
         ];
         assert!(manual_prefix(seed, &sources, &duplicate, false).is_err());
+    }
+
+    #[test]
+    fn priced_subset_inputs_and_mutually_exclusive_multi_unit_bundles_are_exact() {
+        let source = ObjectRef {
+            id: ObjectId(9),
+            incarnation: 1,
+        };
+        // Only a 2-color subset of ManaColor::ALL as generic inputs.
+        let subset_priced = FundingGroup {
+            source,
+            modes: [ManaColor::Red, ManaColor::Green]
+                .into_iter()
+                .map(|input| FundingStep {
+                    source,
+                    ability: "subset:9".into(),
+                    mode: ManaModeId::Fixed,
+                    input: Some(input),
+                    restriction: None,
+                    bundle: [1, 0, 0, 1, 0, 0],
+                    quoted_lots: None,
+                })
+                .collect(),
+        };
+        let demand = SolverDemand {
+            fixed: [1, 0, 0, 1, 0, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        assert!(!payable([0, 1, 0, 0, 0, 0], &[&subset_priced], demand));
+        assert!(payable([0, 0, 0, 1, 0, 0], &[&subset_priced], demand));
+
+        // Mutually exclusive multi-unit bundles ({U}{U} vs {R}{R}).
+        let multi_source = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 1,
+        };
+        let multi = FundingGroup {
+            source: multi_source,
+            modes: vec![
+                FundingStep {
+                    source: multi_source,
+                    ability: "multi:10".into(),
+                    mode: ManaModeId::Color(ManaColor::Blue),
+                    input: None,
+                    restriction: None,
+                    bundle: [0, 2, 0, 0, 0, 0],
+                    quoted_lots: None,
+                },
+                FundingStep {
+                    source: multi_source,
+                    ability: "multi:10".into(),
+                    mode: ManaModeId::Color(ManaColor::Red),
+                    input: None,
+                    restriction: None,
+                    bundle: [0, 0, 0, 2, 0, 0],
+                    quoted_lots: None,
+                },
+            ],
+        };
+        let blue_two = SolverDemand {
+            fixed: [0, 2, 0, 0, 0, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let split = SolverDemand {
+            fixed: [0, 1, 0, 1, 0, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        assert!(payable([0; 6], &[&multi], blue_two));
+        assert!(!payable([0; 6], &[&multi], split));
+        let steps = automatic([0; 6], &[&multi], blue_two, false).unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].bundle, [0, 2, 0, 0, 0, 0]);
+        assert!(automatic([0; 6], &[&multi], split, false).is_err());
+
+        assert_eq!(
+            upper_pool([i64::from(u32::MAX), 1, 0, 0, 0, 0], &[&multi])
+                .unwrap()
+                .len(),
+            6
+        );
+        assert_eq!(
+            upper_pool([i64::from(u32::MAX) + 1, 0, 0, 0, 0, 0], &[&multi])
+                .unwrap_err()
+                .code,
+            ErrorCode::UnsupportedCapability,
+        );
     }
 }

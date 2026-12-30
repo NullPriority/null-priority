@@ -112,18 +112,45 @@ pub(super) fn capture(
         let Some(facts) = characteristics.current(object)? else {
             continue;
         };
-        if facts.has_type(CardType::Battle)
-            && !card.battle_protector.is_some_and(|protector| {
-                protector != card.controller && state.player(protector).is_ok_and(|player| player.in_game)
-            })
-        {
-            let options: Vec<_> = apnap.iter().copied().filter(|seat| *seat != card.controller).collect();
-            if options.is_empty() {
+        if facts.has_type(CardType::Battle) {
+            let defense = i64::from(card.counters.get("defense").copied().unwrap_or(0));
+            let has_stack_trigger = state.scheduler.stack.iter().any(|entry| {
+                entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
+                    && entry.object.source == Some(object)
+            });
+            // CR 704.5w: a battle with 0 defense stays until any triggered
+            // ability it sourced has left the stack and waiting-trigger queue.
+            let zero_defense_to_graveyard = if defense <= 0
+                && !has_stack_trigger
+                && !events::has_waiting_trigger_from(state, object)
+            {
                 basis.graveyard.insert(object);
+                true
             } else {
-                protector_choices.entry(card.controller).or_default().push(
-                    SbaChoice::BattleProtector { controller: card.controller, object, options },
-                );
+                false
+            };
+            if !zero_defense_to_graveyard
+                && !card.battle_protector.is_some_and(|protector| {
+                    protector != card.controller
+                        && state.player(protector).is_ok_and(|player| player.in_game)
+                })
+            {
+                let options: Vec<_> = apnap
+                    .iter()
+                    .copied()
+                    .filter(|seat| *seat != card.controller)
+                    .collect();
+                if options.is_empty() {
+                    basis.graveyard.insert(object);
+                } else {
+                    protector_choices.entry(card.controller).or_default().push(
+                        SbaChoice::BattleProtector {
+                            controller: card.controller,
+                            object,
+                            options,
+                        },
+                    );
+                }
             }
         }
         if facts.legendary {
@@ -179,6 +206,9 @@ pub(super) fn capture(
             ));
         }
     }
+
+    // Shield-counter (CR 122.1c) and finality-counter (CR 122.1h) destruction
+    // replacements are handled directly in `events::destruction_regeneration`.
 
     for card in state.cards() {
         let object = card.reference();
@@ -371,6 +401,13 @@ fn inputs(
             }
         }
     }
+    // CR 122.1h: a permanent with a finality counter put into a graveyard from
+    // the battlefield is exiled instead.
+    for (object, destination) in destinations.iter_mut() {
+        if *destination == Zone::Graveyard && state.has_finality_counter(*object) {
+            *destination = Zone::Exile;
+        }
+    }
     let destruction = basis
         .destruction
         .iter()
@@ -407,7 +444,7 @@ pub(super) fn plan(
     basis: PassBasis,
     accepted: Vec<SbaSelection>,
 ) -> Result<SbaProgress, Error> {
-    let inputs = inputs(state, &basis, &accepted)?;
+    let mut inputs = inputs(state, &basis, &accepted)?;
     if !inputs.destruction.is_empty() {
         let progress = events::prepare_destruction_progress(
             state,
@@ -421,7 +458,7 @@ pub(super) fn plan(
         None
     } else {
         let ZoneProgress::Complete(draft) =
-            events::prepare_zone_change(state, catalog, inputs.proposals)?
+            events::prepare_zone_change(state, catalog, std::mem::take(&mut inputs.proposals))?
         else {
             return Err(unsupported(
                 "This state-based zone batch requires a replacement response",
@@ -429,14 +466,23 @@ pub(super) fn plan(
         };
         Some(PassTransition::Zone(draft))
     };
-    Ok(SbaProgress::Ready(SbaPlan {
+    Ok(ready_plan(state, basis, transition, inputs))
+}
+
+fn ready_plan(
+    state: &State,
+    basis: PassBasis,
+    transition: Option<PassTransition>,
+    inputs: PassInputs,
+) -> SbaProgress {
+    SbaProgress::Ready(SbaPlan {
         revision: state.revision(),
         basis,
         transition,
         commander_declines: inputs.commander_declines,
         battle_protectors: inputs.battle_protectors,
         outcomes: inputs.outcomes,
-    }))
+    })
 }
 
 fn finish_destruction_plan(
@@ -447,14 +493,9 @@ fn finish_destruction_plan(
     progress: events::DestructionProgress,
 ) -> Result<SbaProgress, Error> {
     Ok(match progress {
-        events::DestructionProgress::Complete(draft) => SbaProgress::Ready(SbaPlan {
-            revision: state.revision(),
-            basis,
-            transition: Some(PassTransition::Destroy(draft)),
-            commander_declines: inputs.commander_declines,
-        battle_protectors: inputs.battle_protectors,
-            outcomes: inputs.outcomes,
-        }),
+        events::DestructionProgress::Complete(draft) => {
+            ready_plan(state, basis, Some(PassTransition::Destroy(draft)), inputs)
+        }
         events::DestructionProgress::Awaiting(held) => {
             SbaProgress::AwaitingDestruction(Box::new(SbaDestructionContinuation {
                 basis,
@@ -534,27 +575,33 @@ pub(super) fn commit_compatible(
 fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommit, Error> {
     let mut performed = !plan.basis.defeated.is_empty();
     let mut state_changed = !plan.commander_declines.is_empty();
-    // This pass only moves cards to the graveyard or command zone. Commit
-    // canonical departures against the unmodified, pre-pass characteristics.
-    let (arrivals, protected) = match plan.transition {
+    // This pass only moves cards to the graveyard, exile (finality), or command
+    // zone. Commit canonical departures against pre-pass characteristics.
+    let (arrivals, damage_cleared_protected, shield_protected) = match plan.transition {
         Some(PassTransition::Zone(draft)) => (
             events::commit_zone_change(state, catalog, draft)?,
             BTreeSet::new(),
+            Vec::new(),
         ),
         Some(PassTransition::Destroy(draft)) => {
             let outcome = events::commit_destructions(state, catalog, draft)?;
-            (
-                outcome.arrivals,
-                outcome
-                    .regenerated
-                    .into_iter()
-                    .chain(outcome.umbra_protected)
-                    .collect(),
-            )
+            // Regeneration and umbra armor clear marked and deathtouch damage
+            // inside `commit_destructions`, so skip clearing deathtouch again.
+            // Shield counters (CR 122.1c) do NOT clear marked damage, and we
+            // still clear CR 704.5h's "since the last time SBAs were checked"
+            // deathtouch flag on shield-protected permanents so one deathtouch
+            // hit cannot immediately destroy them again on the follow-up pass.
+            let damage_cleared = outcome
+                .regenerated
+                .into_iter()
+                .chain(outcome.umbra_protected)
+                .collect();
+            (outcome.arrivals, damage_cleared, outcome.shield_protected)
         }
-        None => (Vec::new(), BTreeSet::new()),
+        None => (Vec::new(), BTreeSet::new(), Vec::new()),
     };
-    performed |= !arrivals.is_empty() || !protected.is_empty();
+    performed |=
+        !arrivals.is_empty() || !damage_cleared_protected.is_empty() || !shield_protected.is_empty();
     let movers = arrivals
         .iter()
         .map(|row| row.previous)
@@ -570,7 +617,7 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
         state.clear_commander_zone_pending(object)?;
     }
     for object in plan.basis.deathtouch.difference(&movers) {
-        if protected.contains(object) {
+        if damage_cleared_protected.contains(object) {
             continue;
         }
         state.clear_deathtouch_damage(*object)?;

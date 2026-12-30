@@ -133,6 +133,7 @@ impl TriggerEvent {
                                 ..
                             } => 1,
                             Timing::Attack { .. } => 2,
+                            Timing::Block { .. } => 3,
                             _ => return false,
                         };
                         subscription.cardinality == Cardinality::EachMember

@@ -29,6 +29,8 @@ pub struct CharacteristicFacts {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub snow: bool,
     pub colors: Vec<ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value: Option<u32>,
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
@@ -72,6 +74,13 @@ pub(super) fn available_card(state: &State, reference: ObjectRef) -> Result<Opti
     Ok(card)
 }
 
+pub(super) fn battlefield_card(
+    state: &State,
+    reference: ObjectRef,
+) -> Result<Option<&Card>, Error> {
+    Ok(available_card(state, reference)?.filter(|card| card.zone == Zone::Battlefield))
+}
+
 fn assemble_characteristics(
     card: &Card,
     early: EarlyFacts<'_>,
@@ -79,6 +88,7 @@ fn assemble_characteristics(
     controller: SeatId,
     values: modifiers::ResultValues,
 ) -> CharacteristicFacts {
+    let mana_value = Some(early.mana_value());
     CharacteristicFacts {
         reference: card.reference(),
         zone,
@@ -89,6 +99,7 @@ fn assemble_characteristics(
         types: early.types.into_owned(),
         subtypes: early.subtypes.into_owned(),
         colors: early.colors.into_owned(),
+        mana_value,
         power: values.power,
         toughness: values.toughness,
         keywords: values.keywords,
@@ -191,13 +202,11 @@ pub(crate) fn granted_equips<'a>(
     if read.catalog.schema_version() < 6 {
         return Ok(Vec::new());
     }
-    let Some(card) = available_card(read.state, equipment)?.filter(|card| card.zone == Zone::Battlefield) else {
+    let Some(card) = battlefield_card(read.state, equipment)? else {
         return Ok(Vec::new());
     };
     let early = early_facts(read.state, read.catalog, card)?;
-    if !early.has_type(CardType::Artifact)
-        || !early.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
-    {
+    if !early.has_type(CardType::Artifact) || !early.has_subtype("equipment") {
         return Ok(Vec::new());
     }
     let facts = PredicateFacts::before_modifiers(card, &early);
@@ -229,9 +238,7 @@ pub(crate) fn active_source_abilities<'a>(
     read: &CharacteristicRead<'a>,
     source: ObjectRef,
 ) -> Result<Option<ActiveAbilities<'a>>, Error> {
-    let Some(card) =
-        available_card(read.state, source)?.filter(|card| card.zone == Zone::Battlefield)
-    else {
+    let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(None);
     };
     let early = early_facts(read.state, read.catalog, card)?;
@@ -311,8 +318,7 @@ pub fn effective_creature(
     catalog: &Catalog,
     target: ObjectRef,
 ) -> Result<Option<EffectiveCreature>, Error> {
-    let Some(card) = available_card(state, target)?.filter(|card| card.zone == Zone::Battlefield)
-    else {
+    let Some(card) = battlefield_card(state, target)? else {
         return Ok(None);
     };
     let early = early_facts(state, catalog, card)?;

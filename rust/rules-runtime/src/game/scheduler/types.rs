@@ -32,6 +32,56 @@ pub enum Step {
     Cleanup,
 }
 
+impl Step {
+    /// Cursor into the ordinary turn steps. Re-entering a step reuses its
+    /// position and receives a new `step_occurrence`.
+    pub const fn phase_index(self) -> u8 {
+        match self {
+            Self::Opening | Self::Untap => 0,
+            Self::Upkeep => 1,
+            Self::Draw => 2,
+            Self::PrecombatMain => 3,
+            Self::BeginningCombat => 4,
+            Self::DeclareAttackers => 5,
+            Self::DeclareBlockers => 6,
+            Self::CombatDamage => 7,
+            Self::EndCombat => 8,
+            Self::PostcombatMain => 9,
+            Self::End => 10,
+            Self::Cleanup => 11,
+        }
+    }
+
+    pub const fn successor(self) -> Option<Self> {
+        Some(match self {
+            Self::Opening => Self::Untap,
+            Self::Untap => Self::Upkeep,
+            Self::Upkeep => Self::Draw,
+            Self::Draw => Self::PrecombatMain,
+            Self::PrecombatMain => Self::BeginningCombat,
+            Self::BeginningCombat => Self::DeclareAttackers,
+            Self::DeclareAttackers => Self::DeclareBlockers,
+            Self::DeclareBlockers => Self::CombatDamage,
+            Self::CombatDamage => Self::EndCombat,
+            Self::EndCombat => Self::PostcombatMain,
+            Self::PostcombatMain => Self::End,
+            Self::End => Self::Cleanup,
+            Self::Cleanup => return None,
+        })
+    }
+
+    pub const fn is_combat(self) -> bool {
+        matches!(
+            self,
+            Self::BeginningCombat
+                | Self::DeclareAttackers
+                | Self::DeclareBlockers
+                | Self::CombatDamage
+                | Self::EndCombat
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
@@ -281,6 +331,11 @@ pub enum SchedulerEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         disclosure: Option<PublicStackAnnouncement>,
     },
+    SpellPlaced {
+        stack: StackId,
+        actor: SeatId,
+        source: ObjectRef,
+    },
     StackNoteAuthored {
         stack: StackId,
         note: crate::game::actions::StackNote,
@@ -323,11 +378,11 @@ pub struct SchedulerState {
     pub(crate) passes: Vec<SeatId>,
     pub(crate) stack: Vec<StackEntry>,
     pub(crate) pending: Option<PendingDecision>,
-    #[serde(default, skip_serializing_if = "zero_counter")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub(crate) step_occurrence: u64,
-    #[serde(default, skip_serializing_if = "zero_counter")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub(crate) priority_epoch: u64,
-    #[serde(default, skip_serializing_if = "zero_counter")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub(crate) timeline_generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) priority_controls: Option<PriorityControls>,
@@ -416,7 +471,7 @@ pub(crate) enum PendingKind {
     },
 }
 
-fn zero_counter(value: &u64) -> bool {
+pub(super) fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 

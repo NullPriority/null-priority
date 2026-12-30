@@ -403,9 +403,7 @@ fn hand_slot(state: &State, seat: SeatId, id: &str, count: usize) -> Result<Choi
                 .card(*id)
                 .ok_or_else(|| invalid_state("Hand refers to a missing card"))?
                 .reference();
-            Ok(ChoiceValue::Target {
-                target: Target::Object { object },
-            })
+            Ok(object_option(object))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(choice_slot(id, count, objects))

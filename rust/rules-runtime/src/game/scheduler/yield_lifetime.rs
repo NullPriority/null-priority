@@ -262,6 +262,7 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         EventKind::TapChanged { before, .. } => before.zone == Zone::Battlefield,
         EventKind::ControlChanged { .. }
         | EventKind::AttachmentChanged { .. }
+        | EventKind::PlayerAttachmentChanged { .. }
         | EventKind::RegenerationApplied { .. }
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::ObjectManifested { .. }

@@ -25,7 +25,7 @@ use super::{
     stack, turn,
 };
 use crate::game::actions;
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{Catalog, CounterKind};
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
 use crate::game::events::{self, DamageProgress, Trigger, ZoneArrival, ZoneProgress, ZoneProposal};
@@ -358,6 +358,7 @@ fn priority_response(
                     || !outcome.events.is_empty()
                     || outcome.paid_cost.is_some()
                     || outcome.note.is_some()
+                    || outcome.provisional_cast.is_some()
                 {
                     return Err(invalid_state("Held land entry already committed an action"));
                 }
@@ -372,6 +373,7 @@ fn priority_response(
                 outcome.events,
                 outcome.paid_cost,
                 outcome.note,
+                outcome.provisional_cast,
             )?;
             retire_priority(state);
             Ok(Work::Check(AfterChecks::RetainedPriority { anchor: actor }))
@@ -482,6 +484,7 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
     state.scheduler.turn.active = active;
     state.scheduler.turn.number = number;
     state.begin_player_turn(active)?;
+    layers::expire_on_turn_advance(state);
     record(state, SchedulerEvent::TurnBegan { active, number })?;
     if let Some(entry) = entry {
         record_turn_entry(state, SchedulerEvent::TurnEntryBegan { entry, number })?;
@@ -497,8 +500,14 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
 
 fn advance_step(state: &mut State) -> Result<Work, Error> {
     let step = turn(state).step;
+    if step == Step::Upkeep {
+        if let Some((active, own_turn)) = live_active_own_turn(state)? {
+            state.expire_play_permissions_after_upkeep(active, own_turn);
+        }
+    }
     if step == Step::EndCombat {
         combat::end_combat(state)?;
+        layers::expire_end_of_combat(state);
     }
     let next = match super::phase_insertion::advance_inserted_beginning(state, step)? {
         Some(next) => next,
@@ -511,9 +520,7 @@ fn advance_step(state: &mut State) -> Result<Work, Error> {
             }
         },
     };
-    for seat in apnap_order(state) {
-        state.clear_mana(seat)?;
-    }
+    clear_all_mana(state)?;
     Ok(Work::Enter(next))
 }
 
@@ -532,43 +539,28 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
     }
     state.scheduler.turn.step = step;
     policies::note_step(state)?;
-    if step == Step::Upkeep
-        && live(state, active)
-        && catalog.schema_version() >= 5
-        && state.rules_profile().state_modes().control_history.records_acquisition_timestamps()
-    {
-        let occurrence = state.scheduler.step_occurrence;
-        state.begin_player_upkeep(active, number, occurrence)?;
+    if step == Step::Upkeep {
+        layers::expire_on_upkeep(state);
+        if let Some((active, own_turn)) = live_active_own_turn(state)? {
+            state.expire_play_permissions_at_upkeep(active, own_turn);
+            if catalog.schema_version() >= 5
+                && state
+                    .rules_profile()
+                    .state_modes()
+                    .control_history
+                    .records_acquisition_timestamps()
+            {
+                let occurrence = state.scheduler.step_occurrence;
+                state.begin_player_upkeep(active, number, occurrence)?;
+            }
+        }
     }
     let step_event = events::publish_step(state, catalog, number, active, step)?;
     match step {
         Step::Opening => Err(invalid_state("Opening cannot execute as a turn step")),
         Step::Untap => {
             if live(state, active) && state.config().auto_untap {
-                let battlefield = zone_refs(state, active, Zone::Battlefield)?;
-                if catalog.schema_version() >= 4 {
-                    let mut untapping = Vec::new();
-                    for object in battlefield {
-                        let card = state.object(object)?;
-                        if card.tapped && !card.phased_out {
-                            untapping.push(object);
-                        }
-                    }
-                    events::commit_ordinary_taps(
-                        state,
-                        catalog,
-                        &untapping,
-                        false,
-                        events::CommittedTapCause::UntapStep,
-                    )?;
-                } else {
-                    for object in battlefield {
-                        let card = state.object(object)?;
-                        if card.tapped && !card.phased_out {
-                            state.set_tapped(object, false)?;
-                        }
-                    }
-                }
+                untap_battlefield(catalog, state, active)?;
             }
             advance_step(state)
         }
@@ -620,8 +612,9 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             }
             finish_cleanup(state)
         }
-        Step::Upkeep | Step::End => Ok(check_priority(active)),
-        Step::PrecombatMain | Step::EndCombat | Step::PostcombatMain => Ok(check_priority(active)),
+        Step::Upkeep | Step::PrecombatMain | Step::EndCombat | Step::PostcombatMain | Step::End => {
+            Ok(check_priority(active))
+        }
     }
 }
 
@@ -751,20 +744,73 @@ fn finish_combat_damage(
     }
 }
 
+fn live_active_own_turn(state: &State) -> Result<Option<(SeatId, u64)>, Error> {
+    let active = active_player(state);
+    if !live(state, active) {
+        return Ok(None);
+    }
+    Ok(Some((active, state.player(active)?.turns_begun)))
+}
+
+fn clear_all_mana(state: &mut State) -> Result<(), Error> {
+    for seat in apnap_order(state) {
+        state.clear_mana(seat)?;
+    }
+    Ok(())
+}
+
+fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Result<(), Error> {
+    let battlefield = zone_refs(state, active, Zone::Battlefield)?;
+    let mut untapping = Vec::new();
+    let mut stun_legs = Vec::new();
+    for object in battlefield {
+        let card = state.object(object)?;
+        if card.tapped && !card.phased_out {
+            // CR 122.1d: if a tapped permanent with a stun counter would untap,
+            // instead remove one stun counter from it.
+            if state.has_stun_counter(object) {
+                stun_legs.push(events::ResolvedCounterLeg {
+                    object,
+                    counter: CounterKind::Stun,
+                    direction: events::CounterDirection::Remove,
+                    amount: 1,
+                    cause: None,
+                });
+            } else {
+                untapping.push(object);
+            }
+        }
+    }
+    if !stun_legs.is_empty() {
+        let prepared = events::prepare_resolved_counters(state, stun_legs)?;
+        events::commit_counters(state, prepared)?;
+    }
+    if catalog.schema_version() >= 4 {
+        events::commit_ordinary_taps(
+            state,
+            catalog,
+            &untapping,
+            false,
+            events::CommittedTapCause::UntapStep,
+        )?;
+    } else {
+        for object in untapping {
+            state.set_tapped(object, false)?;
+        }
+    }
+    Ok(())
+}
+
 fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     state.clear_damage();
     layers::expire_end_of_turn(state);
-    let active = active_player(state);
-    if live(state, active) {
-        let own_turn = state.player(active)?.turns_begun;
+    if let Some((active, own_turn)) = live_active_own_turn(state)? {
         state.expire_play_permissions_at_cleanup(active, own_turn);
     }
     let number = turn(state).number;
     events::expire_damage_modifiers(state, number);
     events::expire_regeneration_shields(state);
-    for seat in apnap_order(state) {
-        state.clear_mana(seat)?;
-    }
+    clear_all_mana(state)?;
     Ok(Work::Check(AfterChecks::Cleanup {
         force_priority: false,
     }))
@@ -1035,7 +1081,7 @@ fn resume_entry(
                 let context = priority_context(state, anchor);
                 let event =
                     actions::commit_land_play(state, catalog, context, announcement, draft)?;
-                placement::publish_action(catalog, state, None, vec![event], None, None)?;
+                placement::publish_action(catalog, state, None, vec![event], None, None, None)?;
                 Ok(Work::Check(AfterChecks::RetainedPriority { anchor }))
             }
             EntryResume::Spell { stack, .. } => {

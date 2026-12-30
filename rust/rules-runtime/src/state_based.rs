@@ -213,35 +213,7 @@ pub fn evaluate_with_influence(
         // CR 801.8-9: apply range-of-influence attachment legality before Role
         // competition and independent Aura/Equipment/Fortification checks.
         let effective_attachment_legal =
-            if let (Some(scope), Some(attached_to)) = (influence, permanent.attached.as_deref()) {
-                if permanent.attachment_legal == Some(false) {
-                    Some(false)
-                } else {
-                    let controller = permanent.controller.as_deref()?;
-                    let legal = if let Some(target) = live_objects.get(attached_to) {
-                        scope.permanent_in_scope(controller, target)?
-                    } else if let Some(seat) = attached_to.strip_prefix(PLAYER_ATTACHMENT_PREFIX) {
-                        if scope.seat_index(seat).is_some() {
-                            scope.reaches(controller, seat)?
-                        } else {
-                            true
-                        }
-                    } else if let Some(other_ctrl) =
-                        permanent.other_zone_attachment_controller.as_deref()
-                    {
-                        permanent.aura && scope.reaches(controller, other_ctrl)?
-                    } else {
-                        true
-                    };
-                    if legal {
-                        permanent.attachment_legal
-                    } else {
-                        Some(false)
-                    }
-                }
-            } else {
-                permanent.attachment_legal
-            };
+            resolve_attachment_legality(influence, &live_objects, permanent)?;
         if let Some(subject) = permanent.attached.as_deref() {
             if permanent.role && effective_attachment_legal != Some(false) {
                 let controller = permanent
@@ -459,6 +431,38 @@ pub mod python {
         }
         Ok((PyTuple::new(py, clears)?, PyTuple::new(py, gains)?))
     }
+}
+
+fn resolve_attachment_legality(
+    influence: Option<&InfluenceScope>,
+    live_objects: &HashMap<&str, &PermanentSnapshot>,
+    permanent: &PermanentSnapshot,
+) -> Option<Option<bool>> {
+    let (Some(scope), Some(attached_to)) = (influence, permanent.attached.as_deref()) else {
+        return Some(permanent.attachment_legal);
+    };
+    if permanent.attachment_legal == Some(false) {
+        return Some(Some(false));
+    }
+    let controller = permanent.controller.as_deref()?;
+    let legal = if let Some(target) = live_objects.get(attached_to) {
+        scope.permanent_in_scope(controller, target)?
+    } else if let Some(seat) = attached_to.strip_prefix(PLAYER_ATTACHMENT_PREFIX) {
+        if scope.seat_index(seat).is_some() {
+            scope.reaches(controller, seat)?
+        } else {
+            true
+        }
+    } else if let Some(other_ctrl) = permanent.other_zone_attachment_controller.as_deref() {
+        permanent.aura && scope.reaches(controller, other_ctrl)?
+    } else {
+        true
+    };
+    Some(if legal {
+        permanent.attachment_legal
+    } else {
+        Some(false)
+    })
 }
 
 /// World rule evaluated from each World's controller (CR 801.12).

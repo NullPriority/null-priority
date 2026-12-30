@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::continuity::battlefield_control_continues;
+use super::facts::battlefield_card;
 use super::{CharacteristicRead, SourceContinuitySnapshot};
 use crate::game::artifacts::{Catalog, Keyword};
 use crate::game::rules_profile::{MarkerPresence, RulesEdition};
-use crate::game::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{AttachmentTarget, Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -70,6 +72,12 @@ pub enum PhaseReturn {
     },
 }
 
+impl PhaseReturn {
+    const fn returns_on_untap(self) -> bool {
+        !matches!(self, Self::FollowHost | Self::UntilSourceLeaves { .. })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PhasingRecord {
@@ -83,8 +91,7 @@ impl PhasingRecord {
     pub fn validate(self) -> Result<(), Error> {
         if (self.return_rule == PhaseReturn::FollowHost
             && !matches!(self.remembered_attachment, Some(AttachmentTarget::Object(_))))
-            || (self.departed_ready && matches!(self.return_rule,
-                PhaseReturn::FollowHost | PhaseReturn::UntilSourceLeaves { .. }))
+            || (self.departed_ready && !self.return_rule.returns_on_untap())
         {
             return Err(invalid("phasing return record disagrees with its relation or lifetime"));
         }
@@ -121,10 +128,9 @@ pub fn plan_untap_phasing(
     for card in state.battlefield() {
         let reference = card.reference();
         if card.phased_out {
-            let phase = card.phasing_record.ok_or_else(|| invalid("phased occurrence lacks its return record"))?;
-            phase.validate()?;
+            let phase = phased_record(card)?;
             if (phase.return_seat == active || phase.departed_ready)
-                && !matches!(phase.return_rule, PhaseReturn::FollowHost | PhaseReturn::UntilSourceLeaves { .. })
+                && phase.return_rule.returns_on_untap()
                 && !control_still_holds(state, phase.return_rule)?
             {
                 incoming.insert(reference);
@@ -154,13 +160,16 @@ pub fn plan_phase_out(
         PhaseReturn::WhileSourceControlled { .. } if !control_still_holds(state, requested)? => PhaseReturn::Untap,
         _ => requested,
     };
-    let mut outgoing = BTreeSet::new();
+    let mut outgoing = BTreeMap::new();
     let mut waiting = roots.to_vec();
     while let Some(object) = waiting.pop() {
-        let Ok(card) = state.object(object) else { continue };
-        if card.zone != Zone::Battlefield || card.phased_out || !outgoing.insert(object) {
+        if outgoing.contains_key(&object) {
             continue;
         }
+        let Some(card) = battlefield_card(state, object)? else {
+            continue;
+        };
+        outgoing.insert(object, card);
         for &child in &card.attachments {
             if state.object(child)?.attached_to != Some(AttachmentTarget::Object(object)) {
                 return Err(invalid("phasing link is not reciprocal"));
@@ -168,21 +177,30 @@ pub fn plan_phase_out(
             waiting.push(child);
         }
     }
-    outgoing.iter().map(|&object| {
-        let card = state.object(object)?;
-        let follows_host = matches!(card.attached_to, Some(AttachmentTarget::Object(host)) if outgoing.contains(&host));
-        Ok(PhaseStatusUpdate {
-            object,
-            expected: None,
-            after: Some(PhasingRecord {
-                return_seat: card.controller,
-                remembered_attachment: card.attached_to,
-                return_rule: if follows_host { PhaseReturn::FollowHost } else { return_rule },
-                departed_ready: false,
-            }),
-            tap_on_return: false,
+    Ok(outgoing
+        .iter()
+        .map(|(&object, card)| {
+            let follows_host = matches!(
+                card.attached_to,
+                Some(AttachmentTarget::Object(host)) if outgoing.contains_key(&host)
+            );
+            PhaseStatusUpdate {
+                object,
+                expected: None,
+                after: Some(PhasingRecord {
+                    return_seat: card.controller,
+                    remembered_attachment: card.attached_to,
+                    return_rule: if follows_host {
+                        PhaseReturn::FollowHost
+                    } else {
+                        return_rule
+                    },
+                    departed_ready: false,
+                }),
+                tap_on_return: false,
+            }
         })
-    }).collect()
+        .collect())
 }
 
 /// Independent instructions can end a departure hold without its linked tap.
@@ -190,9 +208,11 @@ pub fn plan_phase_in(state: &State, requested: &[ObjectRef]) -> Result<Vec<Phase
     let mut roots = BTreeSet::new();
     for &reference in requested {
         let Ok(card) = state.object(reference) else { continue };
-        let Some(record) = card.phasing_record else { continue };
-        if card.zone == Zone::Battlefield && card.phased_out
-            && record.return_rule != PhaseReturn::FollowHost
+        if card.zone != Zone::Battlefield || !card.phased_out {
+            continue;
+        }
+        let record = phased_record(card)?;
+        if record.return_rule != PhaseReturn::FollowHost
             && !control_still_holds(state, record.return_rule)?
         {
             roots.insert(reference);
@@ -203,11 +223,15 @@ pub fn plan_phase_in(state: &State, requested: &[ObjectRef]) -> Result<Vec<Phase
 
 pub fn plan_departure_phase_in(state: &State, departures: &[ObjectRef]) -> Result<Vec<PhaseStatusUpdate>, Error> {
     let departed: BTreeSet<_> = departures.iter().copied().collect();
-    let roots = state.battlefield().filter(|card| card.phased_out).filter_map(|card| {
-        let record = card.phasing_record?;
-        matches!(record.return_rule, PhaseReturn::UntilSourceLeaves { source, .. }
-            if departed.contains(&source) && !in_battlefield(state, source)).then_some(card.reference())
-    }).collect();
+    let mut roots = BTreeSet::new();
+    for card in state.battlefield().filter(|card| card.phased_out) {
+        let record = phased_record(card)?;
+        if matches!(record.return_rule, PhaseReturn::UntilSourceLeaves { source, .. }
+            if departed.contains(&source) && !in_battlefield(state, source))
+        {
+            roots.insert(card.reference());
+        }
+    }
     return_group(state, roots, true)
 }
 
@@ -222,9 +246,9 @@ pub fn plan_departed_phasing_ready(state: &State, seats: &[SeatId]) -> Result<Ve
     }
     let mut changes = Vec::new();
     for card in state.battlefield().filter(|card| card.phased_out) {
-        let record = card.phasing_record.ok_or_else(|| invalid("phased occurrence lacks its return record"))?;
+        let record = phased_record(card)?;
         if departed.contains(&record.return_seat) && !record.departed_ready
-            && !matches!(record.return_rule, PhaseReturn::FollowHost | PhaseReturn::UntilSourceLeaves { .. })
+            && record.return_rule.returns_on_untap()
         {
             changes.push(PhaseStatusUpdate {
                 object: card.reference(),
@@ -234,6 +258,7 @@ pub fn plan_departed_phasing_ready(state: &State, seats: &[SeatId]) -> Result<Ve
             });
         }
     }
+    changes.sort_by_key(|change| change.object);
     Ok(changes)
 }
 
@@ -247,8 +272,7 @@ fn return_group(
     }
     let mut children: BTreeMap<ObjectRef, Vec<ObjectRef>> = BTreeMap::new();
     for card in state.battlefield().filter(|card| card.phased_out) {
-        let record = card.phasing_record.ok_or_else(|| invalid("phased occurrence lacks its return record"))?;
-        record.validate()?;
+        let record = phased_record(card)?;
         if record.return_rule == PhaseReturn::FollowHost
             && let Some(AttachmentTarget::Object(host)) = record.remembered_attachment
         {
@@ -277,16 +301,25 @@ fn return_group(
     }).collect()
 }
 
+fn phased_record(card: &Card) -> Result<PhasingRecord, Error> {
+    let record = card
+        .phasing_record
+        .ok_or_else(|| invalid("phased occurrence lacks its return record"))?;
+    record.validate()?;
+    Ok(record)
+}
+
 fn control_still_holds(state: &State, rule: PhaseReturn) -> Result<bool, Error> {
     let PhaseReturn::WhileSourceControlled { source, controller, continuity } = rule else {
         return Ok(false);
     };
-    let Ok(card) = state.object(source) else { return Ok(false) };
-    if card.zone != Zone::Battlefield || card.phased_out || card.controller != controller {
-        return Ok(false);
-    }
-    card.source_continuity.map(|history| history.control_continues(continuity))
-        .ok_or_else(|| invalid("phase hold lacks the source continuity receipt"))
+    battlefield_control_continues(
+        state,
+        source,
+        controller,
+        continuity,
+        "phase hold lacks the source continuity receipt",
+    )
 }
 
 fn in_battlefield(state: &State, object: ObjectRef) -> bool {

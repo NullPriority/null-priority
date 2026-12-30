@@ -21,6 +21,14 @@ pub enum DelayClock {
 }
 
 impl DelayClock {
+    fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
+        match step {
+            Step::Upkeep => Some(Self::Upkeep { turn, active }),
+            Step::End => Some(Self::EndStep { turn }),
+            _ => None,
+        }
+    }
+
     fn first_turn(self) -> u64 {
         match self {
             Self::EndStep { turn } | Self::Upkeep { turn, .. } => turn,
@@ -76,6 +84,38 @@ struct Registration {
     referred: Vec<ObjectRef>,
     status: DelayStatus,
     last_fired: Option<EventId>,
+}
+
+impl Registration {
+    fn is_valid_boundary(&self, id: EventId, last_event: EventId) -> bool {
+        id > self.created_after && id <= last_event
+    }
+
+    fn anchors_boundary(&self, boundary: EventId) -> bool {
+        if boundary <= self.created_after {
+            return false;
+        }
+        match self.repetition {
+            DelayRepetition::Once => {
+                self.status == DelayStatus::Fired { boundary }
+                    && self.last_fired == Some(boundary)
+            }
+            DelayRepetition::EachBoundary => {
+                self.last_fired.is_some_and(|latest| boundary <= latest)
+                    && match self.status {
+                        DelayStatus::Waiting => true,
+                        DelayStatus::Expired { boundary: exp } => boundary < exp,
+                        DelayStatus::Fired { .. } => false,
+                    }
+            }
+        }
+    }
+
+    fn is_expired(&self, actual: ActualBoundary) -> bool {
+        self.expiration.is_some_and(|expires| {
+            actual.turn > expires || actual.cleanup && actual.turn == expires
+        })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -194,7 +234,6 @@ impl DelayedTrigger {
         let Some(registration) = &self.registration else {
             return Ok(());
         };
-        let valid_boundary = |id: EventId| id > registration.created_after && id <= last_event;
         if registration.created_turn == 0
             || self.clock.first_turn() < registration.created_turn
             || registration.created_after < self.cause
@@ -206,7 +245,7 @@ impl DelayedTrigger {
                 != registration.referred.len()
             || registration
                 .last_fired
-                .is_some_and(|id| !valid_boundary(id))
+                .is_some_and(|id| !registration.is_valid_boundary(id, last_event))
         {
             return Err(EventError::Invalid("invalid delayed trigger registration"));
         }
@@ -223,13 +262,13 @@ impl DelayedTrigger {
             DelayStatus::Fired { boundary } => {
                 if registration.repetition != DelayRepetition::Once
                     || registration.last_fired != Some(boundary)
-                    || !valid_boundary(boundary)
+                    || !registration.is_valid_boundary(boundary, last_event)
                 {
                     return Err(EventError::Invalid("invalid one-shot delay conclusion"));
                 }
             }
             DelayStatus::Expired { boundary } => {
-                if !valid_boundary(boundary)
+                if !registration.is_valid_boundary(boundary, last_event)
                     || registration
                         .last_fired
                         .is_some_and(|prior| prior >= boundary)
@@ -250,16 +289,7 @@ impl DelayedTrigger {
         let Some(registration) = &self.registration else {
             return false;
         };
-        let committed_boundary = match registration.repetition {
-            DelayRepetition::Once => registration.last_fired == Some(boundary),
-            DelayRepetition::EachBoundary => {
-                registration.last_fired.is_some_and(|latest| boundary <= latest)
-            }
-        };
-        if boundary <= registration.created_after
-            || !committed_boundary
-            || !self.clock.is_due(clock)
-        {
+        if !registration.anchors_boundary(boundary) || !self.clock.is_due(clock) {
             return false;
         }
         let Some(time) = events::event_time(state, boundary) else {
@@ -275,24 +305,14 @@ impl DelayedTrigger {
         let Some(event) = events::event_at(state, boundary) else {
             return false;
         };
-        match (&event.kind, clock) {
-            (
-                EventKind::Scheduler(SchedulerEvent::StepBegan {
-                    step: Step::End, ..
-                }),
-                DelayClock::EndStep { .. },
-            ) => true,
-            (
-                EventKind::Scheduler(SchedulerEvent::StepBegan {
-                    step: Step::Upkeep,
-                    active,
-                }),
-                DelayClock::Upkeep {
-                    active: scheduled, ..
-                },
-            ) => *active == scheduled,
-            _ => false,
+        let EventKind::Scheduler(SchedulerEvent::StepBegan { active, step }) = &event.kind else {
+            return false;
+        };
+        // V6 time index must match the exact step occurrence and active seat.
+        if time.step != *step || time.active_player != Some(*active) {
+            return false;
         }
+        DelayClock::from_step(time.turn_sequence, *active, *step) == Some(clock)
     }
 }
 
@@ -330,6 +350,8 @@ impl DelayBoundary {
             Some(time) => {
                 time.turn_sequence == turn.number
                     && time.step_occurrence == state.scheduler().step_occurrence
+                    && time.step == *step
+                    && time.active_player == Some(*active)
             }
             None => events::journal(state)
                 .iter()
@@ -347,14 +369,7 @@ impl DelayBoundary {
                 "delay event is not the current boundary",
             ));
         }
-        let clock = match step {
-            Step::Upkeep => Some(DelayClock::Upkeep {
-                turn: turn.number,
-                active: *active,
-            }),
-            Step::End => Some(DelayClock::EndStep { turn: turn.number }),
-            _ => None,
-        };
+        let clock = DelayClock::from_step(turn.number, *active, *step);
         Ok(Self {
             clock,
             actual: Some(ActualBoundary {
@@ -406,30 +421,25 @@ pub(crate) fn prepare_cut(
             }
             continue;
         };
-        if let Some(actual) = boundary.actual {
-            if registration.status == DelayStatus::Waiting
-                && actual.event > registration.created_after
-                && registration
-                    .last_fired
-                    .is_none_or(|previous| previous < actual.event)
-            {
-                if !controller_active
-                    || registration.expiration.is_some_and(|expires| {
-                        actual.turn > expires || actual.cleanup && actual.turn == expires
-                    })
-                {
-                    registration.status = DelayStatus::Expired {
+        if let Some(actual) = boundary.actual
+            && registration.status == DelayStatus::Waiting
+            && actual.event > registration.created_after
+            && registration
+                .last_fired
+                .is_none_or(|previous| previous < actual.event)
+        {
+            if !controller_active || registration.is_expired(actual) {
+                registration.status = DelayStatus::Expired {
+                    boundary: actual.event,
+                };
+            } else if due {
+                registration.last_fired = Some(actual.event);
+                if registration.repetition == DelayRepetition::Once {
+                    registration.status = DelayStatus::Fired {
                         boundary: actual.event,
                     };
-                } else if due {
-                    registration.last_fired = Some(actual.event);
-                    if registration.repetition == DelayRepetition::Once {
-                        registration.status = DelayStatus::Fired {
-                            boundary: actual.event,
-                        };
-                    }
-                    cut.fired.push(updated.clone());
                 }
+                cut.fired.push(updated.clone());
             }
         }
         cut.rows.push(updated);

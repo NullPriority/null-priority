@@ -1,7 +1,7 @@
 //! Declared casting price operands. The snapshot supplies all capacity.
 
 use super::grouped_targets::addon_slot;
-use super::payment::Price;
+use super::payment::{Price, invalid_selection, number_range_slot, single_number};
 use super::{cast_costs::CastQuote, choice_values, funding};
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::cast_permissions::CastMethod;
@@ -41,38 +41,36 @@ impl Terms {
     ) -> Result<Self, Error> {
         let x_allowed = spec.is_some_and(|cost| cost.x_units != 0);
         let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
-        let announced_x = match choice_values(selection, X_SLOT) {
-            [] if x_allowed && !complete => Some(0),
-            [] if !x_allowed => None,
-            [ChoiceValue::Number { value }] if x_allowed => Some(*value),
-            _ => {
-                return Err(Error::new(
-                    ErrorCode::InvalidSelection,
-                    "An admitted exact X is required",
-                ));
+        let announced_x = if x_allowed {
+            match single_number(selection, X_SLOT, "An admitted exact X is required")? {
+                Some(value) => Some(value),
+                None if !complete => Some(0),
+                None => return Err(invalid_selection("An admitted exact X is required")),
             }
+        } else if choice_values(selection, X_SLOT).is_empty() {
+            None
+        } else {
+            return Err(invalid_selection("An admitted exact X is required"));
         };
         let kicker_paid = match choice_values(selection, KICKER_SLOT) {
             [] => false,
             [ChoiceValue::Option { id }] if kicker_allowed && id == BASE => false,
             [ChoiceValue::Option { id }] if kicker_allowed && id == PAID => true,
-            _ => {
-                return Err(Error::new(
-                    ErrorCode::InvalidSelection,
-                    "The selected kicker was not admitted",
-                ));
-            }
+            _ => return Err(invalid_selection("The selected kicker was not admitted")),
         };
         let addon = if let Some(addon) = spec.and_then(|cost| cost.addons.first()) {
-            match choice_values(selection, &addon_slot(addon.slot)) {
-                [ChoiceValue::Number { value }] => Some(DeclaredAddon {
+            match single_number(
+                selection,
+                &addon_slot(addon.slot),
+                "An exact repeatable price count is required",
+            )? {
+                Some(value) => Some(DeclaredAddon {
                     slot: addon.slot,
-                    repetitions: *value,
+                    repetitions: value,
                 }),
-                [] if !complete => None,
-                _ => {
-                    return Err(Error::new(
-                        ErrorCode::InvalidSelection,
+                None if !complete => None,
+                None => {
+                    return Err(invalid_selection(
                         "An exact repeatable price count is required",
                     ));
                 }
@@ -115,8 +113,7 @@ impl Terms {
 
     pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
         if quote.path.method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0) {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
+            return Err(invalid_selection(
                 "This fixed alternate price requires X to be zero",
             ));
         }
@@ -152,44 +149,26 @@ pub(super) fn offer(
         }));
     };
     if spec.x_units > 0 {
-        let all: Vec<_> = sources.iter().collect();
-        let upper = funding::upper_pool(player.mana.map(i64::from), &all)?;
+        let capacity = (upper_generic_capacity(player, sources, quote.reduction)?
+            / i64::from(spec.x_units))
+            .min(i64::from(u32::MAX)) as u32;
         // The closed fixed price has no X-dependent reducers or targets.
         // Compute an optimistic numeric bound, then prove its feasible prefix.
-        let mut high = if quote.path.method == CastMethod::Printed {
-            upper
-                .into_iter()
-                .sum::<i64>()
-                .saturating_add(quote.reduction)
-                .min(i64::from(u32::MAX)) as u32
+        let high = if quote.path.method == CastMethod::Printed {
+            capacity
         } else {
             0
         };
-        let mut low = 0;
-        while low < high {
-            let x = high - (high - low) / 2;
+        let low = maximum_affordable(high, |x| {
             let price = Terms {
                 announced_x: Some(x),
                 kicker_paid: false,
                 addon: None,
             }
             .price(quote);
-            if for_price(price)?.payable() {
-                low = x;
-            } else {
-                high = x - 1;
-            }
-        }
-        declaration.push(ChoiceSlot {
-            id: X_SLOT.into(),
-            min: 1,
-            max: 1,
-            options: vec![ChoiceValue::NumberRange {
-                minimum: 0,
-                maximum: low,
-                suggested: Some(0),
-            }],
-        });
+            Ok(for_price(price)?.payable())
+        })?;
+        declaration.push(numeric_slot(X_SLOT.into(), low));
         let highest = Terms {
             announced_x: Some(low),
             kicker_paid: false,
@@ -246,17 +225,18 @@ pub(super) fn offer(
     }))
 }
 
-fn numeric_slot(id: String, maximum: u32) -> ChoiceSlot {
-    ChoiceSlot {
-        id,
-        min: 1,
-        max: 1,
-        options: vec![ChoiceValue::NumberRange {
-            minimum: 0,
-            maximum,
-            suggested: Some(0),
-        }],
-    }
+fn upper_generic_capacity(
+    player: &Player,
+    sources: &[funding::FundingGroup],
+    reduction: i64,
+) -> Result<i64, Error> {
+    let groups: Vec<_> = sources.iter().collect();
+    let upper = funding::upper_pool(player.mana.map(i64::from), &groups)?;
+    Ok(upper.into_iter().sum::<i64>().saturating_add(reduction))
+}
+
+pub(super) fn numeric_slot(id: String, maximum: u32) -> ChoiceSlot {
+    number_range_slot(id, 1, 0, maximum, Some(0))
 }
 
 /// Exact affordable repeat count with the other accepted price terms fixed.
@@ -275,15 +255,15 @@ pub(super) fn addon_bound(
         .as_ref()
         .and_then(|cost| cost.addons.first())
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing repeatable price slot"))?;
-    let groups: Vec<_> = sources.iter().collect();
-    let upper = funding::upper_pool(player.mana.map(i64::from), &groups)?;
     let unit =
         i64::from(addon.mana.generic) + addon.mana.colored.into_iter().map(i64::from).sum::<i64>();
-    let capacity = (upper
-        .into_iter()
-        .sum::<i64>()
-        .saturating_add(quote.reduction)
-        / unit)
+    if unit == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Repeatable price slot requires a positive mana cost",
+        ));
+    }
+    let capacity = (upper_generic_capacity(player, sources, quote.reduction)? / unit)
         .min(i64::from(target_ceiling.unwrap_or(u32::MAX))) as u32;
     maximum_affordable(capacity, |repetitions| {
         let terms = Terms {

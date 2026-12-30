@@ -8,6 +8,7 @@ pub mod combat;
 pub mod effects;
 pub mod events;
 pub mod layers;
+pub mod lowering;
 pub mod policy;
 #[cfg(feature = "native-profile")]
 pub mod profile;

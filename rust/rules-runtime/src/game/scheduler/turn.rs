@@ -1,10 +1,14 @@
 use super::departed_turns::{self, TurnDeparture};
-use super::turn_agenda::{TurnAgenda, TurnBoundary, TurnEntry, TurnEntryId, TurnGrantSource};
+use super::turn_agenda::{
+    BoundarySkipEntry, OptionalUntapPlan, OptionalUntapSource, SkippableBoundary, TurnAgenda,
+    TurnBoundary, TurnEntry, TurnEntryId, TurnGrantSource, TurnSkipResumeKind,
+    validate_boundary_skip_entry, validate_optional_untap_entries,
+};
 use super::{Direction, SchedulerEvent, StackEntry, Step, TurnState, invalid_state, live, stack};
 use crate::game::artifacts::{Catalog, InstructionPath};
 use crate::game::effects;
 use crate::game::events::{self, EventId, EventKind};
-use crate::game::state::{Player, SeatId, State};
+use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::Error;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,20 +23,7 @@ pub fn active_player(state: &State) -> SeatId {
 /// Cursor into the ordinary turn steps. Re-entering a step reuses its
 /// position and receives a new `step_occurrence`.
 pub fn phase_index(state: &State) -> u8 {
-    match turn(state).step {
-        Step::Opening | Step::Untap => 0,
-        Step::Upkeep => 1,
-        Step::Draw => 2,
-        Step::PrecombatMain => 3,
-        Step::BeginningCombat => 4,
-        Step::DeclareAttackers => 5,
-        Step::DeclareBlockers => 6,
-        Step::CombatDamage => 7,
-        Step::EndCombat => 8,
-        Step::PostcombatMain => 9,
-        Step::End => 10,
-        Step::Cleanup => 11,
-    }
+    turn(state).step.phase_index()
 }
 
 pub fn step_occurrence(state: &State) -> u64 {
@@ -251,11 +242,7 @@ pub(super) fn drive_boundary(state: &mut State) -> Result<Option<TurnBoundary>, 
     };
     let normal = next_normal(state, agenda.last_normal())?;
     let sequence = turn(state).number;
-    let live_seats: Vec<_> = state
-        .players()
-        .iter()
-        .filter_map(|player| player.in_game.then_some(player.id))
-        .collect();
+    let live_seats: BTreeSet<_> = state.live_seats().collect();
     active_agenda(state)?
         .advance(normal, sequence, |seat| live_seats.contains(&seat))
         .map(Some)
@@ -574,20 +561,139 @@ fn directed_roster(
         .collect()
 }
 
+pub(super) fn unique_seats(seats: &[SeatId]) -> Option<BTreeSet<SeatId>> {
+    let mut seen = BTreeSet::new();
+    for &seat in seats {
+        if !seen.insert(seat) {
+            return None;
+        }
+    }
+    Some(seen)
+}
+
+pub(super) fn validate_apnap_subset(
+    state: &State,
+    actors: &[SeatId],
+    require_live: bool,
+    error_message: &'static str,
+) -> Result<(), Error> {
+    let ordered = order_apnap_subset(state, actors, require_live, error_message, error_message)?;
+    if ordered.as_slice() != actors {
+        return Err(invalid_state(error_message));
+    }
+    Ok(())
+}
+
+pub(super) fn order_apnap_subset(
+    state: &State,
+    seats: &[SeatId],
+    require_live: bool,
+    duplicate_message: &'static str,
+    eligibility_message: &'static str,
+) -> Result<Vec<SeatId>, Error> {
+    let requested = unique_seats(seats).ok_or_else(|| invalid_state(duplicate_message))?;
+    if require_live {
+        if requested.iter().any(|&seat| !live(state, seat)) {
+            return Err(invalid_state(eligibility_message));
+        }
+    } else {
+        for &seat in &requested {
+            state.player(seat)?;
+        }
+    }
+    let ordered: Vec<_> = apnap_order(state)
+        .into_iter()
+        .filter(|seat| requested.contains(seat))
+        .collect();
+    if ordered.len() != requested.len() {
+        return Err(invalid_state(eligibility_message));
+    }
+    Ok(ordered)
+}
+
 pub(super) fn successor_step(step: Step) -> Option<Step> {
-    Some(match step {
-        Step::Opening => Step::Untap,
-        Step::Untap => Step::Upkeep,
-        Step::Upkeep => Step::Draw,
-        Step::Draw => Step::PrecombatMain,
-        Step::PrecombatMain => Step::BeginningCombat,
-        Step::BeginningCombat => Step::DeclareAttackers,
-        Step::DeclareAttackers => Step::DeclareBlockers,
-        Step::DeclareBlockers => Step::CombatDamage,
-        Step::CombatDamage => Step::EndCombat,
-        Step::EndCombat => Step::PostcombatMain,
-        Step::PostcombatMain => Step::End,
-        Step::End => Step::Cleanup,
-        Step::Cleanup => return None,
-    })
+    step.successor()
+}
+
+/// Returns whether the seat currently has a whole-turn skip scheduled on the
+/// active turn agenda (`turn_start_skip`).
+pub fn turn_start_skip_required(state: &State, seat: SeatId) -> bool {
+    scheduled_turn_skips(state).any(|(player, remaining)| player == seat && remaining > 0)
+}
+
+/// Classifies a skippable boundary into its `replacement.order` resume kind.
+pub fn classify_skip_resume(boundary: SkippableBoundary) -> TurnSkipResumeKind {
+    TurnSkipResumeKind::for_boundary(boundary)
+}
+
+/// Resolves whether entering `step` for `active` is replaced by skipping ahead.
+/// Returns an error if malformed/duplicate entries appear or if distinct
+/// competing skip grants match simultaneously so callers route through
+/// explicit `replacement.order` choice instead of picking silently.
+pub fn resolve_step_skip(
+    step: Step,
+    pending_skips: &[BoundarySkipEntry],
+    active: SeatId,
+) -> Result<Option<Step>, Error> {
+    let mut seen_ids = BTreeSet::new();
+    let mut matched: Option<(u64, Step)> = None;
+    for entry in pending_skips {
+        validate_boundary_skip_entry(entry, &mut seen_ids)?;
+        if entry.player == active && entry.boundary.matches_step(step) {
+            let candidate = entry.boundary.skip_target_step().ok_or_else(|| {
+                invalid_state("Matching step skip boundary has no target step")
+            })?;
+            if let Some((existing_id, _)) = matched
+                && existing_id != entry.id
+            {
+                return Err(invalid_state(
+                    "Multiple competing step skips require explicit replacement ordering",
+                ));
+            }
+            matched = Some((entry.id, candidate));
+        }
+    }
+    Ok(matched.map(|(_, target)| target))
+}
+
+/// Validates optional-untap source declarations during an untap step.
+pub fn validate_optional_untap_sources(
+    state: &State,
+    actor: SeatId,
+    sources: &[OptionalUntapSource],
+) -> Result<(), Error> {
+    if turn(state).step != Step::Untap || !live(state, actor) {
+        return Err(invalid_state(
+            "Optional untap decisions require a living seat during the untap step",
+        ));
+    }
+    validate_optional_untap_entries(actor, sources)?;
+    for source in sources {
+        let card = state
+            .object(source.object)
+            .map_err(invalid_state)?;
+        if card.zone != Zone::Battlefield
+            || card.controller != actor
+            || !card.tapped
+            || card.phased_out
+        {
+            return Err(invalid_state(
+                "Optional untap source must be a tapped phased-in battlefield permanent controlled by the actor",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates `plan` against the current untap step occurrence and removes any
+/// permanent whose controller opted to leave it tapped.
+pub fn apply_optional_untap_plan(
+    state: &State,
+    actor: SeatId,
+    candidates: Vec<ObjectRef>,
+    plan: &OptionalUntapPlan,
+) -> Result<Vec<ObjectRef>, Error> {
+    plan.validate(actor, step_occurrence(state))?;
+    validate_optional_untap_sources(state, actor, &plan.decisions)?;
+    Ok(plan.filter_untapping(candidates))
 }

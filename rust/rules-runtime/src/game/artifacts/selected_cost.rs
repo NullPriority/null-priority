@@ -80,4 +80,27 @@ impl SelectedCost {
         }
         Ok(())
     }
+
+    /// True only for an exact Escape graveyard-exile operand: exile a positive
+    /// count of other unfiltered cards from the payer's own graveyard.
+    pub fn is_escape_graveyard_exile(&self) -> bool {
+        self.operation == SelectedOperation::Exile
+            && self.access == PayerAccess::OwnGraveyard
+            && self.source_relation == SourceRelation::Another
+            && self.count > 0
+            && self.predicate.is_none()
+    }
+
+    /// Fail-closed validator for Escape's "exile N other cards from your
+    /// graveyard" alternate additional cost.
+    pub fn validate_escape_exile(&self) -> Result<(), Error> {
+        self.validate()?;
+        if !self.is_escape_graveyard_exile() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Escape graveyard cost requires exiling a positive count of other own graveyard cards",
+            ));
+        }
+        Ok(())
+    }
 }

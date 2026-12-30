@@ -43,6 +43,7 @@ impl PermanentStatuses {
     /// Apply the status part of an operation after its real role is checked.
     /// The owner commits the counter/entry/payment and occurrence together.
     pub fn applying(self, change: PermanentStatusChange) -> Result<Self, Error> {
+        self.validate()?;
         let mut next = self;
         match change {
             PermanentStatusChange::BecomeMonstrous(value) => {

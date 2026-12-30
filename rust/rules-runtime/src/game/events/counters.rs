@@ -244,3 +244,30 @@ pub fn commit_counters(
     }
     Ok(receipts)
 }
+
+/// Build ordered single-counter removal transitions (e.g. shield counters
+/// removed across a simultaneous replacement batch) against live permanents.
+pub(super) fn ordered_removal_updates(
+    state: &State,
+    counter: CounterKind,
+    subjects: impl IntoIterator<Item = ObjectRef>,
+) -> Result<Vec<CounterAmountUpdate>, EventError> {
+    let mut balances = std::collections::BTreeMap::new();
+    let mut updates = Vec::new();
+    for object in subjects {
+        let initial = current_count(state, object, counter)?;
+        let remaining = balances.entry(object).or_insert(initial);
+        let before = *remaining;
+        let after = before
+            .checked_sub(1)
+            .ok_or(EventError::Invalid("counter no longer exists for removal"))?;
+        updates.push(CounterAmountUpdate {
+            object,
+            counter,
+            before,
+            after,
+        });
+        *remaining = after;
+    }
+    Ok(updates)
+}

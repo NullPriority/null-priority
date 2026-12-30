@@ -193,6 +193,10 @@ pub struct Card {
     counter_timestamps: BTreeMap<String, u64>,
     pub face_down: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    face_down_form: Option<FaceDownForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_face_up_cost: Option<super::artifacts::ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     manifest_arrival: Option<super::events::EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     copied_token_form: Option<CopiedTokenForm>,
@@ -273,6 +277,12 @@ impl Card {
             self.owner
         }
     }
+
+    pub(super) fn clear_attachment(&mut self) {
+        self.attached_to = None;
+        self.attachment_timestamp = None;
+        self.attachment_effect = None;
+    }
 }
 
 pub type ManaPool = [u32; 6];
@@ -316,6 +326,11 @@ pub struct Player {
 impl Player {
     pub fn attachments(&self) -> &BTreeSet<ObjectRef> {
         &self.attachments
+    }
+
+    pub(super) fn clear_mana_state(&mut self) {
+        self.mana = ManaPool::default();
+        self.mana_lots.clear();
     }
 
     fn new(id: SeatId, label: String, life: i32, max_hand_size: usize) -> Self {
@@ -1003,9 +1018,11 @@ impl State {
             scheduler::turn,
         };
         let current = turn(self);
-        let player = self.player(actor)?;
+        let player = self.require_live_seat(
+            actor,
+            "additional land play lacks its current unused grant",
+        )?;
         if current.active != actor
-            || !player.in_game
             || self.last_land_play_grant.is_some_and(|last| last >= cause)
             || !matches!(event_at(self, cause).map(|event| &event.kind),
                 Some(EventKind::AdditionalLandPlayGranted { seat, turn })
@@ -1099,6 +1116,37 @@ impl State {
             .ok_or(StateError::UnknownSeat(seat))
     }
 
+    pub(super) fn require_live_seat(
+        &self,
+        seat: SeatId,
+        reason: &'static str,
+    ) -> Result<&Player, StateError> {
+        let player = self.player(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(reason));
+        }
+        Ok(player)
+    }
+
+    pub(super) fn require_live_seat_mut(
+        &mut self,
+        seat: SeatId,
+        reason: &'static str,
+    ) -> Result<&mut Player, StateError> {
+        let player = self.player_mut(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(reason));
+        }
+        Ok(player)
+    }
+
+    pub(super) fn records_acquisition_timestamps(&self) -> bool {
+        self.rules_profile()
+            .state_modes()
+            .control_history
+            .records_acquisition_timestamps()
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1155,12 +1203,7 @@ impl State {
     }
 
     pub(crate) fn add_life(&mut self, seat: SeatId, delta: i32) -> Result<i32, StateError> {
-        let player = self.player_mut(seat)?;
-        if !player.in_game {
-            return Err(StateError::InvalidMutation(
-                "life total is final after departure",
-            ));
-        }
+        let player = self.require_live_seat_mut(seat, "life total is final after departure")?;
         player.life = player
             .life
             .checked_add(delta)
@@ -1181,12 +1224,7 @@ impl State {
     }
 
     pub(crate) fn begin_player_turn(&mut self, seat: SeatId) -> Result<Vec<ObjectRef>, StateError> {
-        let player = self.player(seat)?;
-        if !player.in_game {
-            return Err(StateError::InvalidMutation(
-                "departed seat cannot begin a turn",
-            ));
-        }
+        let player = self.require_live_seat(seat, "departed seat cannot begin a turn")?;
         let count = player
             .turns_begun
             .checked_add(1)
@@ -1208,9 +1246,7 @@ impl State {
             return Err(StateError::InvalidMutation("duplicate departing seat"));
         }
         for seat in seats {
-            if !self.player(*seat)?.in_game {
-                return Err(StateError::InvalidMutation("seat already left the game"));
-            }
+            self.require_live_seat(*seat, "seat already left the game")?;
         }
         let departing: Vec<_> = self
             .cards
@@ -1238,12 +1274,7 @@ impl State {
             })
             .map(|card| (card.reference(), card.owner))
             .collect();
-        let control_clock_count = if self
-            .rules_profile()
-            .state_modes()
-            .control_history
-            .records_acquisition_timestamps()
-        {
+        let control_clock_count = if self.records_acquisition_timestamps() {
             released.len()
         } else {
             0
@@ -1306,16 +1337,13 @@ impl State {
             }
             let player = self.player_mut(*seat)?;
             player.in_game = false;
-            player.mana = ManaPool::default();
-            player.mana_lots.clear();
+            player.clear_mana_state();
         }
         Ok(departures)
     }
 
     pub(crate) fn clear_mana(&mut self, seat: SeatId) -> Result<(), StateError> {
-        let player = self.player_mut(seat)?;
-        player.mana = ManaPool::default();
-        player.mana_lots.clear();
+        self.player_mut(seat)?.clear_mana_state();
         Ok(())
     }
 
@@ -1333,12 +1361,7 @@ impl State {
         bundle: ManaPool,
     ) -> Result<ManaPool, StateError> {
         let player = self.player_mut(seat)?;
-        let mut next = player.mana;
-        for (slot, amount) in next.iter_mut().zip(bundle) {
-            *slot = slot
-                .checked_add(amount)
-                .ok_or(StateError::Limit("mana pool"))?;
-        }
+        let next = mana::checked_add_mana_pool(player.mana, bundle, StateError::Limit("mana pool"))?;
         player.mana = next;
         Ok(next)
     }

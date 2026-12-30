@@ -1,8 +1,10 @@
 use super::continuous::RecipientBinding;
+use super::mana_rider::{ImmediateManaRider, ManaRiderSubject};
+use super::quantity::counter_requires_v6;
 use super::{
     AbilityKind, ActivationResult, ActivationTiming, AdmissionStage, ArtifactError, ArtifactIssue,
     CapabilityProfile, CardDefinition, CardType, Catalog, ControllerRelation, EffectiveStat,
-    ManaColor, ObjectPredicate, Operation, Pack, PackProvenance, TargetRequirement,
+    ManaColor, ManaCost, ObjectPredicate, Operation, Pack, PackProvenance, TargetRequirement,
     TokenDefinition, TriggerEvent, fingerprint, unique,
 };
 use crate::game::effects::admission::admit_ability_body;
@@ -192,14 +194,20 @@ pub(super) fn reject_v6_wire_fields(wire: &serde_json::Value) -> Result<(), Arti
 
 fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
     let kind = match &ability.kind {
-        AbilityKind::Activated { activation } => match &activation.result {
-            ActivationResult::Mana(_) => {
-                activation.cost.tap_source
-                    && !activation.cost.sacrifice_source
-                    && !activation.cost.costs_mana()
-            }
-            ActivationResult::Stack => true,
-        },
+        AbilityKind::Activated { activation } => {
+            !activation.cost.requires_v6()
+                && !activation.access.is_owner_zone_v6()
+                && match &activation.result {
+                    ActivationResult::Mana(output) => {
+                        !output.requires_v6()
+                            && activation.cost.tap_source
+                            && !activation.cost.sacrifice_source
+                            && !activation.cost.costs_mana()
+                    }
+                    ActivationResult::Stack => true,
+                }
+        }
+        AbilityKind::DamageRule { rule } => !rule.requires_v6(),
         AbilityKind::Triggered {
             event: TriggerEvent::Subscription(_),
         }
@@ -213,6 +221,7 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         }
         AbilityKind::Continuous { modifier } => {
             !matches!(&modifier.recipients, RecipientBinding::SourceObject { .. })
+                && !modifier.recipients.requires_v6()
         }
         _ => true,
     };
@@ -272,10 +281,22 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             .iter()
             .all(|color| card.token || card.color_identity.contains(color))
         || card.card_types.is_empty()
-        || card.has_type(CardType::Battle)
-        || card.has_type(CardType::Planeswalker)
     {
         return Err(invalid("unsupported or duplicated printed characteristics"));
+    }
+    let planeswalker_or_battle =
+        card.has_type(CardType::Battle) || card.has_type(CardType::Planeswalker);
+    if planeswalker_or_battle
+        && (version < 6
+            || card.token
+            || !card
+                .abilities
+                .iter()
+                .any(|ability| !matches!(ability.kind, AbilityKind::Spell)))
+    {
+        return Err(invalid(
+            "planeswalker or battle requires schema-v6 with closed authored abilities",
+        ));
     }
     let land = card.has_type(CardType::Land);
     let instant_or_sorcery = card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery);
@@ -363,7 +384,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             || !(((card.card_types == [CardType::Creature]
                 || version >= 5 && card.card_types == [CardType::Artifact, CardType::Creature])
                 && card.abilities.is_empty())
-                || (version >= 5 && super::token::is_exact_treasure(card))))
+                || (version >= 5 && super::token::is_exact_ability_token(card))))
     {
         return Err(invalid("derivative card must be a closed token template"));
     }
@@ -388,58 +409,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
         )
     });
+    let has_attachment_form = has_equip || aura;
+    let has_kicker = card
+        .spell_ability()
+        .is_some_and(|spell| spell.costs.as_ref().is_some_and(|cost| cost.kicker.is_some()));
     for ability in &card.abilities {
         if version < 3 && !legacy_kind(ability) {
             return Err(invalid("ability requires a schema-v3 capability proof"));
         }
-        if let Some(cost) = &ability.costs {
-            if version < 6 && cost.requires_v6() {
-                return Err(invalid("selected or repeatable price requires schema-v6"));
-            }
-            let checked = match &ability.kind {
-                AbilityKind::Spell => cost.validate(),
-                AbilityKind::Activated { activation }
-                    if version >= 5
-                        && activation.result == ActivationResult::Stack
-                        && !cost.objects.is_empty()
-                        && cost.x_units == 0
-                        && cost.kicker.is_none() =>
-                {
-                    cost.validate_for_activation()
-                }
-                _ => {
-                    return Err(invalid(
-                        "additional object costs require an admitted spell or V5 activation program",
-                    ));
-                }
-            };
-            checked.map_err(|error| invalid(&error.to_string()))?;
-            if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
-                return Err(invalid("announced X or Kicker requires schema-v4"));
-            }
-        }
-        let has_mode_shape = !ability.modes.is_empty() || ability.mode_count.is_some();
-        let acts_through_modes = matches!(ability.kind, AbilityKind::Spell)
-            || version >= 6 && matches!(ability.kind, AbilityKind::Triggered { .. });
-        if has_mode_shape
-            && (version < 4
-                || !acts_through_modes
-                || matches!(ability.kind, AbilityKind::Spell) && !instant_or_sorcery
-                || !ability.targets.is_empty()
-                || !ability.target_groups.is_empty()
-                || !ability.instructions.is_empty()
-                || ability.mode_count.is_some_and(|count| {
-                    version < 6 || count == 0 || usize::from(count) > ability.modes.len()
-                })
-                || !(2..=16).contains(&ability.modes.len())
-                || ability.modes.iter().enumerate().any(|(index, mode)| {
-                    usize::from(mode.id.0) != index
-                        || mode.targets.len() > 1
-                        || mode.instructions.is_empty()
-                }))
-        {
-            return Err(invalid("invalid complete authored mode inventory"));
-        }
+        validate_ability_costs(ability, version, &invalid)?;
+        validate_ability_modes(ability, version, instant_or_sorcery, &invalid)?;
         validate_groups(
             version,
             &ability.targets,
@@ -466,108 +445,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     ..
                 }]
             );
-        if !ability.id.strip_prefix(&card.id).is_some_and(|suffix| {
-            suffix.starts_with(':') && suffix.len() > 1 && !suffix.contains(char::is_control)
-        }) || (ability.targets.len() > 1 && !grouped)
-        {
+        if !ability.has_valid_id_prefix(&card.id) || (ability.targets.len() > 1 && !grouped) {
             return Err(invalid("invalid ability key or number of target slots"));
         }
-        for target in ability
-            .targets
-            .iter()
-            .chain(ability.modes.iter().flat_map(|mode| &mode.targets))
-            .chain(ability.target_groups.iter().map(|group| &group.requirement))
-            .chain(
-                ability
-                    .modes
-                    .iter()
-                    .flat_map(|mode| mode.target_groups.iter().map(|group| &group.requirement)),
-            )
-        {
-            if matches!(target, TargetRequirement::OpponentPlayer) && version < 6 {
-                return Err(invalid("opponent-only target requires schema-v6"));
-            }
-            if let TargetRequirement::ObjectAlternatives { predicates } = target {
-                if version < 6
-                    || predicates.len() < 2
-                    || predicates.iter().enumerate().any(|(index, predicate)| {
-                        predicate.zones != [Zone::Battlefield]
-                            || predicate.token.is_some()
-                            || predicate.validate().is_err()
-                            || predicates[..index].contains(predicate)
-                    })
-                {
-                    return Err(invalid(
-                        "invalid complete V6 battlefield target disjunction",
-                    ));
-                }
-            }
-            if matches!(target, TargetRequirement::MentorAttackingCreature)
-                && (version < 5
-                    || !matches!(
-                        ability.kind,
-                        AbilityKind::Triggered {
-                            event: TriggerEvent::SelfAttacked
-                        }
-                    )
-                    || !matches!(
-                        ability.instructions.as_slice(),
-                        [Operation::AddCounters {
-                            target: 0,
-                            kind: super::CounterKind::PlusOnePlusOne,
-                            count: 1,
-                        }]
-                    ))
-            {
-                return Err(invalid(
-                    "Mentor target requires its exact V5 source attack trigger",
-                ));
-            }
-            if let TargetRequirement::Object { predicate }
-            | TargetRequirement::OwnGraveyard { predicate, .. } = target
-            {
-                predicate
-                    .validate()
-                    .map_err(|error| invalid(&error.to_string()))?;
-                if predicate.token.is_some()
-                    || (version < 5 && predicate.requires_v5())
-                    || predicate
-                        .keywords_all
-                        .iter()
-                        .any(|keyword| *keyword != super::Keyword::Defender)
-                {
-                    return Err(invalid(
-                        "typed keyword or token predicate is outside this target scope",
-                    ));
-                }
-                if version < 4
-                    && (predicate.requires_v4()
-                        || matches!(
-                            target,
-                            TargetRequirement::OwnGraveyard {
-                                maximum_mana_value: Some(_),
-                                ..
-                            }
-                        ))
-                {
-                    return Err(invalid("target predicate requires schema-v4"));
-                }
-                if matches!(target, TargetRequirement::OwnGraveyard { .. })
-                    && (predicate.zones != [Zone::Graveyard]
-                        || predicate.controller != ControllerRelation::Any)
-                {
-                    return Err(invalid(
-                        "own-graveyard target requires a stable owner-zone predicate",
-                    ));
-                }
-            }
-        }
+        validate_ability_targets(ability, version, &invalid)?;
+        validate_ability_counters(ability, version, &invalid)?;
         match &ability.kind {
             AbilityKind::Spell => {
                 spell_count += 1;
-                if (ability.instructions.is_empty() && ability.modes.is_empty())
-                    == instant_or_sorcery
-                {
+                if ability.has_empty_body() == instant_or_sorcery {
                     return Err(invalid("spell instruction body differs from its card form"));
                 }
             }
@@ -578,31 +464,35 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     || !ability.modes.is_empty()
                     || ability.costs.is_some()
                     || std::mem::replace(&mut overload_body, true)
-                    || ManaColor::ALL.into_iter().any(|color| {
-                        color != ManaColor::Colorless
-                            && mana.colored[color.index()] != 0
-                            && !card.color_identity.contains(&color)
-                    })
+                    || !mana_colors_in_identity(*mana, &card.color_identity)
                 {
                     return Err(invalid("invalid exact V5 alternate Overload spell program"));
                 }
             }
             AbilityKind::CastPermission { permission } => {
                 check_static_shell(false, ability, &invalid)?;
+                if version < 5 || land || card.token {
+                    return Err(invalid(
+                        "cast permission requires a V5 printed spell source",
+                    ));
+                }
                 if version < 6
                     && matches!(
                         permission,
                         super::cast_permissions::CastPermission::CannotBeCountered
                             | super::cast_permissions::CastPermission::RestrictedWindow { .. }
+                            | super::cast_permissions::CastPermission::Evoke { .. }
+                            | super::cast_permissions::CastPermission::Bestow { .. }
+                            | super::cast_permissions::CastPermission::Madness { .. }
+                            | super::cast_permissions::CastPermission::Spectacle { .. }
+                            | super::cast_permissions::CastPermission::Foretell { .. }
+                            | super::cast_permissions::CastPermission::Plot { .. }
+                            | super::cast_permissions::CastPermission::Warp { .. }
+                            | super::cast_permissions::CastPermission::AlternativeFixedMana { .. }
                     )
                 {
                     return Err(invalid(
-                        "intrinsic counter protection or timing window requires schema-v6",
-                    ));
-                }
-                if version < 5 || land || card.token {
-                    return Err(invalid(
-                        "cast permission requires a V5 printed spell source",
+                        "intrinsic counter protection, timing window or alternate cast permission requires schema-v6",
                     ));
                 }
                 permission.validate().map_err(invalid)?;
@@ -647,13 +537,20 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 }
                 if version < 6
                     && (activation.requirements.requires_v6()
-                        || activation
-                            .requirements
-                            .condition
-                            .as_ref()
-                            .is_some_and(super::quantity::PublicCondition::requires_v6))
+                        || activation.cost.requires_v6()
+                        || activation.access.is_owner_zone_v6())
                 {
-                    return Err(invalid("activation requirement requires schema-v6"));
+                    return Err(invalid(
+                        "activation requirement, cost or owner-zone access requires schema-v6",
+                    ));
+                }
+                if activation.cost.loyalty_delta.is_some()
+                    && !card.has_type(CardType::Planeswalker)
+                {
+                    return Err(invalid("loyalty activation requires a planeswalker source"));
+                }
+                if activation.cost.crew_power.is_some() && !card.has_type(CardType::Artifact) {
+                    return Err(invalid("crew activation requires an artifact vehicle source"));
                 }
                 if matches!(activation.requirements.attachment,
                     Some(super::activation_requirements::AttachmentActivation::ReconfigureAttach
@@ -664,6 +561,18 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 }
                 match &activation.result {
                     ActivationResult::Mana(output) => {
+                        if let super::ManaOutput::Quantity { quantity } = output {
+                            if version < 6 {
+                                return Err(invalid("dynamic mana output requires schema-v6"));
+                            }
+                            check_quantity_version(
+                                quantity,
+                                version,
+                                "dynamic mana quantity requires schema-v4 or schema-v5",
+                                "dynamic mana quantity requires schema-v6",
+                                &invalid,
+                            )?;
+                        }
                         if matches!(output, super::ManaOutput::ChosenColor)
                             && (version < 5 || !has_color_designation)
                         {
@@ -684,8 +593,8 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     }
                     ActivationResult::Stack
                         if !activation.cost.costs_mana()
-                            && !activation.cost.tap_source
-                            && !activation.cost.sacrifice_source
+                            && !activation.cost.reserves_source()
+                            && !activation.cost.has_non_mana_payment()
                             && ability
                                 .costs
                                 .as_ref()
@@ -746,25 +655,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if version < 6 && modifier.requires_v6() {
                     return Err(invalid("continuous modifier requires schema-v6"));
                 }
-                if matches!(
-                    modifier.recipients,
-                    RecipientBinding::BattlefieldOfChosenColor { .. }
-                ) && !has_color_designation
-                {
-                    return Err(invalid(
-                        "chosen-color modifier requires the same source's entry designation",
-                    ));
-                }
-                if matches!(
+                validate_recipient_binding(
                     &modifier.recipients,
-                    RecipientBinding::AttachedObject { .. }
-                ) && !has_equip
-                    && !aura
-                {
-                    return Err(invalid(
-                        "attached continuous ability requires a complete native Equipment or Aura source",
-                    ));
-                }
+                    version,
+                    has_color_designation,
+                    has_attachment_form,
+                    &invalid,
+                )?;
             }
             AbilityKind::CastCost { modifier } => {
                 check_static_shell(
@@ -782,24 +679,22 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 {
                     return Err(invalid("cast cost modifier requires schema-v4"));
                 }
-                if modifier.predicate.requires_v5()
-                    || (version < 5
-                        && modifier
-                            .quantity
-                            .as_ref()
-                            .is_some_and(super::QueryQuantity::requires_v5))
-                {
+                if modifier.predicate.requires_v5() {
                     return Err(invalid(
                         "cast price qualifier is outside this versioned prospective source scope",
                     ));
                 }
-                if version < 6
-                    && modifier
-                        .quantity
-                        .as_ref()
-                        .is_some_and(super::QueryQuantity::requires_v6)
-                {
-                    return Err(invalid("cast cost quantity requires schema-v6"));
+                if version < 6 && modifier.predicate.requires_v6() {
+                    return Err(invalid("cast cost predicate requires schema-v6"));
+                }
+                if let Some(quantity) = &modifier.quantity {
+                    check_quantity_version(
+                        quantity,
+                        version,
+                        "cast price qualifier is outside this versioned prospective source scope",
+                        "cast cost quantity requires schema-v6",
+                        &invalid,
+                    )?;
                 }
                 modifier
                     .predicate
@@ -813,49 +708,38 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
             AbilityKind::DamageRule { rule } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
-                if rule.closed_addition().is_none() {
-                    return Err(invalid("unsupported damage replacement rule"));
+                if version < 6 && rule.requires_v6() {
+                    return Err(invalid("damage rule requires schema-v6"));
+                }
+                match rule {
+                    super::DamageRule::AddAmount { .. } => {
+                        if rule.closed_addition().is_none() {
+                            return Err(invalid("unsupported damage replacement rule"));
+                        }
+                    }
+                    super::DamageRule::ProhibitPrevention(prohibition) => {
+                        if !prohibition.is_valid() {
+                            return Err(invalid("unsupported damage prevention prohibition"));
+                        }
+                    }
                 }
             }
             AbilityKind::Entry { rule } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
-                if version < 6
-                    && matches!(
-                        rule,
-                        super::EntryRule::Counters {
-                            counter: super::CounterKind::Shield | super::CounterKind::Keyword(_),
-                            ..
-                        }
-                    )
-                {
-                    return Err(invalid(
-                        "shield or keyword counter entry requires schema-v6",
-                    ));
-                }
-                rule.validate()
-                    .map_err(|error| invalid(&error.to_string()))?;
-                if (version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty()))
-                    || !entry_axes.insert(rule.stacking_axis())
-                {
-                    return Err(invalid(
-                        "entry rule requires schema-v5 or repeats an authored entry axis",
-                    ));
-                }
+                validate_entry_rule(rule, version, has_kicker, &mut entry_axes, &invalid)?;
             }
             AbilityKind::StatDefinition { definition } => {
                 check_static_shell(instant_or_sorcery || !creature, ability, &invalid)?;
                 definition
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?;
-                if version < 4 && definition.quantity.requires_v4() {
-                    return Err(invalid("stat definition requires schema-v4"));
-                }
-                if version < 5 && definition.quantity.requires_v5() {
-                    return Err(invalid("stat definition requires schema-v5"));
-                }
-                if version < 6 && definition.quantity.requires_v6() {
-                    return Err(invalid("stat quantity requires schema-v6"));
-                }
+                check_quantity_version(
+                    &definition.quantity,
+                    version,
+                    "stat definition requires schema-v4 or schema-v5",
+                    "stat quantity requires schema-v6",
+                    &invalid,
+                )?;
             }
             AbilityKind::QualifiedContinuous { modifier } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -868,42 +752,23 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if version < 5 && modifier.requires_v5() {
                     return Err(invalid("qualified modifier requires schema-v5"));
                 }
-                if matches!(
-                    modifier.base.recipients,
-                    RecipientBinding::BattlefieldOfChosenColor { .. }
-                ) && !has_color_designation
-                {
-                    return Err(invalid(
-                        "chosen-color modifier requires the same source's entry designation",
-                    ));
-                }
-                if matches!(
-                    modifier.base.recipients,
-                    RecipientBinding::AttachedObject { .. }
-                ) && !has_equip
-                    && !aura
-                {
-                    return Err(invalid(
-                        "qualified attached modifier lacks complete owning attachment form",
-                    ));
-                }
+                validate_recipient_binding(
+                    &modifier.base.recipients,
+                    version,
+                    has_color_designation,
+                    has_attachment_form,
+                    &invalid,
+                )?;
             }
             AbilityKind::ImmediateManaRider { rider } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
-                if version < 4
-                    || card
-                        .aura_enchant
-                        .as_ref()
-                        .and_then(|enchant| enchant.predicate.as_ref())
-                        .is_none_or(|predicate| predicate.types_all != [CardType::Land])
-                {
-                    return Err(invalid(
-                        "immediate mana rider requires a V4 Aura with exact land attachment",
-                    ));
-                }
-                rider
-                    .validate()
-                    .map_err(|error| invalid(&error.to_string()))?;
+                validate_immediate_mana_rider(
+                    card,
+                    rider,
+                    version,
+                    has_color_designation,
+                    &invalid,
+                )?;
             }
             AbilityKind::BlockerRestriction { restriction } => {
                 check_static_shell(instant_or_sorcery || !creature, ability, &invalid)?;
@@ -922,25 +787,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     modifier
                         .validate(version)
                         .map_err(|error| invalid(&error.to_string()))?;
-                    if matches!(
-                        modifier.base.recipients,
-                        RecipientBinding::AttachedObject { .. }
-                    ) && !has_equip
-                        && !aura
-                    {
-                        return Err(invalid(
-                            "grouped attached modifier lacks an admitted attachment form",
-                        ));
-                    }
-                    if matches!(
-                        modifier.base.recipients,
-                        RecipientBinding::BattlefieldOfChosenColor { .. }
-                    ) && !has_color_designation
-                    {
-                        return Err(invalid(
-                            "grouped chosen-color modifier lacks its entry designation",
-                        ));
-                    }
+                    validate_recipient_binding(
+                        &modifier.base.recipients,
+                        version,
+                        has_color_designation,
+                        has_attachment_form,
+                        &invalid,
+                    )?;
                 }
             }
             AbilityKind::UmbraArmor => {
@@ -1016,11 +869,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         return Err(invalid("missing or duplicated card-form semantics"));
     }
     if let Some(cost) = card.mana_cost {
-        if ManaColor::ALL.into_iter().any(|color| {
-            color != ManaColor::Colorless
-                && cost.colored[color.index()] > 0
-                && !card.color_identity.contains(&color)
-        }) {
+        if !mana_colors_in_identity(cost, &card.color_identity) {
             return Err(invalid(
                 "printed mana cost is inconsistent with its color identity",
             ));
@@ -1029,10 +878,355 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     Ok(())
 }
 
+fn mana_colors_in_identity(mana: ManaCost, color_identity: &[ManaColor]) -> bool {
+    ManaColor::ALL.into_iter().all(|color| {
+        color == ManaColor::Colorless
+            || mana.colored[color.index()] == 0
+            || color_identity.contains(&color)
+    })
+}
+
+fn check_quantity_version(
+    quantity: &super::QueryQuantity,
+    version: u16,
+    legacy_detail: &str,
+    v6_detail: &str,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    if (version < 4 && quantity.requires_v4()) || (version < 5 && quantity.requires_v5()) {
+        return Err(invalid(legacy_detail));
+    }
+    if version < 6 && (quantity.requires_v6() || quantity.predicate.requires_v6()) {
+        return Err(invalid(v6_detail));
+    }
+    Ok(())
+}
+
+fn validate_ability_costs(
+    ability: &super::AbilityDefinition,
+    version: u16,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    let Some(cost) = &ability.costs else {
+        return Ok(());
+    };
+    if version < 6 && cost.requires_v6() {
+        return Err(invalid("selected or repeatable price requires schema-v6"));
+    }
+    let checked = match &ability.kind {
+        AbilityKind::Spell => cost.validate(),
+        AbilityKind::Activated { activation }
+            if version >= 5
+                && activation.result == ActivationResult::Stack
+                && !cost.objects.is_empty()
+                && cost.x_units == 0
+                && cost.kicker.is_none() =>
+        {
+            cost.validate_for_activation()
+        }
+        _ => {
+            return Err(invalid(
+                "additional object costs require an admitted spell or V5 activation program",
+            ));
+        }
+    };
+    checked.map_err(|error| invalid(&error.to_string()))?;
+    if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
+        return Err(invalid("announced X or Kicker requires schema-v4"));
+    }
+    Ok(())
+}
+
+fn validate_ability_modes(
+    ability: &super::AbilityDefinition,
+    version: u16,
+    instant_or_sorcery: bool,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    if !ability.has_mode_shape() {
+        return Ok(());
+    }
+    let acts_through_modes = matches!(ability.kind, AbilityKind::Spell)
+        || version >= 6 && matches!(ability.kind, AbilityKind::Triggered { .. });
+    if version < 4
+        || !acts_through_modes
+        || matches!(ability.kind, AbilityKind::Spell) && !instant_or_sorcery
+        || !ability.targets.is_empty()
+        || !ability.target_groups.is_empty()
+        || !ability.instructions.is_empty()
+        || ability
+            .mode_count
+            .is_some_and(|count| version < 6 || count == 0 || usize::from(count) > ability.modes.len())
+        || !(2..=16).contains(&ability.modes.len())
+        || ability
+            .modes
+            .iter()
+            .enumerate()
+            .any(|(index, mode)| {
+                !mode.has_valid_id(index)
+                    || mode.instructions.is_empty()
+                    || mode.targets.len() > if version >= 6 && matches!(mode.instructions.as_slice(), [Operation::CreaturePowerDamage { .. }]) { 2 } else { 1 }
+            })
+    {
+        return Err(invalid("invalid complete authored mode inventory"));
+    }
+    Ok(())
+}
+
+fn validate_ability_targets(
+    ability: &super::AbilityDefinition,
+    version: u16,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    for target in ability.all_targets() {
+        if matches!(target, TargetRequirement::PermanentOrPlayer)
+            && (version < 6
+                || ability.targets != [TargetRequirement::PermanentOrPlayer]
+                || !ability.target_groups.is_empty()
+                || !ability.modes.is_empty()
+                || !matches!(
+                    ability.instructions.as_slice(),
+                    [Operation::ControlledAttachmentSet { target: 0 }]
+                ))
+        {
+            return Err(invalid(
+                "mixed permanent-or-player target requires its controlled attachment-set body",
+            ));
+        }
+        if target.is_opponent_only() && version < 6 {
+            return Err(invalid("opponent-only target requires schema-v6"));
+        }
+        if let TargetRequirement::ObjectAlternatives { predicates } = target {
+            if version < 6
+                || predicates.len() < 2
+                || predicates.iter().enumerate().any(|(index, predicate)| {
+                    predicate.zones != [Zone::Battlefield]
+                        || predicate.token.is_some()
+                        || predicate.validate().is_err()
+                        || predicates[..index].contains(predicate)
+                })
+            {
+                return Err(invalid("invalid complete V6 battlefield target disjunction"));
+            }
+        }
+        if matches!(target, TargetRequirement::MentorAttackingCreature)
+            && (version < 5
+                || !matches!(
+                    ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::SelfAttacked
+                    }
+                )
+                || !matches!(
+                    ability.instructions.as_slice(),
+                    [Operation::AddCounters {
+                        target: 0,
+                        kind: super::CounterKind::PlusOnePlusOne,
+                        count: 1,
+                    }]
+                ))
+        {
+            return Err(invalid(
+                "Mentor target requires its exact V5 source attack trigger",
+            ));
+        }
+        if let TargetRequirement::Object { predicate }
+        | TargetRequirement::OwnGraveyard { predicate, .. } = target
+        {
+            predicate
+                .validate()
+                .map_err(|error| invalid(&error.to_string()))?;
+            if predicate.token.is_some()
+                || (version < 5 && predicate.requires_v5())
+                || predicate
+                    .keywords_all
+                    .iter()
+                    .any(|keyword| *keyword != super::Keyword::Defender)
+            {
+                return Err(invalid(
+                    "typed keyword or token predicate is outside this target scope",
+                ));
+            }
+            if version < 4
+                && (predicate.requires_v4()
+                    || matches!(
+                        target,
+                        TargetRequirement::OwnGraveyard {
+                            maximum_mana_value: Some(_),
+                            ..
+                        }
+                    ))
+            {
+                return Err(invalid("target predicate requires schema-v4"));
+            }
+            if version < 6 && predicate.requires_v6() {
+                return Err(invalid("target predicate requires schema-v6"));
+            }
+            if matches!(target, TargetRequirement::OwnGraveyard { .. })
+                && (predicate.zones != [Zone::Graveyard]
+                    || predicate.controller != ControllerRelation::Any)
+            {
+                return Err(invalid(
+                    "own-graveyard target requires a stable owner-zone predicate",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_ability_counters(
+    ability: &super::AbilityDefinition,
+    version: u16,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    if version >= 6 {
+        return Ok(());
+    }
+    for body in ability.all_instruction_bodies() {
+        let mut v6_counter_found = false;
+        super::instruction_path::visit_instruction_paths(body, |_, operation| {
+            if let Operation::AddCounters { kind, .. } | Operation::AddSourceCounters { kind, .. } =
+                operation
+            {
+                if counter_requires_v6(*kind) {
+                    v6_counter_found = true;
+                }
+            }
+        })
+        .map_err(invalid)?;
+        if v6_counter_found {
+            return Err(invalid("counter kind requires schema-v6"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_recipient_binding(
+    recipients: &RecipientBinding,
+    version: u16,
+    has_color_designation: bool,
+    has_attachment_form: bool,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    recipients
+        .validate(version)
+        .map_err(|error| invalid(&error.to_string()))?;
+    match recipients {
+        RecipientBinding::BattlefieldOfChosenColor { .. } if !has_color_designation => {
+            return Err(invalid(
+                "chosen-color modifier requires the same source's entry designation",
+            ));
+        }
+        RecipientBinding::AttachedObject { .. } if !has_attachment_form => {
+            return Err(invalid(
+                "attached continuous ability requires a complete native Equipment or Aura source",
+            ));
+        }
+        RecipientBinding::SourceRingBearerObject { .. }
+        | RecipientBinding::SourceControlledAuraRecipient { .. }
+        | RecipientBinding::SourceBlockCounterpartObject { .. }
+        | RecipientBinding::SourceCounterPlacementRecipient { .. }
+        | RecipientBinding::SourceAttackHistoryRecipient { .. }
+        | RecipientBinding::SourceNamedLandRecipient { .. }
+            if version < 6 =>
+        {
+            return Err(invalid(
+                "relationship-scoped continuous recipient requires schema-v6",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_entry_rule(
+    rule: &super::EntryRule,
+    version: u16,
+    has_kicker: bool,
+    entry_axes: &mut BTreeSet<super::entry::EntryAxis>,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    match rule {
+        super::EntryRule::Counters { counter, .. }
+            if version < 6 && counter_requires_v6(*counter) =>
+        {
+            return Err(invalid("counter entry kind requires schema-v6"));
+        }
+        super::EntryRule::IfKickedCounters { .. } => {
+            if version < 6 {
+                return Err(invalid(
+                    "kicked entry counter rule requires schema-v6",
+                ));
+            }
+            if !has_kicker {
+                return Err(invalid(
+                    "kicked entry counter rule requires an authored kicker cost",
+                ));
+            }
+        }
+        _ => {}
+    }
+    if version < 6 && rule.requires_v6() {
+        return Err(invalid("entry rule requires schema-v6"));
+    }
+    rule.validate()
+        .map_err(|error| invalid(&error.to_string()))?;
+    if (version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty()))
+        || !entry_axes.insert(rule.stacking_axis())
+    {
+        return Err(invalid(
+            "entry rule requires schema-v5 or repeats an authored entry axis",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_immediate_mana_rider(
+    card: &CardDefinition,
+    rider: &ImmediateManaRider,
+    version: u16,
+    has_color_designation: bool,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    let predicate = card
+        .aura_enchant
+        .as_ref()
+        .and_then(|enchant| enchant.predicate.as_ref());
+    match rider {
+        ImmediateManaRider::AttachedLand { .. } => {
+            if version < 4 || predicate.is_none_or(|pred| pred.types_all != [CardType::Land]) {
+                return Err(invalid(
+                    "immediate mana rider requires a V4 Aura with exact land attachment",
+                ));
+            }
+        }
+        ImmediateManaRider::AttachedChosenColor { subject, .. } => {
+            let matches_subject = predicate.is_some_and(|pred| {
+                pred.types_all == [CardType::Land]
+                    && match subject {
+                        ManaRiderSubject::Land => pred.subtypes_any.is_empty(),
+                        ManaRiderSubject::Forest => pred.subtypes_any.as_slice() == ["forest"],
+                    }
+            });
+            if version < 6 || !has_color_designation || !matches_subject {
+                return Err(invalid(
+                    "chosen-color mana rider requires a V6 Aura with choose_color entry and matching land/forest enchant predicate",
+                ));
+            }
+        }
+    }
+    rider
+        .validate()
+        .map_err(|error| invalid(&error.to_string()))
+}
+
 fn closed_bands_with_other(
     recipients: &RecipientBinding,
     quality: &crate::game::combat::BandQuality,
 ) -> bool {
+    // Bands with other (CR 702.22) is strictly a battlefield-scoped legendary
+    // creature predicate; relationship-scoped bindings (Slice 5C) are excluded.
     let RecipientBinding::Battlefield { predicate } = recipients else {
         return false;
     };
@@ -1204,7 +1398,7 @@ fn check_static_shell(
     ability: &super::AbilityDefinition,
     invalid: &impl Fn(&str) -> ArtifactError,
 ) -> Result<(), ArtifactError> {
-    if spell_only || !ability.targets.is_empty() || !ability.instructions.is_empty() {
+    if spell_only || !ability.has_static_shell() {
         return Err(invalid("unsupported static ability form"));
     }
     Ok(())
@@ -1312,7 +1506,7 @@ pub(super) fn materialize_tokens(
     Ok(rows)
 }
 
-pub(super) fn visit_issues(
+pub(crate) fn visit_issues(
     catalog: &Catalog,
     mut issue: impl FnMut(ArtifactIssue) -> Result<(), ArtifactError>,
     mut normalized: impl FnMut(

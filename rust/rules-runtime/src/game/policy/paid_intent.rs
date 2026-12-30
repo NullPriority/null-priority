@@ -639,11 +639,12 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     })
                     .collect();
                 modes.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
-                modes
+                let choices: Vec<_> = modes
                     .into_iter()
                     .take(MAX_SLOT_BRANCHES)
-                    .map(|(_, choice)| vec![choice.clone()])
-                    .collect()
+                    .map(|(_, choice)| choice.clone())
+                    .collect();
+                distinct_prefixes(&choices, usize::from(slot.min))
             }
             _ if choices::is_cost_object(slot) => {
                 let mut options = slot.options.clone();
@@ -917,17 +918,12 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
     }
 
     fn active_operations<'b>(&'b self, prefix: &Selection) -> Vec<&'b Operation> {
-        let mut modes = prefix
-            .choices
-            .iter()
-            .find(|input| input.slot == "mode")
-            .into_iter()
-            .flat_map(|input| input.values.iter().filter_map(mode_id))
-            .peekable();
-        if modes.peek().is_none() {
+        let modes = selected_modes(prefix);
+        if modes.is_empty() {
             return program(self.view, self.offer, None).unwrap_or_default();
         }
         modes
+            .into_iter()
             .flat_map(|mode| program(self.view, self.offer, Some(mode)).unwrap_or_default())
             .take(MAX_ADVICE_OPERATIONS)
             .collect()
@@ -1020,16 +1016,36 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         {
             return true;
         }
-        program(self.view, self.offer, selected_mode(selection)).is_some_and(|effects| {
-            effects.iter().any(|operation| match operation {
-                Operation::CreateTokenAmount { amount, recipient: None, .. } => amount == &announced && x > 0,
-                Operation::DamageAmount { amount, target } if amount == &announced => selection.choices
-                    .iter()
-                    .filter(|input| target_slot_for(&input.slot, selected_mode(selection)) == Some(usize::from(*target)))
-                    .flat_map(|input| &input.values)
-                    .any(|choice| matches!(choice, ChoiceValue::Target { target }
-                        if x_target_info(self.view, self.seat, *target).is_some_and(|(_, required)| x >= required))),
-                _ => false,
+        let modes = selected_modes(selection);
+        let branches: Vec<Option<ModeId>> = if modes.is_empty() {
+            vec![None]
+        } else {
+            modes.into_iter().map(Some).collect()
+        };
+        branches.into_iter().any(|mode| {
+            program(self.view, self.offer, mode).is_some_and(|effects| {
+                effects.iter().any(|operation| match operation {
+                    Operation::CreateTokenAmount {
+                        amount,
+                        recipient: None,
+                        ..
+                    } => amount == &announced && x > 0,
+                    Operation::DamageAmount { amount, target } if amount == &announced => {
+                        selection
+                            .choices
+                            .iter()
+                            .filter(|input| {
+                                target_slot_for(&input.slot, mode) == Some(usize::from(*target))
+                            })
+                            .flat_map(|input| &input.values)
+                            .any(|choice| {
+                                matches!(choice, ChoiceValue::Target { target }
+                                    if x_target_info(self.view, self.seat, *target)
+                                        .is_some_and(|(_, required)| x >= required))
+                            })
+                    }
+                    _ => false,
+                })
             })
         })
     }
@@ -1119,12 +1135,18 @@ fn quoted_units(price: &super::super::actions::QuotedManaPrice) -> u64 {
         .saturating_add(price.generic)
 }
 
-fn selected_mode(selection: &Selection) -> Option<ModeId> {
-    let input = selection
+fn selected_modes(selection: &Selection) -> Vec<ModeId> {
+    selection
         .choices
         .iter()
-        .find(|input| input.slot == "mode")?;
-    input.values.first().and_then(mode_id)
+        .find(|input| input.slot == "mode")
+        .into_iter()
+        .flat_map(|input| input.values.iter().filter_map(mode_id))
+        .collect()
+}
+
+fn selected_mode(selection: &Selection) -> Option<ModeId> {
+    selected_modes(selection).into_iter().next()
 }
 
 fn distinct_prefixes(options: &[ChoiceValue], count: usize) -> Vec<Vec<ChoiceValue>> {

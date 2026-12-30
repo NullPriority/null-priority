@@ -28,7 +28,7 @@ pub mod selected_cost;
 mod source_slots;
 pub mod token;
 pub mod trigger;
-mod validation;
+pub(crate) mod validation;
 
 use super::wire::{Error, ErrorCode};
 use ring::digest::{SHA256, digest};
@@ -45,7 +45,7 @@ pub use attachment::AuraEnchant;
 pub use cast_permissions::{CastMethod, CastPermission};
 pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
 pub use cost::{CostSpec, ModeId};
-pub use damage_rules::DamageRule;
+pub use damage_rules::{DamageRule, PreventionProhibition};
 pub use entry::EntryRule;
 pub use instruction::{CounterKind, Operation, RecipientRef};
 pub use instruction_path::InstructionPath;
@@ -161,6 +161,27 @@ pub enum Keyword {
 impl Keyword {
     pub const fn requires_v6(self) -> bool {
         matches!(self, Self::Phasing | Self::Banding)
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Flying => "Flying",
+            Self::Reach => "Reach",
+            Self::Vigilance => "Vigilance",
+            Self::Haste => "Haste",
+            Self::Defender => "Defender",
+            Self::FirstStrike => "First strike",
+            Self::DoubleStrike => "Double strike",
+            Self::Trample => "Trample",
+            Self::Deathtouch => "Deathtouch",
+            Self::Lifelink => "Lifelink",
+            Self::Menace => "Menace",
+            Self::Hexproof => "Hexproof",
+            Self::Shroud => "Shroud",
+            Self::Indestructible => "Indestructible",
+            Self::Phasing => "Phasing",
+            Self::Banding => "Banding",
+        }
     }
 }
 
@@ -762,6 +783,11 @@ pub(super) fn fixture_catalog(cards: Vec<CardDefinition>) -> Result<Catalog, Art
 }
 
 #[cfg(test)]
+pub(super) fn fixture_catalog_v6(cards: Vec<CardDefinition>) -> Result<Catalog, ArtifactError> {
+    fixture_catalog_v6_with_tokens(cards, Vec::new())
+}
+
+#[cfg(test)]
 pub(super) fn fixture_catalog_with_tokens(
     cards: Vec<CardDefinition>,
     mut token_definitions: Vec<TokenDefinition>,
@@ -805,6 +831,138 @@ pub(super) fn fixture_catalog_with_tokens(
     let bytes = serde_json::to_vec(&pack)
         .map_err(|error| ArtifactError::new(format!("Cannot serialize native fixture: {error}")))?;
     Catalog::from_json(&bytes)
+}
+
+impl Catalog {
+    /// Validate a single lowered card and its derivative token definitions
+    /// directly through `validation::visit_issues` without fabricating a V4+
+    /// `SourceSlotReceipt`. Used by the Rust V6 projector (`lowering::project`).
+    pub(crate) fn from_lowered_card(
+        card: CardDefinition,
+        token_definitions: Vec<TokenDefinition>,
+        schema_version: u16,
+        profile: CapabilityProfile,
+    ) -> Result<Self, ArtifactError> {
+        build_synthetic_catalog(vec![card], token_definitions, schema_version, profile)
+    }
+}
+
+/// Build a schema-v6 catalog for unit tests without fabricating a full V4+
+/// `SourceSlotReceipt`. Still runs token materialization, index checks, and
+/// `validation::visit_issues` under `PACK_SCHEMA_VERSION`.
+#[cfg(test)]
+pub(super) fn fixture_catalog_v6_with_tokens(
+    cards: Vec<CardDefinition>,
+    token_definitions: Vec<TokenDefinition>,
+) -> Result<Catalog, ArtifactError> {
+    build_synthetic_catalog(
+        cards,
+        token_definitions,
+        PACK_SCHEMA_VERSION,
+        CapabilityProfile::CommanderReview,
+    )
+}
+
+fn build_synthetic_catalog(
+    mut cards: Vec<CardDefinition>,
+    mut token_definitions: Vec<TokenDefinition>,
+    schema_version: u16,
+    profile: CapabilityProfile,
+) -> Result<Catalog, ArtifactError> {
+    for definition in &mut token_definitions {
+        if definition.definition_sha256.is_empty() {
+            definition.definition_sha256 = fingerprint(definition, "definition_sha256")?;
+        }
+    }
+    let profile_name = match profile {
+        CapabilityProfile::Traditional => "traditional",
+        CapabilityProfile::CommanderDuel => "commander_duel",
+        CapabilityProfile::CommanderReview => "commander_review",
+    };
+    let provenance = PackProvenance {
+        source_revision: "0".repeat(40),
+        compiler_version: "oracle-ir-v0-synthetic".into(),
+        card_program_schema_version: 2,
+        profile: profile_name.into(),
+        rules_source_sha256: "0".repeat(64),
+        oracle_source_sha256: "0".repeat(64),
+        rulings_source_sha256: "0".repeat(64),
+        capability_registry_fingerprint: "0".repeat(64),
+        capability_evidence_fingerprint: "0".repeat(64),
+        authoring_inputs_sha256: Some("0".repeat(64)),
+        producer_extension_sha256: Some("0".repeat(64)),
+        profile_receipt: Some(ProfileReceipt {
+            profile,
+            card_programs_sha256: validation::profile_program_fingerprint(&cards, profile)?,
+        }),
+    };
+    let token_rows = validation::materialize_tokens(&cards, &token_definitions, schema_version)?;
+    if cards.iter().any(|card| card.token) {
+        return Err(ArtifactError::new(
+            "Token definitions must use the derivative inventory",
+        ));
+    }
+    cards.extend(token_rows);
+    let mut card_index = BTreeMap::new();
+    let mut ability_index = BTreeMap::new();
+    for (card_index_value, card) in cards.iter().enumerate() {
+        if card_index
+            .insert(card.id.clone(), card_index_value)
+            .is_some()
+        {
+            return Err(ArtifactError::new(format!(
+                "Duplicate card definition {}",
+                card.id
+            )));
+        }
+        for (ability_index_value, ability) in card.abilities.iter().enumerate() {
+            if ability_index
+                .insert(ability.id.clone(), (card_index_value, ability_index_value))
+                .is_some()
+            {
+                return Err(ArtifactError::new(format!(
+                    "Duplicate ability definition {}",
+                    ability.id
+                )));
+            }
+        }
+    }
+    let tracks_upkeep_boundaries = cards.iter().any(|card| {
+        card.abilities.iter().any(|ability| {
+            ability
+                .instructions
+                .iter()
+                .any(|instruction| matches!(instruction, Operation::Echo { .. }))
+        })
+    });
+    let mut catalog = Catalog {
+        schema_version,
+        profile,
+        pack_fingerprint: "0".repeat(64),
+        provenance,
+        cards,
+        card_index,
+        ability_index,
+        effect_index: EffectIndex::new(),
+        decks: Vec::new(),
+        registered_decks: Vec::new(),
+        tracks_upkeep_boundaries,
+    };
+    let mut index = EffectIndex::new();
+    validation::visit_issues(
+        &catalog,
+        |issue| Err(ArtifactError::new(issue.detail)),
+        |ability, mode, path, effect| {
+            index
+                .entry(ability.into())
+                .or_default()
+                .entry(mode)
+                .or_default()
+                .insert(path, effect);
+        },
+    )?;
+    catalog.effect_index = index;
+    Ok(catalog)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

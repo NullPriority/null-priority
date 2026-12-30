@@ -1,6 +1,6 @@
 //! App transport for one authorized native library decision.
 
-use crate::game::artifacts::library::LibraryInstruction;
+use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction};
 use crate::game::artifacts::{CardId, CardType, ManaColor, ManaCost};
 use crate::game::effects::PrivateOperand;
 use crate::game::state::SeatId;
@@ -44,8 +44,17 @@ enum LibraryForm<'a> {
         top: &'a ChoiceSlot,
         bottom: &'a ChoiceSlot,
     },
+    Surveil {
+        top: &'a ChoiceSlot,
+        graveyard: &'a ChoiceSlot,
+    },
+    Explore {
+        top: &'a ChoiceSlot,
+        graveyard: &'a ChoiceSlot,
+    },
     Search {
         cards: &'a ChoiceSlot,
+        destination: BasicLandDestination,
     },
     Selection {
         cards: &'a ChoiceSlot,
@@ -68,14 +77,24 @@ impl<'a> LibraryForm<'a> {
                 top: slot("scry_top")?,
                 bottom: slot("scry_bottom")?,
             }),
-            LibraryInstruction::SearchBasicLand { .. } => Ok(Self::Search {
+            LibraryInstruction::Surveil { .. } => Ok(Self::Surveil {
+                top: slot("surveil_top")?,
+                graveyard: slot("surveil_graveyard")?,
+            }),
+            LibraryInstruction::Explore { .. } => Ok(Self::Explore {
+                top: slot("explore_top")?,
+                graveyard: slot("explore_graveyard")?,
+            }),
+            LibraryInstruction::SearchBasicLand { destination } => Ok(Self::Search {
                 cards: slot("search_cards")?,
+                destination,
             }),
             LibraryInstruction::Selection { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::SearchTargetControllerBasic { .. }
             | LibraryInstruction::RevealLandOrHand
-            | LibraryInstruction::ExileTopAndPermit { .. } => Err(unscoped_candidate()),
+            | LibraryInstruction::ExileTopAndPermit { .. }
+            | LibraryInstruction::Mill { .. } => Err(unscoped_candidate()),
         }
     }
 }
@@ -83,8 +102,12 @@ impl<'a> LibraryForm<'a> {
 pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[ChoiceValue], Error> {
     Ok(match LibraryForm::for_offer(kind, offer)? {
         LibraryForm::Scry { top, bottom } if top.options == bottom.options => &top.options,
-        LibraryForm::Scry { .. } => return Err(unscoped_candidate()),
-        LibraryForm::Search { cards } | LibraryForm::Selection { cards, .. } => &cards.options,
+        LibraryForm::Surveil { top, graveyard } if top.options == graveyard.options => &top.options,
+        LibraryForm::Explore { top, graveyard } if top.options == graveyard.options => &top.options,
+        LibraryForm::Scry { .. } | LibraryForm::Surveil { .. } | LibraryForm::Explore { .. } => {
+            return Err(unscoped_candidate());
+        }
+        LibraryForm::Search { cards, .. } | LibraryForm::Selection { cards, .. } => &cards.options,
     })
 }
 
@@ -135,7 +158,9 @@ impl<'a> LibraryChoice<'a> {
     }
     pub(super) fn decision_kind(&self) -> &'static str {
         match &self.form {
-            LibraryForm::Scry { .. } => "semantic.choice",
+            LibraryForm::Scry { .. }
+            | LibraryForm::Surveil { .. }
+            | LibraryForm::Explore { .. } => "semantic.choice",
             LibraryForm::Search { .. } => "semantic.search",
             LibraryForm::Selection { .. } => "semantic.choice",
         }
@@ -148,7 +173,11 @@ impl<'a> LibraryChoice<'a> {
     pub(super) fn project(&self, artwork_seat: &str) -> Result<(Value, Value), Error> {
         let (slot, alternate) = match &self.form {
             LibraryForm::Scry { top, bottom } => (*top, Some(*bottom)),
-            LibraryForm::Search { cards } | LibraryForm::Selection { cards, .. } => (*cards, None),
+            LibraryForm::Surveil { top, graveyard }
+            | LibraryForm::Explore { top, graveyard } => (*top, Some(*graveyard)),
+            LibraryForm::Search { cards, .. } | LibraryForm::Selection { cards, .. } => {
+                (*cards, None)
+            }
         };
         if slot.options.len() != self.previews.len()
             || !slot
@@ -168,7 +197,7 @@ impl<'a> LibraryChoice<'a> {
             options.push(json!({"value": alias, "label": candidate.title}));
             previews.push(
                 json!({"id": alias, "n": candidate.title, "artwork_seat": artwork_seat,
-                "cid": candidate.definition.chars().take(8).collect::<String>()}),
+                "cid": super::short_card_id(&candidate.definition)}),
             );
         }
         let (field, context, label) = match &self.form {
@@ -183,16 +212,44 @@ impl<'a> LibraryChoice<'a> {
                 json!({"operation": "scry", "preview_cards": previews}),
                 "Confirm order",
             ),
-            LibraryForm::Search { cards } => (
-                json!({
-                    "name": "search_cards", "control": "refs", "label": "Choose cards from the search",
-                    "required": cards.min > 0, "minimum": cards.min, "maximum": cards.max, "options": options,
-                }),
-                json!({"operation": "search", "preview_cards": previews,
-                    "presentation": {"title": "Choose cards from the search"},
-                    "search_spec": {"destination": "battlefield", "reveal": false}}),
-                "Confirm selection",
-            ),
+            LibraryForm::Surveil { .. } | LibraryForm::Explore { .. } => {
+                let operation = if matches!(self.form, LibraryForm::Surveil { .. }) {
+                    "surveil"
+                } else {
+                    "explore"
+                };
+                (
+                    json!({
+                        "name": "cards", "control": "ordered_partition", "label": "Cards", "required": true,
+                        "options": options, "partitions": {
+                            "top": {"label": "Top of library", "order": "top_to_bottom"},
+                            "graveyard": {"label": "Graveyard", "order": "graveyard_top_to_bottom"},
+                        },
+                    }),
+                    json!({"operation": operation, "preview_cards": previews}),
+                    "Confirm order",
+                )
+            }
+            LibraryForm::Search { cards, destination } => {
+                let search_spec = match destination {
+                    BasicLandDestination::BattlefieldTapped => {
+                        json!({"destination": "battlefield", "reveal": false})
+                    }
+                    BasicLandDestination::HandRevealed => {
+                        json!({"destination": "hand", "reveal": true})
+                    }
+                };
+                (
+                    json!({
+                        "name": "search_cards", "control": "refs", "label": "Choose cards from the search",
+                        "required": cards.min > 0, "minimum": cards.min, "maximum": cards.max, "options": options,
+                    }),
+                    json!({"operation": "search", "preview_cards": previews,
+                        "presentation": {"title": "Choose cards from the search"},
+                        "search_spec": search_spec}),
+                    "Confirm selection",
+                )
+            }
             LibraryForm::Selection {
                 cards,
                 ordered,
@@ -229,7 +286,21 @@ impl<'a> LibraryChoice<'a> {
                     self.lane(bottom, partition.get("bottom"))?,
                 ]
             }
-            LibraryForm::Search { cards } => vec![self.lane(cards, raw.get("search_cards"))?],
+            LibraryForm::Surveil { top, graveyard }
+            | LibraryForm::Explore { top, graveyard } => {
+                let partition = raw
+                    .get("cards")
+                    .and_then(Value::as_object)
+                    .ok_or_else(invalid_selection)?;
+                if partition.len() != 2 {
+                    return Err(invalid_selection());
+                }
+                vec![
+                    self.lane(top, partition.get("top"))?,
+                    self.lane(graveyard, partition.get("graveyard"))?,
+                ]
+            }
+            LibraryForm::Search { cards, .. } => vec![self.lane(cards, raw.get("search_cards"))?],
             LibraryForm::Selection { cards, .. } => {
                 vec![self.lane(cards, raw.get("selection_cards"))?]
             }

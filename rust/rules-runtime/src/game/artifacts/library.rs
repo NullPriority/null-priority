@@ -25,19 +25,40 @@ pub enum LibraryInstruction {
         #[serde(default, skip_serializing_if = "is_false")]
         graveyard_free: bool,
     },
+    /// Look at the top `count` cards of your library, put any number into your
+    /// graveyard, and put the rest back on top in any order (CR 701.42).
+    Surveil {
+        count: u16,
+    },
+    /// Put the top `count` cards of your library into your graveyard (CR 701.13).
+    Mill {
+        count: u16,
+    },
+    /// Reveal the top card of the exploring permanent's controller's library.
+    /// Lands go to hand; otherwise put a +1/+1 counter on the permanent and
+    /// optionally put the card into the graveyard (CR 701.44).
+    /// `target: None` explores the source permanent; `Some(slot)` explores that target.
+    Explore {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<u8>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BasicLandDestination {
     BattlefieldTapped,
+    HandRevealed,
 }
 
 impl LibraryInstruction {
     pub fn is_closed(self) -> bool {
         match self {
-            Self::Scry { count } => count != 0,
-            Self::SearchBasicLand { .. } | Self::Shuffle | Self::RevealLandOrHand => true,
+            Self::Scry { count } | Self::Surveil { count } | Self::Mill { count } => count != 0,
+            Self::SearchBasicLand { .. }
+            | Self::Shuffle
+            | Self::RevealLandOrHand
+            | Self::Explore { .. } => true,
             Self::SearchTargetControllerBasic { slot } => slot == 0,
             Self::Selection { selection } => selection.is_closed(),
             Self::ExileTopAndPermit {
@@ -51,12 +72,16 @@ impl LibraryInstruction {
     pub(crate) fn selection(self) -> Option<LibrarySelection> {
         match self {
             Self::Selection { selection } => Some(selection),
-            Self::SearchBasicLand { .. } | Self::SearchTargetControllerBasic { .. } => Some(LibrarySelection::SearchLand {
+            Self::SearchBasicLand {
+                destination: BasicLandDestination::BattlefieldTapped,
+            }
+            | Self::SearchTargetControllerBasic { .. } => Some(LibrarySelection::SearchLand {
                 search: LandSearch {
                     selector: LandSelector::Basic,
                     placement: LandPlacement::BattlefieldTapped,
                 },
             }),
+            // HandRevealed uses its dedicated reveal-to-hand resume path.
             _ => None,
         }
     }

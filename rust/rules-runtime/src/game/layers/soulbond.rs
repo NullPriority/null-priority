@@ -4,10 +4,12 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::continuity::card_control_continues;
+use super::facts::battlefield_card;
 use super::forms::early_facts;
 use super::{CharacteristicRead, SourceContinuitySnapshot};
 use crate::game::artifacts::CardType;
-use crate::game::state::{Card, ObjectRef, SeatId, Zone};
+use crate::game::state::{Card, ObjectRef, SeatId};
 use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -78,6 +80,7 @@ pub(crate) fn soulbond_candidates(
             candidates.push(candidate);
         }
     }
+    candidates.sort();
     Ok(candidates)
 }
 
@@ -137,14 +140,18 @@ pub(crate) fn validate_soulbond_book(read: &CharacteristicRead<'_>) -> Result<()
 }
 
 fn pair_is_current(read: &CharacteristicRead<'_>, pair: SoulbondPair) -> Result<bool, Error> {
+    if !read.state().player(pair.controller)?.in_game {
+        return Ok(false);
+    }
     for saved in pair.members() {
         let Some(current) = eligible_card(read, saved.object, pair.controller)? else {
             return Ok(false);
         };
-        let history = current.source_continuity.ok_or_else(|| {
-            Error::new(ErrorCode::InvalidState, "retained soulbond member lacks continuity")
-        })?;
-        if !history.control_continues(saved.history) {
+        if !card_control_continues(
+            current,
+            saved.history,
+            "retained soulbond member lacks continuity",
+        )? {
             return Ok(false);
         }
     }
@@ -172,14 +179,12 @@ fn eligible_card<'a>(
     object: ObjectRef,
     controller: SeatId,
 ) -> Result<Option<&'a Card>, Error> {
-    let Ok(card) = read.state().object(object) else {
+    let Some(card) = battlefield_card(read.state(), object)? else {
         return Ok(None);
     };
     // Creature type is already decided by the canonical early frame. Completing
     // characteristics here would recursively evaluate the pair's own grant.
-    if card.zone != Zone::Battlefield
-        || card.phased_out
-        || card.controller != controller
+    if card.controller != controller
         || !early_facts(read.state(), read.catalog(), card)?.has_type(CardType::Creature)
     {
         return Ok(None);

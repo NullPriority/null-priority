@@ -2,12 +2,86 @@
 
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::Catalog;
-use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, EffectiveStat, ObjectRead};
+use crate::game::artifacts::quantity::{
+    AmountExpr, BoundAmountRef, EffectiveStat, ObjectRead, QueryQuantity, QueryReduction,
+};
 use crate::game::events::{self, PaidDepartureKind, QuantityDemand};
-use crate::game::layers::{self, MatchContext, ReadStage};
+use crate::game::layers::{self, ReadStage};
 use crate::game::scheduler::StackEntry;
 use crate::game::state::State;
 use crate::game::wire::Error;
+
+/// Resolution-time snapshot receipt for a typed public quantity read.
+/// Preserves the signed raw value alongside the CR 107.1b clamped magnitude.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct QuantitySnapshot {
+    pub(super) raw: i32,
+    pub(super) magnitude: u32,
+    pub(super) from_departure: bool,
+    pub(super) stage: ReadStage,
+}
+
+pub(super) fn snapshot_public_query(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    quantity: &QueryQuantity,
+    read: ObjectRead,
+) -> Result<QuantitySnapshot, Error> {
+    quantity.validate()?;
+    if read == ObjectRead::CurrentOrDeparture && !quantity.can_seal_attachment_count() {
+        return Err(invalid_state(
+            "only a stable attached count can read a departure quantity",
+        ));
+    }
+    let context = super::match_context(entry);
+    let stage = if quantity.needs_completed_stats() {
+        ReadStage::Complete
+    } else {
+        ReadStage::StablePublic
+    };
+    if let Some(raw) = layers::read_quantity(state, catalog, quantity, context, stage)? {
+        return Ok(QuantitySnapshot {
+            raw,
+            magnitude: raw.max(0) as u32,
+            from_departure: false,
+            stage,
+        });
+    }
+    if read == ObjectRead::CurrentOrDeparture
+        && let Some(source) = entry.object.source
+        && let Some(raw) = events::departure(state, source)
+            .and_then(|receipt| receipt.quantity(&QuantityDemand::AttachedQuery(quantity.clone())))
+            .and_then(|seal| seal.value)
+    {
+        return Ok(QuantitySnapshot {
+            raw,
+            magnitude: raw.max(0) as u32,
+            from_departure: true,
+            stage,
+        });
+    }
+    Err(invalid_state(
+        "public quantity lacks current or required departure facts",
+    ))
+}
+
+/// Snapshot a live maximum creature characteristic (e.g., greatest power among
+/// creatures you control) at `ReadStage::Complete`, failing closed on any other
+/// reduction or invalid domain.
+pub(super) fn snapshot_maximum_stat(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    quantity: &QueryQuantity,
+) -> Result<QuantitySnapshot, Error> {
+    if !matches!(quantity.reduction, QueryReduction::Maximum(_)) {
+        return Err(invalid_state(
+            "maximum stat snapshot requires a maximum reduction",
+        ));
+    }
+    snapshot_public_query(state, catalog, entry, quantity, ObjectRead::Current)
+}
 
 pub(super) fn magnitude(
     state: &State,
@@ -42,30 +116,7 @@ pub(super) fn magnitude(
                 })?
         }
         AmountExpr::PublicQuery { quantity, read } => {
-            let context = MatchContext {
-                controller: entry.object.controller,
-                source: entry.object.source,
-            };
-            let stage = if quantity.needs_completed_stats() {
-                ReadStage::Complete
-            } else {
-                ReadStage::StablePublic
-            };
-            let current = layers::read_quantity(state, catalog, quantity, context, stage)?;
-            current
-                .or_else(|| {
-                    if *read != ObjectRead::CurrentOrDeparture {
-                        return None;
-                    }
-                    events::departure(state, entry.object.source?)
-                        .and_then(|receipt| {
-                            receipt.quantity(&QuantityDemand::AttachedQuery(quantity.clone()))
-                        })
-                        .and_then(|seal| seal.value)
-                })
-                .ok_or_else(|| {
-                    invalid_state("public quantity lacks current or required departure facts")
-                })?
+            return Ok(snapshot_public_query(state, catalog, entry, quantity, *read)?.magnitude);
         }
         AmountExpr::Captured(BoundAmountRef::PaidObject {
             slot,
@@ -124,6 +175,14 @@ pub(super) fn magnitude(
                 .quantity(&events::QuantityDemand::SourceStat(*characteristic))
                 .and_then(|sealed| sealed.value)
                 .ok_or_else(|| invalid_state("prior zone result has no authorized retained stat"))?
+        }
+        AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
+            let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
+            let paid = entry
+                .paid_cost
+                .as_ref()
+                .ok_or_else(|| invalid_state("paid addon quantity has no paid cast receipt"))?;
+            return paid.checked_addon_count(Some(costs), *slot);
         }
         AmountExpr::Captured(_) => {
             return Err(Error::unsupported(

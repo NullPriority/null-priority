@@ -42,6 +42,43 @@ impl State {
         Ok(self.cards.get_mut(&reference.id).expect("verified object"))
     }
 
+    pub(super) fn require_battlefield_object(
+        &self,
+        reference: ObjectRef,
+    ) -> Result<&Card, StateError> {
+        let card = self.object(reference)?;
+        if card.zone != Zone::Battlefield {
+            return Err(StateError::WrongZone(card.zone));
+        }
+        Ok(card)
+    }
+
+    pub(super) fn require_present_permanent(
+        &self,
+        reference: ObjectRef,
+        reason: &'static str,
+    ) -> Result<&Card, StateError> {
+        let card = self.object(reference)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(StateError::InvalidMutation(reason));
+        }
+        Ok(card)
+    }
+
+    pub(super) fn require_owned_zone_card(
+        &self,
+        id: ObjectId,
+        owner: SeatId,
+        zone: Zone,
+        reason: &'static str,
+    ) -> Result<&Card, StateError> {
+        let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
+        if card.owner != owner || card.zone != zone {
+            return Err(StateError::InvalidSnapshot(reason));
+        }
+        Ok(card)
+    }
+
     pub fn objects_in(&self, seat: SeatId, zone: Zone) -> &[ObjectId] {
         self.player(seat)
             .ok()
@@ -121,12 +158,7 @@ impl State {
             self.check_zone_timestamps(2)?;
         }
         let timestamp = self.next_timestamp()?;
-        let control_timestamp = if self
-            .rules_profile()
-            .state_modes()
-            .control_history
-            .records_acquisition_timestamps()
-        {
+        let control_timestamp = if self.records_acquisition_timestamps() {
             timestamp
         } else {
             0
@@ -164,6 +196,8 @@ impl State {
             counters: Default::default(),
             counter_timestamps: BTreeMap::new(),
             face_down: false,
+            face_down_form: None,
+            turn_face_up_cost: None,
             manifest_arrival: None,
             copied_token_form: None,
             phased_out: false,
@@ -469,12 +503,7 @@ impl State {
         let timestamp = self
             .next_timestamp()
             .expect("timestamp reserved for checked zone movement");
-        let control_timestamp = if self
-            .rules_profile()
-            .state_modes()
-            .control_history
-            .records_acquisition_timestamps()
-        {
+        let control_timestamp = if self.records_acquisition_timestamps() {
             timestamp
         } else {
             0
@@ -508,6 +537,8 @@ impl State {
         card.counters.clear();
         card.counter_timestamps.clear();
         card.face_down = false;
+        card.face_down_form = None;
+        card.turn_face_up_cost = None;
         card.manifest_arrival = None;
         card.last_activation_turn = None;
         card.activation_uses.clear();
@@ -592,27 +623,15 @@ impl State {
         reference: ObjectRef,
         controller: SeatId,
     ) -> Result<(), StateError> {
-        let new_controller = self.player(controller)?;
-        let controller_turns = new_controller.turns_begun;
-        if !new_controller.in_game {
-            return Err(StateError::InvalidMutation(
-                "controller is no longer in the game",
-            ));
-        }
-        let card = self.object(reference)?;
-        if card.zone != Zone::Battlefield {
-            return Err(StateError::WrongZone(card.zone));
-        }
+        let controller_turns = self
+            .require_live_seat(controller, "controller is no longer in the game")?
+            .turns_begun;
+        let card = self.require_battlefield_object(reference)?;
         let previous = card.controller;
         if previous != controller {
             let sequence = self.turn_sequence();
             let mut clock = self.timestamp;
-            let control_timestamp = if self
-                .rules_profile()
-                .state_modes()
-                .control_history
-                .records_acquisition_timestamps()
-            {
+            let control_timestamp = if self.records_acquisition_timestamps() {
                 clock = clock
                     .checked_add(1)
                     .ok_or(StateError::Limit("control timestamp"))?;
@@ -669,12 +688,10 @@ impl State {
         reference: ObjectRef,
         tapped: bool,
     ) -> Result<(), StateError> {
-        let card = self.object(reference)?;
-        if card.zone != Zone::Battlefield || card.phased_out {
-            return Err(StateError::InvalidMutation(
-                "only a phased-in battlefield object can tap or untap",
-            ));
-        }
+        let card = self.require_present_permanent(
+            reference,
+            "only a phased-in battlefield object can tap or untap",
+        )?;
         if card.tapped == tapped {
             return Ok(());
         }
@@ -699,12 +716,11 @@ impl State {
         amount: u32,
         deathtouch: bool,
     ) -> Result<(), StateError> {
-        let card = self.object_mut(reference)?;
-        if card.zone != Zone::Battlefield || card.phased_out {
-            return Err(StateError::InvalidMutation(
-                "damage requires a phased-in battlefield object",
-            ));
-        }
+        self.require_present_permanent(
+            reference,
+            "damage requires a phased-in battlefield object",
+        )?;
+        let card = self.object_mut(reference).expect("checked permanent");
         card.marked_damage = card
             .marked_damage
             .checked_add(amount)
@@ -717,12 +733,8 @@ impl State {
         &mut self,
         reference: ObjectRef,
     ) -> Result<(), StateError> {
-        let card = self.object(reference)?;
-        if card.zone != Zone::Battlefield || card.phased_out {
-            return Err(StateError::InvalidMutation(
-                "regeneration requires a present permanent",
-            ));
-        }
+        let card =
+            self.require_present_permanent(reference, "regeneration requires a present permanent")?;
         if card.marked_damage != 0 || card.deathtouch_damage {
             let card = self.object_mut(reference)?;
             card.marked_damage = 0;
@@ -735,11 +747,10 @@ impl State {
         &mut self,
         reference: ObjectRef,
     ) -> Result<(), StateError> {
-        let card = self.object_mut(reference)?;
-        if card.zone != Zone::Battlefield {
-            return Err(StateError::WrongZone(card.zone));
-        }
-        card.deathtouch_damage = false;
+        self.require_battlefield_object(reference)?;
+        self.object_mut(reference)
+            .expect("checked battlefield object")
+            .deathtouch_damage = false;
         Ok(())
     }
 
@@ -777,40 +788,21 @@ impl State {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        if let Some(counter) = crate::game::artifacts::CounterKind::for_name(&name) {
-            let card = self.object(reference)?;
-            if card.zone != Zone::Battlefield {
-                return Err(StateError::WrongZone(card.zone));
-            }
-            let before = card.counters.get(&name).copied().unwrap_or(0);
-            let after = before
-                .checked_add(amount)
-                .ok_or(StateError::Limit("counters"))?;
-            self.commit_counter_amounts(&[crate::game::events::CounterAmountUpdate {
-                object: reference,
-                counter,
-                before,
-                after,
-            }])?;
-            return Ok(after);
-        }
-        if name != "-1/-1" {
-            return Err(StateError::Unsupported(
-                "this counter has no native placement owner",
-            ));
-        }
-        let card = self.object_mut(reference)?;
-        if card.zone != Zone::Battlefield {
-            return Err(StateError::WrongZone(card.zone));
-        }
-        let previous = card.counters.get(&name).copied().unwrap_or(0);
-        let next = previous
+        let counter = crate::game::artifacts::CounterKind::for_name(&name).ok_or(
+            StateError::Unsupported("this counter has no native placement owner"),
+        )?;
+        let card = self.require_battlefield_object(reference)?;
+        let before = card.counters.get(&name).copied().unwrap_or(0);
+        let after = before
             .checked_add(amount)
             .ok_or(StateError::Limit("counters"))?;
-        if next != 0 {
-            card.counters.insert(name, next);
-        }
-        Ok(next)
+        self.commit_counter_amounts(&[crate::game::events::CounterAmountUpdate {
+            object: reference,
+            counter,
+            before,
+            after,
+        }])?;
+        Ok(after)
     }
 
     pub(super) fn detach_for_departure(&mut self, reference: ObjectRef) {
@@ -818,9 +810,8 @@ impl State {
             .cards
             .get_mut(&reference.id)
             .expect("validated card disappeared");
-        let target = card.attached_to.take();
-        card.attachment_timestamp = None;
-        card.attachment_effect = None;
+        let target = card.attached_to;
+        card.clear_attachment();
         let attachments = std::mem::take(&mut card.attachments);
         match target {
             Some(AttachmentTarget::Object(target)) => {
@@ -837,9 +828,7 @@ impl State {
         }
         for child in attachments {
             if let Ok(child) = self.object_mut(child) {
-                child.attached_to = None;
-                child.attachment_timestamp = None;
-                child.attachment_effect = None;
+                child.clear_attachment();
             }
         }
     }
@@ -854,12 +843,12 @@ impl State {
         let available = library.len();
         let mut plans = Vec::with_capacity(count.min(available));
         for id in library.iter().rev().take(count) {
-            let card = self.card(*id).ok_or(StateError::UnknownObject(*id))?;
-            if card.owner != seat || card.zone != Zone::Library {
-                return Err(StateError::InvalidSnapshot(
-                    "draw requires current owner library membership",
-                ));
-            }
+            let card = self.require_owned_zone_card(
+                *id,
+                seat,
+                Zone::Library,
+                "draw requires current owner library membership",
+            )?;
             let reference = card.reference();
             plans.push((
                 reference,
@@ -1210,14 +1199,11 @@ impl State {
             )?;
             if card.counters.iter().any(|(name, value)| {
                 *value == 0
-                    || (name != "-1/-1"
-                        && !crate::game::artifacts::CounterKind::for_name(name).is_some_and(
-                            |kind| {
-                                self.supports_counter_kind(kind)
-                                    && (kind != crate::game::artifacts::CounterKind::Page
-                                        || catalog.schema_version() >= 5)
-                            },
-                        ))
+                    || !crate::game::artifacts::CounterKind::for_name(name).is_some_and(|kind| {
+                        self.supports_counter_kind(kind)
+                            && (kind != crate::game::artifacts::CounterKind::Page
+                                || catalog.schema_version() >= 5)
+                    })
             }) {
                 return Err(StateError::Unsupported(
                     "this counter has no native state owner",
@@ -1246,12 +1232,7 @@ impl State {
                 .last_activation_turn
                 .is_some_and(|turn| card.zone != Zone::Battlefield || turn > self.turn_sequence())
                 || card.control_timestamp > self.timestamp
-                || (card.control_timestamp != 0
-                    && !self
-                        .rules_profile()
-                        .state_modes()
-                        .control_history
-                        .records_acquisition_timestamps())
+                || (card.control_timestamp != 0 && !self.records_acquisition_timestamps())
                 || card.control_since > self.turn_sequence()
                 || card.entered_on > self.turn_sequence()
             {

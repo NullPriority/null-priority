@@ -6,7 +6,7 @@ use super::activation::{
 use super::instruction_path::{InstructionPath, MAX_CHILD_DEPTH};
 use super::{
     AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardId, CardType, Keyword,
-    ManaColor, unique,
+    ManaColor, Operation, unique,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,17 +37,16 @@ impl TokenDefinition {
     }
 
     pub fn validate_for_pack(&self, version: u16) -> bool {
-        let prefix = format!("token:{}:", self.parent_ability);
-        let exact_index = self.id.strip_prefix(&prefix).and_then(|raw| {
-            let index = raw.parse::<usize>().ok()?;
-            (index.to_string() == raw).then_some(index)
-        });
-        let has_address = self
-            .instruction_path
-            .as_ref()
-            .map_or(exact_index.is_some(), |path| {
-                path.children().len() <= MAX_CHILD_DEPTH
-            });
+        let has_address = self.instruction_path.as_ref().map_or_else(
+            || {
+                super::derivative_address::parse_flat_derivative_index(
+                    &self.id,
+                    &self.parent_ability,
+                )
+                .is_some()
+            },
+            |path| path.children().len() <= MAX_CHILD_DEPTH,
+        );
         has_address
             && !self.parent_card.is_empty()
             && !self.parent_ability.is_empty()
@@ -64,46 +63,127 @@ impl TokenDefinition {
                 && self.toughness.is_some()
                 && self.abilities.is_empty()
                 || version >= 5
-                    && self.card_types == [CardType::Artifact]
-                    && self.subtypes == [String::from("treasure")]
-                    && self.colors.is_empty()
-                    && self.keywords.is_empty()
-                    && self.power.is_none()
-                    && self.toughness.is_none()
-                    && exact_treasure_ability(&self.id, &self.abilities))
+                    && is_uncolored_artifact_header(
+                        &self.card_types,
+                        &self.colors,
+                        &self.keywords,
+                        self.power,
+                        self.toughness,
+                    )
+                    && exact_predefined_ability_token(&self.id, &self.subtypes, &self.abilities))
     }
 }
 
-fn exact_treasure_ability(id: &str, abilities: &[AbilityDefinition]) -> bool {
+fn is_uncolored_artifact_header(
+    card_types: &[CardType],
+    colors: &[ManaColor],
+    keywords: &[Keyword],
+    power: Option<i32>,
+    toughness: Option<i32>,
+) -> bool {
+    card_types == [CardType::Artifact]
+        && colors.is_empty()
+        && keywords.is_empty()
+        && power.is_none()
+        && toughness.is_none()
+}
+
+fn exact_predefined_ability_token(
+    id: &str,
+    subtypes: &[String],
+    abilities: &[AbilityDefinition],
+) -> bool {
+    let [subtype] = subtypes else {
+        return false;
+    };
     let [ability] = abilities else {
         return false;
     };
     let AbilityKind::Activated { activation } = &ability.kind else {
         return false;
     };
-    ability.id == format!("{id}:mana:0")
-        && ability.targets.is_empty()
-        && ability.instructions.is_empty()
-        && ability.costs.is_none()
-        && ability.modes.is_empty()
-        && activation.access == ActivationAccess::BattlefieldController
-        && activation.timing == ActivationTiming::Priority
-        && activation.cost.tap_source
-        && activation.cost.sacrifice_source
-        && activation.cost.mana.generic == 0
-        && activation.cost.mana.colored == [0; 6]
-        && activation.spend_restriction.is_none()
-        && activation.requirements == Default::default()
-        && matches!(&activation.result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
-            if colors == &[ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green])
+    if ability.costs.is_some()
+        || !ability.modes.is_empty()
+        || activation.access != ActivationAccess::BattlefieldController
+        || !activation.cost.sacrifice_source
+        || activation.cost.mana.colored != [0; 6]
+        || activation.spend_restriction.is_some()
+        || activation.requirements != Default::default()
+    {
+        return false;
+    }
+    if subtype == "map" {
+        return ability.id == format!("{id}:activated:0")
+            && ability.targets.len() == 1
+            && matches!(
+                &ability.targets[0],
+                super::TargetRequirement::Object { predicate }
+                    if predicate.zones == [crate::game::state::Zone::Battlefield]
+                        && predicate.controller == super::ControllerRelation::ContextController
+                        && predicate.types_any == [CardType::Creature]
+            )
+            && activation.timing == ActivationTiming::Sorcery
+            && activation.cost.tap_source
+            && activation.cost.mana.generic == 1
+            && activation.result == ActivationResult::Stack
+            && ability.instructions
+                == [Operation::Library {
+                    instruction: super::library::LibraryInstruction::Explore { target: Some(0) },
+                }];
+    }
+    if !ability.targets.is_empty() || activation.timing != ActivationTiming::Priority {
+        return false;
+    }
+    match subtype.as_str() {
+        "treasure" => {
+            ability.id == format!("{id}:mana:0")
+                && ability.instructions.is_empty()
+                && activation.cost.tap_source
+                && activation.cost.mana.generic == 0
+                && is_any_color_mana(&activation.result)
+        }
+        "gold" => {
+            ability.id == format!("{id}:mana:0")
+                && ability.instructions.is_empty()
+                && !activation.cost.tap_source
+                && activation.cost.mana.generic == 0
+                && is_any_color_mana(&activation.result)
+        }
+        "food" => {
+            ability.id == format!("{id}:activated:0")
+                && activation.cost.tap_source
+                && activation.cost.mana.generic == 2
+                && activation.result == ActivationResult::Stack
+                && ability.instructions == [Operation::GainLife { amount: 3 }]
+        }
+        "clue" => {
+            ability.id == format!("{id}:activated:0")
+                && !activation.cost.tap_source
+                && activation.cost.mana.generic == 2
+                && activation.result == ActivationResult::Stack
+                && ability.instructions == [Operation::Draw { amount: 1 }]
+        }
+        _ => false,
+    }
+}
+
+fn is_any_color_mana(result: &ActivationResult) -> bool {
+    matches!(result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+        if colors == &[ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green])
 }
 
 pub(crate) fn is_exact_treasure(card: &CardDefinition) -> bool {
-    card.card_types == [CardType::Artifact]
-        && card.subtypes == [String::from("treasure")]
-        && card.colors.is_empty()
-        && card.keywords.is_empty()
-        && card.power.is_none()
-        && card.toughness.is_none()
-        && exact_treasure_ability(&card.id, &card.abilities)
+    matches!(card.subtypes.as_slice(), [subtype] if subtype == "treasure")
+        && is_exact_ability_token(card)
+}
+
+#[allow(dead_code)]
+pub(crate) fn is_exact_ability_token(card: &CardDefinition) -> bool {
+    is_uncolored_artifact_header(
+        &card.card_types,
+        &card.colors,
+        &card.keywords,
+        card.power,
+        card.toughness,
+    ) && exact_predefined_ability_token(&card.id, &card.subtypes, &card.abilities)
 }

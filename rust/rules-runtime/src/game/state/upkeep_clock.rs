@@ -47,12 +47,7 @@ impl State {
         turn_sequence: u64,
         step_occurrence: u64,
     ) -> Result<UpkeepBoundary, StateError> {
-        if !self
-            .rules_profile()
-            .state_modes()
-            .control_history
-            .records_acquisition_timestamps()
-        {
+        if !self.records_acquisition_timestamps() {
             return Err(StateError::Unsupported(
                 "upkeep clock is absent under the historical rules profile",
             ));
@@ -62,12 +57,12 @@ impl State {
             || turn.number != turn_sequence
             || turn.step != Step::Upkeep
             || self.scheduler.step_occurrence != step_occurrence
-            || !self.player(seat)?.in_game
         {
             return Err(StateError::InvalidMutation(
                 "upkeep stamp is outside the actual entered step",
             ));
         }
+        self.require_live_seat(seat, "upkeep stamp is outside the actual entered step")?;
         let current = UpkeepStamp {
             turn_sequence,
             step_occurrence,

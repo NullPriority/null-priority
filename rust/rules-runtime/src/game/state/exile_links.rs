@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Catalog, ObjectRef, State, StateError, Zone};
+use super::{Catalog, ObjectRef, SeatId, State, StateError, Zone};
 use crate::game::events::{self, EventId, EventKind, ZoneArrival};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -34,6 +34,97 @@ impl State {
             .filter(move |link| link.source == source && link.lifetime == lifetime)
     }
 
+    pub(crate) fn has_exile_links_for_source(
+        &self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> bool {
+        self.exile_links_for_source(source, lifetime)
+            .next()
+            .is_some()
+    }
+
+    pub(crate) fn exile_link_subjects_for_source(
+        &self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Vec<ObjectRef> {
+        self.exile_links_for_source(source, lifetime)
+            .map(|link| link.subject)
+            .collect()
+    }
+
+    /// Return `(subject, owner)` for every live face-up exiled object currently
+    /// bound to `(source, lifetime)` whose owner is still in the game.
+    pub(crate) fn linked_exile_return_targets(
+        &self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Vec<(ObjectRef, SeatId)> {
+        self.exile_links_for_source(source, lifetime)
+            .filter_map(|link| {
+                let card = self.object(link.subject).ok()?;
+                (card.zone == Zone::Exile
+                    && !card.face_down
+                    && card.controller == card.owner
+                    && self.player(card.owner).is_ok_and(|player| player.in_game))
+                    .then_some((link.subject, card.owner))
+            })
+            .collect()
+    }
+
+    pub(crate) fn drain_exile_links_for_source(
+        &mut self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+    ) -> Vec<ExileLink> {
+        let mut drained = Vec::new();
+        let mut remaining = Vec::with_capacity(self.exile_links.len());
+        for link in self.exile_links.drain(..) {
+            if link.source == source && link.lifetime == lifetime {
+                drained.push(link);
+            } else {
+                remaining.push(link);
+            }
+        }
+        self.exile_links = remaining;
+        drained
+    }
+
+    /// Validate that every target is a distinct present battlefield permanent
+    /// controlled by a live opponent and that no two targets share the same
+    /// controller.
+    pub(crate) fn validate_distinct_opponent_battlefield_targets(
+        &self,
+        actor: SeatId,
+        targets: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        self.require_live_seat(actor, "opponent exile actor is out of the game")?;
+        let mut seen_objects = BTreeSet::new();
+        let mut seen_controllers = BTreeSet::new();
+        for &target in targets {
+            let card = self.require_present_permanent(
+                target,
+                "opponent exile target must be a present battlefield permanent controlled by an opponent",
+            )?;
+            self.require_live_seat(
+                card.controller,
+                "opponent exile target controller is out of the game",
+            )?;
+            if card.controller == actor {
+                return Err(StateError::InvalidMutation(
+                    "opponent exile target must be a battlefield permanent controlled by an opponent",
+                ));
+            }
+            if !seen_objects.insert(target) || !seen_controllers.insert(card.controller) {
+                return Err(StateError::InvalidMutation(
+                    "per-opponent exile targets must have distinct objects and controllers",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Called by the effect which produced the actual exile arrivals. A source
     /// which had to remain on the battlefield must have been checked before
     /// starting movement, and is rechecked here before linking any member.
@@ -45,9 +136,7 @@ impl State {
     ) -> Result<(), StateError> {
         if !self.recognized_incarnation(source)
             || (lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
-                && !self
-                    .object(source)
-                    .is_ok_and(|card| card.zone == Zone::Battlefield))
+                && self.require_battlefield_object(source).is_err())
         {
             return Err(StateError::InvalidMutation(
                 "linked exile requires its authorized source occurrence",
@@ -108,10 +197,14 @@ impl State {
     }
 
     fn valid_exile_link(&self, link: ExileLink) -> bool {
-        self.recognized_incarnation(link.source)
-            && self
-                .object(link.subject)
-                .is_ok_and(|card| card.zone == Zone::Exile && !card.face_down)
+        link.subject != link.source
+            && self.recognized_incarnation(link.source)
+            && self.object(link.subject).is_ok_and(|card| {
+                card.zone == Zone::Exile
+                    && !card.face_down
+                    && card.controller == card.owner
+                    && self.player(card.owner).is_ok_and(|player| player.in_game)
+            })
             && matches!(events::event_at(self, link.arrival_event).map(|event| &event.kind),
                 Some(EventKind::ZoneChanged { to: Some(member), destination: Zone::Exile, .. })
                     if *member == link.subject)

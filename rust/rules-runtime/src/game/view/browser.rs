@@ -2,12 +2,12 @@
 
 use super::decision::project_decision;
 use super::forms::{quote_fields, quote_updates, selection};
-use super::{CardView, Observation, PlayerView};
+use super::{CardView, Observation, PlayerView, short_card_id, stack_ref, viewer_seat};
 use crate::game::Game;
 use crate::game::artifacts::Keyword;
 use crate::game::events::{EventScope, event_scope};
 use crate::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityStatus, StackKind, Step};
-use crate::game::state::{GameResult, SeatId, StackId};
+use crate::game::state::{GameResult, SeatId};
 use crate::game::wire::{
     Command, DecisionId, Error, ErrorCode, OfferId, PaymentQuoteRequest, Selection, Target, Viewer,
 };
@@ -222,10 +222,7 @@ fn invalid_priority_output() -> Error {
 }
 
 pub fn capture(observation: &Observation) -> Result<Value, Error> {
-    let viewer = match observation.viewer {
-        Viewer::Seat(seat) => Some(seat),
-        Viewer::Spectator => None,
-    };
+    let viewer = viewer_seat(observation.viewer);
     let principal = viewer
         .and_then(|seat| observation.player(seat))
         .map_or_else(
@@ -261,7 +258,7 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         });
         if let (Some(definition), Some(name)) = (&item.definition, &item.name) {
             row["n"] = json!(name);
-            row["cid"] = json!(definition.chars().take(8).collect::<String>());
+            row["cid"] = json!(short_card_id(definition));
         }
         if let Some(note) = &item.note {
             row["notes"] = json!(note);
@@ -271,7 +268,7 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
             if item.kind != StackKind::Spell
                 && !card.face_down
                 && item.definition.is_some() && item.definition == card.definition
-                && observation.players.iter().flat_map(|player| &player.battlefield).any(|entry| entry.reference == card.reference)
+                && observation.battlefield_card(card.reference).is_some()
             {
                 row["trace"] = json!({"source": {"ref": card.public_ref}});
             }
@@ -297,12 +294,8 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
                 crate::game::combat::AttackRecipient::Player(seat) => label(observation, seat)?,
                 crate::game::combat::AttackRecipient::Object(recipient) => {
                     let target = observation
-                        .players
-                        .iter()
-                        .flat_map(|player| &player.battlefield)
-                        .find(|row| {
-                            row.reference == recipient.permanent.object && !row.phased_out
-                        })?;
+                        .battlefield_card(recipient.permanent.object)
+                        .filter(|row| !row.phased_out)?;
                     target.public_ref.as_str()
                 }
             };
@@ -382,7 +375,7 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
                             .attacks
                             .iter()
                             .any(|attack| attack.attacker == *member)
-                            .then(|| observation.visible_card(*member))
+                            .then(|| observation.battlefield_card(*member))
                             .flatten()
                             .filter(|card| !card.phased_out)
                             .map(|card| &card.public_ref)
@@ -446,11 +439,7 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     }
     if let Some(name) = &card.name {
         value["n"] = json!(name);
-        value["cid"] = json!(
-            card.definition
-                .as_ref()
-                .map(|identity| identity.chars().take(8).collect::<String>())
-        );
+        value["cid"] = json!(card.definition.as_deref().map(short_card_id));
         if let Some(printing) = &card.printing {
             value["printing"] = json!(printing);
         }
@@ -489,13 +478,10 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     {
         value["at"] = json!(host.public_ref);
     }
-    if let Some(partner) = card.paired_with.and_then(|reference| {
-        observation
-            .players
-            .iter()
-            .flat_map(|player| &player.battlefield)
-            .find(|candidate| candidate.reference == reference)
-    }) {
+    if let Some(partner) = card
+        .paired_with
+        .and_then(|reference| observation.battlefield_card(reference))
+    {
         value["paired_with"] = json!(partner.public_ref);
     }
     value
@@ -669,10 +655,6 @@ pub(super) fn target_ref(observation: &Observation, target: &Target) -> Option<S
 
 pub(super) fn label(observation: &Observation, seat: SeatId) -> Option<&str> {
     observation.player(seat).map(|player| player.label.as_str())
-}
-
-fn stack_ref(stack: StackId) -> String {
-    format!("S{}", stack.0)
 }
 
 pub(crate) fn step_name(step: Step) -> (&'static str, &'static str) {

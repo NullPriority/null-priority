@@ -355,7 +355,7 @@ markers!(ConfigMarker,
         probe(Accepted, DecodeRejected, &[1], DecodeRejected);
     IdenticalTriggerOrderVersion => "identical_trigger_order_version" => Some(2),
         probe(Accepted, DecodeRejected, &[1, 2], DecodeRejected);
-    MulliganBottomOnKeepVersion => "mulligan_bottom_on_keep_version" => None,
+    MulliganBottomOnKeepVersion => "mulligan_bottom_on_keep_version" => Some(1),
         probe(Accepted, DecodeRejected, &[1], DecodeRejected);
     OpeningDrawStepVersion => "opening_draw_step_version" => Some(1),
         probe(Accepted, DecodeRejected, &[1], DecodeRejected);

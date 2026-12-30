@@ -120,14 +120,9 @@ pub(super) fn candidates(
             if let Some(defending_player) = seat.filter(|seat| {
                 *seat != actor && state.player(*seat).is_ok_and(|player| player.in_game)
             }) {
-                if aims.last().is_some_and(|aim| {
-                    matches!(aim, AttackRecipient::Object(prior) if prior.permanent.object == card.reference())
-                }) {
-                    return Err(CombatError::new(
-                        crate::game::wire::ErrorCode::UnsupportedCapability,
-                        "One attack object has two eligible roles requiring separate typed choices",
-                    ));
-                }
+                // AttackRecipient already distinguishes Planeswalker and Battle
+                // roles via AttackedPermanentKind, so emit both separate typed
+                // choices deterministically (Planeswalker before Battle).
                 aims.push(AttackRecipient::Object(AttackedObject {
                     permanent: AttackedPermanent {
                         object: card.reference(),

@@ -37,9 +37,10 @@ impl AuraEnchant {
                 matches!(
                     predicate.controller,
                     ControllerRelation::Any | ControllerRelation::ContextController
-                ) && [CardType::Creature, CardType::Land]
+                ) && ([CardType::Creature, CardType::Land]
                     .into_iter()
                     .any(|kind| *predicate == enchant_predicate(kind, predicate.controller, true))
+                    || *predicate == enchant_forest_predicate(predicate.controller, true))
             }
             (None, Some(PlayerEnchant::Any)) => true,
             _ => false,
@@ -47,7 +48,7 @@ impl AuraEnchant {
         if !source_node || !canonical {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "Aura requires one source-bound Enchant creature, land, or player operand",
+                "Aura requires one source-bound Enchant creature, land, Forest, or player operand",
             ));
         }
         Ok(())
@@ -87,6 +88,16 @@ pub fn creature_predicate(controller: ControllerRelation, exclude_source: bool) 
     enchant_predicate(CardType::Creature, controller, exclude_source)
 }
 
+fn enchant_forest_predicate(
+    controller: ControllerRelation,
+    exclude_source: bool,
+) -> ObjectPredicate {
+    ObjectPredicate {
+        subtypes_any: vec!["forest".into()],
+        ..enchant_predicate(CardType::Land, controller, exclude_source)
+    }
+}
+
 fn enchant_predicate(
     kind: CardType,
     controller: ControllerRelation,
@@ -98,5 +109,85 @@ fn enchant_predicate(
         controller,
         exclude_source,
         ..ObjectPredicate::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CARD_ID: &str = "70000000-0000-4000-8000-000000000001";
+
+    fn aura(predicate: Option<ObjectPredicate>, player: Option<PlayerEnchant>) -> AuraEnchant {
+        AuraEnchant {
+            ability: format!("{CARD_ID}:static:front:n1"),
+            predicate,
+            player,
+        }
+    }
+
+    #[test]
+    fn enchant_forest_admits_exact_land_forest_predicate_only() {
+        let forest = aura(
+            Some(enchant_forest_predicate(ControllerRelation::Any, true)),
+            None,
+        );
+        assert!(forest.validate(CARD_ID).is_ok());
+        assert!(forest.validate_for_pack(CARD_ID, 6).is_ok());
+        assert!(forest.validate_for_pack(CARD_ID, 3).is_err());
+
+        let wrong_type = aura(
+            Some(ObjectPredicate {
+                subtypes_any: vec!["forest".into()],
+                ..enchant_predicate(CardType::Creature, ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(wrong_type.validate(CARD_ID).is_err());
+
+        let extra_subtype = aura(
+            Some(ObjectPredicate {
+                subtypes_any: vec!["forest".into(), "island".into()],
+                ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(extra_subtype.validate(CARD_ID).is_err());
+
+        let wrong_case = aura(
+            Some(ObjectPredicate {
+                subtypes_any: vec!["Forest".into()],
+                ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(wrong_case.validate(CARD_ID).is_err());
+
+        let extra_filter = aura(
+            Some(ObjectPredicate {
+                types_none: vec![CardType::Creature],
+                ..enchant_forest_predicate(ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(extra_filter.validate(CARD_ID).is_err());
+
+        assert!(
+            aura(
+                Some(enchant_predicate(CardType::Land, ControllerRelation::Any, true)),
+                None,
+            )
+            .validate(CARD_ID)
+            .is_ok()
+        );
+        assert!(
+            aura(
+                Some(creature_predicate(ControllerRelation::ContextController, true)),
+                None,
+            )
+            .validate(CARD_ID)
+            .is_ok()
+        );
+        assert!(aura(None, Some(PlayerEnchant::Any)).validate(CARD_ID).is_ok());
     }
 }

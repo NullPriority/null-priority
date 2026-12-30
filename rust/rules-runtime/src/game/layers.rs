@@ -21,8 +21,19 @@ use super::artifacts::{CardDefinition, Catalog, Keyword};
 use super::state::Card;
 use super::wire::{Error, ErrorCode};
 
-pub use continuity::{SourceContinuityHistory, SourceContinuitySnapshot, SourceTransition};
+pub use continuity::{
+    SourceContinuityHistory, SourceContinuitySnapshot, SourceTransition, source_continuity_holds,
+};
+pub use forms::{
+    CopyValues, FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot,
+    TextTransferMode, add_oracle_names, insert_name_sticker, name_with_sticker,
+    set_captured_text_box, transfer_text,
+};
 pub use influence::{InfluenceOrigin, InfluenceSnapshot, InfluenceTurn};
+pub use keyword_order::{
+    add_rules_text_line, is_defensive_keyword, is_defensive_keyword_label,
+    remove_color_protection, remove_defensive_ability_labels, remove_defensive_keyword_families,
+};
 pub use phasing::{
     LayersRuleModes, PhaseReturn, PhaseStatusUpdate, PhasingLifecycle, PhasingRecord,
     plan_departed_phasing_ready,
@@ -32,18 +43,22 @@ pub use facts::{
     CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
     effective_creature, printed_mana_value,
 };
-pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities, granted_equips};
+pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities};
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub use modifiers::{
-    Duration, Modifier, TimedModifier, add_declaration_restriction_until_end_of_turn,
-    add_until_end_of_turn, add_until_end_of_turn_set, expire_end_of_turn, prune_stale_modifiers,
-    remove_keywords_until_end_of_turn_set, validate_journal,
+    Duration, LayerOperation, LinkedExileModifierScope, Modifier, RecipientQuantityKind,
+    RecipientQuantityOperand, TimedModifier, add_declaration_restriction_until_end_of_turn,
+    add_quantity_until_end_of_turn, add_quantity_until_end_of_turn_set,
+    add_until_end_of_turn, add_until_end_of_turn_set, apply_modify_if_no_abilities,
+    evaluate_recipient_quantity_delta, expire_end_of_combat, expire_end_of_turn,
+    expire_on_turn_advance, expire_on_upkeep, prune_stale_modifiers,
+    remove_keywords_until_end_of_turn_set, resolve_linked_exile_stats,
+    resolve_linked_exile_subtypes, validate_journal,
 };
-pub(crate) use predicates::matches_any;
-pub use predicates::{MatchContext, matches, matches_source_facts, select_battlefield};
+pub use predicates::{MatchContext, matches, matches_any, matches_source_facts, select_battlefield, select_battlefield_any};
 pub use quantities::{
-    ReadStage, public_condition_holds, read_quantity, read_quantity_wide, read_source_stat,
-    read_target_stat,
+    ReadStage, count_controlled_type, object_exceeds_reference_stats, public_condition_holds,
+    quantity_stat_deltas, read_quantity, read_quantity_wide, read_source_stat, read_target_stat,
 };
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};
 pub use soulbond::{PreparedSoulbond, SoulbondMember, SoulbondPair};

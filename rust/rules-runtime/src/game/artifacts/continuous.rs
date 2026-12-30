@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::protection::ProtectionQuality;
-use super::quantity::{ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryReduction};
+use super::quantity::{
+    ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryReduction,
+    is_creature_predicate,
+};
 use super::{AbilityId, CardType, ManaColor};
 use crate::game::combat::declaration_rules::DeclarationRestriction;
 use crate::game::layers::{Modifier, RecipientSelector, StaticModifier};
@@ -19,6 +22,12 @@ pub enum RecipientBinding {
     AttachedObject { predicate: ObjectPredicate },
     SourceObject { predicate: ObjectPredicate },
     SoulbondPair { predicate: ObjectPredicate },
+    SourceRingBearerObject { predicate: ObjectPredicate },
+    SourceControlledAuraRecipient { predicate: ObjectPredicate },
+    SourceBlockCounterpartObject { predicate: ObjectPredicate },
+    SourceCounterPlacementRecipient { predicate: ObjectPredicate },
+    SourceAttackHistoryRecipient { predicate: ObjectPredicate },
+    SourceNamedLandRecipient { predicate: ObjectPredicate },
 }
 
 /// An exact attachment's earlier type, color, ability, and base-stat edit.
@@ -68,8 +77,84 @@ impl RecipientBinding {
             | Self::BattlefieldOfChosenColor { predicate }
             | Self::AttachedObject { predicate }
             | Self::SourceObject { predicate }
-            | Self::SoulbondPair { predicate } => predicate,
+            | Self::SoulbondPair { predicate }
+            | Self::SourceRingBearerObject { predicate }
+            | Self::SourceControlledAuraRecipient { predicate }
+            | Self::SourceBlockCounterpartObject { predicate }
+            | Self::SourceCounterPlacementRecipient { predicate }
+            | Self::SourceAttackHistoryRecipient { predicate }
+            | Self::SourceNamedLandRecipient { predicate } => predicate,
         }
+    }
+
+    pub fn requires_v6(&self) -> bool {
+        matches!(self, Self::SoulbondPair { .. }) || self.requires_relationship_index()
+    }
+
+    /// True when recipient membership depends on a live relationship index
+    /// rather than characteristics alone.
+    pub fn requires_relationship_index(&self) -> bool {
+        matches!(
+            self,
+            Self::SourceRingBearerObject { .. }
+                | Self::SourceControlledAuraRecipient { .. }
+                | Self::SourceBlockCounterpartObject { .. }
+                | Self::SourceCounterPlacementRecipient { .. }
+                | Self::SourceAttackHistoryRecipient { .. }
+                | Self::SourceNamedLandRecipient { .. }
+        )
+    }
+
+    /// Structural fail-closed validation independent of catalog version.
+    pub fn validate_structure(&self) -> Result<(), Error> {
+        let predicate = self.predicate();
+        predicate.validate()?;
+        if self.requires_relationship_index() && predicate.zones.as_slice() != [Zone::Battlefield] {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "relationship-scoped continuous recipient must target the battlefield",
+            ));
+        }
+        match self {
+            Self::SourceRingBearerObject { predicate }
+            | Self::SourceBlockCounterpartObject { predicate } => {
+                if !is_creature_predicate(predicate) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "creature relationship recipient must restrict to creatures",
+                    ));
+                }
+            }
+            Self::SourceNamedLandRecipient { predicate } => {
+                if !predicate.types_all.contains(&CardType::Land)
+                    && predicate.types_any.as_slice() != [CardType::Land]
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "named land recipient must restrict to lands",
+                    ));
+                }
+            }
+            Self::Battlefield { .. }
+            | Self::BattlefieldOfChosenColor { .. }
+            | Self::AttachedObject { .. }
+            | Self::SourceObject { .. }
+            | Self::SoulbondPair { .. }
+            | Self::SourceControlledAuraRecipient { .. }
+            | Self::SourceCounterPlacementRecipient { .. }
+            | Self::SourceAttackHistoryRecipient { .. } => {}
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        if self.requires_v6() && schema_version < 6 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "relationship-scoped recipient requires schema-v6",
+            ));
+        }
+        self.validate_structure()
     }
 }
 
@@ -126,7 +211,7 @@ impl ContinuousModifier {
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.modifier.requires_v6() || matches!(self.recipients, RecipientBinding::SoulbondPair { .. })
+        self.modifier.requires_v6() || self.recipients.requires_v6()
     }
 
     pub fn validate(&self) -> Result<(), Error> {
@@ -158,8 +243,14 @@ impl ContinuousModifier {
         protected: bool,
         restricted: bool,
     ) -> Result<(), Error> {
+        self.recipients.validate_structure()?;
+        if self.recipients.requires_relationship_index() {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "relationship-scoped continuous recipient requires a live relationship index",
+            ));
+        }
         let predicate = self.recipients.predicate();
-        predicate.validate()?;
         let fixed_stats = self.modifier.power != 0 || self.modifier.toughness != 0;
         if !(self.modifier.is_valid()
             || (quantified || protected || restricted) && self.modifier.is_empty())
@@ -176,10 +267,7 @@ impl ContinuousModifier {
                 "live continuous recipients cannot depend on completed characteristics",
             ));
         }
-        if (fixed_stats || quantified || restricted)
-            && !predicate.types_all.contains(&CardType::Creature)
-            && predicate.types_any.as_slice() != [CardType::Creature]
-        {
+        if (fixed_stats || quantified || restricted) && !is_creature_predicate(predicate) {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
                 "continuous stats and declaration rules require a creature receiver",

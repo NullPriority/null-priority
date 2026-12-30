@@ -4,6 +4,7 @@ use crate::game::artifacts::ManaColor;
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::events::SourceColors;
 use crate::game::layers::CharacteristicFacts;
+use crate::game::state::SeatId;
 use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +25,10 @@ impl ProtectionSource {
         )
     }
 
+    pub fn matches_color(self, color: ManaColor) -> bool {
+        self.colors.contains(color)
+    }
+
     pub fn matches(self, quality: ProtectionQuality) -> bool {
         match quality {
             ProtectionQuality::Creature => self.creature,
@@ -32,9 +37,29 @@ impl ProtectionSource {
                 .filter(|color| self.colors.contains(*color))
                 .nth(1)
                 .is_some(),
-            ProtectionQuality::Color(color) => self.colors.contains(color),
+            ProtectionQuality::Color(color) => self.matches_color(color),
         }
     }
+}
+
+fn is_relevant_quality(quality: ProtectionQuality) -> bool {
+    !matches!(quality, ProtectionQuality::Color(ManaColor::Colorless))
+}
+
+fn format_qualities(qualities: &[ProtectionQuality]) -> String {
+    qualities
+        .iter()
+        .map(|quality| format!("{quality:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_colors(colors: &[ManaColor]) -> String {
+    colors
+        .iter()
+        .map(|color| format!("{color:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Applies only the typed quality. The action, attachment, combat, or
@@ -44,19 +69,59 @@ pub fn protected_from(
     grants: &[ProtectionQuality],
     source: Option<ProtectionSource>,
 ) -> Result<bool, Error> {
-    if grants.is_empty() {
+    let relevant: Vec<ProtectionQuality> = grants
+        .iter()
+        .copied()
+        .filter(|&quality| is_relevant_quality(quality))
+        .collect();
+    if relevant.is_empty() {
         return Ok(false);
     }
     let source = source.ok_or_else(|| {
         Error::new(
             ErrorCode::UnsupportedCapability,
-            "Protection requires the exact current or retained source facts",
+            format!(
+                "Protection requires the exact current or retained source facts (relevant qualities: {})",
+                format_qualities(&relevant)
+            ),
         )
     })?;
-    Ok(grants
+    Ok(relevant.into_iter().any(|quality| source.matches(quality)))
+}
+
+/// CR 702.11d: color-qualified hexproof blocks only opposing actors' spells
+/// or abilities from sources matching at least one granted color.
+/// A missing source fact is explicit when the grant could matter.
+#[allow(dead_code)]
+pub fn hexproof_from_blocks(
+    grants: &[ManaColor],
+    controller: SeatId,
+    actor: SeatId,
+    source: Option<ProtectionSource>,
+) -> Result<bool, Error> {
+    if grants.is_empty() || actor == controller {
+        return Ok(false);
+    }
+    let relevant: Vec<ManaColor> = grants
         .iter()
         .copied()
-        .any(|quality| source.matches(quality)))
+        .filter(|&color| color != ManaColor::Colorless)
+        .collect();
+    if relevant.is_empty() {
+        return Ok(false);
+    }
+    let source = source.ok_or_else(|| {
+        Error::new(
+            ErrorCode::UnsupportedCapability,
+            format!(
+                "Hexproof from a color requires the exact current or retained source facts (controller={controller:?}, actor={actor:?}, relevant colors: {})",
+                format_colors(&relevant)
+            ),
+        )
+    })?;
+    Ok(relevant
+        .into_iter()
+        .any(|color| source.matches_color(color)))
 }
 
 #[cfg(test)]
@@ -89,11 +154,37 @@ mod tests {
     #[test]
     fn relevant_missing_source_is_an_explicit_failure() {
         assert!(!protected_from(&[], None).unwrap());
-        assert_eq!(
-            protected_from(&[ProtectionQuality::Creature], None)
-                .unwrap_err()
-                .code,
-            ErrorCode::UnsupportedCapability,
+        assert!(!protected_from(&[ProtectionQuality::Color(ManaColor::Colorless)], None).unwrap());
+        let err = protected_from(&[ProtectionQuality::Creature], None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        assert!(err.detail.contains("Creature"));
+    }
+
+    #[test]
+    fn hexproof_from_blocks_only_matching_opposing_sources() {
+        let (owner, opponent) = (SeatId(0), SeatId(1));
+        let black = ProtectionSource::new(false, SourceColors::from_colors(&[ManaColor::Black]));
+        let green_black = ProtectionSource::new(
+            true,
+            SourceColors::from_colors(&[ManaColor::Green, ManaColor::Black]),
         );
+        let green = ProtectionSource::new(true, SourceColors::from_colors(&[ManaColor::Green]));
+        let colorless = ProtectionSource::new(false, SourceColors::default());
+
+        assert!(!hexproof_from_blocks(&[ManaColor::Black], owner, owner, None).unwrap());
+        assert!(hexproof_from_blocks(&[ManaColor::Black], owner, opponent, Some(black)).unwrap());
+        assert!(
+            hexproof_from_blocks(&[ManaColor::Black], owner, opponent, Some(green_black)).unwrap()
+        );
+        assert!(!hexproof_from_blocks(&[ManaColor::Black], owner, opponent, Some(green)).unwrap());
+        assert!(
+            !hexproof_from_blocks(&[ManaColor::Colorless], owner, opponent, Some(colorless))
+                .unwrap()
+        );
+        assert!(!hexproof_from_blocks(&[ManaColor::Colorless], owner, opponent, None).unwrap());
+        assert!(!hexproof_from_blocks(&[], owner, opponent, None).unwrap());
+        let err = hexproof_from_blocks(&[ManaColor::Black], owner, opponent, None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        assert!(err.detail.contains("Black"));
     }
 }

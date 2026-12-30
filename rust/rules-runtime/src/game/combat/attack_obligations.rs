@@ -1,13 +1,13 @@
 //! Exact combat-start receipts and obligations for created attackers.
 
-use super::{AttackRecipient, CombatError, invalid_selection, invalid_state};
 use super::constraints::{Edge, Requirement};
-use serde::{Deserialize, Serialize};
+use super::{AttackRecipient, CombatError, invalid_selection, invalid_state};
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::events::{self, EventId, EventKind};
-use crate::game::layers::{Modifier, add_until_end_of_turn_set};
+use crate::game::layers::{CharacteristicRead, Modifier, add_until_end_of_turn_set};
 use crate::game::scheduler::{SchedulerEvent, Step, turn};
-use crate::game::state::{ObjectKind, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectKind, ObjectRef, SeatId, State, Zone};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub(super) fn validate_beginning(
@@ -185,6 +185,59 @@ pub enum AttackDuty {
     GoadedBy(SeatId),
 }
 
+/// Gather all current attack duties owed by `card` (created-attacker grant + goads).
+pub fn required_attack_duties(card: &Card, granted: bool) -> Vec<AttackDuty> {
+    let mut duties = Vec::new();
+    if granted {
+        duties.push(AttackDuty::AttacksIfAble);
+    }
+    duties.extend(
+        card.goad_designations()
+            .iter()
+            .map(|goad| AttackDuty::GoadedBy(goad.goader)),
+    );
+    duties
+}
+
+/// Select the subset of legal aims achieving the maximum number of satisfied
+/// independent duties for a single attacker, plus whether any duty was met.
+pub fn best_independent_attack_aims(
+    attacker: ObjectRef,
+    aims: &[AttackRecipient],
+    objective: &[Requirement<AttackRecipient>],
+) -> (Vec<AttackRecipient>, bool) {
+    let score = |opponent| {
+        objective
+            .iter()
+            .filter(|row| row.acceptable.contains(&Edge { source: attacker, opponent }))
+            .count()
+    };
+    let best = aims.iter().copied().map(score).max().unwrap_or(0);
+    (
+        aims.iter().copied().filter(|aim| score(*aim) == best).collect(),
+        best > 0,
+    )
+}
+
+/// Snapshot all creatures controlled by `actor` that carried at least one
+/// attack duty when attackers were declared (CR 508.1d).
+pub(super) fn declared_required_attackers_snapshot(
+    read: &CharacteristicRead<'_>,
+    actor: SeatId,
+    required_attackers: &BTreeSet<ObjectRef>,
+) -> Result<BTreeSet<ObjectRef>, CombatError> {
+    read.state()
+        .battlefield()
+        .filter(|card| card.controller == actor && !card.phased_out)
+        .filter(|card| !required_attack_duties(card, required_attackers.contains(&card.reference())).is_empty())
+        .map(|card| {
+            Ok(super::stabilization::live_battlefield_creature(read, card.reference(), Some(actor))?
+                .map(|facts| facts.reference))
+        })
+        .collect::<Result<Vec<_>, CombatError>>()
+        .map(|rows| rows.into_iter().flatten().collect())
+}
+
 pub fn attack_objective(
     attacker: ObjectRef,
     choices: &[AttackRecipient],
@@ -235,6 +288,10 @@ pub struct BlockingRequirement {
 }
 
 impl BlockingRequirement {
+    pub fn applies_to(self, blocker: ObjectRef, attacker: ObjectRef) -> bool {
+        attacker == self.attacker && self.blocker.is_none_or(|required| required == blocker)
+    }
+
     pub fn objective(
         self,
         legal: impl IntoIterator<Item = Edge<ObjectRef>>,
@@ -242,10 +299,7 @@ impl BlockingRequirement {
         Requirement {
             acceptable: legal
                 .into_iter()
-                .filter(|edge| {
-                    edge.opponent == self.attacker
-                        && self.blocker.is_none_or(|blocker| edge.source == blocker)
-                })
+                .filter(|edge| self.applies_to(edge.source, edge.opponent))
                 .collect(),
         }
     }

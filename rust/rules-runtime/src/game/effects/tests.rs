@@ -450,6 +450,9 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
                 },
                 tap_source: true,
                 sacrifice_source: false,
+                life_payment: 0,
+                loyalty_delta: None,
+                crew_power: None,
             },
             result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
         },
@@ -1401,6 +1404,9 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
                     },
                     tap_source: false,
                     sacrifice_source: true,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
                 },
                 result: ActivationResult::Stack,
             },
@@ -1442,7 +1448,7 @@ fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation
         mode_count: None,
         target_groups: vec![],
     });
-    let catalog = crate::game::artifacts::fixture_catalog(vec![card]).unwrap();
+    let catalog = crate::game::artifacts::fixture_catalog_v6(vec![card]).unwrap();
     let mut state = fixture_state(
         &catalog,
         vec![
@@ -1454,6 +1460,16 @@ fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation
     let referred = state.card(state.objects_in(OPPONENT, Zone::Battlefield)[0]).unwrap().reference();
     events::enable_event_time(&mut state).unwrap();
     state.scheduler.turn.number = 1;
+    state.scheduler.turn.step = Step::Opening;
+    state.scheduler.step_occurrence = 0;
+    events::emit(
+        &mut state,
+        EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::TurnBegan {
+            active: CASTER,
+            number: 1,
+        }),
+    )
+    .unwrap();
     state.scheduler.turn.step = Step::PrecombatMain;
     state.scheduler.step_occurrence = 1;
     let created = events::publish_step(&mut state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
@@ -1509,7 +1525,17 @@ fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation
     state.events.validate_catalog(&catalog).unwrap();
 
     let advance = |state: &mut State, number, step| {
-        state.scheduler.turn.number = number;
+        if state.scheduler.turn.number != number {
+            state.scheduler.turn.number = number;
+            events::emit(
+                state,
+                EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::TurnBegan {
+                    active: CASTER,
+                    number,
+                }),
+            )
+            .unwrap();
+        }
         state.scheduler.turn.step = step;
         state.scheduler.step_occurrence += 1;
         events::publish_step(state, &catalog, number, CASTER, step).unwrap()

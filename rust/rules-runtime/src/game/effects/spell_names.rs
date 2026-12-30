@@ -1,10 +1,11 @@
 //! Lifetime cast and resolving spell names, using actual rules characteristics.
+use super::invalid_state;
 use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers;
 use crate::game::scheduler::{self, StackEntry, StackKind};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
@@ -89,13 +90,13 @@ impl SpellNameLedger {
             {
                 Ok(())
             } else {
-                Err(invalid(
+                Err(invalid_state(
                     "resuming spell changed its bound names or controller",
                 ))
             };
         }
         if !self.pending.is_empty() {
-            return Err(invalid("another named spell is already resolving"));
+            return Err(invalid_state("another named spell is already resolving"));
         }
         let first_named_resolution = !names.is_empty()
             && names
@@ -129,24 +130,24 @@ impl SpellNameLedger {
             return Ok(());
         };
         if history.last_cast.is_some_and(|previous| previous >= event) {
-            return Err(invalid("spell cast name receipt was already used"));
+            return Err(invalid_state("spell cast name receipt was already used"));
         }
         let updates = names
             .into_iter()
             .map(|name| {
                 let count = self
                     .casts_of(caster, &name)
-                    .ok_or_else(|| invalid("spell cast names lost their selected history"))?
+                    .ok_or_else(|| invalid_state("spell cast names lost their selected history"))?
                     .checked_add(1)
                     .and_then(NonZeroU32::new)
-                    .ok_or_else(|| invalid("spell cast name count exhausted"))?;
+                    .ok_or_else(|| invalid_state("spell cast name count exhausted"))?;
                 Ok((name, count))
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let history = self
             .casts
             .as_mut()
-            .ok_or_else(|| invalid("spell cast names lost their selected history"))?;
+            .ok_or_else(|| invalid_state("spell cast names lost their selected history"))?;
         if !updates.is_empty() {
             history.counts.entry(caster).or_default().extend(updates);
         }
@@ -162,27 +163,27 @@ impl SpellNameLedger {
                     .iter()
                     .any(|(name, stack)| !valid_name(name) || stack.0 == 0)
             {
-                return Err(invalid("invalid retained spell resolution names"));
+                return Err(invalid_state("invalid retained spell resolution names"));
             }
         }
         let live = scheduler::stack(state)
             .last()
             .filter(|entry| entry.targets_checked && entry.object.kind == StackKind::Spell);
         if self.pending.len() != usize::from(live.is_some()) {
-            return Err(invalid(
+            return Err(invalid_state(
                 "spell name ledger does not match actual held resolution",
             ));
         }
         if let Some(entry) = live {
             let fact = self
                 .resolving(entry.id)
-                .ok_or_else(|| invalid("held spell has no resolving name fact"))?;
+                .ok_or_else(|| invalid_state("held spell has no resolving name fact"))?;
             let (source, names) = read_stack_names(state, catalog, entry)?;
             if fact.controller != entry.object.controller
                 || fact.source != source
                 || fact.names != names
             {
-                return Err(invalid(
+                return Err(invalid_state(
                     "held spell name fact does not match the resolving spell",
                 ));
             }
@@ -198,7 +199,7 @@ impl SpellNameLedger {
                     .iter()
                     .any(|name| !known.is_some_and(|names| names.contains_key(name)))
             {
-                return Err(invalid(
+                return Err(invalid_state(
                     "held first resolution claim conflicts with retained names",
                 ));
             }
@@ -207,7 +208,7 @@ impl SpellNameLedger {
             for (seat, names) in &casts.counts {
                 state.player(*seat)?;
                 if names.is_empty() || names.keys().any(|name| !valid_name(name)) {
-                    return Err(invalid("invalid retained spell cast names"));
+                    return Err(invalid_state("invalid retained spell cast names"));
                 }
             }
             if casts.last_cast.is_none() && !casts.counts.is_empty()
@@ -215,7 +216,7 @@ impl SpellNameLedger {
                     .last_cast
                     .is_some_and(|event| cast_event(state, event).is_none())
             {
-                return Err(invalid(
+                return Err(invalid_state(
                     "spell cast name history lost its last committed cast",
                 ));
             }
@@ -233,14 +234,14 @@ pub(crate) fn begin_resolution(
         return Ok(());
     }
     if !entry.targets_checked || scheduler::stack(state).last() != Some(entry) {
-        return Err(invalid(
+        return Err(invalid_state(
             "only the checked resolving spell can establish names",
         ));
     }
     let (source, names) = read_stack_names(state, catalog, entry)?;
     state
         .spell_name_ledger_mut()
-        .ok_or_else(|| invalid("spell name ledger disappeared"))?
+        .ok_or_else(|| invalid_state("spell name ledger disappeared"))?
         .begin(entry.id, entry.object.controller, source, names)
 }
 
@@ -252,9 +253,9 @@ pub(crate) fn finish_resolution(state: &mut State, entry: &StackEntry) -> Result
         let fact = ledger
             .pending
             .remove(&entry.id)
-            .ok_or_else(|| invalid("resolving spell lost its name receipt before completion"))?;
+            .ok_or_else(|| invalid_state("resolving spell lost its name receipt before completion"))?;
         if entry.object.source != Some(fact.source) || entry.object.controller != fact.controller {
-            return Err(invalid(
+            return Err(invalid_state(
                 "resolving spell conclusion changed its name receipt owner",
             ));
         }
@@ -274,11 +275,11 @@ pub(crate) fn record_cast(
         return Ok(());
     }
     let (seat, source) =
-        cast_event(state, event).ok_or_else(|| invalid("names require an actual cast event"))?;
+        cast_event(state, event).ok_or_else(|| invalid_state("names require an actual cast event"))?;
     let names = read_object_names(state, catalog, source, seat)?;
     state
         .spell_name_ledger_mut()
-        .ok_or_else(|| invalid("spell name ledger disappeared"))?
+        .ok_or_else(|| invalid_state("spell name ledger disappeared"))?
         .note_cast(event, seat, names)
 }
 
@@ -297,7 +298,7 @@ fn read_stack_names(
     let source = entry
         .object
         .source
-        .ok_or_else(|| invalid("resolving spell has no exact stack object"))?;
+        .ok_or_else(|| invalid_state("resolving spell has no exact stack object"))?;
     Ok((
         source,
         read_object_names(state, catalog, source, entry.object.controller)?,
@@ -312,7 +313,7 @@ fn read_object_names(
 ) -> Result<BTreeSet<String>, Error> {
     let card = state.object(source)?;
     if card.zone != Zone::Stack || card.controller != controller {
-        return Err(invalid(
+        return Err(invalid_state(
             "named spell is not the actual controlled stack object",
         ));
     }
@@ -320,7 +321,7 @@ fn read_object_names(
         return Ok(BTreeSet::new());
     }
     let facts = layers::current_characteristics(state, catalog, source)?
-        .ok_or_else(|| invalid("live spell names cannot read current characteristics"))?;
+        .ok_or_else(|| invalid_state("live spell names cannot read current characteristics"))?;
     if facts.name.is_empty() {
         return Ok(BTreeSet::new());
     }
@@ -329,7 +330,7 @@ fn read_object_names(
         .split(" // ")
         .map(|name| {
             if !valid_name(name) {
-                return Err(invalid("invalid canonical spell name"));
+                return Err(invalid_state("invalid canonical spell name"));
             }
             Ok(name.to_owned())
         })
@@ -338,8 +339,4 @@ fn read_object_names(
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.trim() == name
-}
-
-fn invalid(message: &str) -> Error {
-    Error::new(ErrorCode::InvalidState, message)
 }

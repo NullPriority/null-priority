@@ -1,7 +1,9 @@
 //! Find the first legal activation order for a flat pool and fixed outputs.
 use std::collections::HashSet;
 
-use crate::mana_search::{ManaPaymentBundles, Pool};
+use crate::mana_search::{
+    ManaPaymentBundles, Pool, checked_add_pools, is_nonnegative_pool, pool_satisfies_required,
+};
 
 pub(crate) const SOURCE_LIMIT: usize = 96;
 const VISIT_LIMIT: usize = 250_000;
@@ -30,14 +32,7 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn payable(&self, pool: Pool) -> bool {
-        let mut surplus = 0i128;
-        for (available, required) in pool.into_iter().zip(self.fixed_with_reserve) {
-            if available < required {
-                return false;
-            }
-            surplus += i128::from(available - required);
-        }
-        surplus >= i128::from(self.generic)
+        pool_satisfies_required(pool, self.fixed_with_reserve, self.generic)
     }
 
     fn visit(
@@ -128,16 +123,14 @@ pub(crate) fn ordered_unrestricted_excluding(
 ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
     if groups.len() > SOURCE_LIMIT
         || generic < 0
-        || initial
-            .into_iter()
-            .chain(fixed)
-            .chain(reserve)
-            .any(|amount| amount < 0)
+        || !is_nonnegative_pool(initial)
+        || !is_nonnegative_pool(fixed)
+        || !is_nonnegative_pool(reserve)
         || groups.iter().flatten().any(|mode| {
-            mode.gain.iter().any(|&amount| amount < 0)
-                || mode.price.is_some_and(|(colors, generic)| {
-                    generic < 0 || colors.iter().any(|&amount| amount < 0)
-                })
+            !is_nonnegative_pool(mode.gain)
+                || mode
+                    .price
+                    .is_some_and(|(colors, generic)| generic < 0 || !is_nonnegative_pool(colors))
         })
     {
         return None;
@@ -152,10 +145,7 @@ pub(crate) fn ordered_unrestricted_excluding(
             return None;
         }
     }
-    let mut fixed_with_reserve = fixed;
-    for (required, additional) in fixed_with_reserve.iter_mut().zip(reserve) {
-        *required = required.checked_add(additional)?;
-    }
+    let fixed_with_reserve = checked_add_pools(fixed, reserve)?;
     let capacities = groups
         .iter()
         .map(|modes| {

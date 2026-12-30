@@ -67,6 +67,22 @@ pub(super) fn legal_damage_object(
     Ok(legal.then_some(object))
 }
 
+fn paid_receipt_matches_frame(
+    paid: &crate::game::artifacts::cost::PaidCostReceipt,
+    entry: &StackEntry,
+) -> bool {
+    paid.payer == entry.object.controller
+        && entry.object.program.ability.as_deref() == Some(paid.ability.as_str())
+}
+
+fn sealed_damage_matches_source(
+    sealed: DamageSource,
+    source: ObjectRef,
+    controller: crate::game::state::SeatId,
+) -> bool {
+    sealed.object == Some(source) && sealed.controller == controller
+}
+
 pub(super) fn source_facts(
     state: &State,
     catalog: &Catalog,
@@ -77,10 +93,7 @@ pub(super) fn source_facts(
     };
     let sealed = if entry.object.kind == StackKind::ActivatedAbility {
         if let Some(paid) = &entry.paid_cost {
-            if paid.announced_source != source
-                || paid.payer != entry.object.controller
-                || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
-            {
+            if paid.announced_source != source || !paid_receipt_matches_frame(paid, entry) {
                 return Err(invalid_state(
                     "activation damage seal belongs to another source or payment",
                 ));
@@ -162,8 +175,7 @@ pub(super) fn validate_tapped_controller_source(entry: &StackEntry) -> Result<()
             entry
                 .trigger_occurrence
                 .is_some_and(|receipt| receipt.cause == *event)
-                && sealed.object == Some(source)
-                && sealed.controller == entry.object.controller
+                && sealed_damage_matches_source(sealed, source, entry.object.controller)
         }
         _ => false,
     };
@@ -182,7 +194,9 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
     if entry.object.kind == StackKind::ActivatedAbility {
         if !entry.paid_cost.as_ref().is_some_and(|receipt| {
             receipt.source_damage.is_some_and(|seal| {
-                seal.object == entry.object.source && seal.controller == entry.object.controller
+                entry.object.source.is_some_and(|source| {
+                    sealed_damage_matches_source(seal, source, entry.object.controller)
+                })
             })
         }) {
             return Err(invalid_state(
@@ -205,8 +219,7 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
             Some(sealed),
         ) => {
             *permanent == source
-                && sealed.object == Some(source)
-                && sealed.controller == entry.object.controller
+                && sealed_damage_matches_source(sealed, source, entry.object.controller)
         }
         _ => false,
     };
@@ -260,9 +273,8 @@ pub(super) fn paid_spell_declaration<'catalog, 'frame>(
             && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
     });
     if entry.object.kind != StackKind::Spell
-        || paid.payer != entry.object.controller
         || !exact_source
-        || Some(paid.ability.as_str()) != entry.object.program.ability.as_deref()
+        || !paid_receipt_matches_frame(paid, entry)
     {
         return Err(invalid_state("paid operand names another resolving spell"));
     }

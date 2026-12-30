@@ -108,6 +108,8 @@ pub struct DamageKeywords {
     pub deathtouch: bool,
     pub infect: bool,
     pub wither: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub toxic: u32,
     pub commander: Option<CommanderDesignationId>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prevention_prohibited: bool,
@@ -436,11 +438,23 @@ struct ObjectFacts {
     deathtouch_damage: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     protection: Vec<ProtectionQuality>,
-    #[serde(default, skip_serializing_if = "shield_count_is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     shield_counters: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_creature: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_planeswalker: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_battle: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    loyalty_counters: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    defense_counters: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    minus_one_counters: u32,
 }
 
-fn shield_count_is_zero(count: &u32) -> bool {
+fn is_zero(count: &u32) -> bool {
     *count == 0
 }
 
@@ -455,6 +469,9 @@ struct DamageBasis {
     catalog_modifiers: Vec<modifiers::CatalogModifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     combat_sources: Vec<(ObjectRef, CombatDamageSourceFacts)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prevention_prohibitions:
+        Vec<(SeatId, crate::game::artifacts::damage_rules::PreventionProhibition)>,
 }
 
 impl DamageBasis {
@@ -491,6 +508,7 @@ impl DamageBasis {
                 modifiers,
                 catalog_modifiers: Vec::new(),
                 combat_sources: Vec::new(),
+                prevention_prohibitions: Vec::new(),
             });
         }
         let mut references = BTreeSet::new();
@@ -519,12 +537,53 @@ impl DamageBasis {
             if card.zone != Zone::Battlefield || card.phased_out {
                 continue;
             }
-            let protection = if catalog.schema_version() >= 4 {
+            let live_facts = if catalog.schema_version() >= 4 {
                 current_characteristics(state, catalog, object)
                     .map_err(EventError::Dependency)?
-                    .map_or_else(Vec::new, |facts| facts.protection)
             } else {
-                Vec::new()
+                None
+            };
+            let (is_creature, is_planeswalker, is_battle) = if let Some(facts) = &live_facts {
+                (
+                    facts.has_type(CardType::Creature),
+                    facts.has_type(CardType::Planeswalker),
+                    facts.has_type(CardType::Battle),
+                )
+            } else {
+                catalog
+                    .card(&card.definition)
+                    .map_or((false, false, false), |def| {
+                        (
+                            def.has_type(CardType::Creature),
+                            def.has_type(CardType::Planeswalker),
+                            def.has_type(CardType::Battle),
+                        )
+                    })
+            };
+            let protection = live_facts.map_or_else(Vec::new, |facts| facts.protection);
+            let loyalty_counters = if is_planeswalker {
+                card.counters
+                    .get(CounterKind::Loyalty.name())
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                0
+            };
+            let defense_counters = if is_battle {
+                card.counters
+                    .get(CounterKind::Defense.name())
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                0
+            };
+            let minus_one_counters = if is_creature {
+                card.counters
+                    .get(CounterKind::MinusOneMinusOne.name())
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                0
             };
             objects.push(ObjectFacts {
                 object,
@@ -539,9 +598,16 @@ impl DamageBasis {
                 } else {
                     0
                 },
+                is_creature,
+                is_planeswalker,
+                is_battle,
+                loyalty_counters,
+                defense_counters,
+                minus_one_counters,
             });
         }
         let catalog_modifiers = modifiers::gather(state, catalog, proposals, &modifiers.active)?;
+        let prevention_prohibitions = modifiers::gather_prevention_prohibitions(state, catalog)?;
         let combat_sources = if super::has_event_time(state) {
             let sources: BTreeSet<_> = proposals.iter().filter(|row| row.combat)
                 .filter_map(|row| row.source.object).collect();
@@ -562,6 +628,7 @@ impl DamageBasis {
             modifiers,
             catalog_modifiers,
             combat_sources,
+            prevention_prohibitions,
         };
         for proposal in proposals {
             basis.validate_proposal(proposal)?;
@@ -585,11 +652,6 @@ impl DamageBasis {
     }
 
     fn validate_proposal(&self, proposal: &DamageProposal) -> Result<(), EventError> {
-        if proposal.source.keywords.infect || proposal.source.keywords.wither {
-            return Err(EventError::Unsupported(
-                "infect and wither damage result counters",
-            ));
-        }
         if !self.apnap.contains(&proposal.source.controller) {
             return Err(EventError::Invalid("damage source controller has departed"));
         }
@@ -661,6 +723,11 @@ impl CounterShieldBatch {
         let mut spent = BTreeSet::new();
         for application in rows.iter_mut().flat_map(|row| &mut row.applied) {
             let Some(remaining) = self.remaining.get_mut(&application.modifier) else { continue };
+            // CR 122.1c / CR 615.12: only spend a shield counter when it
+            // actually prevented damage.
+            if application.prevented == 0 {
+                continue;
+            }
             if charged.insert(application.modifier) {
                 *remaining = remaining.checked_sub(1)
                     .ok_or(EventError::Invalid("shield counter already used in an earlier damage batch"))?;
@@ -1010,6 +1077,12 @@ mod protection_tests {
                 deathtouch_damage: false,
                 protection: vec![ProtectionQuality::Creature],
                 shield_counters: 0,
+                is_creature: true,
+                is_planeswalker: false,
+                is_battle: false,
+                loyalty_counters: 0,
+                defense_counters: 0,
+                minus_one_counters: 0,
             }],
             modifiers: ModifierState {
                 active: vec![
@@ -1026,6 +1099,7 @@ mod protection_tests {
             },
             catalog_modifiers: vec![],
             combat_sources: Vec::new(),
+            prevention_prohibitions: Vec::new(),
         };
         for prevention_prohibited in [false, true] {
             let proposal = DamageProposal {
@@ -1077,6 +1151,144 @@ mod protection_tests {
             assert!(draft.modifiers.contains(&shield));
         }
     }
+
+    #[test]
+    fn battlefield_prevention_prohibition_wires_into_damage_keywords() {
+        use crate::game::artifacts::damage_rules::PreventionProhibition;
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
+
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let rule = PreventionProhibition {
+            source: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            combat_only: true,
+        };
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![],
+            modifiers: ModifierState::default(),
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            prevention_prohibitions: vec![(alice, rule)],
+        };
+        let make_proposal = |controller, creature, combat| DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller,
+                keywords: DamageKeywords::default(),
+                colors: SourceColors::default(),
+                protection_creature: Some(creature),
+            },
+            target: DamageTarget::Player(bob),
+            amount: 4,
+            combat,
+        };
+        // Questing Beast case: Alice's creature combat damage prohibits prevention.
+        let hit = seal_damage_row(EventId(1), None, make_proposal(alice, true, true), &basis);
+        assert!(hit.proposal.source.keywords.prevention_prohibited);
+        // Non-combat, foreign controller, and non-creature damage remain preventable.
+        assert!(
+            !seal_damage_row(EventId(2), None, make_proposal(alice, true, false), &basis)
+                .proposal
+                .source
+                .keywords
+                .prevention_prohibited
+        );
+        assert!(
+            !seal_damage_row(EventId(3), None, make_proposal(bob, true, true), &basis)
+                .proposal
+                .source
+                .keywords
+                .prevention_prohibited
+        );
+        assert!(
+            !seal_damage_row(EventId(4), None, make_proposal(alice, false, true), &basis)
+                .proposal
+                .source
+                .keywords
+                .prevention_prohibited
+        );
+    }
+
+    #[test]
+    fn shield_counter_is_only_spent_when_damage_is_prevented() {
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let permanent = ObjectRef {
+            id: ObjectId(9),
+            incarnation: 1,
+        };
+        let basis = DamageBasis {
+            apnap: vec![alice, bob],
+            life: vec![],
+            objects: vec![ObjectFacts {
+                object: permanent,
+                controller: bob,
+                marked_damage: 0,
+                deathtouch_damage: false,
+                protection: vec![],
+                shield_counters: 1,
+                is_creature: true,
+                is_planeswalker: false,
+                is_battle: false,
+                loyalty_counters: 0,
+                defense_counters: 0,
+                minus_one_counters: 0,
+            }],
+            modifiers: ModifierState::default(),
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            prevention_prohibitions: vec![],
+        };
+        let make = |prevention_prohibited| DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: alice,
+                keywords: DamageKeywords {
+                    prevention_prohibited,
+                    ..Default::default()
+                },
+                colors: SourceColors::default(),
+                protection_creature: Some(true),
+            },
+            target: DamageTarget::Object(permanent),
+            amount: 3,
+            combat: false,
+        };
+
+        let DamageProgress::Complete(unpreventable) =
+            run(vec![make(true)], basis.clone(), &[]).unwrap()
+        else {
+            panic!("single shield counter applies deterministically");
+        };
+        let [row] = unpreventable.results.as_slice() else {
+            panic!("one damage row");
+        };
+        assert_eq!(row.amount, 3);
+        assert!(row.applied.iter().all(|app| !app.spends_shield_counter));
+
+        let DamageProgress::Complete(prevented) = run(vec![make(false)], basis, &[]).unwrap()
+        else {
+            panic!("single shield counter applies deterministically");
+        };
+        let [row] = prevented.results.as_slice() else {
+            panic!("one damage row");
+        };
+        assert_eq!(row.amount, 0);
+        assert_eq!(
+            row.applied
+                .iter()
+                .filter(|app| app.spends_shield_counter)
+                .count(),
+            1
+        );
+    }
 }
 
 fn reflected_proposals(rows: &[DamageRow]) -> Vec<((EventId, ModifierId), DamageProposal)> {
@@ -1101,6 +1313,30 @@ fn reflected_proposals(rows: &[DamageRow]) -> Vec<((EventId, ModifierId), Damage
     reflected
 }
 
+fn seal_damage_row(
+    id: EventId,
+    parent: Option<(EventId, ModifierId)>,
+    mut proposal: DamageProposal,
+    basis: &DamageBasis,
+) -> DamageRow {
+    if !basis.prevention_prohibitions.is_empty() {
+        let source_is_creature = proposal.source.protection_creature.unwrap_or_else(|| {
+            proposal.source.object.is_some_and(|object| {
+                basis
+                    .combat_sources
+                    .iter()
+                    .any(|(source, facts)| *source == object && facts.creature)
+            })
+        });
+        modifiers::apply_prevention_prohibitions(
+            &mut proposal,
+            source_is_creature,
+            &basis.prevention_prohibitions,
+        );
+    }
+    DamageRow::new(id, parent, proposal)
+}
+
 fn run(
     proposals: Vec<DamageProposal>,
     basis: DamageBasis,
@@ -1113,7 +1349,7 @@ fn run(
         .copied()
         .zip(1..)
         .filter(|(proposal, _)| proposal.amount > 0)
-        .map(|(proposal, id)| DamageRow::new(EventId(id), None, proposal))
+        .map(|(proposal, id)| seal_damage_row(EventId(id), None, proposal, &basis))
         .collect::<Vec<_>>();
     let mut chosen = selections.iter().copied();
     let mut start = 0;
@@ -1159,7 +1395,7 @@ fn run(
         last_id = last_id
             .checked_add(1)
             .ok_or(EventError::Invalid("too many damage events"))?;
-        results.push(DamageRow::new(EventId(last_id), Some(parent), proposal));
+        results.push(seal_damage_row(EventId(last_id), Some(parent), proposal, &basis));
     }
     if chosen.next().is_some() {
         return Err(EventError::Invalid(
@@ -1230,23 +1466,101 @@ pub fn resume_damage_with_catalog(
     run(suspended.proposals, suspended.basis, &suspended.selections)
 }
 
+struct DamageCounterEvent {
+    counter: CounterKind,
+    amount: u32,
+    placed: bool,
+}
+
 #[derive(Default)]
 struct CommitPlan {
     life: BTreeMap<SeatId, i64>,
+    poison: BTreeMap<SeatId, u32>,
     marks: BTreeMap<ObjectRef, (u32, bool)>,
+    counter_updates: Vec<CounterAmountUpdate>,
+    counter_events: BTreeMap<EventId, Vec<DamageCounterEvent>>,
     commander: BTreeMap<(SeatId, CommanderDesignationId), u32>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_damage_counter(
+    state: &State,
+    running: &mut BTreeMap<(ObjectRef, &'static str), u32>,
+    updates: &mut Vec<CounterAmountUpdate>,
+    events: &mut BTreeMap<EventId, Vec<DamageCounterEvent>>,
+    object: ObjectRef,
+    counter: CounterKind,
+    row_id: EventId,
+    amount: u32,
+    placed: bool,
+) -> Result<(), EventError> {
+    let name = counter.name();
+    let before = match running.entry((object, name)) {
+        std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            let current = state
+                .object(object)?
+                .counters
+                .get(name)
+                .copied()
+                .unwrap_or_default();
+            *entry.insert(current)
+        }
+    };
+    let after = if placed {
+        before
+            .checked_add(amount)
+            .ok_or(EventError::Invalid("damage counter placement overflow"))?
+    } else {
+        before.saturating_sub(amount)
+    };
+    if after == before {
+        return Ok(());
+    }
+    running.insert((object, name), after);
+    let actual = if placed {
+        after - before
+    } else {
+        before - after
+    };
+    updates.push(CounterAmountUpdate {
+        object,
+        counter,
+        before,
+        after,
+    });
+    events.entry(row_id).or_default().push(DamageCounterEvent {
+        counter,
+        amount: actual,
+        placed,
+    });
+    Ok(())
 }
 
 impl CommitPlan {
     fn build(state: &State, draft: &DamageDraft) -> Result<Self, EventError> {
         let mut plan = Self::default();
+        let mut running_counters = BTreeMap::new();
         for result in &draft.results {
             let amount = result.amount;
             let source = result.proposal.source;
             if amount > 0 {
                 match result.current {
                     DamageTarget::Player(seat) => {
-                        *plan.life.entry(seat).or_default() -= i64::from(amount);
+                        if source.keywords.infect {
+                            let total = plan.poison.entry(seat).or_default();
+                            *total = total
+                                .checked_add(amount)
+                                .ok_or(EventError::Invalid("poison counter overflow"))?;
+                        } else {
+                            *plan.life.entry(seat).or_default() -= i64::from(amount);
+                        }
+                        if result.proposal.combat && source.keywords.toxic > 0 {
+                            let total = plan.poison.entry(seat).or_default();
+                            *total = total
+                                .checked_add(source.keywords.toxic)
+                                .ok_or(EventError::Invalid("poison counter overflow"))?;
+                        }
                         if let Some(commander) =
                             source.keywords.commander.filter(|_| result.proposal.combat)
                         {
@@ -1257,11 +1571,65 @@ impl CommitPlan {
                         }
                     }
                     DamageTarget::Object(object) => {
-                        let (marked, deathtouch) = plan.marks.entry(object).or_default();
-                        *marked = marked
-                            .checked_add(amount)
-                            .ok_or(EventError::Invalid("marked damage overflow"))?;
-                        *deathtouch |= source.keywords.deathtouch;
+                        let facts = draft
+                            .basis
+                            .objects
+                            .iter()
+                            .find(|facts| facts.object == object)
+                            .ok_or(EventError::Invalid(
+                                "damage target is not a current battlefield object",
+                            ))?;
+                        // CR 120.3c: damage dealt to a planeswalker removes loyalty counters.
+                        if facts.is_planeswalker {
+                            stage_damage_counter(
+                                state,
+                                &mut running_counters,
+                                &mut plan.counter_updates,
+                                &mut plan.counter_events,
+                                object,
+                                CounterKind::Loyalty,
+                                result.id,
+                                amount,
+                                false,
+                            )?;
+                        }
+                        // CR 120.3h: damage dealt to a battle removes defense counters.
+                        if facts.is_battle {
+                            stage_damage_counter(
+                                state,
+                                &mut running_counters,
+                                &mut plan.counter_updates,
+                                &mut plan.counter_events,
+                                object,
+                                CounterKind::Defense,
+                                result.id,
+                                amount,
+                                false,
+                            )?;
+                        }
+                        // CR 120.3d / 120.3e: creatures receive -1/-1 counters from
+                        // infect/wither sources, otherwise marked damage (plus deathtouch).
+                        if facts.is_creature || (!facts.is_planeswalker && !facts.is_battle) {
+                            if source.keywords.infect || source.keywords.wither {
+                                stage_damage_counter(
+                                    state,
+                                    &mut running_counters,
+                                    &mut plan.counter_updates,
+                                    &mut plan.counter_events,
+                                    object,
+                                    CounterKind::MinusOneMinusOne,
+                                    result.id,
+                                    amount,
+                                    true,
+                                )?;
+                            } else {
+                                let (marked, deathtouch) = plan.marks.entry(object).or_default();
+                                *marked = marked
+                                    .checked_add(amount)
+                                    .ok_or(EventError::Invalid("marked damage overflow"))?;
+                                *deathtouch |= source.keywords.deathtouch;
+                            }
+                        }
                     }
                 }
                 if source.keywords.lifelink {
@@ -1280,6 +1648,13 @@ impl CommitPlan {
             i32::try_from(delta).map_err(|_| EventError::Invalid("damage life change overflow"))?;
             i32::try_from(i64::from(state.player(seat)?.life) + delta)
                 .map_err(|_| EventError::Invalid("damage life result overflow"))?;
+        }
+        for (&seat, &amount) in &plan.poison {
+            state
+                .player(seat)?
+                .poison
+                .checked_add(amount)
+                .ok_or(EventError::Invalid("poison counter overflow"))?;
         }
         for (&object, &(amount, _)) in &plan.marks {
             state
@@ -1301,7 +1676,10 @@ impl CommitPlan {
         Ok(plan)
     }
 
-    fn apply(self, state: &mut State) -> Result<(), EventError> {
+    fn apply(
+        self,
+        state: &mut State,
+    ) -> Result<BTreeMap<EventId, Vec<DamageCounterEvent>>, EventError> {
         for (seat, delta) in self.life {
             if delta != 0 {
                 state.add_life(
@@ -1311,13 +1689,25 @@ impl CommitPlan {
                 )?;
             }
         }
+        for (seat, amount) in self.poison {
+            if amount > 0 {
+                state.add_player_counters(
+                    seat,
+                    &crate::game::state::PlayerCounterName::poison(),
+                    amount,
+                )?;
+            }
+        }
+        if !self.counter_updates.is_empty() {
+            state.commit_ordered_counter_amounts(&self.counter_updates)?;
+        }
         for (object, (amount, deathtouch)) in self.marks {
             state.mark_damage(object, amount, deathtouch)?;
         }
         for ((seat, commander), amount) in self.commander {
             state.commander_damage(seat, commander, amount)?;
         }
-        Ok(())
+        Ok(self.counter_events)
     }
 }
 
@@ -1360,21 +1750,24 @@ fn lifelink_gains(rows: &[DamageRow]) -> Result<Vec<LifelinkGain>, EventError> {
     Ok(gains)
 }
 
-fn shield_counter_transitions(state: &State, rows: &[DamageRow]) -> Result<Vec<CounterAmountUpdate>, EventError> {
-    let mut balances = BTreeMap::new();
-    let mut changes = Vec::new();
-    for application in rows.iter().flat_map(|row| &row.applied).filter(|row| row.spends_shield_counter) {
+fn shield_counter_transitions(
+    state: &State,
+    rows: &[DamageRow],
+) -> Result<Vec<CounterAmountUpdate>, EventError> {
+    let mut subjects = Vec::new();
+    for application in rows
+        .iter()
+        .flat_map(|row| &row.applied)
+        .filter(|row| row.spends_shield_counter)
+    {
         let DamageTarget::Object(object) = application.previous_target else {
-            return Err(EventError::Invalid("shield counter prevention lacks its permanent"));
+            return Err(EventError::Invalid(
+                "shield counter prevention lacks its permanent",
+            ));
         };
-        let initial = state.object(object)?.counters.get(CounterKind::Shield.name()).copied().unwrap_or_default();
-        let remaining = balances.entry(object).or_insert(initial);
-        let before = *remaining;
-        let after = before.checked_sub(1).ok_or(EventError::Invalid("shield counter no longer exists"))?;
-        changes.push(CounterAmountUpdate { object, counter: CounterKind::Shield, before, after });
-        *remaining = after;
+        subjects.push(object);
     }
-    Ok(changes)
+    super::counters::ordered_removal_updates(state, CounterKind::Shield, subjects)
 }
 
 /// Commit validated, catalog-bound damage and publish actual results.
@@ -1435,7 +1828,8 @@ fn commit_damage_transaction(
         .iter()
         .try_fold(0_u64, |count, row| {
             let applied = u64::try_from(row.applied.len()).ok()?;
-            count.checked_add(applied.checked_mul(2)?)?.checked_add(3)
+            // Reserve room for damage, life/lifelink, and loyalty/defense/-1/-1 counter receipts.
+            count.checked_add(applied.checked_mul(2)?)?.checked_add(6)
         })
         .ok_or(EventError::Invalid("damage journal exceeds event ID space"))?;
     tail(state)
@@ -1449,7 +1843,7 @@ fn commit_damage_transaction(
         .checked_add(1)
         .ok_or(EventError::Invalid("damage transaction IDs exhausted"))?;
     state.commit_ordered_counter_amounts(&shields)?;
-    plan.apply(state)?;
+    let mut counter_events = plan.apply(state)?;
     state.events.damage.active = draft.modifiers;
     state.events.damage.last_committed = committed;
     let mut causes = BTreeMap::new();
@@ -1503,8 +1897,40 @@ fn commit_damage_transaction(
                 combat_hits.push(root);
             }
             occurrences::discover_dealt(state, catalog, root, row.current, row.proposal.combat)?;
-            if let DamageTarget::Player(seat) = row.current {
-                life::publish_loss(state, catalog, seat, row.amount, row.proposal.source, root)?;
+            match row.current {
+                DamageTarget::Player(seat) => {
+                    if !row.proposal.source.keywords.infect {
+                        life::publish_loss(
+                            state,
+                            catalog,
+                            seat,
+                            row.amount,
+                            row.proposal.source,
+                            root,
+                        )?;
+                    }
+                }
+                DamageTarget::Object(subject) => {
+                    if let Some(changes) = counter_events.remove(&row.id) {
+                        for change in changes {
+                            let event_kind = if change.placed {
+                                EventKind::CounterPlaced {
+                                    subject,
+                                    counter: change.counter.name().into(),
+                                    amount: change.amount,
+                                }
+                            } else {
+                                EventKind::CounterRemoved {
+                                    subject,
+                                    counter: change.counter.name().into(),
+                                    amount: change.amount,
+                                    payment: None,
+                                }
+                            };
+                            emit_caused(state, root, event_kind)?;
+                        }
+                    }
+                }
             }
         }
         for application in row.applied {

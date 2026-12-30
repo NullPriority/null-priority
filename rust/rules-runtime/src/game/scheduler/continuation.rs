@@ -47,6 +47,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             ));
         }
         validate_stack_entry(catalog, state, entry)?;
+        placement::validate_cast_placement(catalog, state, entry)?;
         placement::validate_stack_note(catalog, state, entry)?;
         placement::validate_trigger_declaration(catalog, state, entry)?;
         effects::validate_previous_result(state, catalog, entry)?;
@@ -347,7 +348,9 @@ fn validate_paid_action(
 ) -> Result<(), Error> {
     use crate::game::artifacts::{
         ActivationAccess,
+        cast_permissions::{CastMethod, CastPermission},
         cost::{CostSlotId, ObjectCost},
+        selected_cost::{PayerAccess, SelectedOperation, SourceRelation},
     };
     use crate::game::events::{EventKind, PaidCounterRemoval, PaidDepartureKind};
 
@@ -402,11 +405,13 @@ fn validate_paid_action(
     };
     let action = announcement
         .ok_or_else(|| invalid_state("Paid action is missing its committed announcement"))?;
-    let spent = match &action.kind {
+    let (spent, spent_sources) = match &action.kind {
         EventKind::SpellCast {
             spent,
+            spent_sources,
             origin,
             kicker_paid,
+            addons,
             ..
         } => {
             if catalog.schema_version() >= 5 && *kicker_paid != paid.declaration.kicker_paid {
@@ -414,12 +419,17 @@ fn validate_paid_action(
                     "Cast announcement differs from its paid Kicker declaration",
                 ));
             }
+            if catalog.schema_version() >= 6 && *addons != paid.declaration.addons {
+                return Err(invalid_state(
+                    "Cast announcement differs from its paid repeatable addon declaration",
+                ));
+            }
             crate::game::actions::validate_cast_method_receipt(
                 state, catalog, entry, ability, *origin,
             )?;
-            spent
+            (spent, spent_sources)
         }
-        EventKind::AbilityActivated { spent, .. } => spent,
+        EventKind::AbilityActivated { spent, spent_sources, .. } => (spent, spent_sources),
         _ => {
             return Err(invalid_state(
                 "Paid action is missing its announced mana receipt",
@@ -430,6 +440,8 @@ fn validate_paid_action(
         || paid.payer != entry.object.controller
         || paid.ability != ability.id
         || paid.mana_spent != *spent
+        || (crate::game::actions::uses_native_mana_receipts(state)
+            && paid.spent_sources != *spent_sources)
         || activated_damage && paid.source_damage.is_none()
         || cycling && paid.source_payment.is_none()
         || catalog.schema_version() >= 5 && source_cost.is_some() && paid.source_payment.is_none()
@@ -474,28 +486,171 @@ fn validate_paid_action(
                 "Paid object departure must precede announcement",
             ));
         }
-        let kind = match ability
+        let receipt = match ability
             .costs
             .as_ref()
             .and_then(|cost| cost.object(choice.slot))
         {
-            Some(ObjectCost::Discard) => PaidDepartureKind::Discard,
-            Some(ObjectCost::Sacrifice { .. }) => PaidDepartureKind::Sacrifice,
-            _ => {
+            Some(ObjectCost::Discard) => {
+                if choice.tap_paid {
+                    return Err(invalid_state(
+                        "Discard cost receipt cannot be a tap payment",
+                    ));
+                }
+                events::paid_departure(
+                    state,
+                    choice.object,
+                    choice.departure_event,
+                    paid.payer,
+                    &paid.ability,
+                    choice.slot,
+                    PaidDepartureKind::Discard,
+                )?
+            }
+            Some(ObjectCost::Sacrifice { .. }) => {
+                if choice.tap_paid {
+                    return Err(invalid_state(
+                        "Sacrifice cost receipt cannot be a tap payment",
+                    ));
+                }
+                events::paid_departure(
+                    state,
+                    choice.object,
+                    choice.departure_event,
+                    paid.payer,
+                    &paid.ability,
+                    choice.slot,
+                    PaidDepartureKind::Sacrifice,
+                )?
+            }
+            Some(ObjectCost::Selected { term }) => {
+                term.validate()
+                    .map_err(|_| invalid_state("Selected cost term is invalid"))?;
+                if term.source_relation == SourceRelation::Another
+                    && choice.object.id == paid.announced_source.id
+                {
+                    return Err(invalid_state(
+                        "Selected cost cannot pay with the source card itself",
+                    ));
+                }
+                let expects_tap = term.operation == SelectedOperation::Tap;
+                if choice.tap_paid != expects_tap {
+                    return Err(invalid_state(
+                        "Selected cost receipt tap flag differs from its authored operation",
+                    ));
+                }
+                if expects_tap {
+                    events::validate_selected_tap_payment(
+                        state,
+                        choice.departure_event,
+                        choice.object,
+                        paid.payer,
+                        &paid.ability,
+                        choice.slot,
+                        choice.occurrence,
+                    )?;
+                    continue;
+                }
+                let kind = match term.operation {
+                    SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+                    SelectedOperation::Discard => PaidDepartureKind::Discard,
+                    SelectedOperation::Exile => PaidDepartureKind::Exile,
+                    SelectedOperation::Tap => unreachable!("handled above"),
+                };
+                let receipt = events::paid_selected_departure(
+                    state,
+                    choice.object,
+                    choice.departure_event,
+                    paid.payer,
+                    &paid.ability,
+                    choice.slot,
+                    choice.occurrence,
+                    kind,
+                )?;
+                if receipt.before.origin != term.access.zone() {
+                    return Err(invalid_state(
+                        "Selected cost departure originated outside its authored payer zone",
+                    ));
+                }
+                match term.access {
+                    PayerAccess::ControlledBattlefield
+                        if receipt.before.controller != paid.payer =>
+                    {
+                        return Err(invalid_state(
+                            "Selected battlefield payment did not belong to the payer",
+                        ));
+                    }
+                    PayerAccess::OwnHand if receipt.before.owner != paid.payer => {
+                        return Err(invalid_state(
+                            "Selected hand payment did not belong to the payer",
+                        ));
+                    }
+                    PayerAccess::OwnGraveyard
+                        if receipt.before.owner != paid.payer
+                            || receipt.before.physical.is_none() =>
+                    {
+                        return Err(invalid_state(
+                            "Selected graveyard payment must be a physical card owned by the payer",
+                        ));
+                    }
+                    _ => {}
+                }
+                if kind == PaidDepartureKind::Exile && receipt.destination != Zone::Exile {
+                    return Err(invalid_state(
+                        "Selected exile payment did not move the card to exile",
+                    ));
+                }
+                receipt
+            }
+            None if paid.declaration.cast_method == CastMethod::Escape => {
+                let escape_term = catalog
+                    .card(&entry.object.program.card)
+                    .and_then(|card| {
+                        card.abilities.iter().find_map(|def| match &def.kind {
+                            AbilityKind::CastPermission {
+                                permission: permission @ CastPermission::Escape { .. },
+                            } => permission.escape_exile_term(),
+                            _ => None,
+                        })
+                    })
+                    .filter(|term| term.is_escape_graveyard_exile())
+                    .ok_or_else(|| {
+                        invalid_state(
+                            "Escape departure does not match an authored Escape exile cost",
+                        )
+                    })?;
+                if choice.tap_paid || choice.object.id == paid.announced_source.id {
+                    return Err(invalid_state(
+                        "Escape exile payment must be a distinct non-tap graveyard card",
+                    ));
+                }
+                let receipt = events::paid_selected_departure(
+                    state,
+                    choice.object,
+                    choice.departure_event,
+                    paid.payer,
+                    &paid.ability,
+                    choice.slot,
+                    choice.occurrence,
+                    PaidDepartureKind::Exile,
+                )?;
+                if receipt.before.origin != escape_term.access.zone()
+                    || receipt.before.owner != paid.payer
+                    || receipt.before.physical.is_none()
+                    || receipt.destination != Zone::Exile
+                {
+                    return Err(invalid_state(
+                        "Escape exile departure did not exile a physical own graveyard card",
+                    ));
+                }
+                receipt
+            }
+            None => {
                 return Err(invalid_state(
                     "Paid departure does not name a committed price slot",
                 ));
             }
         };
-        let receipt = events::paid_departure(
-            state,
-            choice.object,
-            choice.departure_event,
-            paid.payer,
-            &paid.ability,
-            choice.slot,
-            kind,
-        )?;
         if choice.object == paid.announced_source
             && (receipt.before.definition != entry.object.program.card
                 || paid

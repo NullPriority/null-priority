@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use _quorune_rules_native::game::{
-    Game,
-    artifacts::{ArtifactAdmissionReport, CapabilityProfile, CardType, Catalog},
+    Game, Observation, Transition,
+    artifacts::{ArtifactAdmissionReport, ArtifactError, CapabilityProfile, CardType, Catalog},
     policy::{DecisionCounts, PilotError, Policy, PolicyVersion},
     state::{
         DeckSetup, GameConfig, GameFormat, GameResult, PlayerSetup, RegisteredMatchSetup,
@@ -353,6 +353,55 @@ fn parse_fields(mut arguments: impl Iterator<Item = String>) -> Result<ParsedFie
     Ok(fields)
 }
 
+// Host-operation helpers mirroring `src/python_game.rs`.
+// Keep signatures and core `Catalog`/`Game`/`browser` calls aligned until
+// `src/game/mod.rs` exposes a shared `game::host` module across both the
+// `python` cdylib and the CPython-free `np_native` binary.
+fn diagnose_pack_for_profile(
+    bytes: &[u8],
+    expected: CapabilityProfile,
+) -> Result<ArtifactAdmissionReport, ArtifactError> {
+    Catalog::diagnose_json_for(bytes, expected)
+}
+
+fn load_catalog_for_profile(
+    bytes: &[u8],
+    expected: CapabilityProfile,
+) -> Result<Arc<Catalog>, ArtifactError> {
+    Catalog::from_json_for(bytes, expected).map(Arc::new)
+}
+
+fn create_game(catalog: &Arc<Catalog>, setup: DeckSetup) -> Result<Game, Error> {
+    Game::create(Arc::clone(catalog), setup)
+}
+
+fn create_registered_game(
+    catalog: &Arc<Catalog>,
+    setup: RegisteredMatchSetup,
+) -> Result<Game, Error> {
+    Game::create_registered(Arc::clone(catalog), setup)
+}
+
+fn restore_game(catalog: &Arc<Catalog>, snapshot: Snapshot) -> Result<Game, Error> {
+    Game::restore(Arc::clone(catalog), snapshot)
+}
+
+fn read_resume_snapshot(path: &Path) -> Result<(CapabilityProfile, Snapshot), String> {
+    let snapshot: Snapshot = read_json(path)?;
+    let profile = snapshot.state().config().review_profile;
+    Ok((profile, snapshot))
+}
+
+fn observe_browser(game: &Game, viewer: Viewer) -> Result<(Observation, Value), Error> {
+    let view = game.observe(viewer)?;
+    let capture = browser::capture(&view)?;
+    Ok((view, capture))
+}
+
+fn submit_command(game: &mut Game, command: &Command) -> Result<Transition, Error> {
+    game.submit(command)
+}
+
 fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, String> {
     let ParsedFields {
         options: mut fields,
@@ -383,7 +432,7 @@ fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, Strin
 
     let bytes = fs::read(&artifact).map_err(|error| format!("{}: {error}", artifact.display()))?;
     let mut stdout = io::stdout().lock();
-    let report = match Catalog::diagnose_json_for(&bytes, profile) {
+    let report = match diagnose_pack_for_profile(&bytes, profile) {
         Ok(report) => report,
         Err(error) => {
             write_line(
@@ -567,8 +616,8 @@ impl StartingPosition {
                 life,
                 review_profile,
                 ..
-            } => Game::create(
-                catalog,
+            } => create_game(
+                &catalog,
                 DeckSetup {
                     game_id: format!("native-{}-{}", seed + index as u64, index),
                     players: players.clone(),
@@ -586,8 +635,8 @@ impl StartingPosition {
                 first,
                 seed,
                 config,
-            } => Game::create_registered(
-                catalog,
+            } => create_registered_game(
+                &catalog,
                 RegisteredMatchSetup {
                     game_id: format!("native-{}-{}", seed + index as u64, index),
                     players: players.clone(),
@@ -596,7 +645,7 @@ impl StartingPosition {
                     config: config.clone(),
                 },
             ),
-            Self::Resume(snapshot) => Game::restore(catalog, snapshot.clone()),
+            Self::Resume(snapshot) => restore_game(&catalog, snapshot.clone()),
         }
     }
 }
@@ -739,7 +788,7 @@ fn execute(
             let Some(command) = commands.get(metrics.accepted) else {
                 break Outcome::InputExhausted;
             };
-            game.submit(command)
+            submit_command(game, command)
                 .map(Some)
                 .map_err(PilotError::Authority)
         } else {
@@ -1059,13 +1108,14 @@ fn session(
     for line in input.lines() {
         let line = line.map_err(|error| error.to_string())?;
         let response = match serde_json::from_str(&line) {
-            Ok(SessionRequest::Observe) => match game
-                .observe(viewer)
-                .and_then(|view| browser::capture(&view))
-            {
-                Ok(observation) => json!({ "status": "observation", "observation": observation }),
-                Err(error) => json!({ "status": "error", "code": error.code }),
-            },
+            Ok(SessionRequest::Observe) => {
+                match observe_browser(&game, viewer).map(|(_, observation)| observation) {
+                    Ok(observation) => {
+                        json!({ "status": "observation", "observation": observation })
+                    }
+                    Err(error) => json!({ "status": "error", "code": error.code }),
+                }
+            }
             Ok(SessionRequest::Submit { pilot, command }) if viewer == Viewer::Seat(pilot) => {
                 let wire = serde_json::to_vec(&command).map_err(|error| error.to_string())?;
                 match browser::submit(&mut game, pilot, &wire) {
@@ -1089,7 +1139,7 @@ fn session(
 
 fn checkpoint(mut game: Game, commands: &[Command], path: &Path) -> Result<ExitCode, String> {
     for (index, command) in commands.iter().enumerate() {
-        if let Err(error) = game.submit(command) {
+        if let Err(error) = submit_command(&mut game, command) {
             let outcome = if error.code == ErrorCode::UnsupportedCapability {
                 "unsupported"
             } else {
@@ -1209,15 +1259,15 @@ fn run(options: Options) -> Result<ExitCode, String> {
     let (review_profile, resume) = match &options.source {
         Source::Fresh { review_profile, .. } => (*review_profile, None),
         Source::Resume(path) => {
-            let snapshot: Snapshot = read_json(path)?;
-            (snapshot.state().config().review_profile, Some(snapshot))
+            let (profile, snapshot) = read_resume_snapshot(path)?;
+            (profile, Some(snapshot))
         }
     };
     let artifact_started = Instant::now();
     let bytes = fs::read(&options.artifact)
         .map_err(|error| format!("{}: {error}", options.artifact.display()))?;
-    let catalog = match Catalog::from_json_for(&bytes, review_profile) {
-        Ok(catalog) => Arc::new(catalog),
+    let catalog = match load_catalog_for_profile(&bytes, review_profile) {
+        Ok(catalog) => catalog,
         Err(error) => {
             let reply = json!({ "status": "artifact_rejected", "detail": error.to_string() });
             write_line(&mut io::stdout().lock(), &reply)?;

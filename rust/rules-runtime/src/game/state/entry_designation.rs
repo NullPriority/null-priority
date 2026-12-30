@@ -14,16 +14,13 @@ pub enum SiegeMode {
 
 impl State {
     pub fn chosen_color(&self, occurrence: ObjectRef) -> Option<ManaColor> {
-        self.object(occurrence).ok().and_then(|card| {
-            (card.zone == Zone::Battlefield)
-                .then_some(card.chosen_color)
-                .flatten()
-        })
+        let card = self.require_battlefield_object(occurrence).ok()?;
+        (!card.face_down).then_some(card.chosen_color).flatten()
     }
 
     pub fn chosen_siege_mode(&self, occurrence: ObjectRef) -> Option<SiegeMode> {
-        let card = self.object(occurrence).ok()?;
-        (card.zone == Zone::Battlefield && !card.face_down)
+        let card = self.require_battlefield_object(occurrence).ok()?;
+        (!card.face_down)
             .then_some(card.chosen_siege_mode)
             .flatten()
     }
@@ -35,11 +32,14 @@ impl State {
         occurrence: ObjectRef,
         color: ManaColor,
     ) -> Result<(), StateError> {
-        let card = self.object(occurrence)?;
+        let card = self.require_present_permanent(
+            occurrence,
+            "entry color requires a fresh present arrival and one actual color",
+        )?;
         if color == ManaColor::Colorless
-            || card.zone != Zone::Battlefield
             || card.incarnation == 0
-            || card.phased_out
+            || card.face_down
+            || card.manifest_arrival.is_some()
             || card.chosen_color.is_some()
         {
             return Err(StateError::InvalidMutation(
@@ -55,18 +55,20 @@ impl State {
         occurrence: ObjectRef,
         mode: SiegeMode,
     ) -> Result<(), StateError> {
-        let card = self.object_mut(occurrence)?;
-        if card.zone != Zone::Battlefield
-            || card.incarnation == 0
-            || card.phased_out
+        let card = self.require_present_permanent(
+            occurrence,
+            "Siege mode requires a fresh exact battlefield arrival",
+        )?;
+        if card.incarnation == 0
             || card.face_down
+            || card.manifest_arrival.is_some()
             || card.chosen_siege_mode.is_some()
         {
             return Err(StateError::InvalidMutation(
                 "Siege mode requires a fresh exact battlefield arrival",
             ));
         }
-        card.chosen_siege_mode = Some(mode);
+        self.object_mut(occurrence)?.chosen_siege_mode = Some(mode);
         Ok(())
     }
 
@@ -75,12 +77,22 @@ impl State {
         card: &Card,
         definition: &CardDefinition,
     ) -> Result<(), StateError> {
+        let color_rules = definition
+            .entry_rules()
+            .filter(|rule| matches!(rule, EntryRule::ChooseColor))
+            .count();
+        let siege_mode_rules = definition
+            .entry_rules()
+            .filter(|rule| matches!(rule, EntryRule::ChooseSiegeMode))
+            .count();
+        if color_rules > 1 || siege_mode_rules > 1 {
+            return Err(StateError::InvalidSnapshot(
+                "card definition repeats an entry designation choice",
+            ));
+        }
         let face_up_entry =
             card.zone == Zone::Battlefield && !card.face_down && card.manifest_arrival.is_none();
-        let requires = face_up_entry
-            && definition
-                .entry_rules()
-                .any(|rule| matches!(rule, EntryRule::ChooseColor));
+        let requires = face_up_entry && color_rules == 1;
         if card.chosen_color.is_some() != requires
             || card.chosen_color == Some(ManaColor::Colorless)
         {
@@ -88,10 +100,7 @@ impl State {
                 "battlefield designation differs from the admitted entry choice",
             ));
         }
-        let requires_siege_mode = face_up_entry
-            && definition
-                .entry_rules()
-                .any(|rule| matches!(rule, EntryRule::ChooseSiegeMode));
+        let requires_siege_mode = face_up_entry && siege_mode_rules == 1;
         if card.chosen_siege_mode.is_some() != requires_siege_mode {
             return Err(StateError::InvalidSnapshot(
                 "battlefield Siege mode differs from the admitted entry choice",

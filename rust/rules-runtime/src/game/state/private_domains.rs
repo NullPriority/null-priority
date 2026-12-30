@@ -51,21 +51,17 @@ pub(crate) struct PreparedLibraryParcel {
 
 impl State {
     pub(crate) fn hand_objects(&self, owner: SeatId) -> Result<Vec<ObjectRef>, StateError> {
-        if !self.player(owner)?.in_game {
-            return Err(StateError::InvalidMutation(
-                "private hand owner is out of the game",
-            ));
-        }
+        self.require_live_seat(owner, "private hand owner is out of the game")?;
         self.objects_in(owner, Zone::Hand)
             .iter()
             .map(|&id| {
-                let card = self.card(id).ok_or(StateError::UnknownObject(id))?;
-                if card.owner != owner || card.zone != Zone::Hand {
-                    return Err(StateError::InvalidSnapshot(
-                        "private hand membership is invalid",
-                    ));
-                }
-                Ok(card.reference())
+                self.require_owned_zone_card(
+                    id,
+                    owner,
+                    Zone::Hand,
+                    "private hand membership is invalid",
+                )
+                .map(super::Card::reference)
             })
             .collect()
     }

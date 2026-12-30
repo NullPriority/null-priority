@@ -168,11 +168,7 @@ fn optional_effect(
 }
 
 pub(super) fn resolution_payment(offer: &Offer) -> bool {
-    offer.action == Action::Choose
-        && offer
-            .choices
-            .iter()
-            .any(|slot| slot.id == "resolution_payment")
+    offer.action == Action::Choose && super::has_slot(offer, "resolution_payment")
 }
 
 pub(super) fn singleton(slot: &ChoiceSlot, choice: ChoiceValue) -> Option<Selection> {
@@ -223,7 +219,13 @@ pub(super) fn complete_combat_minimum(slot: &ChoiceSlot, choices: &mut Vec<Choic
         if choices.len() >= usize::from(slot.min) {
             break;
         }
-        if matches!(candidate, ChoiceValue::Target { .. }) && !choices.contains(candidate) {
+        let is_aim = matches!(candidate, ChoiceValue::Target { .. })
+            || matches!(
+                candidate,
+                ChoiceValue::Option { id }
+                    if super::super::combat::parse_attack_aim_option_id(id).is_some()
+            );
+        if is_aim && !choices.contains(candidate) {
             choices.push(candidate.clone());
         }
     }
@@ -239,13 +241,7 @@ pub(super) fn kicked_entry_margin(view: &Observation, seat: SeatId, offer: &Offe
         .players
         .iter()
         .filter(|player| player.seat != seat && !player.eliminated)
-        .map(|player| {
-            player
-                .battlefield
-                .iter()
-                .filter(|card| !card.tapped && card.card_types.contains(&CardType::Creature))
-                .count()
-        })
+        .map(|player| super::untapped_creature_count(&player.battlefield))
         .min()?;
     let mut attackers = std::collections::BTreeSet::new();
     let mut beneficial_power = 0u64;

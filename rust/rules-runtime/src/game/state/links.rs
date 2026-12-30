@@ -126,12 +126,10 @@ impl State {
         effect: Option<super::AttachmentEffect>,
     ) -> Result<(), StateError> {
         for reference in [source, target] {
-            let card = self.object(reference)?;
-            if card.zone != Zone::Battlefield || card.phased_out {
-                return Err(StateError::InvalidMutation(
-                    "attachment requires live battlefield objects",
-                ));
-            }
+            self.require_present_permanent(
+                reference,
+                "attachment requires live battlefield objects",
+            )?;
         }
         self.validate_attachment_chain(source, target)?;
         let already_attached =
@@ -163,21 +161,17 @@ impl State {
         source: ObjectRef,
         target: SeatId,
     ) -> Result<(), StateError> {
-        let card = self.object(source)?;
-        let player = self.player(target)?;
+        let reason = "player attachment needs a present verified Aura and live player";
+        let card = self.require_present_permanent(source, reason)?;
+        let player = self.require_live_seat(target, reason)?;
         if self.rules_profile().edition() != super::RulesEdition::StateAuthority
-            || card.zone != Zone::Battlefield
-            || card.phased_out
             || card.face_down
-            || !player.in_game
             || !catalog
                 .card(&card.definition)
                 .and_then(|definition| definition.aura_enchant.as_ref())
                 .is_some_and(|enchant| enchant.player.is_some())
         {
-            return Err(StateError::InvalidMutation(
-                "player attachment needs a present verified Aura and live player",
-            ));
+            return Err(StateError::InvalidMutation(reason));
         }
         let already_attached = card.attached_to == Some(AttachmentTarget::Player(target));
         if already_attached != player.attachments.contains(&source) {
@@ -199,21 +193,26 @@ impl State {
         Ok(())
     }
 
-    fn validate_attachment_chain(
+    fn validate_attachment_chain(&self, source: ObjectRef, cursor: ObjectRef) -> Result<(), StateError> {
+        if self.attachment_chain_cycles(source, cursor)? {
+            return Err(StateError::InvalidMutation("attachment relationship has a cycle"));
+        }
+        Ok(())
+    }
+
+    pub(in crate::game) fn attachment_chain_cycles(
         &self,
         source: ObjectRef,
         mut cursor: ObjectRef,
-    ) -> Result<(), StateError> {
+    ) -> Result<bool, StateError> {
         let mut seen = std::collections::BTreeSet::new();
         loop {
             if cursor == source || !seen.insert(cursor) {
-                return Err(StateError::InvalidMutation(
-                    "attachment relationship has a cycle",
-                ));
+                return Ok(true);
             }
             match self.object(cursor)?.attached_to {
                 Some(AttachmentTarget::Object(next)) => cursor = next,
-                _ => return Ok(()),
+                _ => return Ok(false),
             }
         }
     }
@@ -308,10 +307,7 @@ impl State {
             }
             None => return Ok(None),
         }
-        let source = self.object_mut(reference)?;
-        source.attached_to = None;
-        source.attachment_timestamp = None;
-        source.attachment_effect = None;
+        self.object_mut(reference)?.clear_attachment();
         Ok(target)
     }
 
@@ -320,10 +316,8 @@ impl State {
         &mut self,
         reference: ObjectRef,
     ) -> Result<u32, StateError> {
-        let card = self.object_mut(reference)?;
-        if card.zone != Zone::Battlefield {
-            return Err(StateError::WrongZone(card.zone));
-        }
+        self.require_battlefield_object(reference)?;
+        let card = self.object_mut(reference).expect("checked battlefield object");
         let added = card.counters.get("+1/+1").copied().unwrap_or(0);
         let subtracted = card.counters.get("-1/-1").copied().unwrap_or(0);
         let paired = added.min(subtracted);

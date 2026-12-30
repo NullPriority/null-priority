@@ -64,7 +64,6 @@ impl BottomCohort {
         if turn(state).step != Step::Opening
             || opening.number == 0
             || self.next_actor() != Some(actor)
-            || self.actors.iter().copied().collect::<BTreeSet<_>>().len() != self.actors.len()
             || mode == MulliganBottomTiming::NativeCombinedKeep
             || mode == MulliganBottomTiming::AtKeep
                 && (self.actors != [actor] || opening.remaining.first() != Some(&actor))
@@ -75,18 +74,15 @@ impl BottomCohort {
                 "Mulligan bottom cohort differs from the active opening round",
             ));
         }
-        let eligible = super::apnap_order(state)
-            .into_iter()
-            .filter(|seat| self.actors.contains(seat));
-        if !eligible.eq(self.actors.iter().copied()) {
-            return Err(invalid_state(
-                "Mulligan bottom actors differ from the active seat order",
-            ));
-        }
+        super::turn::validate_apnap_subset(
+            state,
+            &self.actors,
+            true,
+            "Mulligan bottom actors differ from the active seat order",
+        )?;
         for &seat in &self.actors {
             let penalty = mulligan_penalty(state, seat)?;
-            if !live(state, seat)
-                || state.player(seat)?.kept_hand
+            if state.player(seat)?.kept_hand
                 || penalty == 0
                 || penalty > state.objects_in(seat, Zone::Hand).len()
                 || penalty > state.config().opening_hand_size
@@ -108,6 +104,12 @@ impl BottomCohort {
     }
 }
 
+fn is_card_in_actor_hand(state: &State, actor: SeatId, reference: ObjectRef) -> bool {
+    state
+        .object(reference)
+        .is_ok_and(|card| card.owner == actor && card.zone == Zone::Hand)
+}
+
 pub(super) fn validate_objects(
     state: &State,
     actor: SeatId,
@@ -115,11 +117,9 @@ pub(super) fn validate_objects(
 ) -> Result<(), Error> {
     if chosen.len() != mulligan_penalty(state, actor)?
         || chosen.iter().copied().collect::<BTreeSet<_>>().len() != chosen.len()
-        || chosen.iter().any(|&reference| {
-            !state
-                .object(reference)
-                .is_ok_and(|card| card.owner == actor && card.zone == Zone::Hand)
-        })
+        || chosen
+            .iter()
+            .any(|&reference| !is_card_in_actor_hand(state, actor, reference))
     {
         return Err(invalid_state(
             "Mulligan bottom requires the exact distinct cards in the acting hand",
@@ -407,4 +407,220 @@ fn land_search(operation: &Operation) -> bool {
                 },
         }
     )
+}
+
+/// Pregame opening-hand action kinds (CR 103.6) such as Leylines, Chancellors,
+/// and Gemstone Caverns.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpeningHandActionKind {
+    /// Begins the game on the battlefield (e.g. Leyline cycle).
+    BeginOnBattlefield,
+    /// Revealed from the opening hand for a pregame trigger (e.g. Chancellor cycle).
+    RevealForTrigger,
+    /// Begins the game on the battlefield by exiling another card from hand (e.g. Gemstone Caverns).
+    BeginOnBattlefieldWithExile,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningHandAction {
+    pub card: ObjectRef,
+    pub kind: OpeningHandActionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exile_card: Option<ObjectRef>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningHandReply {
+    pub actor: SeatId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<OpeningHandAction>,
+}
+
+/// Ordered cohort for pregame opening-hand actions (CR 103.6). Collected in
+/// APNAP order starting with the starting player after every living seat has
+/// kept its opening hand and before turn 1 begins. Replies are validated
+/// against the pre-execution opening hand; once actions execute, cards move
+/// out of hand.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OpeningHandCohort {
+    pub(super) actors: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) responses: Vec<OpeningHandReply>,
+}
+
+impl OpeningHandCohort {
+    pub(crate) fn next_actor(&self) -> Option<SeatId> {
+        self.actors.get(self.responses.len()).copied()
+    }
+
+    pub(crate) fn is_complete(&self) -> bool {
+        self.responses.len() == self.actors.len()
+    }
+
+    pub(crate) fn validate(&self, state: &State, expected_actor: Option<SeatId>) -> Result<(), Error> {
+        ensure_pregame_opening_hand_window(state)?;
+        super::turn::validate_apnap_subset(
+            state,
+            &self.actors,
+            true,
+            "Opening hand action cohort differs from live APNAP order",
+        )?;
+        if self.responses.len() > self.actors.len() {
+            return Err(invalid_state(
+                "Opening hand cohort contains extra responses",
+            ));
+        }
+        if let Some(actor) = expected_actor
+            && self.next_actor() != Some(actor)
+        {
+            return Err(invalid_state(
+                "Opening hand cohort actor differs from the pending seat",
+            ));
+        }
+        for (reply, &seat) in self.responses.iter().zip(&self.actors) {
+            if reply.actor != seat {
+                return Err(invalid_state(
+                    "Opening hand response differs from its cohort order",
+                ));
+            }
+            validate_opening_hand_reply(state, seat, reply)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_reply(
+        &mut self,
+        state: &State,
+        reply: OpeningHandReply,
+    ) -> Result<bool, Error> {
+        ensure_pregame_opening_hand_window(state)?;
+        if self.next_actor() != Some(reply.actor) {
+            return Err(invalid_state(
+                "Opening hand response arrived out of cohort order",
+            ));
+        }
+        validate_opening_hand_reply(state, reply.actor, &reply)?;
+        self.responses.push(reply);
+        Ok(self.is_complete())
+    }
+}
+
+/// Prepares an APNAP-ordered `OpeningHandCohort` once all living seats have
+/// completed London mulligans and kept their opening hands.
+pub(crate) fn prepare_opening_hand_cohort(
+    state: &State,
+    eligible_actors: &[SeatId],
+) -> Result<OpeningHandCohort, Error> {
+    ensure_pregame_opening_hand_window(state)?;
+    let actors = super::turn::order_apnap_subset(
+        state,
+        eligible_actors,
+        true,
+        "Opening hand cohort repeats an eligible seat",
+        "Opening hand cohort includes a non-live seat",
+    )?;
+    Ok(OpeningHandCohort {
+        actors,
+        responses: Vec::new(),
+    })
+}
+
+pub(crate) fn validate_opening_hand_reply(
+    state: &State,
+    actor: SeatId,
+    reply: &OpeningHandReply,
+) -> Result<(), Error> {
+    if reply.actor != actor || !live(state, actor) || !state.player(actor)?.kept_hand {
+        return Err(invalid_state(
+            "Opening hand action requires the acting living seat with a kept hand",
+        ));
+    }
+    let mut used = BTreeSet::new();
+    for action in &reply.actions {
+        if !used.insert(action.card) || !is_card_in_actor_hand(state, actor, action.card) {
+            return Err(invalid_state(
+                "Opening hand action must reference a distinct card in the acting hand",
+            ));
+        }
+        match action.kind {
+            OpeningHandActionKind::BeginOnBattlefield
+            | OpeningHandActionKind::RevealForTrigger => {
+                if action.exile_card.is_some() {
+                    return Err(invalid_state(
+                        "Opening hand action unexpectedly supplied an exile card",
+                    ));
+                }
+            }
+            OpeningHandActionKind::BeginOnBattlefieldWithExile => {
+                let exiled = action.exile_card.ok_or_else(|| {
+                    invalid_state("Opening hand exile entry requires a second card from hand")
+                })?;
+                if exiled == action.card
+                    || !used.insert(exiled)
+                    || !is_card_in_actor_hand(state, actor, exiled)
+                {
+                    return Err(invalid_state(
+                        "Opening hand exile card must be a distinct card in the acting hand",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ensure_pregame_opening_hand_window(state: &State) -> Result<(), Error> {
+    let opening = &state.scheduler.opening;
+    if turn(state).step != Step::Opening
+        || opening.number == 0
+        || !opening.remaining.is_empty()
+        || !opening.redrawing.is_empty()
+        || opening.bottom.is_some()
+        || !super::stack(state).is_empty()
+    {
+        return Err(invalid_state(
+            "Opening hand actions are only legal after mulligans conclude in the opening step",
+        ));
+    }
+    if state
+        .players()
+        .iter()
+        .any(|player| player.in_game && !player.kept_hand)
+    {
+        return Err(invalid_state(
+            "Opening hand actions require all living seats to keep their hands first",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_hand_cohort_serde_omits_empty_responses_and_rejects_unknown_fields() {
+        let cohort = OpeningHandCohort {
+            actors: vec![SeatId(0), SeatId(1)],
+            responses: Vec::new(),
+        };
+        let value = serde_json::to_value(&cohort).unwrap();
+        assert!(value.get("responses").is_none());
+        assert_eq!(
+            serde_json::from_value::<OpeningHandCohort>(value).unwrap(),
+            cohort
+        );
+        assert!(serde_json::from_str::<OpeningHandCohort>("{}").is_err());
+        assert!(
+            serde_json::from_value::<OpeningHandCohort>(serde_json::json!({
+                "actors": [0],
+                "extra": true
+            }))
+            .is_err()
+        );
+    }
 }

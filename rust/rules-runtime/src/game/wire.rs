@@ -134,8 +134,13 @@ pub(crate) fn parse_decimal_u64(text: &str) -> Option<u64> {
     text.parse().ok()
 }
 
+fn deserialize_decimal_u64<'de, D: serde::Deserializer<'de>>(text: &str) -> Result<u64, D::Error> {
+    parse_decimal_u64(text)
+        .ok_or_else(|| serde::de::Error::custom("Expected a canonical u64 decimal"))
+}
+
 mod decimal_u64 {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use serde::{Deserialize, Deserializer, Serializer};
 
     pub(super) fn serialize<S: Serializer>(value: &u64, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(value)
@@ -143,12 +148,12 @@ mod decimal_u64 {
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<u64, D::Error> {
         let text = String::deserialize(decoder)?;
-        super::parse_decimal_u64(&text).ok_or_else(|| D::Error::custom("Expected a canonical u64 decimal"))
+        super::deserialize_decimal_u64::<D>(&text)
     }
 }
 
 mod optional_decimal_u64 {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub(super) fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
         value.map(|value| value.to_string()).serialize(serializer)
@@ -156,7 +161,7 @@ mod optional_decimal_u64 {
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<Option<u64>, D::Error> {
         Option::<String>::deserialize(decoder)?
-            .map(|text| super::parse_decimal_u64(&text).ok_or_else(|| D::Error::custom("Expected a canonical u64 decimal")))
+            .map(|text| super::deserialize_decimal_u64::<D>(&text))
             .transpose()
     }
 }

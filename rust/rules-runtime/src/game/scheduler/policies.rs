@@ -269,8 +269,7 @@ pub(crate) fn fork_timeline(state: &mut State, epoch: u64) -> Result<(), Error> 
     state.scheduler.timeline_generation = epoch;
     if let Some(controls) = state.scheduler.priority_controls.as_mut() {
         for (&seat, policy) in &mut controls.seats {
-            policy.yielded = None;
-            policy.yield_acceptance = None;
+            clear_yield(policy);
             if let Some((_, receipt)) = policy.accepted.take() {
                 policy.revision_floor = policy.revision_floor.max(receipt.policy_revision);
             }
@@ -490,6 +489,7 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
     !matches!(
         kind,
         EventKind::CardDrawn { .. }
+        | EventKind::TargetsAnnounced { .. }
         | EventKind::Scheduler(
             SchedulerEvent::PriorityPassed { .. }
                 | SchedulerEvent::PriorityOpportunity { .. }
@@ -503,6 +503,7 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::BeginningPhaseAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
                 | SchedulerEvent::StackConcluded { .. }
+                | SchedulerEvent::SpellPlaced { .. }
                 | SchedulerEvent::StackNoteAuthored { .. }
                 | SchedulerEvent::LandEntryAccepted { .. }
                 | SchedulerEvent::EffectChoiceAccepted { .. }
@@ -736,9 +737,7 @@ pub(super) fn open_priority(
             "Priority opportunity exhausted",
         )?;
         if plan.yield_invalidation.is_some() {
-            let seat = controls.seats.entry(actor).or_default();
-            seat.yielded = None;
-            seat.yield_acceptance = None;
+            clear_yield(controls.seats.entry(actor).or_default());
         }
     }
     let (outcome, decision_id) = match plan.outcome {
@@ -1072,13 +1071,17 @@ fn validate_yield_acceptance(
     Ok(())
 }
 
+fn clear_yield(seat: &mut SeatControls) {
+    seat.yielded = None;
+    seat.yield_acceptance = None;
+}
+
 pub(super) fn retire_native_yield(state: &mut State, actor: SeatId) {
     if checks_native_lifetimes(state)
         && let Some(seat) = state.scheduler.priority_controls.as_mut()
             .and_then(|controls| controls.seats.get_mut(&actor))
     {
-        seat.yielded = None;
-        seat.yield_acceptance = None;
+        clear_yield(seat);
     }
 }
 

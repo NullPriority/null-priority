@@ -6,7 +6,7 @@ use super::super::actions::target_index;
 use super::super::artifacts::{CardType, Operation};
 use super::super::state::SeatId;
 use super::super::view::Observation;
-use super::super::wire::{Action, ChoiceSlot, ChoiceValue, ManaModeId, Offer, Target};
+use super::super::wire::{Action, ChoiceSlot, ChoiceValue, ManaModeId, Offer};
 use super::{MAX_ADVICE_OPERATIONS, priority};
 
 pub(super) fn is_target_slot(action: &Action, slot: &ChoiceSlot) -> bool {
@@ -220,16 +220,12 @@ pub(super) fn mana_output(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -
 pub(super) fn keep_legend(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
     slot.options
         .iter()
-        .filter_map(|value| match value {
-            ChoiceValue::Target {
-                target: Target::Object { object },
-            } => {
-                let card = view
-                    .visible_card(*object)
-                    .filter(|card| card.controller == seat)?;
-                Some((priority::card_value(card), value))
-            }
-            _ => None,
+        .filter_map(|value| {
+            let object = super::choice_object(value)?;
+            let card = view
+                .visible_card(object)
+                .filter(|card| card.controller == seat)?;
+            Some((priority::card_value(card), value))
         })
         .max_by_key(|(score, _)| *score)
         .map(|(_, choice)| choice.clone())

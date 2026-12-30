@@ -1,19 +1,24 @@
-use super::attack_obligations::{AttackDuty, attack_objective};
+use super::attack_obligations::{
+    attack_objective, best_independent_attack_aims, declared_required_attackers_snapshot,
+    required_attack_duties,
+};
 use super::constraints::{DeclarationProblem, Edge, Restriction};
 use super::declaration_rules::{
-    allows_block_assignment, allows_own_declaration,
-    bands::{BandingFacts, validate_bands},
+    BlockPairInput, MENACE_MIN_BLOCKERS, attacker_allows_own_declaration,
+    bands::{band_facts_from_characteristics, is_band_leader, validate_bands},
+    blocker_allows_own_declaration, defender_land_subtypes, evaluate_block_pair, menace_satisfied,
+    requires_another_attacker,
 };
-use super::protection::{ProtectionSource, protected_from};
+use super::stabilization::live_battlefield_creature;
 use super::{
-    Attack, AttackAssignment, AttackBand, AttackRecipient, Block, BlockAssignment, CombatError, CombatEvent,
-    defenders, emit, invalid_selection, invalid_state,
+    Attack, AttackAssignment, AttackBand, AttackRecipient, Block, BlockAssignment, CombatError,
+    CombatEvent, defenders, emit, invalid_selection, invalid_state,
 };
 use crate::game::actions::creature_can_attack_or_use_tap;
-use crate::game::artifacts::{AbilityKind, CardType, Catalog, Keyword};
-use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, effective_creature, matches};
+use crate::game::artifacts::{Catalog, Keyword};
+use crate::game::layers::CharacteristicRead;
+use crate::game::state::{Card, ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
-use crate::game::state::{ObjectRef, SeatId, State};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -21,13 +26,48 @@ pub struct AttackOption {
     pub attacker: ObjectRef,
     pub aims: Vec<AttackRecipient>,
     pub required: bool,
-    band_leader: bool,
+    pub(super) band_leader: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BlockOption {
     pub blocker: ObjectRef,
     pub attackers: Vec<ObjectRef>,
+}
+
+/// Shared attacker legality gate for one untapped creature controlled by `actor`.
+fn evaluate_attacker_candidate(
+    read: &CharacteristicRead<'_>,
+    state: &State,
+    actor: SeatId,
+    card: &Card,
+    aims: &[AttackRecipient],
+    required_attackers: &BTreeSet<ObjectRef>,
+) -> Result<Option<AttackOption>, CombatError> {
+    let attacker = card.reference();
+    let Some(creature) = live_battlefield_creature(read, attacker, Some(actor))? else {
+        return Ok(None);
+    };
+    if creature.power.is_none() || creature.toughness.is_none() {
+        return Err(invalid_state(
+            "A current creature lacks combat power or toughness",
+        ));
+    }
+    if creature.has_keyword(Keyword::Defender)
+        || !creature_can_attack_or_use_tap(state, actor, card, creature.has_keyword(Keyword::Haste))?
+        || !attacker_allows_own_declaration(read, &creature)?
+    {
+        return Ok(None);
+    }
+    let duties = required_attack_duties(card, required_attackers.contains(&attacker));
+    let objective = attack_objective(attacker, aims, duties);
+    let (aims, required) = best_independent_attack_aims(attacker, aims, &objective);
+    Ok(Some(AttackOption {
+        attacker,
+        aims,
+        required,
+        band_leader: is_band_leader(&creature),
+    }))
 }
 
 pub fn attacker_offers(
@@ -54,61 +94,93 @@ pub fn attacker_offers(
         .battlefield()
         .filter(|card| card.controller == actor && !card.tapped && !combat.is_attacking(card.reference()))
     {
-        let attacker = card.reference();
-        let Some(creature) = read
-            .current(attacker)?
-            .filter(|facts| facts.has_type(CardType::Creature))
-        else {
-            continue;
-        };
-        if creature.power.is_none() || creature.toughness.is_none() {
-            return Err(invalid_state(
-                "A current creature lacks combat power or toughness",
-            ));
-        }
-        if !creature.has_keyword(Keyword::Defender)
-            && creature_can_attack_or_use_tap(
-                state,
-                actor,
-                card,
-                creature.has_keyword(Keyword::Haste),
-            )?
-            && allows_own_declaration(&read, &creature)?
+        if let Some(option) =
+            evaluate_attacker_candidate(&read, state, actor, card, &aims, &combat.required_attackers)?
         {
-            let duties = attack_duties(card, combat.required_attackers.contains(&attacker));
-            let objective = attack_objective(attacker, &aims, duties);
-            let (aims, required) = best_independent_attack_options(attacker, &aims, &objective);
-            offers.push(AttackOption {
-                attacker,
-                aims,
-                required,
-                band_leader: creature.has_keyword(Keyword::Banding) || !creature.band_qualities.is_empty(),
-            });
+            offers.push(option);
         }
     }
     offers.sort_by_key(|option| option.attacker);
+    // Avoid combinatorial search on large boards when no solo attacker is blocked by RequiresAnother.
+    if offers.len() == 1
+        && read
+            .current(offers[0].attacker)?
+            .is_some_and(|facts| requires_another_attacker(&facts))
+    {
+        let possible = attack_problem_with_costs(catalog, state, &offers, BTreeSet::new())?
+            .optimum(&BTreeSet::new())?
+            .possible_edges;
+        for option in &mut offers {
+            option.aims.retain(|&opponent| {
+                possible.contains(&Edge {
+                    source: option.attacker,
+                    opponent,
+                })
+            });
+        }
+        offers.retain(|option| !option.aims.is_empty());
+    }
     Ok(offers)
 }
 
-fn attack_duties(card: &crate::game::state::Card, granted: bool) -> Vec<AttackDuty> {
-    let mut duties = Vec::new();
-    if granted {
-        duties.push(AttackDuty::AttacksIfAble);
-    }
-    duties.extend(card.goad_designations().iter().map(|goad| AttackDuty::GoadedBy(goad.goader)));
-    duties
+fn build_edges<A: Copy + Ord>(
+    groups: impl IntoIterator<Item = (ObjectRef, impl IntoIterator<Item = A>)>,
+) -> BTreeSet<Edge<A>> {
+    groups
+        .into_iter()
+        .flat_map(|(source, opponents)| {
+            opponents
+                .into_iter()
+                .map(move |opponent| Edge { source, opponent })
+        })
+        .collect()
 }
 
-fn best_independent_attack_options(
-    attacker: ObjectRef,
-    aims: &[AttackRecipient],
-    objective: &[super::constraints::Requirement<AttackRecipient>],
-) -> (Vec<AttackRecipient>, bool) {
-    let score = |opponent| {
-        objective.iter().filter(|row| row.acceptable.contains(&Edge { source: attacker, opponent })).count()
-    };
-    let best = aims.iter().copied().map(score).max().unwrap_or(0);
-    (aims.iter().copied().filter(|aim| score(*aim) == best).collect(), best > 0)
+/// Unified attack declaration constraint problem with optional tax/payment hook edges.
+pub(super) fn attack_problem_with_costs(
+    catalog: &Catalog,
+    state: &State,
+    options: &[AttackOption],
+    costed: BTreeSet<Edge<AttackRecipient>>,
+) -> Result<DeclarationProblem<AttackRecipient>, CombatError> {
+    let read = CharacteristicRead::new(state, catalog);
+    let edges = build_edges(
+        options
+            .iter()
+            .map(|option| (option.attacker, option.aims.iter().copied())),
+    );
+    let mut restrictions = Vec::new();
+    for option in options {
+        if let Some(facts) = read.current(option.attacker)?
+            && requires_another_attacker(&facts)
+        {
+            restrictions.push(Restriction::RequiresAnother {
+                source: option.attacker,
+            });
+        }
+    }
+    let mut requirements = Vec::new();
+    for option in options {
+        if option.required {
+            let acceptable: BTreeSet<_> = option
+                .aims
+                .iter()
+                .copied()
+                .map(|opponent| Edge {
+                    source: option.attacker,
+                    opponent,
+                })
+                .collect();
+            requirements.push(super::constraints::Requirement { acceptable });
+        }
+    }
+    Ok(DeclarationProblem {
+        edges,
+        capacities: BTreeMap::new(),
+        costed,
+        restrictions,
+        requirements,
+    })
 }
 
 /// Enlist uses the control-duration and untapped-creature conditions, not
@@ -131,7 +203,7 @@ pub fn enlist_candidates(
         if chosen_attackers.contains(&source) {
             continue;
         }
-        let Some(facts) = read.current(source)?.filter(|facts| facts.has_type(CardType::Creature)) else {
+        let Some(facts) = live_battlefield_creature(&read, source, Some(actor))? else {
             continue;
         };
         if creature_can_attack_or_use_tap(state, actor, card, facts.has_keyword(Keyword::Haste))? {
@@ -183,17 +255,6 @@ pub(super) fn take_attack_band_choices(
     Ok(bands.into_values().map(|members| AttackBand { members }).collect())
 }
 
-pub(super) fn current_band_facts(facts: &CharacteristicFacts) -> BandingFacts {
-    BandingFacts {
-        ordinary: facts.has_keyword(Keyword::Banding),
-        legendary: facts.legendary,
-        colors: facts.colors.clone(),
-        creature_subtypes: facts.subtypes.clone(),
-        keywords: facts.keywords.clone(),
-        bands_with: facts.band_qualities.clone(),
-    }
-}
-
 pub(super) fn validate_saved_bands(state: &State) -> Result<(), CombatError> {
     let Some(beginning) = super::beginning_combat_receipt(state) else {
         return if state.combat.attack_bands.is_empty() { Ok(()) } else {
@@ -223,6 +284,28 @@ pub fn declare_attackers(
     commit_attackers(catalog, state, actor, &options, assignments.to_vec(), Vec::new())
 }
 
+fn validate_declared_bands(
+    read: &CharacteristicRead<'_>,
+    assignments: &[AttackAssignment],
+    bands: &[AttackBand],
+) -> Result<(), CombatError> {
+    if bands.is_empty() {
+        return Ok(());
+    }
+    let selected: BTreeMap<_, _> = assignments
+        .iter()
+        .map(|row| (row.attacker, row.recipient()))
+        .collect();
+    let mut facts = BTreeMap::new();
+    for &member in selected.keys() {
+        let current = read
+            .current(member)?
+            .ok_or_else(|| invalid_state("Band member lacks current facts"))?;
+        facts.insert(member, band_facts_from_characteristics(&current));
+    }
+    validate_bands(bands, &selected, &facts)
+}
+
 pub(super) fn commit_attackers(
     catalog: &Catalog,
     state: &mut State,
@@ -235,6 +318,7 @@ pub(super) fn commit_attackers(
         .iter()
         .map(|option| (option.attacker, option))
         .collect();
+    let read = CharacteristicRead::new(state, catalog);
     let mut declared = BTreeSet::new();
     let mut to_tap = Vec::new();
     for assignment in &assignments {
@@ -247,39 +331,45 @@ pub(super) fn commit_attackers(
                 "A declared attacker or its defender is illegal",
             ));
         }
-        let creature = effective_creature(state, catalog, assignment.attacker)?
+        let creature = live_battlefield_creature(&read, assignment.attacker, None)?
             .ok_or_else(|| invalid_state("A declared attacker no longer exists"))?;
         if !creature.has_keyword(Keyword::Vigilance) {
             to_tap.push(assignment.attacker);
         }
     }
-    super::attack_obligations::required_attack_is_satisfied(
-        options
-            .iter()
-            .filter(|option| option.required)
-            .map(|option| option.attacker),
-        &declared,
-    )?;
-    let read = CharacteristicRead::new(state, catalog);
-    if !bands.is_empty() {
-        let selected: BTreeMap<_, _> = assignments.iter().map(|row| (row.attacker, row.recipient())).collect();
-        let mut facts = BTreeMap::new();
-        for &member in selected.keys() {
-            let current = read.current(member)?.ok_or_else(|| invalid_state("Band member lacks current facts"))?;
-            facts.insert(member, current_band_facts(&current));
+    let mut has_requires_another = false;
+    for option in options {
+        if read
+            .current(option.attacker)?
+            .is_some_and(|facts| requires_another_attacker(&facts))
+        {
+            has_requires_another = true;
+            break;
         }
-        validate_bands(&bands, &selected, &facts)?;
     }
-    let declared_required = state.battlefield()
-        .filter(|card| card.controller == actor && !card.phased_out)
-        .filter(|card| !attack_duties(card, state.combat.required_attackers.contains(&card.reference())).is_empty())
-        .map(|card| {
-            Ok(read.current(card.reference())?
-                .filter(|facts| facts.has_type(CardType::Creature))
-                .map(|facts| facts.reference))
-        })
-        .collect::<Result<Vec<_>, CombatError>>()?
-        .into_iter().flatten().collect();
+    if has_requires_another {
+        let chosen = assignments
+            .iter()
+            .map(|row| Edge {
+                source: row.attacker,
+                opponent: row.recipient(),
+            })
+            .collect();
+        attack_problem_with_costs(catalog, state, options, BTreeSet::new())?
+            .validate_selection(&chosen, &BTreeSet::new())?;
+    } else {
+        super::attack_obligations::required_attack_is_satisfied(
+            options
+                .iter()
+                .filter(|option| option.required)
+                .map(|option| option.attacker),
+            &declared,
+        )?;
+    }
+    validate_declared_bands(&read, &assignments, &bands)?;
+    let declared_required =
+        declared_required_attackers_snapshot(&read, actor, &state.combat.required_attackers)?;
+    drop(read);
     state.combat.declared_required_attackers = declared_required;
     to_tap.sort_unstable();
     let record_taps = state.combat.beginning.is_some();
@@ -339,16 +429,14 @@ pub fn blocker_offers(
     }
 
     let read = CharacteristicRead::new(state, catalog);
+    let land_subtypes = defender_land_subtypes(&read, actor)?;
     let mut attacks = Vec::new();
     for attack in state
         .combat
         .attacks()
         .filter(|attack| attack.defender == actor)
     {
-        if let Some(creature) = read
-            .current(attack.attacker)?
-            .filter(|facts| facts.has_type(CardType::Creature))
-        {
+        if let Some(creature) = live_battlefield_creature(&read, attack.attacker, None)? {
             let card = state.object(attack.attacker)?;
             let definition = catalog
                 .card(&card.definition)
@@ -364,35 +452,21 @@ pub fn blocker_offers(
         .filter(|card| card.controller == actor && !card.tapped)
     {
         let blocker = card.reference();
-        let Some(creature) = read
-            .current(blocker)?
-            .filter(|facts| facts.has_type(CardType::Creature))
-        else {
+        let Some(creature) = live_battlefield_creature(&read, blocker, Some(actor))? else {
             continue;
         };
-        if !allows_own_declaration(&read, &creature)? {
+        if !blocker_allows_own_declaration(&read, &creature)? {
             continue;
         }
-        let reaches_flying =
-            creature.has_keyword(Keyword::Flying) || creature.has_keyword(Keyword::Reach);
-        let source = ProtectionSource::from_facts(&creature);
         let mut attackers = Vec::new();
         for (attacker, abilities) in &attacks {
-            if (attacker.has_keyword(Keyword::Flying) && !reaches_flying)
-                || protected_from(&attacker.protection, Some(source))?
-                || !allows_block_assignment(attacker, &creature)
-                || abilities.iter().any(|ability| match &ability.kind {
-                    AbilityKind::BlockerRestriction { restriction } => matches(
-                        &creature,
-                        &restriction.predicate,
-                        MatchContext {
-                            controller: attacker.controller,
-                            source: Some(attacker.reference),
-                        },
-                    ),
-                    _ => false,
-                })
-            {
+            let input = BlockPairInput {
+                attacker,
+                blocker: &creature,
+                attacker_abilities: abilities.as_slice(),
+                defender_land_subtypes: &land_subtypes,
+            };
+            if evaluate_block_pair(&input)?.is_some() {
                 continue;
             }
             *possible_blockers.entry(attacker.reference).or_default() += 1;
@@ -403,12 +477,11 @@ pub fn blocker_offers(
     let impossible_menace: BTreeSet<ObjectRef> = attacks
         .iter()
         .filter(|(attacker, _)| {
-            attacker.has_keyword(Keyword::Menace)
-                && possible_blockers
-                    .get(&attacker.reference)
-                    .copied()
-                    .unwrap_or_default()
-                    < 2
+            let count = possible_blockers
+                .get(&attacker.reference)
+                .copied()
+                .unwrap_or_default();
+            !menace_satisfied(attacker, count)
         })
         .map(|(attacker, _)| attacker.reference)
         .collect();
@@ -420,7 +493,9 @@ pub fn blocker_offers(
     options.retain(|option| !option.attackers.is_empty());
     options.sort_by_key(|option| option.blocker);
     if !state.combat.blocking_requirements.is_empty() {
-        let possible = blocking_problem(catalog, state, &options)?.optimum(&BTreeSet::new())?.possible_edges;
+        let possible = blocking_problem_with_costs(catalog, state, &options, BTreeSet::new())?
+            .optimum(&BTreeSet::new())?
+            .possible_edges;
         for option in &mut options {
             option.attackers.retain(|&opponent| possible.contains(&Edge { source: option.blocker, opponent }));
         }
@@ -429,26 +504,41 @@ pub fn blocker_offers(
     Ok(options)
 }
 
-fn blocking_problem(
+/// Unified blocking declaration constraint problem with optional tax/payment hook edges.
+pub(super) fn blocking_problem_with_costs(
     catalog: &Catalog,
     state: &State,
     options: &[BlockOption],
+    costed: BTreeSet<Edge<ObjectRef>>,
 ) -> Result<DeclarationProblem<ObjectRef>, CombatError> {
-    let edges: BTreeSet<_> = options.iter().flat_map(|option| option.attackers.iter().copied().map(|opponent| {
-        Edge { source: option.blocker, opponent }
-    })).collect();
+    let read = CharacteristicRead::new(state, catalog);
+    let edges = build_edges(
+        options
+            .iter()
+            .map(|option| (option.blocker, option.attackers.iter().copied())),
+    );
     let mut restrictions = Vec::new();
     let attackers: BTreeSet<_> = edges.iter().map(|edge| edge.opponent).collect();
     for opponent in attackers {
-        if effective_creature(state, catalog, opponent)?.is_some_and(|creature| creature.has_keyword(Keyword::Menace)) {
-            restrictions.push(Restriction::MinimumWhenUsed { opponent, minimum: 2 });
+        if live_battlefield_creature(&read, opponent, None)?
+            .is_some_and(|creature| creature.has_keyword(Keyword::Menace))
+        {
+            restrictions.push(Restriction::MinimumWhenUsed {
+                opponent,
+                minimum: MENACE_MIN_BLOCKERS as u16,
+            });
         }
     }
-    let requirements = state.combat.blocking_requirements.iter().map(|requirement| requirement.objective(edges.iter().copied())).collect();
+    let requirements = state
+        .combat
+        .blocking_requirements
+        .iter()
+        .map(|requirement| requirement.objective(edges.iter().copied()))
+        .collect();
     Ok(DeclarationProblem {
         edges,
         capacities: BTreeMap::new(),
-        costed: BTreeSet::new(),
+        costed,
         restrictions,
         requirements,
     })
@@ -489,20 +579,29 @@ pub(super) fn commit_blockers(
         }
         *block_counts.entry(assignment.attacker).or_default() += 1;
     }
-    for (&attacker, &count) in &block_counts {
-        if count == 1
-            && effective_creature(state, catalog, attacker)?
-                .is_some_and(|creature| creature.has_keyword(Keyword::Menace))
-        {
-            return Err(invalid_selection(
-                "A creature with menace requires at least two blockers",
-            ));
+    {
+        let read = CharacteristicRead::new(state, catalog);
+        for (&attacker, &count) in &block_counts {
+            if live_battlefield_creature(&read, attacker, None)?
+                .is_some_and(|creature| !menace_satisfied(&creature, count))
+            {
+                return Err(invalid_selection(
+                    "A creature with menace requires at least two blockers",
+                ));
+            }
         }
     }
 
     if !state.combat.blocking_requirements.is_empty() {
-        let chosen = assignments.iter().map(|block| Edge { source: block.blocker, opponent: block.attacker }).collect();
-        blocking_problem(catalog, state, options)?.validate_selection(&chosen, &BTreeSet::new())?;
+        let chosen = assignments
+            .iter()
+            .map(|block| Edge {
+                source: block.blocker,
+                opponent: block.attacker,
+            })
+            .collect();
+        blocking_problem_with_costs(catalog, state, options, BTreeSet::new())?
+            .validate_selection(&chosen, &BTreeSet::new())?;
     }
     assignments.sort_by_key(|assignment| assignment.blocker);
     state.combat.blockers_declared.insert(actor);

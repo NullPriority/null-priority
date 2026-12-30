@@ -192,9 +192,10 @@ impl MultiplayerSetup {
                 .radii
                 .as_ref()
                 .is_some_and(|radii| radii.len() != self.seats.len())
-            || self.teams.iter().any(|name| {
-                name.is_empty() || name.trim() != name || name.contains(char::is_control)
-            })
+            || self
+                .teams
+                .iter()
+                .any(|name| !super::registration::is_trimmed_no_control(name))
         {
             return Err(invalid());
         }

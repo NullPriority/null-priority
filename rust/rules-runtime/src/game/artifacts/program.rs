@@ -89,6 +89,12 @@ pub struct ModeDefinition {
     pub target_groups: Vec<TargetGroup>,
 }
 
+impl ModeDefinition {
+    pub fn has_valid_id(&self, index: usize) -> bool {
+        usize::from(self.id.0) == index
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AbilityDefinition {
@@ -104,4 +110,46 @@ pub struct AbilityDefinition {
     pub mode_count: Option<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_groups: Vec<TargetGroup>,
+}
+
+impl AbilityDefinition {
+    pub fn has_mode_shape(&self) -> bool {
+        !self.modes.is_empty() || self.mode_count.is_some()
+    }
+
+    pub fn has_static_shell(&self) -> bool {
+        self.targets.is_empty() && self.instructions.is_empty()
+    }
+
+    pub fn has_empty_body(&self) -> bool {
+        self.instructions.is_empty() && self.modes.is_empty()
+    }
+
+    pub fn has_no_extras(&self) -> bool {
+        self.has_static_shell() && self.costs.is_none() && self.modes.is_empty()
+    }
+
+    pub fn has_valid_id_prefix(&self, card_id: &str) -> bool {
+        self.id.strip_prefix(card_id).is_some_and(|suffix| {
+            suffix.starts_with(':') && suffix.len() > 1 && !suffix.contains(char::is_control)
+        })
+    }
+
+    pub fn all_target_groups(&self) -> impl Iterator<Item = &TargetGroup> {
+        self.target_groups
+            .iter()
+            .chain(self.modes.iter().flat_map(|mode| mode.target_groups.iter()))
+    }
+
+    pub fn all_targets(&self) -> impl Iterator<Item = &TargetRequirement> {
+        self.targets
+            .iter()
+            .chain(self.modes.iter().flat_map(|mode| mode.targets.iter()))
+            .chain(self.all_target_groups().map(|group| &group.requirement))
+    }
+
+    pub fn all_instruction_bodies(&self) -> impl Iterator<Item = &[Operation]> {
+        std::iter::once(self.instructions.as_slice())
+            .chain(self.modes.iter().map(|mode| mode.instructions.as_slice()))
+    }
 }

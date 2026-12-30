@@ -23,6 +23,58 @@ use std::sync::{
 
 include!("generated_layer_schema.rs");
 
+// Extended layer opcodes closing the 14 missing native continuous operations.
+// Kept outside generated_layer_schema.rs so the existing Python wire digest stays intact.
+pub const COPY_VALUES: u8 = 31;
+pub const FACE_DOWN: u8 = 32;
+pub const ADD_ORACLE_NAMES: u8 = 33;
+pub const ADD_RULES_TEXT: u8 = 34;
+pub const INSERT_NAME_STICKER: u8 = 35;
+pub const SET_CAPTURED_TEXT_BOX: u8 = 36;
+pub const TRANSFER_TEXT: u8 = 37;
+pub const REMOVE_COLOR_PROTECTION: u8 = 38;
+pub const REMOVE_DEFENSIVE_KEYWORD_FAMILIES: u8 = 39;
+pub const MODIFY_BY_LINKED_EXILE_STATS: u8 = 40;
+pub const MODIFY_PT_BY_RECIPIENT_QUANTITY: u8 = 41;
+pub const MODIFY_PT_IF_NO_ABILITIES: u8 = 42;
+pub const SET_LINKED_EXILE_CREATURE_STATS: u8 = 43;
+pub const SET_LINKED_EXILE_CREATURE_SUBTYPES: u8 = 44;
+
+pub const EXTENDED_LAYER_OPERATIONS: &[(&str, u8)] = &[
+    ("copy_values", COPY_VALUES),
+    ("face_down", FACE_DOWN),
+    ("add_oracle_names", ADD_ORACLE_NAMES),
+    ("add_rules_text", ADD_RULES_TEXT),
+    ("insert_name_sticker", INSERT_NAME_STICKER),
+    ("set_captured_text_box", SET_CAPTURED_TEXT_BOX),
+    ("transfer_text", TRANSFER_TEXT),
+    ("remove_color_protection", REMOVE_COLOR_PROTECTION),
+    (
+        "remove_defensive_keyword_families",
+        REMOVE_DEFENSIVE_KEYWORD_FAMILIES,
+    ),
+    (
+        "modify_by_linked_exile_stats",
+        MODIFY_BY_LINKED_EXILE_STATS,
+    ),
+    (
+        "modify_power_toughness_by_recipient_quantity",
+        MODIFY_PT_BY_RECIPIENT_QUANTITY,
+    ),
+    (
+        "modify_power_toughness_if_no_abilities",
+        MODIFY_PT_IF_NO_ABILITIES,
+    ),
+    (
+        "set_linked_exile_creature_stats",
+        SET_LINKED_EXILE_CREATURE_STATS,
+    ),
+    (
+        "set_linked_exile_creature_subtypes",
+        SET_LINKED_EXILE_CREATURE_SUBTYPES,
+    ),
+];
+
 type Stats = (Option<i64>, Option<i64>);
 type Categories<T> = (T, T, T, T);
 type Fragment = (String, usize);
@@ -360,10 +412,15 @@ impl LayerProgram {
         };
         #[cfg(feature = "python")]
         let individual_fragments = effects.iter().any(|effect| {
-            effect
-                .operations
-                .iter()
-                .any(|op| matches!(op.0, ADD_FRAGMENT | REMOVE_FRAGMENT))
+            effect.operations.iter().any(|op| {
+                matches!(
+                    op.0,
+                    ADD_FRAGMENT
+                        | REMOVE_FRAGMENT
+                        | REMOVE_COLOR_PROTECTION
+                        | REMOVE_DEFENSIVE_KEYWORD_FAMILIES
+                )
+            })
         });
         let identity = NEXT_PROGRAM.fetch_add(1, Ordering::Relaxed);
         Self {
@@ -1002,16 +1059,250 @@ fn evaluate_mask(
                 }
                 SET_POWER | SET_TOUGHNESS | SET_PT | SET_MANA_VALUE_PT | DELTA_PT | SWITCH_PT
                 | DEFAULT_PT => {
-                    pt = apply_stat(*op, pt, *p, *t, &row.1, base.mana_value)?;
-                    if !effect.temporary {
-                        if let Some(value) = baseline {
-                            if *op != DEFAULT_PT {
-                                baseline =
-                                    Some(apply_stat(*op, value, *p, *t, &row.1, base.mana_value)?);
+                    apply_stat_with_baseline(
+                        *op,
+                        &mut pt,
+                        &mut baseline,
+                        effect.temporary,
+                        *p,
+                        *t,
+                        &row.1,
+                        base.mana_value,
+                    )?;
+                }
+                COPY_VALUES => {
+                    // field selects copiable component: 0..3 categories, 4 name, 5 text, 6 abilities, 7 pt.
+                    match *field {
+                        0..=3 => {
+                            let idx = usize::from(*field);
+                            let set = categories.get_mut(idx)?;
+                            set.clear();
+                            set.extend(words.iter().cloned());
+                            match idx {
+                                0 => row.1 = lower(set),
+                                1 => row.2 = lower(set),
+                                2 => row.3 = lower(set),
+                                3 => row.4 = set.iter().map(|s| s.to_ascii_uppercase()).collect(),
+                                _ => return None,
                             }
                         }
+                        4 => name = words.first()?.clone(),
+                        5 => {
+                            let new_text = words.first()?;
+                            text = new_text.clone();
+                            executable_text = words.get(1).unwrap_or(new_text).clone();
+                        }
+                        6 => {
+                            abilities = words.clone();
+                            fragments.clear();
+                            clear_printed_activations = true;
+                        }
+                        7 => pt = (Some(*p), Some(*t)),
+                        _ => return None,
                     }
                 }
+                FACE_DOWN => {
+                    name.clear();
+                    text.clear();
+                    executable_text.clear();
+                    abilities.clear();
+                    fragments.clear();
+                    clear_printed_activations = true;
+                    clear_intrinsic_activations = true;
+                    categories[0].clear();
+                    if words.is_empty() {
+                        categories[0].insert("Creature".into());
+                    } else {
+                        categories[0].extend(words.iter().cloned());
+                    }
+                    categories[1].clear();
+                    categories[2].clear();
+                    categories[3].clear();
+                    row.1 = lower(&categories[0]);
+                    row.2.clear();
+                    row.3.clear();
+                    row.4.clear();
+                    pt = (Some(*p), Some(*t));
+                }
+                ADD_RULES_TEXT => {
+                    let line = words.first()?.trim();
+                    if line.is_empty() {
+                        return None;
+                    }
+                    if !text.lines().any(|existing| existing.trim() == line) {
+                        let current = text.trim();
+                        text = if current.is_empty() {
+                            line.to_owned()
+                        } else {
+                            format!("{current}\n{line}")
+                        };
+                    }
+                }
+                INSERT_NAME_STICKER => {
+                    let sticker = words.first()?;
+                    if sticker.trim().is_empty() {
+                        return None;
+                    }
+                    let pos = usize::try_from(*p).ok()?;
+                    let mut parts: Vec<&str> = name
+                        .split_whitespace()
+                        .filter(|word| !word.bytes().all(|byte| byte == b'_'))
+                        .collect();
+                    let insert_at = pos.min(parts.len());
+                    parts.insert(insert_at, sticker.as_str());
+                    name = parts.join(" ");
+                }
+                SET_CAPTURED_TEXT_BOX => {
+                    if words.len() < 2 {
+                        return None;
+                    }
+                    text = words[0].clone();
+                    executable_text = words[1].clone();
+                    abilities = words[2..].to_vec();
+                    fragments.clear();
+                    clear_printed_activations = true;
+                }
+                REMOVE_COLOR_PROTECTION => {
+                    let color = words.first()?.trim().to_ascii_lowercase();
+                    if !matches!(
+                        color.as_str(),
+                        "white" | "blue" | "black" | "red" | "green"
+                    ) {
+                        return None;
+                    }
+                    let target = format!("protection from {color}");
+                    let prior_len = abilities.len();
+                    abilities.retain(|ability| !ability.eq_ignore_ascii_case(&target));
+                    if let Some(frag) = fragment {
+                        let matching = base.fragment_removals.get(&frag.1)?;
+                        fragments.retain(|(_, id)| !matching.contains(id));
+                    }
+                    if abilities.len() < prior_len
+                        && !abilities
+                            .iter()
+                            .any(|ability| ability.to_ascii_lowercase().starts_with("protection from "))
+                    {
+                        abilities.retain(|ability| !ability.eq_ignore_ascii_case("protection"));
+                    }
+                }
+                REMOVE_DEFENSIVE_KEYWORD_FAMILIES => {
+                    abilities.retain(|label| !is_defensive_keyword_label(label));
+                    if let Some(frag) = fragment {
+                        let matching = base.fragment_removals.get(&frag.1)?;
+                        fragments.retain(|(_, id)| !matching.contains(id));
+                    }
+                }
+                MODIFY_BY_LINKED_EXILE_STATS => {
+                    // field == 1 indicates caller supplied resolved linked-exile delta (p, t).
+                    if *field != 1 {
+                        return None;
+                    }
+                    apply_stat_with_baseline(
+                        DELTA_PT,
+                        &mut pt,
+                        &mut baseline,
+                        effect.temporary,
+                        *p,
+                        *t,
+                        &row.1,
+                        base.mana_value,
+                    )?;
+                }
+                MODIFY_PT_BY_RECIPIENT_QUANTITY => {
+                    // field: 0 = colors (excluding colorless), 1 = creature_types. Other kinds require external context.
+                    let raw_count: i64 = match *field {
+                        0 => {
+                            let distinct: HashSet<String> = categories[3]
+                                .iter()
+                                .filter(|term| {
+                                    !term.eq_ignore_ascii_case("colorless")
+                                        && !term.eq_ignore_ascii_case("c")
+                                })
+                                .map(|term| term.to_ascii_uppercase())
+                                .collect();
+                            i64::try_from(distinct.len()).ok()?
+                        }
+                        1 => i64::try_from(
+                            categories[1]
+                                .iter()
+                                .filter(|term| {
+                                    vocab.creature_subtypes.contains(&normalized_subtype(term))
+                                })
+                                .count(),
+                        )
+                        .ok()?,
+                        _ => return None,
+                    };
+                    let count = if let Some(cap_text) = words.first() {
+                        let cap: i64 = cap_text.parse().ok()?;
+                        if cap <= 0 {
+                            return None;
+                        }
+                        raw_count.min(cap)
+                    } else {
+                        raw_count
+                    };
+                    let dp = p.checked_mul(count)?;
+                    let dt = t.checked_mul(count)?;
+                    apply_stat_with_baseline(
+                        DELTA_PT,
+                        &mut pt,
+                        &mut baseline,
+                        effect.temporary,
+                        dp,
+                        dt,
+                        &row.1,
+                        base.mana_value,
+                    )?;
+                }
+                MODIFY_PT_IF_NO_ABILITIES => {
+                    if abilities.is_empty() && fragments.is_empty() {
+                        apply_stat_with_baseline(
+                            DELTA_PT,
+                            &mut pt,
+                            &mut baseline,
+                            effect.temporary,
+                            *p,
+                            *t,
+                            &row.1,
+                            base.mana_value,
+                        )?;
+                    }
+                }
+                SET_LINKED_EXILE_CREATURE_STATS => {
+                    if *field != 1 {
+                        return None;
+                    }
+                    apply_stat_with_baseline(
+                        SET_PT,
+                        &mut pt,
+                        &mut baseline,
+                        effect.temporary,
+                        *p,
+                        *t,
+                        &row.1,
+                        base.mana_value,
+                    )?;
+                }
+                SET_LINKED_EXILE_CREATURE_SUBTYPES => {
+                    if *field != 1 {
+                        return None;
+                    }
+                    if row
+                        .1
+                        .iter()
+                        .any(|kind| matches!(kind.as_str(), "creature" | "kindred"))
+                    {
+                        categories[1].retain(|term| {
+                            !vocab.creature_subtypes.contains(&normalized_subtype(term))
+                        });
+                        categories[1].extend(words.iter().cloned());
+                        row.2 = lower(&categories[1]);
+                    }
+                }
+                // ADD_ORACLE_NAMES and TRANSFER_TEXT require external index / donor snapshots
+                // not present on single-object wire Base/ResultRow; fail closed.
+                ADD_ORACLE_NAMES | TRANSFER_TEXT => return None,
                 _ => return None,
             }
         }
@@ -1046,6 +1337,19 @@ fn evaluate_mask(
         ),
         added_fragment,
     ))
+}
+
+pub(crate) fn is_defensive_keyword_label(label: &str) -> bool {
+    let value = label.to_ascii_lowercase();
+    value == "hexproof"
+        || value.starts_with("hexproof from ")
+        || value == "indestructible"
+        || value == "shroud"
+        || value == "protection"
+        || value.starts_with("protection from ")
+        || value == "ward"
+        || value.starts_with("ward ")
+        || value.starts_with("ward\u{2014}")
 }
 
 fn removes(ability: &str, requested: &str, vocab: &VocabularyWire) -> bool {
@@ -1112,6 +1416,25 @@ impl LayerProgram {
     }
 }
 
+fn apply_stat_with_baseline(
+    operation: u8,
+    pt: &mut Stats,
+    baseline: &mut Option<Stats>,
+    temporary: bool,
+    power: i64,
+    toughness: i64,
+    types: &[String],
+    mana_value: Option<i64>,
+) -> Option<()> {
+    *pt = apply_stat(operation, *pt, power, toughness, types, mana_value)?;
+    if !temporary && operation != DEFAULT_PT {
+        if let Some(value) = *baseline {
+            *baseline = Some(apply_stat(operation, value, power, toughness, types, mana_value)?);
+        }
+    }
+    Some(())
+}
+
 fn apply_stat(
     operation: u8,
     value: Stats,
@@ -1138,4 +1461,167 @@ fn apply_stat(
         types.iter().any(|value| value == "creature"),
         mana_value,
     )
+}
+
+#[cfg(test)]
+mod extended_opcode_tests {
+    use super::*;
+
+    fn empty_vocab() -> VocabularyWire {
+        VocabularyWire {
+            correlated: HashMap::new(),
+            creature_subtypes: HashSet::from(["elf".into(), "wizard".into()]),
+            all_creature_subtypes_title: Vec::new(),
+            planeswalker_subtypes: HashSet::new(),
+            landwalk: HashSet::new(),
+            land_subtypes: HashSet::new(),
+            hexproof: HashSet::new(),
+        }
+    }
+
+    fn base_creature() -> Base {
+        Base {
+            card_types: vec!["Creature".into()],
+            subtypes: vec!["Elf".into(), "Wizard".into()],
+            supertypes: Vec::new(),
+            colors: vec!["W".into(), "U".into(), "C".into()],
+            pt: (Some(2), Some(2)),
+            mana_value: Some(2),
+            fragments: Vec::new(),
+            fragment_removals: BTreeMap::new(),
+            zone: "battlefield".into(),
+            context_owner: Some("p1".into()),
+            context_controller: "p1".into(),
+            controller: Some("p1".into()),
+            name: "Bear __".into(),
+            text: String::new(),
+            executable_text: String::new(),
+            abilities: vec![
+                "Protection".into(),
+                "Protection from red".into(),
+                "Ward {2}".into(),
+            ],
+            reference: "obj:1".into(),
+            phased_out: false,
+            token: false,
+        }
+    }
+
+    fn make_effect(id: &str, layer: u8, ops: Vec<Op>) -> Effect {
+        Effect {
+            order: (layer, 1, false, 1, id.into(), Vec::new()),
+            plan: (
+                Vec::new(),
+                (Vec::new(), Vec::new(), Vec::new()),
+                (Vec::new(), Vec::new(), Vec::new()),
+                (Vec::new(), Vec::new()),
+                (Vec::new(), Vec::new(), Vec::new()),
+                None,
+                false,
+            ),
+            owner: None,
+            controller: None,
+            excluded_controllers: Vec::new(),
+            reference_excluded: None,
+            token: None,
+            controlled_by_nonowner: false,
+            recipient_anchor: None,
+            operations: ops,
+            source_absent: false,
+            temporary: false,
+        }
+    }
+
+    #[test]
+    fn extended_opcode_table_is_contiguous_31_through_44() {
+        assert_eq!(EXTENDED_LAYER_OPERATIONS.len(), 14);
+        for (idx, &(_, code)) in EXTENDED_LAYER_OPERATIONS.iter().enumerate() {
+            assert_eq!(code, 31 + idx as u8);
+        }
+        assert_eq!(EXTENDED_LAYER_OPERATIONS[0].0, "copy_values");
+        assert_eq!(
+            EXTENDED_LAYER_OPERATIONS[13].0,
+            "set_linked_exile_creature_subtypes"
+        );
+    }
+
+    #[test]
+    fn remove_color_protection_rejects_colorless_and_unknown_and_strips_bare_label() {
+        let vocab = empty_vocab();
+        let bad_colorless = LayerProgram::new(
+            vec![make_effect(
+                "e1",
+                ABILITY_LAYER,
+                vec![(REMOVE_COLOR_PROTECTION, 0, vec!["colorless".into()], 0, 0, None)],
+            )],
+            true,
+        );
+        assert!(evaluate(base_creature(), &bad_colorless, &[true], &vocab, false, false).is_none());
+
+        let bad_abbr = LayerProgram::new(
+            vec![make_effect(
+                "e2",
+                ABILITY_LAYER,
+                vec![(REMOVE_COLOR_PROTECTION, 0, vec!["c".into()], 0, 0, None)],
+            )],
+            true,
+        );
+        assert!(evaluate(base_creature(), &bad_abbr, &[true], &vocab, false, false).is_none());
+
+        let valid = LayerProgram::new(
+            vec![make_effect(
+                "e3",
+                ABILITY_LAYER,
+                vec![(REMOVE_COLOR_PROTECTION, 0, vec!["Red".into()], 0, 0, None)],
+            )],
+            true,
+        );
+        let row = evaluate(base_creature(), &valid, &[true], &vocab, false, false).unwrap();
+        assert_eq!(row.6.4, vec!["Ward {2}"]);
+    }
+
+    #[test]
+    fn recipient_quantity_colors_excludes_colorless_and_deduplicates_case() {
+        let vocab = empty_vocab();
+        let mut base = base_creature();
+        base.colors = vec!["W".into(), "w".into(), "U".into(), "C".into(), "colorless".into()];
+        let program = LayerProgram::new(
+            vec![make_effect(
+                "q",
+                POWER_LAYER,
+                vec![(MODIFY_PT_BY_RECIPIENT_QUANTITY, 0, Vec::new(), 1, 1, None)],
+            )],
+            true,
+        );
+        let row = evaluate(base, &program, &[true], &vocab, false, false).unwrap();
+        assert_eq!(row.1, (Some(4), Some(4)));
+    }
+
+    #[test]
+    fn rules_text_deduplicates_and_name_sticker_strips_placeholders_and_external_ops_fail_closed() {
+        let vocab = empty_vocab();
+        let program = LayerProgram::new(
+            vec![make_effect(
+                "t",
+                ABILITY_LAYER,
+                vec![
+                    (ADD_RULES_TEXT, 0, vec!["  Flying  ".into()], 0, 0, None),
+                    (ADD_RULES_TEXT, 0, vec!["Flying".into()], 0, 0, None),
+                    (INSERT_NAME_STICKER, 0, vec!["Happy".into()], 0, 0, None),
+                ],
+            )],
+            true,
+        );
+        let row = evaluate(base_creature(), &program, &[true], &vocab, false, false).unwrap();
+        assert_eq!(row.6.0, "Happy Bear");
+        assert_eq!(row.6.2, "Flying");
+
+        for op in [ADD_ORACLE_NAMES, TRANSFER_TEXT] {
+            let closed = LayerProgram::new(
+                vec![make_effect("c", ABILITY_LAYER, vec![(op, 0, Vec::new(), 0, 0, None)])],
+                true,
+            );
+            assert!(evaluate(base_creature(), &closed, &[true], &vocab, false, false).is_none());
+        }
+    }
 }

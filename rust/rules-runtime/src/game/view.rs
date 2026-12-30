@@ -260,16 +260,21 @@ impl Observation {
         })
     }
 
+    pub(super) fn battlefield_card(&self, reference: ObjectRef) -> Option<&CardView> {
+        self.players
+            .iter()
+            .flat_map(|player| &player.battlefield)
+            .find(|card| card.reference == reference)
+    }
+
     pub fn protection_blocks_creature_damage(
         &self,
         from: ObjectRef,
         to: ObjectRef,
     ) -> Option<bool> {
         let current = |reference| {
-            self.players
-                .iter()
-                .flat_map(|player| &player.battlefield)
-                .find(|card| card.reference == reference && card.current_characteristics)
+            self.battlefield_card(reference)
+                .filter(|card| card.current_characteristics)
         };
         let source = current(from)?;
         let recipient = current(to)?;
@@ -301,6 +306,28 @@ pub(super) fn scoped_viewer(state: &State, viewer: Viewer) -> Result<Viewer, Err
     }
 }
 
+pub(super) fn viewer_seat(viewer: Viewer) -> Option<SeatId> {
+    match viewer {
+        Viewer::Seat(seat) => Some(seat),
+        Viewer::Spectator => None,
+    }
+}
+
+pub(super) fn is_public_zone(zone: Zone) -> bool {
+    matches!(
+        zone,
+        Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command | Zone::Stack
+    )
+}
+
+pub(super) fn short_card_id(definition: &str) -> String {
+    definition.chars().take(8).collect()
+}
+
+pub(super) fn stack_ref(stack: StackId) -> String {
+    format!("S{}", stack.0)
+}
+
 pub fn observe(
     catalog: &Catalog,
     state: &State,
@@ -310,10 +337,7 @@ pub fn observe(
     #[cfg(feature = "native-profile")]
     let _profile = super::profile::scope("view.observe");
     let viewer = scoped_viewer(state, viewer)?;
-    let viewer_seat = match viewer {
-        Viewer::Seat(seat) => Some(seat),
-        Viewer::Spectator => None,
-    };
+    let viewer_seat = viewer_seat(viewer);
     let decision = decision.filter(|decision| Some(decision.actor) == viewer_seat);
     let decision_role = match decision.as_ref() {
         Some(pending) => scheduler::decision_role(state, pending.actor)?,
@@ -524,15 +548,7 @@ pub fn observe(
                 .and_then(|reference| state.object(reference).ok())
                 .is_some_and(|card| {
                     hidden_visible(state, card, viewer_seat)
-                        || (!card.face_down
-                            && matches!(
-                                card.zone,
-                                Zone::Battlefield
-                                    | Zone::Graveyard
-                                    | Zone::Exile
-                                    | Zone::Command
-                                    | Zone::Stack
-                            ))
+                        || (!card.face_down && is_public_zone(card.zone))
                 });
             let definition = public_source
                 .then(|| catalog.card(&object.program.card))
@@ -980,8 +996,19 @@ fn simple_equipment_advice(
         types_all: vec![CardType::Creature],
         ..ObjectPredicate::default()
     };
-    if modifier.recipients != (RecipientBinding::AttachedObject { predicate }) {
-        return None;
+    match &modifier.recipients {
+        RecipientBinding::AttachedObject { predicate: actual } if actual == &predicate => {}
+        RecipientBinding::AttachedObject { .. }
+        | RecipientBinding::Battlefield { .. }
+        | RecipientBinding::BattlefieldOfChosenColor { .. }
+        | RecipientBinding::SourceObject { .. }
+        | RecipientBinding::SoulbondPair { .. }
+        | RecipientBinding::SourceRingBearerObject { .. }
+        | RecipientBinding::SourceControlledAuraRecipient { .. }
+        | RecipientBinding::SourceBlockCounterpartObject { .. }
+        | RecipientBinding::SourceCounterPlacementRecipient { .. }
+        | RecipientBinding::SourceAttackHistoryRecipient { .. }
+        | RecipientBinding::SourceNamedLandRecipient { .. } => return None,
     }
     let attached = match state.object(source).ok()?.attached_to {
         Some(AttachmentTarget::Object(target)) if observation.visible_card(target).is_some() => {
@@ -1026,19 +1053,28 @@ fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
     })
 }
 
+fn is_public_face_down_form(characteristics: &CharacteristicRead<'_>, reference: ObjectRef) -> bool {
+    characteristics.catalog().schema_version() >= 6
+        && matches!(
+            characteristics.state().face_down_form(reference),
+            Some(
+                FaceDownForm::Manifest
+                    | FaceDownForm::Morph
+                    | FaceDownForm::Disguise
+                    | FaceDownForm::Cloak
+                    | FaceDownForm::Megamorph
+            )
+        )
+}
+
 fn card_view(
     characteristics: &CharacteristicRead<'_>,
     card: &Card,
     authorized: bool,
 ) -> Result<CardView, Error> {
     let visible = authorized
-        || !card.face_down
-            && matches!(
-                card.zone,
-                Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command
-            );
-    let public_manifest = characteristics.catalog().schema_version() >= 6
-        && characteristics.state().face_down_form(card.reference()) == Some(FaceDownForm::Manifest);
+        || (!card.face_down && card.zone != Zone::Stack && is_public_zone(card.zone));
+    let public_face_down = is_public_face_down_form(characteristics, card.reference());
     let mut view = CardView {
         reference: card.reference(),
         public_ref: card.public_ref.clone(),
@@ -1107,15 +1143,12 @@ fn card_view(
         && let Some(AttachmentTarget::Object(target)) = card.attached_to
         && characteristics.state().object(target).is_ok_and(|host| {
             host.zone == Zone::Battlefield
-                && (!host.face_down
-                    || characteristics.catalog().schema_version() >= 6
-                        && characteristics.state().face_down_form(target)
-                            == Some(FaceDownForm::Manifest))
+                && (!host.face_down || is_public_face_down_form(characteristics, target))
         })
     {
         view.attached_to = Some(target);
     }
-    if (public_manifest || visible && card.zone == Zone::Battlefield && !card.face_down)
+    if (public_face_down || visible && card.zone == Zone::Battlefield && !card.face_down)
         && let Some(facts) = characteristics.current(card.reference())?
     {
         view.card_types = facts.types;
@@ -1149,12 +1182,54 @@ fn visible_printing(printing: &CardPrinting) -> Option<CardPrinting> {
 }
 
 #[cfg(test)]
+pub(super) fn fixture_land_definition(
+    id: &str,
+    name: &str,
+) -> super::artifacts::CardDefinition {
+    use super::artifacts::activation::ActivationSpec;
+    use super::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, CardProvenance};
+    CardDefinition {
+        id: id.into(),
+        name: name.into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        world: false,
+        basic: true,
+        snow: false,
+        token: false,
+        subtypes: vec!["Mountain".into()],
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        colors: Vec::new(),
+        color_identity: vec![ManaColor::Red],
+        mana_cost: None,
+        aura_enchant: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{id}:fixture:mana"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::Red),
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }],
+        source: CardProvenance {
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            card_program_fingerprint: "0".repeat(64),
+            commander_legal: true,
+        },
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::activation::ActivationSpec;
-    use crate::game::artifacts::{
-        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor, fixture_catalog,
-    };
+    use crate::game::artifacts::fixture_catalog;
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
     #[test]
@@ -1183,42 +1258,10 @@ mod tests {
     #[test]
     fn private_library_reveal_stays_private_after_elimination_and_ends_on_shuffle() {
         let id = "60000000-0000-4000-8000-000000000001";
-        let catalog = fixture_catalog(vec![CardDefinition {
-            id: id.into(),
-            name: "Private fixture Mountain".into(),
-            card_types: vec![CardType::Land],
-            legendary: false,
-            world: false,
-            basic: true,
-            snow: false,
-            token: false,
-            subtypes: vec!["Mountain".into()],
-            power: None,
-            toughness: None,
-            keywords: Vec::new(),
-            colors: Vec::new(),
-            color_identity: vec![ManaColor::Red],
-            mana_cost: None,
-            aura_enchant: None,
-            abilities: vec![AbilityDefinition {
-                id: format!("{id}:fixture:mana"),
-                kind: AbilityKind::Activated {
-                    activation: ActivationSpec::from_v1(ManaColor::Red),
-                },
-                targets: Vec::new(),
-                instructions: Vec::new(),
-                costs: None,
-                modes: Vec::new(),
-                mode_count: None,
-                target_groups: Vec::new(),
-            }],
-            source: CardProvenance {
-                oracle_source_hash: "0".repeat(64),
-                rulings_source_hash: "0".repeat(64),
-                card_program_fingerprint: "0".repeat(64),
-                commander_legal: true,
-            },
-        }])
+        let catalog = fixture_catalog(vec![fixture_land_definition(
+            id,
+            "Private fixture Mountain",
+        )])
         .unwrap();
         let owner = SeatId(0);
         let mut state = State::from_fixture(

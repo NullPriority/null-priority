@@ -1,13 +1,15 @@
 //! Declaration facts and exact live attack-recipient reads for triggered effects.
 
-use super::rule_modes::{BlockCounterpartFacts, TokenAttackHistory, UnblockedAttackerPublication};
+use super::stabilization::{
+    is_live_attacker_card, is_live_battlefield_permanent, live_battlefield_creature, player_in_game,
+};
 use super::{
     AttackAssignment, AttackRecipient, BlockAssignment, CombatError, CombatEvent, invalid_state,
 };
 use crate::game::artifacts::quantity::EffectiveStat;
-use crate::game::artifacts::{CardType, Catalog};
+use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventId, EventKind, QuantityDemand};
-use crate::game::layers::{CharacteristicFacts, CharacteristicRead, current_characteristics};
+use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{CommanderDesignationId, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
 
@@ -59,17 +61,14 @@ pub(super) fn publish(
     active: SeatId,
     assignments: Vec<AttackAssignment>,
 ) -> Result<(), CombatError> {
-    let members =
+    let members = {
+        let read = CharacteristicRead::new(state, catalog);
+        let modes = state.rules_profile().combat_modes();
         assignments
             .iter()
             .map(|assignment| {
-                let facts = current_characteristics(state, catalog, assignment.attacker)?
-                    .filter(|facts| {
-                        facts.zone == Zone::Battlefield
-                            && facts.controller == active
-                            && facts.types.contains(&CardType::Creature)
-                            && facts.power.is_some()
-                    })
+                let facts = live_battlefield_creature(&read, assignment.attacker, Some(active))?
+                    .filter(|facts| facts.power.is_some())
                     .ok_or_else(|| {
                         invalid_state("A declared attack lost its effective creature facts")
                     })?;
@@ -77,18 +76,15 @@ pub(super) fn publish(
                 Ok(DeclaredAttack {
                     facts,
                     recipient: assignment.recipient(),
-                    commander: state.combat.beginning.and_then(|_| card.commander).map(
-                        |designation| DeclaredCommander {
-                            designation,
-                            owner: card.owner,
-                        },
-                    ),
-                    token: (state.rules_profile().combat_modes().token_history == TokenAttackHistory::Exact)
+                    commander: declared_commander_for(state, card),
+                    token: modes
+                        .records_exact_token_history()
                         .then_some(card.kind == crate::game::state::ObjectKind::Token),
                     equipment: Vec::new(),
                 })
             })
-            .collect::<Result<Vec<_>, CombatError>>()?;
+            .collect::<Result<Vec<_>, CombatError>>()?
+    };
     let declaration = events::publish_attack_declaration(
         state,
         catalog,
@@ -107,6 +103,15 @@ pub struct DeclaredPlayerAttack {
     pub defender: SeatId,
 }
 
+fn latest_declaration_event(state: &State) -> Option<&events::Event> {
+    events::journal(state).iter().rev().find(|event| {
+        matches!(
+            event.kind,
+            EventKind::Combat(CombatEvent::AttackersDeclared { .. } | CombatEvent::Ended { .. })
+        )
+    })
+}
+
 pub fn last_declared_attacks(state: &State) -> Option<&[AttackAssignment]> {
     if !state.combat.attackers_declared {
         return None;
@@ -119,10 +124,7 @@ pub fn last_declared_attacks(state: &State) -> Option<&[AttackAssignment]> {
     let event = if let Some(id) = state.combat.declaration {
         events::event_at(state, id)?
     } else {
-        let latest = events::journal(state).iter().rev().find(|event| matches!(
-            event.kind,
-            EventKind::Combat(CombatEvent::AttackersDeclared { .. } | CombatEvent::Ended { .. })
-        ));
+        let latest = latest_declaration_event(state);
         if state.combat.beginning.is_some_and(|beginning| latest.is_none_or(|event| event.id < beginning)) {
             return Some(&[]);
         }
@@ -156,10 +158,25 @@ pub fn declared_attacked_players(state: &State) -> Option<std::collections::BTre
     Some(declared_player_attacks(state)?.into_iter().map(|row| row.defender).collect())
 }
 
+fn declared_commander_for(
+    state: &State,
+    card: &crate::game::state::Card,
+) -> Option<DeclaredCommander> {
+    state.combat.beginning?;
+    let designation = state
+        .rules_profile()
+        .combat_modes()
+        .resolve_commander_designation(card.commander)?;
+    Some(DeclaredCommander {
+        designation,
+        owner: card.owner,
+    })
+}
+
 /// Current-turn declared token history. Entries already attacking do not
 /// count. None is an explicit unavailable historical fact, never false.
 pub fn token_attack_performed(state: &State, actor: SeatId) -> Option<bool> {
-    if state.rules_profile().combat_modes().token_history != TokenAttackHistory::Exact {
+    if !state.rules_profile().combat_modes().records_exact_token_history() {
         return None;
     }
     let mut found = false;
@@ -192,16 +209,10 @@ pub fn token_attack_performed(state: &State, actor: SeatId) -> Option<bool> {
 /// Exact living attacking objects, including actual entries as attackers
 /// and members whose original attacked permanent has left combat.
 pub fn current_attackers(state: &State) -> impl Iterator<Item = ObjectRef> + '_ {
-    state.combat.attacks().filter_map(|assignment| {
-        let card = state.object(assignment.attacker).ok()?;
-        (card.zone == Zone::Battlefield
-            && !card.phased_out
-            && state.combat.attacking_player == Some(card.controller)
-            && state
-                .player(card.controller)
-                .is_ok_and(|player| player.in_game))
-        .then_some(assignment.attacker)
-    })
+    state
+        .combat
+        .attacks()
+        .filter_map(|assignment| is_live_attacker_card(state, assignment.attacker).then_some(assignment.attacker))
 }
 
 /// The immutable current combat epoch. Established native snapshots can derive
@@ -235,9 +246,10 @@ pub fn ninjutsu_return_candidates(
     use crate::game::scheduler::{Step, turn};
 
     let combat = &state.combat;
-    if combat.attacking_player != Some(actor) || !combat.attackers_declared
+    if combat.attacking_player != Some(actor)
+        || !combat.attackers_declared
         || !matches!(turn(state).step, Step::DeclareBlockers | Step::CombatDamage | Step::EndCombat)
-        || super::defenders(state).iter().any(|seat| !combat.blockers_declared.contains(seat))
+        || !super::all_defenders_declared(state)
     {
         return Ok(Vec::new());
     }
@@ -247,9 +259,7 @@ pub fn ninjutsu_return_candidates(
     let mut candidates = Vec::new();
     for attack in combat.attacks.iter().filter(|attack| !attack.was_blocked) {
         let attacker = attack.assignment.attacker;
-        if read.current(attacker)?.is_some_and(|facts| {
-            facts.zone == Zone::Battlefield && facts.controller == actor && facts.has_type(CardType::Creature)
-        }) {
+        if live_battlefield_creature(&read, attacker, Some(actor))?.is_some() {
             candidates.push(NinjutsuReturnCandidate {
                 attacker,
                 payer: actor,
@@ -274,12 +284,7 @@ pub fn attack_scope_receipt(state: &State) -> Option<EventId> {
 }
 
 pub fn attack_recipient(state: &State, attacker: ObjectRef) -> Option<AttackRecipient> {
-    let card = state.object(attacker).ok()?;
-    if card.zone != Zone::Battlefield
-        || card.phased_out
-        || Some(card.controller) != state.combat.attacking_player
-        || !state.player(card.controller).ok()?.in_game
-    {
+    if !is_live_attacker_card(state, attacker) {
         return None;
     }
     let attack = state
@@ -287,15 +292,14 @@ pub fn attack_recipient(state: &State, attacker: ObjectRef) -> Option<AttackReci
         .attacks
         .iter()
         .find(|row| row.assignment.attacker == attacker)?;
-    if attack.recipient_removed || !state.player(attack.assignment.defender).ok()?.in_game {
+    if attack.recipient_removed || !player_in_game(state, attack.assignment.defender) {
         return None;
     }
     let recipient = attack.assignment.recipient();
-    if let AttackRecipient::Object(aim) = recipient {
-        let card = state.object(aim.permanent.object).ok()?;
-        if card.zone != Zone::Battlefield || card.phased_out {
-            return None;
-        }
+    if let AttackRecipient::Object(aim) = recipient
+        && !is_live_battlefield_permanent(state, aim.permanent.object)
+    {
+        return None;
     }
     Some(recipient)
 }
@@ -319,13 +323,9 @@ pub fn finalized_block_pairs(
     declaration: EventId,
 ) -> Result<Vec<BlockAssignment>, CombatError> {
     let combat = &state.combat;
-    if !combat.attackers_declared
-        || attack_scope_receipt(state) != Some(declaration)
+    if attack_scope_receipt(state) != Some(declaration)
         || combat.blocking.is_some()
-        || crate::game::scheduler::turn(state).step != crate::game::scheduler::Step::DeclareBlockers
-        || super::defenders(state)
-            .iter()
-            .any(|seat| !combat.blockers_declared.contains(seat))
+        || !super::is_blocking_step_ready(state)
     {
         return Err(invalid_state(
             "Blocking pairs require their complete current declaration",
@@ -343,7 +343,7 @@ pub fn finalized_block_pairs(
 /// Complete one blocking step. Distinct pairs remain distinct observers even
 /// when several creatures blocked the same attacker.
 pub fn publish_blocking_outcome(catalog: &Catalog, state: &mut State) -> Result<(), CombatError> {
-    if state.rules_profile().combat_modes().block_counterparts == BlockCounterpartFacts::Sealed
+    if state.rules_profile().combat_modes().seals_block_counterparts()
         && let Some(declaration) = attack_scope_receipt(state)
     {
         let pairs = {
@@ -375,7 +375,7 @@ pub fn publish_blocking_outcome(catalog: &Catalog, state: &mut State) -> Result<
 
 pub(super) fn validate_blocking(state: &State, catalog: &Catalog) -> Result<(), CombatError> {
     let combat = &state.combat;
-    if state.rules_profile().combat_modes().block_counterparts == BlockCounterpartFacts::Disabled {
+    if !state.rules_profile().combat_modes().seals_block_counterparts() {
         let _ = catalog;
         return if combat.blocking.is_none() {
             Ok(())
@@ -467,17 +467,11 @@ pub(super) fn validate_blocking(state: &State, catalog: &Catalog) -> Result<(), 
 pub fn publish_unblocked_attackers(state: &mut State) -> Result<(), CombatError> {
     let combat = &state.combat;
     if combat.beginning.is_none()
-        || state.rules_profile().combat_modes().unblocked != UnblockedAttackerPublication::Cohort
+        || !state.rules_profile().combat_modes().publishes_unblocked_cohort()
     {
         return Ok(());
     }
-    if crate::game::scheduler::turn(state).step != crate::game::scheduler::Step::DeclareBlockers
-        || !combat.attackers_declared
-        || combat.unblocked.is_some()
-        || super::defenders(state)
-            .iter()
-            .any(|seat| !combat.blockers_declared.contains(seat))
-    {
+    if combat.unblocked.is_some() || !super::is_blocking_step_ready(state) {
         return Err(invalid_state(
             "Unblocked combatants need their complete current blocking cohort",
         ));
@@ -609,12 +603,7 @@ pub(super) fn validate_declaration(state: &State) -> Result<(), CombatError> {
         };
     }
 
-    let latest = events::journal(state).iter().rev().find(|event| {
-        matches!(
-            event.kind,
-            EventKind::Combat(CombatEvent::AttackersDeclared { .. } | CombatEvent::Ended { .. })
-        )
-    });
+    let latest = latest_declaration_event(state);
     if let Some(event) = latest
         && let EventKind::Combat(CombatEvent::AttackersDeclared {
             player,
@@ -692,8 +681,5 @@ fn creature_power(
     read: &CharacteristicRead<'_>,
     object: ObjectRef,
 ) -> Result<Option<i32>, CombatError> {
-    Ok(read
-        .current(object)?
-        .filter(|facts| facts.zone == Zone::Battlefield && facts.has_type(CardType::Creature))
-        .and_then(|facts| facts.power))
+    Ok(live_battlefield_creature(read, object, None)?.and_then(|facts| facts.power))
 }

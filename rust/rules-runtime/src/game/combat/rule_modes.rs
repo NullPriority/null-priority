@@ -100,6 +100,48 @@ impl CombatRuleModes {
         }
     }
 
+    /// Whether finalized blocking steps must seal attacker/blocker counterpart facts.
+    pub const fn seals_block_counterparts(self) -> bool {
+        matches!(self.block_counterparts, BlockCounterpartFacts::Sealed)
+    }
+
+    /// Whether unblocked attackers are published as one cohort receipt.
+    pub const fn publishes_unblocked_cohort(self) -> bool {
+        matches!(self.unblocked, UnblockedAttackerPublication::Cohort)
+    }
+
+    /// Whether token attack history is recorded per declared cohort.
+    pub const fn records_exact_token_history(self) -> bool {
+        matches!(self.token_history, TokenAttackHistory::Exact)
+    }
+
+    /// Whether a paid unblocked Ninjutsu entry retains existing attack bands.
+    pub const fn retains_bands_on_ninjutsu(self) -> bool {
+        matches!(self.ninjutsu_bands, NinjutsuBandRetention::Retain)
+    }
+
+    /// Whether commander combat damage tracks physical commander designations.
+    pub const fn uses_commander_designation(self) -> bool {
+        matches!(self.commander_damage, CommanderDamageIdentity::Designation)
+    }
+
+    /// Resolve the active commander combat-damage designation for a source.
+    pub const fn resolve_commander_designation(
+        self,
+        designation: Option<crate::game::state::CommanderDesignationId>,
+    ) -> Option<crate::game::state::CommanderDesignationId> {
+        if self.uses_commander_designation() {
+            designation
+        } else {
+            None
+        }
+    }
+
+    /// Whether the catalog schema version requires an explicit beginning-of-combat receipt.
+    pub const fn schema_requires_beginning_receipt(schema_version: u16) -> bool {
+        schema_version >= 5
+    }
+
     /// Decode only at the legacy boundary. The enclosing profile retains
     /// absent/null provenance separately from the resulting active mode.
     pub fn from_legacy(markers: LegacyCombatMarkers) -> Result<Self, Error> {

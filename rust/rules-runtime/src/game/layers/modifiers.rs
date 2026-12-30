@@ -5,18 +5,22 @@ use serde::{Deserialize, Serialize};
 use super::definition;
 use super::facts::CharacteristicRead;
 use super::soulbond::live_soulbond_partner;
-use super::forms::{EarlyFacts, early_facts};
+use super::forms::{
+    CopyValues, EarlyFacts, FaceDownValues, NameStickerEdit, TextBoxSnapshot, TextTransferMode,
+    early_facts,
+};
 use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits, grant_keywords};
 use super::predicates::{MatchContext, PredicateFacts};
 use super::quantities::{base_values, public_condition_holds, quantity_stat_deltas};
 use crate::game::artifacts::continuous::{EquipGrant, QualifiedContinuousModifier, RecipientBinding};
 use crate::game::artifacts::protection::ProtectionQuality;
+use crate::game::artifacts::quantity::QuantityModifier;
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, CounterKind, Keyword, ManaColor,
 };
 use crate::game::attachments::current_object_attachment;
 use crate::game::combat::{BandQuality, declaration_rules::DeclarationRestriction};
-use crate::game::state::{Card, ObjectRef, State, Zone};
+use crate::game::state::{Card, ExileLinkLifetime, ObjectRef, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use crate::stat_operations::{self, Stats};
 
@@ -32,12 +36,7 @@ pub struct Modifier {
 
 impl Modifier {
     pub fn is_valid(&self) -> bool {
-        !self.is_empty()
-            && self
-                .keywords
-                .iter()
-                .enumerate()
-                .all(|(index, keyword)| !self.keywords[..index].contains(keyword))
+        !self.is_empty() && keywords_unique(&self.keywords)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -60,7 +59,480 @@ impl Modifier {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Duration {
+    WhileSourcePresent,
     UntilEndOfTurn,
+    UntilEndOfCombat,
+    UntilNextUpkeep,
+    UntilEndOfGame,
+    UntilNextTurn,
+    UntilEndOfNextTurn,
+    UntilRecipientControllerUntap,
+    UntilControlChange,
+    ZoneObject,
+    UntilUnattached,
+    UntilSourceLeaves,
+    UntilSourceBattlefieldExit,
+    UntilSourceControlChanges,
+    UntilSourceLeavesOrUntaps,
+    UntilSourceControlChangesOrUntaps,
+}
+
+impl Duration {
+    /// Whether the duration requires a source continuity snapshot.
+    pub const fn source_bound(self) -> bool {
+        matches!(
+            self,
+            Self::UntilSourceLeaves
+                | Self::UntilSourceControlChanges
+                | Self::UntilSourceLeavesOrUntaps
+                | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn requires_source_controller(self) -> bool {
+        matches!(
+            self,
+            Self::UntilSourceControlChanges | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn requires_tapped_source(self) -> bool {
+        matches!(
+            self,
+            Self::UntilSourceLeavesOrUntaps | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn expires_on_turn_end(self) -> bool {
+        matches!(self, Self::UntilEndOfTurn)
+    }
+
+    pub const fn expires_on_combat_end(self) -> bool {
+        matches!(self, Self::UntilEndOfCombat)
+    }
+
+    pub const fn expires_on_next_upkeep(self) -> bool {
+        matches!(self, Self::UntilNextUpkeep)
+    }
+
+    pub const fn expires_on_next_turn(self) -> bool {
+        matches!(self, Self::UntilNextTurn)
+    }
+
+    pub const fn expires_on_end_of_next_turn(self) -> bool {
+        matches!(self, Self::UntilEndOfNextTurn)
+    }
+
+    pub const fn expires_on_recipient_untap(self) -> bool {
+        matches!(self, Self::UntilRecipientControllerUntap)
+    }
+
+    pub const fn expires_on_control_change(self) -> bool {
+        matches!(self, Self::UntilControlChange)
+    }
+
+    pub const fn expires_on_unattach(self) -> bool {
+        matches!(self, Self::UntilUnattached)
+    }
+
+    pub const fn expires_on_source_departure(self) -> bool {
+        matches!(
+            self,
+            Self::WhileSourcePresent
+                | Self::UntilSourceLeaves
+                | Self::UntilSourceBattlefieldExit
+                | Self::UntilSourceControlChanges
+                | Self::UntilSourceLeavesOrUntaps
+                | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn expires_on_source_untap(self) -> bool {
+        matches!(
+            self,
+            Self::UntilSourceLeavesOrUntaps | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn expires_on_source_control_change(self) -> bool {
+        matches!(
+            self,
+            Self::UntilSourceControlChanges | Self::UntilSourceControlChangesOrUntaps
+        )
+    }
+
+    pub const fn expires_on_zone_change(self) -> bool {
+        matches!(self, Self::ZoneObject)
+    }
+
+    pub const fn lasts_until_end_of_game(self) -> bool {
+        matches!(self, Self::UntilEndOfGame)
+    }
+}
+
+/// Scope for Layer 7c `modify_by_linked_exile_stats`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedExileModifierScope {
+    SelfCreatureStats,
+    EquippedPower,
+}
+
+/// Recipient-local or shared quantity kinds for `modify_power_toughness_by_recipient_quantity`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipientQuantityKind {
+    Colors,
+    Counters,
+    ManaSymbols,
+    CreatureTypes,
+    SharedCreatureTypes,
+    OtherSameNameCreatures,
+}
+
+/// Typed operand for Layer 7c `modify_power_toughness_by_recipient_quantity`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipientQuantityOperand {
+    pub kind: RecipientQuantityKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_color: Option<ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<u32>,
+    pub power_coeff: i32,
+    pub toughness_coeff: i32,
+}
+
+impl RecipientQuantityOperand {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.power_coeff == 0 && self.toughness_coeff == 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "recipient quantity modifier requires nonzero coefficients",
+            ));
+        }
+        if self.maximum == Some(0) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "recipient quantity maximum must be positive",
+            ));
+        }
+        match self.kind {
+            RecipientQuantityKind::Counters => {
+                if self
+                    .counter
+                    .as_deref()
+                    .is_none_or(|name| name.trim().is_empty())
+                    || self.mana_color.is_some()
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "counter recipient quantity requires a counter name only",
+                    ));
+                }
+            }
+            RecipientQuantityKind::ManaSymbols => {
+                if self
+                    .mana_color
+                    .is_none_or(|color| color == ManaColor::Colorless)
+                    || self.counter.is_some()
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "mana symbol recipient quantity requires an actual color only",
+                    ));
+                }
+            }
+            RecipientQuantityKind::Colors
+            | RecipientQuantityKind::CreatureTypes
+            | RecipientQuantityKind::SharedCreatureTypes
+            | RecipientQuantityKind::OtherSameNameCreatures => {
+                if self.counter.is_some() || self.mana_color.is_some() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "unexpected counter or mana color for recipient quantity kind",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Typed representations of the 14 layer operations added to close native parity gaps.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LayerOperation {
+    CopyValues { values: CopyValues },
+    FaceDown { values: FaceDownValues },
+    AddOracleNames { digest: String, names: Vec<String> },
+    AddRulesText { line: String },
+    InsertNameSticker { edit: NameStickerEdit },
+    SetCapturedTextBox { snapshot: TextBoxSnapshot },
+    TransferText { mode: TextTransferMode, donor: ObjectRef },
+    RemoveColorProtection { color: ManaColor },
+    RemoveDefensiveKeywordFamilies,
+    ModifyByLinkedExileStats { scope: LinkedExileModifierScope, source: ObjectRef },
+    ModifyPowerToughnessByRecipientQuantity { operand: RecipientQuantityOperand },
+    ModifyPowerToughnessIfNoAbilities { power: i32, toughness: i32 },
+    SetLinkedExileCreatureStats { source: ObjectRef },
+    SetLinkedExileCreatureSubtypes { source: ObjectRef },
+}
+
+impl LayerOperation {
+    /// Rules layer number matching Python `_OPERATION_LAYERS`.
+    pub const fn layer(&self) -> u8 {
+        match self {
+            Self::CopyValues { .. } | Self::FaceDown { .. } => 1,
+            Self::AddOracleNames { .. }
+            | Self::InsertNameSticker { .. }
+            | Self::SetCapturedTextBox { .. }
+            | Self::TransferText { .. } => 3,
+            Self::SetLinkedExileCreatureSubtypes { .. } => 4,
+            Self::AddRulesText { .. }
+            | Self::RemoveColorProtection { .. }
+            | Self::RemoveDefensiveKeywordFamilies => 6,
+            Self::ModifyByLinkedExileStats { .. }
+            | Self::ModifyPowerToughnessByRecipientQuantity { .. }
+            | Self::ModifyPowerToughnessIfNoAbilities { .. }
+            | Self::SetLinkedExileCreatureStats { .. } => 7,
+        }
+    }
+
+    pub const fn op_name(&self) -> &'static str {
+        match self {
+            Self::CopyValues { .. } => "copy_values",
+            Self::FaceDown { .. } => "face_down",
+            Self::AddOracleNames { .. } => "add_oracle_names",
+            Self::AddRulesText { .. } => "add_rules_text",
+            Self::InsertNameSticker { .. } => "insert_name_sticker",
+            Self::SetCapturedTextBox { .. } => "set_captured_text_box",
+            Self::TransferText { .. } => "transfer_text",
+            Self::RemoveColorProtection { .. } => "remove_color_protection",
+            Self::RemoveDefensiveKeywordFamilies => "remove_defensive_keyword_families",
+            Self::ModifyByLinkedExileStats { .. } => "modify_by_linked_exile_stats",
+            Self::ModifyPowerToughnessByRecipientQuantity { .. } => {
+                "modify_power_toughness_by_recipient_quantity"
+            }
+            Self::ModifyPowerToughnessIfNoAbilities { .. } => {
+                "modify_power_toughness_if_no_abilities"
+            }
+            Self::SetLinkedExileCreatureStats { .. } => "set_linked_exile_creature_stats",
+            Self::SetLinkedExileCreatureSubtypes { .. } => "set_linked_exile_creature_subtypes",
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::CopyValues { values } => values.validate(),
+            Self::FaceDown { values } => values.validate(),
+            Self::AddOracleNames { digest, names } => {
+                if digest.trim().is_empty() || names.iter().any(|name| name.trim().is_empty()) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "add_oracle_names requires a non-empty digest and names",
+                    ));
+                }
+                Ok(())
+            }
+            Self::AddRulesText { line } => {
+                if line.trim().is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "add_rules_text requires a non-empty rules line",
+                    ));
+                }
+                Ok(())
+            }
+            Self::InsertNameSticker { edit } => edit.validate(),
+            Self::RemoveColorProtection { color } => {
+                if *color == ManaColor::Colorless {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "remove_color_protection requires an actual color",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ModifyPowerToughnessByRecipientQuantity { operand } => operand.validate(),
+            Self::ModifyPowerToughnessIfNoAbilities { power, toughness } => {
+                if *power == 0 && *toughness == 0 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "modify_power_toughness_if_no_abilities requires a nonzero delta",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SetCapturedTextBox { .. }
+            | Self::TransferText { .. }
+            | Self::RemoveDefensiveKeywordFamilies
+            | Self::ModifyByLinkedExileStats { .. }
+            | Self::SetLinkedExileCreatureStats { .. }
+            | Self::SetLinkedExileCreatureSubtypes { .. } => Ok(()),
+        }
+    }
+}
+
+/// Deterministic Layer 7c delta for recipient-local quantities.
+/// Fails closed when external context (mana symbols, shared types, same-name peers) is absent.
+pub fn evaluate_recipient_quantity_delta(
+    card: &Card,
+    colors: &[ManaColor],
+    creature_subtypes: &[String],
+    operand: &RecipientQuantityOperand,
+) -> Result<(i32, i32), Error> {
+    operand.validate()?;
+    let raw_count: u64 = match operand.kind {
+        RecipientQuantityKind::Colors => colors
+            .iter()
+            .filter(|color| **color != ManaColor::Colorless)
+            .count() as u64,
+        RecipientQuantityKind::Counters => {
+            let name = operand.counter.as_deref().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "counter recipient quantity missing counter name",
+                )
+            })?;
+            u64::from(*card.counters.get(name).unwrap_or(&0))
+        }
+        RecipientQuantityKind::CreatureTypes => creature_subtypes.len() as u64,
+        RecipientQuantityKind::ManaSymbols
+        | RecipientQuantityKind::SharedCreatureTypes
+        | RecipientQuantityKind::OtherSameNameCreatures => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "recipient quantity kind requires external mana-cost or peer-name context",
+            ));
+        }
+    };
+    let capped = operand
+        .maximum
+        .map_or(raw_count, |max| raw_count.min(u64::from(max)));
+    let count = i32::try_from(capped).map_err(|_| stat_range_error())?;
+    let dp = operand
+        .power_coeff
+        .checked_mul(count)
+        .ok_or_else(stat_range_error)?;
+    let dt = operand
+        .toughness_coeff
+        .checked_mul(count)
+        .ok_or_else(stat_range_error)?;
+    Ok((dp, dt))
+}
+
+/// Layer 7c `modify_power_toughness_if_no_abilities`.
+/// Returns `Ok(false)` when the recipient has any ability (condition unmet),
+/// `Ok(true)` when the delta was applied.
+pub fn apply_modify_if_no_abilities(
+    power_slot: &mut Option<i32>,
+    toughness_slot: &mut Option<i32>,
+    has_any_ability: bool,
+    delta_power: i32,
+    delta_toughness: i32,
+) -> Result<bool, Error> {
+    if has_any_ability {
+        return Ok(false);
+    }
+    let (Some(power), Some(toughness)) = (*power_slot, *toughness_slot) else {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "modify_power_toughness_if_no_abilities requires creature stats",
+        ));
+    };
+    *power_slot = Some(power.checked_add(delta_power).ok_or_else(stat_range_error)?);
+    *toughness_slot = Some(
+        toughness
+            .checked_add(delta_toughness)
+            .ok_or_else(stat_range_error)?,
+    );
+    Ok(true)
+}
+
+/// Resolve Layer 7b/7c linked-exile creature stats from live face-up exile links.
+/// Fails closed if no live face-up creature card is linked to `source`.
+pub fn resolve_linked_exile_stats(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    scope: LinkedExileModifierScope,
+) -> Result<(i32, i32), Error> {
+    let linked = state.linked_exile_return_targets(source, ExileLinkLifetime::LinkedSourceEffect);
+    if linked.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "linked exile stat operation requires at least one live linked exiled object",
+        ));
+    }
+    let mut total_power: i64 = 0;
+    let mut total_toughness: i64 = 0;
+    let mut saw_creature = false;
+    for (subject, _) in linked {
+        let card = state.object(subject)?;
+        let printed = definition(catalog, card)?;
+        if !printed.has_type(CardType::Creature) {
+            continue;
+        }
+        let (Some(power), Some(toughness)) = (printed.power, printed.toughness) else {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "linked exiled creature lacks fixed printed power and toughness",
+            ));
+        };
+        saw_creature = true;
+        total_power = total_power
+            .checked_add(i64::from(power))
+            .ok_or_else(stat_range_error)?;
+        total_toughness = match scope {
+            LinkedExileModifierScope::SelfCreatureStats => total_toughness
+                .checked_add(i64::from(toughness))
+                .ok_or_else(stat_range_error)?,
+            LinkedExileModifierScope::EquippedPower => total_toughness,
+        };
+    }
+    if !saw_creature {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "linked exile stat operation found no linked exiled creature",
+        ));
+    }
+    Ok((
+        i32::try_from(total_power).map_err(|_| stat_range_error())?,
+        i32::try_from(total_toughness).map_err(|_| stat_range_error())?,
+    ))
+}
+
+/// Resolve Layer 4 `set_linked_exile_creature_subtypes` from live face-up exile links.
+/// Fails closed when no live linked exiled object is present.
+pub fn resolve_linked_exile_subtypes(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+) -> Result<Vec<String>, Error> {
+    let linked = state.linked_exile_return_targets(source, ExileLinkLifetime::LinkedSourceEffect);
+    if linked.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "linked exile subtype operation requires at least one live linked exiled object",
+        ));
+    }
+    let mut subtypes = Vec::new();
+    for (subject, _) in linked {
+        let card = state.object(subject)?;
+        let printed = definition(catalog, card)?;
+        if !printed.has_type(CardType::Creature) {
+            continue;
+        }
+        for subtype in &printed.subtypes {
+            if !subtypes.contains(subtype) {
+                subtypes.push(subtype.clone());
+            }
+        }
+    }
+    Ok(subtypes)
 }
 
 /// A resolution-created modifier retains its exact recipient (CR 611.2c).
@@ -77,6 +549,70 @@ pub struct TimedModifier {
     pub(super) keyword_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) keyword_loss: Vec<Keyword>,
+}
+
+impl TimedModifier {
+    fn empty_at(target: ObjectRef, applied_turn: u64) -> Self {
+        Self {
+            target,
+            duration: Duration::UntilEndOfTurn,
+            applied_turn,
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+            declaration_rule: None,
+            keyword_timestamp: None,
+            keyword_loss: Vec::new(),
+        }
+    }
+}
+
+fn push_unique<T: PartialEq>(target: &mut Vec<T>, item: T) {
+    if !target.contains(&item) {
+        target.push(item);
+    }
+}
+
+fn extend_unique<T: Copy + PartialEq>(target: &mut Vec<T>, items: &[T]) {
+    for &item in items {
+        push_unique(target, item);
+    }
+}
+
+fn keywords_unique(keywords: &[Keyword]) -> bool {
+    keywords
+        .iter()
+        .enumerate()
+        .all(|(index, keyword)| !keywords[..index].contains(keyword))
+}
+
+fn duration_survived_cleanup(duration: Duration, applied_turn: u64, current_turn: u64) -> bool {
+    ((duration.expires_on_turn_end() || duration.expires_on_combat_end())
+        && applied_turn != current_turn)
+        || ((duration.expires_on_end_of_next_turn()
+            || duration.expires_on_next_turn()
+            || duration.expires_on_next_upkeep())
+            && current_turn > applied_turn.saturating_add(1))
+}
+
+fn validate_temporary_recipients<'a>(
+    state: &'a State,
+    recipients: &[ObjectRef],
+) -> Result<Vec<&'a Card>, Error> {
+    let mut seen = BTreeSet::new();
+    let mut cards = Vec::with_capacity(recipients.len());
+    for &target in recipients {
+        if !seen.insert(target) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "temporary modifier recipient repeated",
+            ));
+        }
+        cards.push(temporary_recipient(state, target)?);
+    }
+    Ok(cards)
 }
 
 #[derive(Clone, Copy)]
@@ -198,11 +734,7 @@ impl AdditiveValues {
     }
 
     fn apply_protection(&mut self, qualities: &[ProtectionQuality]) {
-        for &quality in qualities {
-            if !self.protection.contains(&quality) {
-                self.protection.push(quality);
-            }
-        }
+        extend_unique(&mut self.protection, qualities);
     }
 
     fn apply_declaration_rule(&mut self, rule: &DeclarationRestriction) {
@@ -264,6 +796,17 @@ fn binding_matches(
             live_soulbond_partner(&read, source.reference())?.is_some_and(|partner| {
                 recipient.reference() == source.reference() || recipient.reference() == partner
             })
+        }
+        RecipientBinding::SourceRingBearerObject { .. }
+        | RecipientBinding::SourceControlledAuraRecipient { .. }
+        | RecipientBinding::SourceBlockCounterpartObject { .. }
+        | RecipientBinding::SourceCounterPlacementRecipient { .. }
+        | RecipientBinding::SourceAttackHistoryRecipient { .. }
+        | RecipientBinding::SourceNamedLandRecipient { .. } => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "relationship-scoped continuous recipient requires a live relationship index",
+            ));
         }
     })
 }
@@ -385,11 +928,7 @@ pub(super) fn current_values(
             if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
                 values.apply_protection(&qualified.protection);
                 if last_hexproof_loss.is_none_or(|loss| timestamp > loss) {
-                    for &color in &qualified.hexproof_from {
-                        if !values.hexproof_from.contains(&color) {
-                            values.hexproof_from.push(color);
-                        }
-                    }
+                    extend_unique(&mut values.hexproof_from, &qualified.hexproof_from);
                 }
             }
             for rule in &qualified.declaration_rules {
@@ -416,13 +955,17 @@ pub(super) fn current_values(
         if early.ability_loss_at.is_none_or(|loss| source.timestamp >= loss)
             && earlier.matches(recipients.predicate(), context)
             && binding_matches(state, sources.catalog, source, card, recipients)?
-            && !values.band_qualities.contains(quality)
         {
-            values.band_qualities.push(quality.clone());
+            if !values.band_qualities.contains(quality) {
+                values.band_qualities.push(quality.clone());
+            }
         }
     }
     for effect in timed() {
-        if effect.applied_turn != state.turn_sequence() {
+        if duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
+            && (effect.duration.expires_on_turn_end()
+                || effect.duration.expires_on_end_of_next_turn())
+        {
             return Err(turn_duration_error());
         }
         values.apply_stats(&effect.modifier, opcode)?;
@@ -460,6 +1003,45 @@ pub fn add_until_end_of_turn(
     add_until_end_of_turn_set(state, catalog, &[target], modifier)
 }
 
+/// Resolve a quantity-scaled stat delta at resolution time (CR 611.2c) and
+/// install it on `recipients` until end of turn. Returns `Ok(false)` when the
+/// quantity receiver is unavailable or the resolved modifier is empty.
+pub fn add_quantity_until_end_of_turn_set(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    quantity: &QuantityModifier,
+    keywords: Vec<Keyword>,
+    context: MatchContext,
+) -> Result<bool, Error> {
+    let Some((power, toughness)) = quantity_stat_deltas(state, catalog, quantity, context)? else {
+        return Ok(false);
+    };
+    let modifier = Modifier {
+        power,
+        toughness,
+        keywords,
+    };
+    if modifier.is_empty() || recipients.is_empty() {
+        return Ok(false);
+    }
+    add_until_end_of_turn_set(state, catalog, recipients, modifier)?;
+    Ok(true)
+}
+
+/// Resolve a quantity-scaled stat delta at resolution time (CR 611.2c) and
+/// install it on a single live target until end of turn.
+pub fn add_quantity_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    quantity: &QuantityModifier,
+    keywords: Vec<Keyword>,
+    context: MatchContext,
+) -> Result<bool, Error> {
+    add_quantity_until_end_of_turn_set(state, catalog, &[target], quantity, keywords, context)
+}
+
 pub fn add_declaration_restriction_until_end_of_turn(
     state: &mut State,
     catalog: &Catalog,
@@ -476,17 +1058,8 @@ pub fn add_declaration_restriction_until_end_of_turn(
     }
     let applied_turn = state.turn_sequence();
     state.continuous_effects.push(TimedModifier {
-        target,
-        duration: Duration::UntilEndOfTurn,
-        applied_turn,
-        modifier: Modifier {
-            power: 0,
-            toughness: 0,
-            keywords: Vec::new(),
-        },
         declaration_rule: Some(rule),
-        keyword_timestamp: None,
-        keyword_loss: Vec::new(),
+        ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(())
 }
@@ -522,15 +1095,7 @@ pub fn add_until_end_of_turn_set(
     }
     {
         let sources = StaticSources::collect(state, catalog)?;
-        let mut seen = BTreeSet::new();
-        for target in recipients {
-            if !seen.insert(*target) {
-                return Err(Error::new(
-                    ErrorCode::InvalidSelection,
-                    "temporary modifier recipient repeated",
-                ));
-            }
-            let card = temporary_recipient(state, *target)?;
+        for card in validate_temporary_recipients(state, recipients)? {
             let early = early_facts(state, catalog, card)?;
             if modifier.changes_stats() {
                 if !early.has_type(CardType::Creature) {
@@ -586,15 +1151,8 @@ pub fn remove_keywords_until_end_of_turn_set(
             "unsupported timed keyword removal",
         ));
     }
-    let mut seen = BTreeSet::new();
-    for &recipient in recipients {
-        if !seen.insert(recipient) {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "temporary modifier recipient repeated",
-            ));
-        }
-        early_facts(state, catalog, temporary_recipient(state, recipient)?)?;
+    for card in validate_temporary_recipients(state, recipients)? {
+        early_facts(state, catalog, card)?;
     }
     if recipients.is_empty() {
         return Ok(());
@@ -604,27 +1162,15 @@ pub fn remove_keywords_until_end_of_turn_set(
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
-            target,
-            duration: Duration::UntilEndOfTurn,
-            applied_turn,
-            modifier: Modifier {
-                power: 0,
-                toughness: 0,
-                keywords: Vec::new(),
-            },
-            declaration_rule: None,
             keyword_timestamp,
             keyword_loss: keywords.clone(),
+            ..TimedModifier::empty_at(target, applied_turn)
         }));
     Ok(())
 }
 
 fn valid_keyword_loss(keywords: &[Keyword]) -> bool {
-    !keywords.is_empty()
-        && keywords
-            .iter()
-            .enumerate()
-            .all(|(index, keyword)| !keywords[..index].contains(keyword))
+    !keywords.is_empty() && keywords_unique(keywords)
 }
 
 fn invalid_keyword_journal() -> Error {
@@ -649,12 +1195,48 @@ pub fn prune_stale_modifiers(state: &mut State) -> usize {
 pub fn expire_end_of_turn(state: &mut State) {
     state
         .continuous_effects
-        .retain(|effect| !matches!(effect.duration, Duration::UntilEndOfTurn));
+        .retain(|effect| !effect.duration.expires_on_turn_end());
+}
+
+/// Invoke at the end-of-combat boundary (CR 511.3).
+pub fn expire_end_of_combat(state: &mut State) {
+    state
+        .continuous_effects
+        .retain(|effect| !effect.duration.expires_on_combat_end());
+}
+
+/// Invoke when a new turn begins.
+pub fn expire_on_turn_advance(state: &mut State) {
+    let current_turn = state.turn_sequence();
+    state.continuous_effects.retain(|effect| {
+        if effect.duration.expires_on_next_turn() {
+            effect.applied_turn == current_turn
+        } else if effect.duration.expires_on_end_of_next_turn() {
+            current_turn <= effect.applied_turn.saturating_add(1)
+        } else {
+            true
+        }
+    });
+}
+
+/// Invoke at the upkeep boundary for `UntilNextUpkeep` effects.
+pub fn expire_on_upkeep(state: &mut State) {
+    let current_turn = state.turn_sequence();
+    state
+        .continuous_effects
+        .retain(|effect| !(effect.duration.expires_on_next_upkeep() && current_turn > effect.applied_turn));
 }
 
 pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
+    let current_turn = state.turn_sequence();
     for effect in &state.continuous_effects {
-        if effect.applied_turn != state.turn_sequence() {
+        if effect.applied_turn > current_turn {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "continuous modifier applied_turn exceeds current turn sequence",
+            ));
+        }
+        if duration_survived_cleanup(effect.duration, effect.applied_turn, current_turn) {
             return Err(turn_duration_error());
         }
         let ordered = !effect.keyword_loss.is_empty() || !effect.modifier.keywords.is_empty();

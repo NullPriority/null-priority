@@ -21,15 +21,14 @@ pub(crate) use activation::{
     can_ignore_ordinary_mana, creature_can_attack_or_use_tap, validate_paid_activation_price,
 };
 pub(crate) use cast_costs::spell_default_destination;
-pub use cast_paths::{OfferedCastRoute, offered_cast_route, spell_mana_spent};
+pub use cast_paths::{OfferedCastRoute, offered_cast_route, spell_mana_spent, spell_treasure_mana_spent};
 pub(crate) use cast_paths::{sealed_counter_prohibition, validate_cast_method_receipt};
 pub use declaration::offers_paid_kicker;
 pub use grouped_targets::{DeclarationSlot, bound_group, declaration_slot};
 pub(crate) use land_entry::{LandAnnouncement, PendingLandPlay, commit_land_play};
 pub(crate) use modal_targets::{
     BoundAbilityBody, DeclaredTriggerTargets, announced_trigger_declaration, bound_ability_body,
-    bound_mode_parts, quote_trigger_targets, stack_mode_ids, surviving_targets,
-    validate_stack_declaration,
+    bound_mode_parts, quote_trigger_targets, stack_mode_ids, validate_stack_declaration,
 };
 pub use modal_targets::{mode_id, mode_target_index, offered_modal_branches};
 pub use payment::{PaymentQuote, QuoteDomainUpdate, QuotedManaPrice, QuotedSlotDomain};
@@ -39,19 +38,25 @@ pub(crate) use resolution_payment::{
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
-pub(crate) use targets::{
-    announced_targets, announced_trigger_targets, count_legal_targets, trigger_target_slots,
-};
+pub(crate) use targets::{announced_targets, count_legal_targets, trigger_target_slots};
 
-use super::artifacts::cost::PaidGrantedPlay;
+use super::artifacts::cast_permissions::{CastMethod, CastPermission};
+use super::artifacts::cost::{
+    CostDeclaration, CostSlotId, CostSpec, ObjectCostChoice, PaidGrantedPlay, PaidObjectCost,
+};
+use super::artifacts::selected_cost::SelectedCost;
 use super::artifacts::{AbilityKind, ActivationResult, CardDefinition, Catalog, TargetRequirement};
 use super::events::{
-    DepartureDemand, EventKind, ZoneProgress, ZoneProposal, commit_permitted_zone_change,
-    move_zone, prepare_zone_change,
+    DepartureCause, DepartureDemand, EventKind, PaidDepartureKind, ZoneArrival, ZoneDraft,
+    ZoneProgress, ZoneProposal, commit_permitted_zone_change, commit_zone_change, move_zone,
+    move_zones_for_cost, prepare_zone_change,
 };
 use super::layers::CharacteristicRead;
-use super::scheduler::{ProgramRef, StackKind, StackObject};
-use super::state::{Card, ManaPool, ObjectRef, Player, SeatId, State, Zone};
+use super::scheduler::{ProgramRef, ProvisionalCast, StackKind, StackObject, begin_cast_placement};
+use super::state::{
+    Card, ConsumedPlayPermission, ManaPool, ObjectRef, PlayPermissionId, Player, SeatId, State,
+    Zone,
+};
 use super::wire::{
     Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Offer, OfferId, Selection,
     Target,
@@ -76,6 +81,7 @@ impl PriorityContext {
 
 pub struct ActionOutcome {
     pub stack: Option<StackObject>,
+    pub(crate) provisional_cast: Option<ProvisionalCast>,
     pub events: Vec<EventKind>,
     pub paid_cost: Option<PaidCostReceipt>,
     pub(crate) pending_land: Option<PendingLandPlay>,
@@ -124,10 +130,22 @@ fn submitted_stack_note(
     }
 }
 
+pub(in crate::game) fn uses_native_mana_receipts(state: &State) -> bool {
+    state.rules_profile().edition() == super::rules_profile::RulesEdition::StateAuthority
+        && super::events::has_event_time(state)
+}
+
+pub(in crate::game) fn uses_native_prepayment_placement(state: &State) -> bool {
+    uses_native_mana_receipts(state)
+        && state.rules_profile().action_modes().cast_source_placement()
+            == CastSourcePlacement::BeforePayment
+}
+
 impl ActionOutcome {
     fn complete(event: EventKind) -> Self {
         Self {
             stack: None,
+            provisional_cast: None,
             events: vec![event],
             paid_cost: None,
             pending_land: None,
@@ -182,20 +200,330 @@ fn spell_payment<'a>(
     scope: SpendScope,
     sources: &'a [funding::FundingGroup],
 ) -> Result<PaymentWindow<'a>, Error> {
-    let restricted = if catalog.schema_version() >= 4 {
-        state.restricted_mana_pool(player.id).map_err(Error::from)?
-    } else {
-        [0; 6]
-    };
-    PaymentWindow::with_scope(
-        player.mana,
-        restricted,
+    PaymentWindow::for_player(
+        state,
+        player,
+        catalog,
         scope,
         price,
         sources,
         None,
         catalog.schema_version() == 1,
     )
+}
+
+fn verify_single_zone_arrival(
+    arrivals: &[ZoneArrival],
+    source: ObjectRef,
+    destination: Zone,
+    count_error: &str,
+    mismatch_error: &str,
+) -> Result<ZoneArrival, Error> {
+    let [arrival] = arrivals else {
+        return Err(Error::new(ErrorCode::InvalidState, count_error));
+    };
+    if arrival.previous != source
+        || arrival.destination != destination
+        || arrival.object.id != source.id
+        || arrival.object.incarnation != source.incarnation.checked_add(1).unwrap_or(0)
+    {
+        return Err(Error::new(ErrorCode::InvalidState, mismatch_error));
+    }
+    Ok(arrival.clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_permitted_draft(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    permission: Option<PlayPermissionId>,
+    ready: ZoneDraft,
+    destination: Zone,
+    count_error: &str,
+    mismatch_error: &str,
+) -> Result<(ZoneArrival, Option<ConsumedPlayPermission>), Error> {
+    let (arrivals, consumed) = if let Some(id) = permission {
+        let prepared = state.prepare_play_permission(actor, source, id)?;
+        let consumed = state.consume_play_permission(prepared)?;
+        let arrivals = commit_permitted_zone_change(state, catalog, ready, consumed.clone())?;
+        (arrivals, Some(consumed))
+    } else {
+        (commit_zone_change(state, catalog, ready)?, None)
+    };
+    let arrival =
+        verify_single_zone_arrival(&arrivals, source, destination, count_error, mismatch_error)?;
+    Ok((arrival, consumed))
+}
+
+fn escape_exile_term(card_def: &CardDefinition) -> Option<SelectedCost> {
+    card_def.abilities.iter().find_map(|def| match &def.kind {
+        AbilityKind::CastPermission {
+            permission: permission @ CastPermission::Escape { .. },
+        } => permission.escape_exile_term(),
+        _ => None,
+    })
+}
+
+fn escape_exile_slot_id(spec: Option<&CostSpec>) -> Result<CostSlotId, Error> {
+    let offset = spec.map_or(0, |cost| cost.objects.len());
+    let id = u16::try_from(offset).map_err(|_| {
+        Error::new(
+            ErrorCode::InvalidArtifact,
+            "Additional object price has too many slots",
+        )
+    })?;
+    if id == CostSlotId::SOURCE.0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Additional object price slot space exhausted",
+        ));
+    }
+    Ok(CostSlotId(id))
+}
+
+fn escape_exile_slot_name(slot: CostSlotId) -> String {
+    format!("cost_{}", slot.0)
+}
+
+fn escape_candidate_is_valid(state: &State, actor: SeatId, source: ObjectRef, candidate: ObjectRef) -> bool {
+    if candidate.id == source.id {
+        return false;
+    }
+    let Ok(card) = state.object(candidate) else {
+        return false;
+    };
+    card.zone == Zone::Graveyard
+        && card.owner == actor
+        && card.physical.is_some()
+        && !card.face_down
+        && card.known_to.contains(&actor)
+}
+
+enum EscapeSlotOffer {
+    NotEscape,
+    Unpayable,
+    Slot(ChoiceSlot),
+}
+
+fn escape_exile_slot(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+    card_def: &CardDefinition,
+    spec: Option<&CostSpec>,
+    method: CastMethod,
+) -> Result<EscapeSlotOffer, Error> {
+    if method != CastMethod::Escape {
+        return Ok(EscapeSlotOffer::NotEscape);
+    }
+    let term = escape_exile_term(card_def).ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidArtifact,
+            "Escape cast lacks a valid graveyard exile cost",
+        )
+    })?;
+    term.validate_escape_exile()?;
+    let slot = escape_exile_slot_id(spec)?;
+    let mut options = Vec::new();
+    for &id in state.objects_in(actor, Zone::Graveyard) {
+        let card = state.card(id).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Escape exile candidate is missing from graveyard",
+            )
+        })?;
+        let candidate = card.reference();
+        if escape_candidate_is_valid(state, actor, source, candidate) {
+            options.push(ChoiceValue::CostObject { object: candidate });
+        }
+    }
+    if options.len() < usize::from(term.count) {
+        return Ok(EscapeSlotOffer::Unpayable);
+    }
+    Ok(EscapeSlotOffer::Slot(ChoiceSlot {
+        id: escape_exile_slot_name(slot),
+        min: term.count,
+        max: term.count,
+        options,
+    }))
+}
+
+struct EscapeExilePlan {
+    slot: CostSlotId,
+    choices: Vec<(u16, ObjectRef)>,
+}
+
+fn read_escape_exile_choices(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+    card_def: &CardDefinition,
+    spec: Option<&CostSpec>,
+    method: CastMethod,
+    selection: &Selection,
+    complete: bool,
+) -> Result<Option<EscapeExilePlan>, Error> {
+    if method != CastMethod::Escape {
+        return Ok(None);
+    }
+    let term = escape_exile_term(card_def).ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidArtifact,
+            "Escape cast lacks a valid graveyard exile cost",
+        )
+    })?;
+    term.validate_escape_exile()?;
+    let slot = escape_exile_slot_id(spec)?;
+    let values = choice_values(selection, &escape_exile_slot_name(slot));
+    if complete && values.len() != usize::from(term.count)
+        || !complete && values.len() > usize::from(term.count)
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Escape requires the exact count of other graveyard cards to exile",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut chosen = Vec::with_capacity(values.len());
+    for value in values {
+        let ChoiceValue::CostObject { object } = value else {
+            return Err(reject("Expected an issued Escape exile object"));
+        };
+        if object.id == source.id {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Escape cannot exile the spell card being cast to pay its own cost",
+            ));
+        }
+        if !seen.insert(object.id) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Escape exile payment requires distinct graveyard cards",
+            ));
+        }
+        if !escape_candidate_is_valid(state, actor, source, *object) {
+            return Err(reject(
+                "Escape exile payment must choose known cards from the actor's own graveyard",
+            ));
+        }
+        chosen.push(*object);
+    }
+    if complete {
+        cast_costs::validate_escape_graveyard_cost(state, actor, source, term.count, &chosen)?;
+    }
+    let choices = chosen
+        .into_iter()
+        .enumerate()
+        .map(|(occurrence, object)| (occurrence as u16, object))
+        .collect();
+    Ok(Some(EscapeExilePlan { slot, choices }))
+}
+
+fn commit_escape_exiles(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    ability_id: &str,
+    plan: &EscapeExilePlan,
+) -> Result<Vec<PaidObjectCost>, Error> {
+    let mut proposals = Vec::with_capacity(plan.choices.len());
+    for &(occurrence, object) in &plan.choices {
+        if !escape_candidate_is_valid(state, actor, source, object) {
+            return Err(reject("Escape exile card changed before payment"));
+        }
+        let movement = ZoneProposal::for_object(state, object, Zone::Exile, None)
+            .map_err(Error::from)?;
+        let cause = DepartureCause::SelectedPaidCost {
+            payer: actor,
+            ability: ability_id.to_owned(),
+            cost_slot: plan.slot,
+            occurrence,
+            operation: PaidDepartureKind::Exile,
+        };
+        proposals.push((movement, cause, DepartureDemand::default()));
+    }
+    let arrivals = move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
+    if arrivals.len() != plan.choices.len() {
+        return Err(reject(
+            "Escape exile movement did not retain each exact cost occurrence",
+        ));
+    }
+    let mut paid = Vec::with_capacity(arrivals.len());
+    for (arrival, &(occurrence, object)) in arrivals.into_iter().zip(&plan.choices) {
+        if arrival.previous != object
+            || arrival.destination != Zone::Exile
+            || arrival.object.id != object.id
+            || arrival.object.incarnation != object.incarnation.checked_add(1).unwrap_or(0)
+        {
+            return Err(reject(
+                "Escape exile receipt does not match the exiled graveyard card",
+            ));
+        }
+        paid.push(PaidObjectCost {
+            slot: plan.slot,
+            occurrence,
+            object,
+            departure_event: arrival.event,
+            tap_paid: false,
+        });
+    }
+    Ok(paid)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn seal_paid_cost_receipt(
+    payer: SeatId,
+    announced_source: ObjectRef,
+    ability: String,
+    declaration: CostDeclaration,
+    mana_spent: ManaPool,
+    spent_sources: Vec<super::state::SpentManaPortion>,
+    default_destination: Option<Zone>,
+    intrinsic_counter_prohibition: bool,
+    objects: Vec<PaidObjectCost>,
+    granted_play: Option<PaidGrantedPlay>,
+) -> Result<PaidCostReceipt, Error> {
+    if objects.len() != declaration.objects.len() {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Paid object receipts do not match the declared cost count",
+        ));
+    }
+    let mut departures = BTreeSet::new();
+    for (paid, selected) in objects.iter().zip(&declaration.objects) {
+        if paid.slot != selected.slot
+            || paid.occurrence != selected.occurrence
+            || paid.object != selected.object
+            || paid.departure_event.0 == 0
+            || !departures.insert(paid.departure_event)
+            || (declaration.cast_method == CastMethod::Escape
+                && (paid.tap_paid || paid.object.id == announced_source.id))
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Paid object receipt failed linkage verification",
+            ));
+        }
+    }
+    Ok(PaidCostReceipt {
+        payer,
+        announced_source,
+        ability,
+        declaration,
+        mana_spent,
+        spent_sources,
+        default_destination,
+        intrinsic_counter_prohibition,
+        objects,
+        source_damage: None,
+        source_payment: None,
+        counter: None,
+        activation_price: None,
+        granted_play,
+    })
 }
 
 /// Build complete legal offers for the current priority actor.
@@ -265,6 +593,18 @@ pub(crate) fn priority_offers(
                     continue;
                 };
                 choices.extend(additional);
+            }
+            match escape_exile_slot(
+                state,
+                *actor,
+                source,
+                printed,
+                quote.ability.costs.as_ref(),
+                quote.path.method,
+            )? {
+                EscapeSlotOffer::NotEscape => {}
+                EscapeSlotOffer::Unpayable => continue,
+                EscapeSlotOffer::Slot(slot) => choices.push(slot),
             }
             choices.extend(quote.path.offered_route().slot());
             choices.extend(prices.declaration);
@@ -378,6 +718,7 @@ fn play_land(
         )?)),
         ZoneProgress::Awaiting(continuation) => Ok(ActionOutcome {
             stack: None,
+            provisional_cast: None,
             events: Vec::new(),
             paid_cost: None,
             pending_land: Some(PendingLandPlay {
@@ -444,6 +785,37 @@ fn cast(
         selection,
         terms,
     )?;
+    let authored_object_count = declaration.objects.len();
+    let escape_plan = read_escape_exile_choices(
+        state,
+        actor,
+        source,
+        definition,
+        quote.ability.costs.as_ref(),
+        quote.path.method,
+        selection,
+        true,
+    )?;
+    if let Some(plan) = &escape_plan {
+        let mut used_ids: BTreeSet<_> = declaration
+            .objects
+            .iter()
+            .map(|choice| choice.object.id)
+            .collect();
+        for &(occurrence, object) in &plan.choices {
+            if !used_ids.insert(object.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Escape exile payment duplicates another selected cost object",
+                ));
+            }
+            declaration.objects.push(ObjectCostChoice {
+                slot: plan.slot,
+                occurrence,
+                object,
+            });
+        }
+    }
     modal_targets::record_modes(&mut declaration, quote.ability, modes);
     if let Some(group) = group {
         declaration.target_groups = group.groups;
@@ -464,49 +836,121 @@ fn cast(
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     let movement =
         ZoneProposal::for_object(state, source, Zone::Stack, Some(actor)).map_err(Error::from)?;
-    let (spell, granted_play) = if let Some(id) = quote.path.permission() {
-        let prepared = state.prepare_play_permission(actor, source, id)?;
+    let (spell, arrival_event, granted_play) = if let Some(id) = quote.path.permission() {
         let ZoneProgress::Complete(ready) = prepare_zone_change(state, catalog, vec![movement])?
         else {
             return Err(reject(
                 "The spell's exile departure cannot require an entry choice",
             ));
         };
-        let consumed = state.consume_play_permission(prepared)?;
-        let arrivals = commit_permitted_zone_change(state, catalog, ready, consumed)?;
-        let [arrival] = arrivals.as_slice() else {
-            return Err(Error::new(
+        let (arrival, consumed) = commit_permitted_draft(
+            state,
+            catalog,
+            actor,
+            source,
+            Some(id),
+            ready,
+            Zone::Stack,
+            "Exile cast did not move the exact granted source",
+            "Exile cast source did not arrive on the stack",
+        )?;
+        let consumed = consumed.ok_or_else(|| {
+            Error::new(
                 ErrorCode::InvalidState,
-                "Exile cast did not move the exact granted source",
-            ));
-        };
-        if arrival.previous != source || arrival.destination != Zone::Stack {
-            return Err(Error::new(
-                ErrorCode::InvalidState,
-                "Exile cast source did not arrive on the stack",
-            ));
-        }
+                "Exile cast lost its consumed play permission",
+            )
+        })?;
         (
             arrival.object,
+            arrival.event,
             Some(PaidGrantedPlay {
                 permission: consumed,
                 arrival: arrival.event,
             }),
         )
     } else {
-        (move_zone(state, catalog, movement)?.object, None)
+        let arrival = move_zone(state, catalog, movement)?;
+        verify_single_zone_arrival(
+            std::slice::from_ref(&arrival),
+            source,
+            Zone::Stack,
+            "Spell cast did not move one exact source",
+            "Cast source did not arrive on the stack",
+        )?;
+        (arrival.object, arrival.event, None)
+    };
+    let stack_object = StackObject {
+        controller: actor,
+        kind: StackKind::Spell,
+        source: Some(spell),
+        program: ProgramRef {
+            card: definition.id.clone(),
+            ability: Some(quote.ability.id.clone()),
+        },
+        targets: targets.clone(),
+    };
+    let (stack, provisional_cast) = if uses_native_prepayment_placement(state) {
+        let provisional = begin_cast_placement(
+            state, stack_object, &declaration, quote.default_destination, arrival_event,
+        )?;
+        if !targets.is_empty()
+            && state.rules_profile().action_modes().target_announcements() == AnnouncementTiming::BeforePayment
+        {
+            let prepared = super::events::prepare_target_announcement(
+                state, catalog, actor, spell, &quote.ability.id, &targets,
+            )?;
+            super::events::publish_target_announcement(
+                state, prepared, provisional.id(), provisional.placement_event(),
+            )?;
+        }
+        (None, Some(provisional))
+    } else {
+        (Some(stack_object), None)
     };
     let payment = activation::commit_payment_with_receipt(state, catalog, actor, plan)?;
     let spent = payment.amounts;
-    let objects = object_payment::commit(
-        state,
-        catalog,
-        actor,
-        source,
-        quote.ability,
-        &declaration,
-        DepartureDemand::default(),
-    )?;
+    let spent_sources = if uses_native_mana_receipts(state) {
+        payment.sources.clone()
+    } else {
+        Vec::new()
+    };
+    let mut objects = if let Some(plan) = &escape_plan {
+        let mut paid = if authored_object_count > 0 {
+            let mut authored_decl = declaration.clone();
+            authored_decl.objects.truncate(authored_object_count);
+            object_payment::commit(
+                state,
+                catalog,
+                actor,
+                source,
+                quote.ability,
+                &authored_decl,
+                DepartureDemand::default(),
+            )?
+        } else {
+            Vec::new()
+        };
+        paid.extend(commit_escape_exiles(
+            state,
+            catalog,
+            actor,
+            source,
+            &quote.ability.id,
+            plan,
+        )?);
+        paid
+    } else {
+        object_payment::commit(
+            state,
+            catalog,
+            actor,
+            source,
+            quote.ability,
+            &declaration,
+            DepartureDemand::default(),
+        )?
+    };
+    objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
     let kicker_paid = catalog.schema_version() >= 5 && declaration.kicker_paid;
     let (announced_x, addons) = if catalog.schema_version() >= 6 {
         (declaration.announced_x, declaration.addons.clone())
@@ -516,38 +960,30 @@ fn cast(
     let default_destination = (catalog.schema_version() >= 6).then_some(quote.default_destination);
     let intrinsic_counter_prohibition =
         catalog.schema_version() >= 6 && cast_paths::printed_counter_prohibition(definition);
-    let paid_cost = (catalog.schema_version() >= 3).then(|| PaidCostReceipt {
-        payer: actor,
-        announced_source: source,
-        ability: quote.ability.id.clone(),
-        declaration,
-        mana_spent: spent,
-        spent_sources: payment.sources,
-        default_destination,
-        intrinsic_counter_prohibition,
-        objects,
-        source_damage: None,
-        source_payment: None,
-        counter: None,
-        activation_price: None,
-        granted_play,
-    });
+    let paid_cost = if catalog.schema_version() >= 3 {
+        Some(seal_paid_cost_receipt(
+            actor,
+            source,
+            quote.ability.id.clone(),
+            declaration,
+            spent,
+            payment.sources,
+            default_destination,
+            intrinsic_counter_prohibition,
+            objects,
+            granted_play,
+        )?)
+    } else {
+        None
+    };
     if let Some(commander) = quote.path.commander() {
         state
             .record_commander_cast(actor, commander)
             .map_err(Error::from)?;
     }
     Ok(ActionOutcome {
-        stack: Some(StackObject {
-            controller: actor,
-            kind: StackKind::Spell,
-            source: Some(spell),
-            program: ProgramRef {
-                card: definition.id.clone(),
-                ability: Some(quote.ability.id.clone()),
-            },
-            targets: targets.clone(),
-        }),
+        stack,
+        provisional_cast,
         events: vec![EventKind::SpellCast {
             seat: actor,
             source: spell,
@@ -555,6 +991,7 @@ fn cast(
             ability: quote.ability.id.clone(),
             targets,
             spent,
+            spent_sources,
             facts: None,
             kicker_paid,
             announced_x,
@@ -639,6 +1076,17 @@ pub(crate) fn quote_payment(
                 .map_err(|_| reject("Spell source is stale"))?;
             let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
                 .ok_or_else(|| reject("Spell is no longer available"))?;
+            let printed = definition(catalog, card)?;
+            read_escape_exile_choices(
+                state,
+                *actor,
+                *source,
+                printed,
+                quote.ability.costs.as_ref(),
+                quote.path.method,
+                prefix,
+                false,
+            )?;
             let modal = modal_targets::modal_quote(
                 state,
                 catalog,
@@ -707,27 +1155,18 @@ pub(crate) fn quote_payment(
                 {
                     return Err(reject("The announced repeatable price is unaffordable"));
                 }
-                let slot = grouped_targets::addon_slot(addon.slot);
-                let options = vec![ChoiceValue::NumberRange {
-                    minimum: 0,
-                    maximum: max,
-                    suggested: Some(0),
-                }];
+                let slot_choice =
+                    declaration::numeric_slot(grouped_targets::addon_slot(addon.slot), max);
                 updates.push(QuoteDomainUpdate {
-                    slot: slot.clone(),
+                    slot: slot_choice.id.clone(),
                     domain: QuotedSlotDomain::Constrained {
-                        min: 1,
-                        max: 1,
-                        options: options.clone(),
+                        min: slot_choice.min,
+                        max: slot_choice.max,
+                        options: slot_choice.options.clone(),
                     },
                 });
                 if terms.addon.is_none() {
-                    required.push(ChoiceSlot {
-                        id: slot,
-                        min: 1,
-                        max: 1,
-                        options,
-                    });
+                    required.push(slot_choice);
                     complete = false;
                 }
             }

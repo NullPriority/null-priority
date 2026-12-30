@@ -1,7 +1,7 @@
 //! Preserve the exact target and its actual payer across an unless-pay hold.
 
 use super::{
-    EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state,
+    EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state, optional,
     pending_effect,
 };
 use crate::game::actions::{self, ResolutionManaRequest, ResolutionPaymentAnswer};
@@ -53,12 +53,7 @@ pub(super) fn begin(
     Ok(pending_effect(
         entry,
         PendingInstruction::CounterPayment {
-            request: ResolutionManaRequest {
-                resolving: entry.id,
-                payer,
-                price: price.clone(),
-                target_spell: Some(stack),
-            },
+            request: optional::prepare_optional_mana(entry, payer, price, Some(stack))?,
         },
     ))
 }
@@ -70,17 +65,19 @@ pub(super) fn validate(
     slot: usize,
     price: &ManaCost,
 ) -> Result<(), Error> {
-    let exact = target(state, entry, slot)?;
-    if request.resolving != entry.id
-        || &request.price != price
-        || exact != request.target_spell.map(|spell| (spell, request.payer))
-        || exact.is_none()
-    {
+    let Some((stack, payer)) = target(state, entry, slot)? else {
         return Err(invalid_state(
             "conditional payment lost the exact target, payer or authored price",
         ));
-    }
-    Ok(())
+    };
+    optional::validate_optional_mana(
+        entry,
+        request,
+        payer,
+        price,
+        Some(stack),
+        "conditional payment lost the exact target, payer or authored price",
+    )
 }
 
 pub(super) fn resume(

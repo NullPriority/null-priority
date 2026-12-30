@@ -21,7 +21,9 @@ impl State {
         occurrence: ObjectRef,
         event: EventId,
     ) -> Result<(), StateError> {
+        self.require_live_seat(owner, "library owner is out of the game")?;
         if self.top_of_library(owner) != Some(occurrence)
+            || self.library_candidate(owner, occurrence).is_err()
             || !events::public_library_top_matches(self, event, owner, occurrence)
         {
             return Err(StateError::InvalidMutation(
@@ -37,7 +39,8 @@ impl State {
         let Ok(card) = self.object(occurrence) else {
             return false;
         };
-        self.top_of_library(card.owner) == Some(occurrence)
+        self.player(card.owner).is_ok_and(|player| player.in_game)
+            && self.top_of_library(card.owner) == Some(occurrence)
             && self
                 .library_top_disclosures
                 .get(&card.owner)
@@ -88,6 +91,7 @@ impl State {
     pub(super) fn validate_library_top_disclosures(&self) -> Result<(), StateError> {
         for (&owner, disclosure) in &self.library_top_disclosures {
             if self.top_of_library(owner) != Some(disclosure.occurrence)
+                || self.library_candidate(owner, disclosure.occurrence).is_err()
                 || !events::public_library_top_matches(
                     self,
                     disclosure.event,

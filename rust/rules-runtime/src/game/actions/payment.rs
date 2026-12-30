@@ -5,8 +5,8 @@ use super::{choice_values, funding};
 use funding::{FundingGroup, FundingStep};
 use serde::{Deserialize, Serialize};
 
-use crate::game::artifacts::ManaCost;
-use crate::game::state::{ManaPool, ObjectRef};
+use crate::game::artifacts::{Catalog, ManaCost};
+use crate::game::state::{ManaPool, ObjectRef, Player, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 use crate::mana_search::{Pool, ordinary_mana_payment};
 use crate::mana_solver::SolverDemand;
@@ -65,6 +65,26 @@ pub enum QuotedSlotDomain {
     },
 }
 
+impl QuoteDomainUpdate {
+    pub(super) fn constrained(slot: &ChoiceSlot) -> Self {
+        Self {
+            slot: slot.id.clone(),
+            domain: QuotedSlotDomain::Constrained {
+                min: slot.min,
+                max: slot.max,
+                options: slot.options.clone(),
+            },
+        }
+    }
+
+    pub(super) fn inactive(slot: String) -> Self {
+        Self {
+            slot,
+            domain: QuotedSlotDomain::Inactive,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuotedManaPrice {
@@ -95,7 +115,7 @@ impl Price {
 
     pub(super) fn add_generic(self, amount: i64) -> Self {
         Self {
-            generic: self.generic + amount,
+            generic: self.generic.saturating_add(amount),
             ..self
         }
     }
@@ -107,15 +127,20 @@ impl Price {
     pub(super) fn add_repetitions(self, added: &ManaCost, repetitions: u32) -> Self {
         let repetitions = i64::from(repetitions);
         Self {
-            generic: self.generic + i64::from(added.generic) * repetitions,
+            generic: self
+                .generic
+                .saturating_add(i64::from(added.generic).saturating_mul(repetitions)),
             fixed: std::array::from_fn(|index| {
-                self.fixed[index] + i64::from(added.colored[index]) * repetitions
+                self.fixed[index]
+                    .saturating_add(i64::from(added.colored[index]).saturating_mul(repetitions))
             }),
         }
     }
 
     fn total(self) -> i64 {
-        self.fixed.iter().sum::<i64>() + self.generic
+        self.fixed
+            .iter()
+            .fold(self.generic, |sum, &amount| sum.saturating_add(amount))
     }
 
     fn demand(self, reserve: Pool) -> SolverDemand {
@@ -203,16 +228,48 @@ impl Intent {
     }
 }
 
-fn number(selection: &Selection, slot: &str) -> Result<Option<i64>, Error> {
+pub(super) fn single_number(
+    selection: &Selection,
+    slot: &str,
+    detail: &str,
+) -> Result<Option<u32>, Error> {
     match choice_values(selection, slot) {
         [] => Ok(None),
-        [ChoiceValue::Number { value }] => Ok(Some(i64::from(*value))),
-        _ => Err(invalid("Expected one numeric payment amount")),
+        [ChoiceValue::Number { value }] => Ok(Some(*value)),
+        _ => Err(invalid_selection(detail)),
     }
 }
 
-fn invalid(message: &str) -> Error {
+fn number(selection: &Selection, slot: &str) -> Result<Option<i64>, Error> {
+    single_number(selection, slot, "Expected one numeric payment amount")
+        .map(|value| value.map(i64::from))
+}
+
+pub(super) fn invalid_selection(message: impl Into<String>) -> Error {
     Error::new(ErrorCode::InvalidSelection, message)
+}
+
+fn invalid(message: &str) -> Error {
+    invalid_selection(message)
+}
+
+pub(super) fn number_range_slot(
+    id: String,
+    min: u16,
+    minimum: u32,
+    maximum: u32,
+    suggested: Option<u32>,
+) -> ChoiceSlot {
+    ChoiceSlot {
+        id,
+        min,
+        max: 1,
+        options: vec![ChoiceValue::NumberRange {
+            minimum,
+            maximum,
+            suggested,
+        }],
+    }
 }
 
 fn slot(id: &str, max: u16, options: Vec<ChoiceValue>) -> ChoiceSlot {
@@ -222,6 +279,16 @@ fn slot(id: &str, max: u16, options: Vec<ChoiceValue>) -> ChoiceSlot {
         max,
         options,
     }
+}
+
+fn payment_method_slot() -> ChoiceSlot {
+    slot(
+        PAYMENT,
+        1,
+        [AUTO, MANUAL]
+            .map(|id| ChoiceValue::Option { id: id.into() })
+            .to_vec(),
+    )
 }
 
 fn range(min: i64, max: i64) -> ChoiceValue {
@@ -280,6 +347,36 @@ impl<'a> PaymentWindow<'a> {
         })
     }
 
+    pub(super) fn for_player(
+        state: &State,
+        player: &Player,
+        catalog: &Catalog,
+        scope: SpendScope,
+        price: Price,
+        discovered: &'a [FundingGroup],
+        reserved: Option<ObjectRef>,
+        legacy: bool,
+    ) -> Result<Self, Error> {
+        let restricted = if catalog.schema_version() >= 4 {
+            state.restricted_mana_pool(player.id).map_err(Error::from)?
+        } else {
+            [0; 6]
+        };
+        Self::with_scope(
+            player.mana,
+            restricted,
+            scope,
+            price,
+            discovered,
+            reserved,
+            legacy,
+        )
+    }
+
+    pub(super) fn is_free(&self) -> bool {
+        self.price.total() == 0
+    }
+
     pub(super) fn payable(&self) -> bool {
         funding::payable_scoped(
             self.start,
@@ -290,16 +387,10 @@ impl<'a> PaymentWindow<'a> {
     }
 
     pub(super) fn slots(&self) -> Result<Vec<ChoiceSlot>, Error> {
-        if self.price.total() == 0 {
+        if self.is_free() {
             return Ok(Vec::new());
         }
-        let mut slots = vec![slot(
-            PAYMENT,
-            1,
-            [AUTO, MANUAL]
-                .map(|id| ChoiceValue::Option { id: id.into() })
-                .to_vec(),
-        )];
+        let mut slots = vec![payment_method_slot()];
         if !self.groups.is_empty() {
             let max = u16::try_from(self.groups.len()).map_err(|_| {
                 Error::new(
@@ -320,7 +411,7 @@ impl<'a> PaymentWindow<'a> {
             if maximum > minimum {
                 slots.push(slot(SPEND[color], 1, vec![range(minimum, maximum)]));
             }
-            if self.scope == SpendScope::CreatureSpell
+            if self.scope.allows_restricted()
                 && (self.start.has_restricted() || funding::includes_restricted(&self.groups))
             {
                 let limit = self.upper[color].min(minimum + self.price.generic);
@@ -377,7 +468,7 @@ impl<'a> PaymentWindow<'a> {
     }
 
     fn check_free_price(&self, selection: &Selection, intent: &Intent) -> Result<(), Error> {
-        if self.price.total() == 0
+        if self.is_free()
             && (!choice_values(selection, MANA_SOURCES).is_empty()
                 || intent.reserve != [0; 6]
                 || intent.is_spending())
@@ -413,7 +504,7 @@ impl<'a> PaymentWindow<'a> {
     ) -> Result<PaymentQuote, Error> {
         let intent = Intent::read(prefix)?;
         self.check_free_price(prefix, &intent)?;
-        if self.price.total() == 0 {
+        if self.is_free() {
             return Ok(PaymentQuote {
                 updates: Vec::new(),
                 next,
@@ -453,13 +544,7 @@ impl<'a> PaymentWindow<'a> {
         if offered.iter().any(|slot| slot.id == PAYMENT)
             && choice_values(prefix, PAYMENT).is_empty()
         {
-            next.push(slot(
-                PAYMENT,
-                1,
-                [AUTO, MANUAL]
-                    .map(|id| ChoiceValue::Option { id: id.into() })
-                    .to_vec(),
-            ));
+            next.push(payment_method_slot());
         }
         if intent.manual && !intent.is_spending() {
             let options: Vec<_> = remaining

@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use super::facts::available_card;
+use super::facts::battlefield_card;
 use super::forms::{EarlyFacts, early_facts};
 use super::modifiers::ResultValues;
 use super::predicates::PredicateFacts;
-use super::{CharacteristicRead, MatchContext, definition, effective_creature, matches};
+use super::{
+    CharacteristicRead, EffectiveCreature, MatchContext, definition, effective_creature, matches,
+};
 use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction,
@@ -40,11 +42,9 @@ pub fn read_target_stat(
     target: ObjectRef,
     characteristic: EffectiveStat,
 ) -> Result<Option<i32>, Error> {
-    let Some(card) = battlefield_object(state, target)? else {
+    let Some(value) = live_creature_stats(state, catalog, target)? else {
         return Ok(None);
     };
-    let value = effective_creature(state, catalog, card.reference())?
-        .ok_or_else(|| unsupported("the live object has no admitted creature P/T"))?;
     Ok(Some(match characteristic {
         EffectiveStat::Power => value.power,
         EffectiveStat::Toughness => value.toughness,
@@ -93,36 +93,39 @@ pub fn read_quantity_wide(
     match quantity.domain {
         QueryDomain::ControllerDevotion(color) => {
             quantity.validate()?;
-            let controller = state
-                .player(context.controller)
-                .map_err(|_| invalid_state("devotion requires a known controller"))?;
-            if !controller.in_game {
+            let Some(controller) =
+                active_controller(state, context.controller, "devotion requires a known controller")?
+            else {
                 return Ok(None);
-            }
+            };
             state
                 .battlefield()
                 .filter(|card| {
-                    card.controller == controller.id && !card.phased_out && !card.face_down
+                    card.controller == controller && !card.phased_out && !card.face_down
                 })
                 .try_fold(0i64, |total, card| {
                     let symbols = definition(catalog, card)?
                         .mana_cost
                         .map_or(0, |cost| cost.colored[color.index()]);
-                    total.checked_add(i64::from(symbols)).ok_or_else(|| {
-                        invalid_state("devotion exceeds the supported integer range")
-                    })
+                    checked_add_i64(
+                        total,
+                        i64::from(symbols),
+                        "devotion exceeds the supported integer range",
+                    )
                 })
                 .map(Some)
         }
         QueryDomain::ControllerHandCount => {
             quantity.validate()?;
-            let controller = state
-                .player(context.controller)
-                .map_err(|_| invalid_state("hand count requires a known controller"))?;
-            if !controller.in_game {
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "hand count requires a known controller",
+            )?
+            else {
                 return Ok(None);
-            }
-            i64::try_from(state.objects_in(context.controller, Zone::Hand).len())
+            };
+            i64::try_from(state.objects_in(controller, Zone::Hand).len())
                 .map(Some)
                 .map_err(|_| invalid_state("hand count exceeds the supported integer range"))
         }
@@ -163,8 +166,34 @@ pub fn read_quantity_wide(
     }
 }
 
+fn active_controller(
+    state: &State,
+    controller: SeatId,
+    detail: &'static str,
+) -> Result<Option<SeatId>, Error> {
+    let player = state.player(controller).map_err(|_| invalid_state(detail))?;
+    Ok(player.in_game.then_some(player.id))
+}
+
+fn checked_add_i64(lhs: i64, rhs: i64, detail: &'static str) -> Result<i64, Error> {
+    lhs.checked_add(rhs).ok_or_else(|| invalid_state(detail))
+}
+
 fn battlefield_object(state: &State, reference: ObjectRef) -> Result<Option<&Card>, Error> {
-    Ok(available_card(state, reference)?.filter(|card| card.zone == Zone::Battlefield))
+    battlefield_card(state, reference)
+}
+
+fn live_creature_stats(
+    state: &State,
+    catalog: &Catalog,
+    target: ObjectRef,
+) -> Result<Option<EffectiveCreature>, Error> {
+    let Some(card) = battlefield_object(state, target)? else {
+        return Ok(None);
+    };
+    effective_creature(state, catalog, card.reference())?
+        .ok_or_else(|| unsupported("the live object has no admitted creature P/T"))
+        .map(Some)
 }
 
 fn reduce<'a>(
@@ -206,9 +235,11 @@ fn reduce<'a>(
         };
         match quantity.reduction {
             QueryReduction::Count => {
-                count = count.checked_add(1).ok_or_else(|| {
-                    invalid_state("selected quantity exceeds the supported integer range")
-                })?;
+                count = checked_add_i64(
+                    count,
+                    1,
+                    "selected quantity exceeds the supported integer range",
+                )?;
             }
             QueryReduction::MaximumNameCount => {
                 let name = stable_name
@@ -219,9 +250,7 @@ fn reduce<'a>(
                 }
                 let count = match name_counts.get_mut(name) {
                     Some(count) => {
-                        *count = count
-                            .checked_add(1)
-                            .ok_or_else(|| invalid_state("name group count overflow"))?;
+                        *count = checked_add_i64(*count, 1, "name group count overflow")?;
                         *count
                     }
                     None => {
@@ -240,9 +269,7 @@ fn reduce<'a>(
                 }
                 .ok_or_else(|| unsupported("selected object has no admitted creature P/T"))?;
                 if matches!(quantity.reduction, QueryReduction::Sum(_)) {
-                    sum = sum
-                        .checked_add(i64::from(value))
-                        .ok_or_else(|| invalid_state("stat sum overflow"))?;
+                    sum = checked_add_i64(sum, i64::from(value), "stat sum overflow")?;
                 } else {
                     maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
                 }
@@ -387,7 +414,9 @@ pub(super) fn base_values(
     Ok(values)
 }
 
-pub(super) fn quantity_stat_deltas(
+/// Compute checked `(power, toughness)` deltas for a quantity-scaled modifier
+/// at the stable public layer boundary (CR 611.2c / 613.4c).
+pub fn quantity_stat_deltas(
     state: &State,
     catalog: &Catalog,
     modifier: &QuantityModifier,
@@ -412,6 +441,47 @@ pub(super) fn quantity_stat_deltas(
         multiply(modifier.power_per)?,
         multiply(modifier.toughness_per)?,
     )))
+}
+
+/// Compare two live battlefield creatures' effective power/toughness (e.g. evolve).
+/// Returns `Ok(None)` if either incarnation is no longer on the battlefield.
+pub fn object_exceeds_reference_stats(
+    state: &State,
+    catalog: &Catalog,
+    reference: ObjectRef,
+    candidate: ObjectRef,
+) -> Result<Option<bool>, Error> {
+    let Some(ref_stats) = live_creature_stats(state, catalog, reference)? else {
+        return Ok(None);
+    };
+    let Some(cand_stats) = live_creature_stats(state, catalog, candidate)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        cand_stats.power > ref_stats.power || cand_stats.toughness > ref_stats.toughness,
+    ))
+}
+
+/// Count live, phased-in battlefield permanents controlled by `controller`
+/// whose layer-4 types include `card_type` (e.g. land-count gates and scaling).
+pub fn count_controlled_type(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    card_type: CardType,
+) -> Result<i32, Error> {
+    let mut count = 0i32;
+    for card in state
+        .battlefield()
+        .filter(|card| card.controller == controller && !card.phased_out)
+    {
+        if early_facts(state, catalog, card)?.has_type(card_type) {
+            count = count
+                .checked_add(1)
+                .ok_or_else(|| invalid_state("controlled permanent count overflow"))?;
+        }
+    }
+    Ok(count)
 }
 
 fn invalid_state(detail: &'static str) -> Error {

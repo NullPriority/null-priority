@@ -119,11 +119,11 @@ impl State {
     ) -> Result<ManaPool, StateError> {
         let (mut eligible, restricted) = self.snow_tiers(seat)?;
         if allow_creature_only {
-            for (total, more) in eligible.iter_mut().zip(restricted) {
-                *total = total
-                    .checked_add(more)
-                    .ok_or(StateError::InvalidSnapshot("Snow mana total overflow"))?;
-            }
+            eligible = checked_add_mana_pool(
+                eligible,
+                restricted,
+                StateError::InvalidSnapshot("Snow mana total overflow"),
+            )?;
         }
         Ok(eligible)
     }
@@ -142,11 +142,11 @@ impl State {
                 } else {
                     &mut ordinary
                 };
-                for (total, units) in eligible.iter_mut().zip(lot.bundle) {
-                    *total = total
-                        .checked_add(units)
-                        .ok_or(StateError::InvalidSnapshot("Snow mana total overflow"))?;
-                }
+                *eligible = checked_add_mana_pool(
+                    *eligible,
+                    lot.bundle,
+                    StateError::InvalidSnapshot("Snow mana total overflow"),
+                )?;
             }
         }
         Ok((ordinary, restricted))
@@ -198,12 +198,7 @@ impl State {
         snow_creature_only: ManaPool,
         collect_portions: bool,
     ) -> Result<Vec<SpentManaPortion>, StateError> {
-        let player = self.player(seat)?;
-        if !player.in_game {
-            return Err(StateError::InvalidMutation(
-                "mana spender is out of the game",
-            ));
-        }
+        let player = self.require_live_seat(seat, "mana spender is out of the game")?;
         let restricted = restricted_total(player)?;
         let mut remaining = player.mana;
         let mut ordinary = ManaPool::default();
@@ -302,31 +297,23 @@ impl State {
         paid_tap: Option<ObjectRef>,
         additions: &[ManaSourceLot],
     ) -> Result<(), StateError> {
-        let player = self.player(seat)?;
-        if !player.in_game {
-            return Err(StateError::InvalidMutation(
-                "mana recipient is out of the game",
-            ));
-        }
+        let player = self.require_live_seat(seat, "mana recipient is out of the game")?;
         if let Some(source) = paid_tap {
-            let card = self.object(source)?;
-            if card.zone != Zone::Battlefield
-                || card.controller != seat
-                || card.phased_out
-                || card.tapped
-            {
+            let card = self.require_present_permanent(
+                source,
+                "mana cost needs an untapped controlled source",
+            )?;
+            if card.controller != seat || card.tapped {
                 return Err(StateError::InvalidMutation(
                     "mana cost needs an untapped controlled source",
                 ));
             }
         }
         for lot in additions {
-            let provider = self.object(lot.source)?;
-            if provider.zone != Zone::Battlefield || provider.phased_out {
-                return Err(StateError::InvalidMutation(
-                    "mana production lacks a live exact provider",
-                ));
-            }
+            let provider = self.require_present_permanent(
+                lot.source,
+                "mana production lacks a live exact provider",
+            )?;
             if let Some(stamp) = &lot.reversible {
                 if additions.len() != 1
                     || paid_tap != Some(lot.source)
@@ -513,11 +500,10 @@ impl State {
         source: ObjectRef,
     ) -> Result<(), StateError> {
         let turn = self.turn_sequence();
-        let card = self.object_mut(source)?;
-        if card.zone != Zone::Battlefield {
-            return Err(StateError::WrongZone(card.zone));
-        }
-        card.last_activation_turn = Some(turn);
+        self.require_battlefield_object(source)?;
+        self.object_mut(source)
+            .expect("checked battlefield object")
+            .last_activation_turn = Some(turn);
         Ok(())
     }
 
@@ -550,11 +536,12 @@ impl State {
                 "reversible mana receipt no longer matches current resources",
             ));
         }
-        let card = self.object(source)?;
-        if card.zone != Zone::Battlefield
-            || card.controller != seat
+        let card = self.require_present_permanent(
+            source,
+            "reversible mana source is no longer eligible",
+        )?;
+        if card.controller != seat
             || !card.tapped
-            || card.phased_out
             || card.last_activation_turn != Some(expected.turn_sequence)
         {
             return Err(StateError::InvalidMutation(
@@ -622,6 +609,17 @@ impl State {
     }
 }
 
+pub(super) fn checked_add_mana_pool(
+    mut base: ManaPool,
+    delta: ManaPool,
+    error: StateError,
+) -> Result<ManaPool, StateError> {
+    for (amount, more) in base.iter_mut().zip(delta) {
+        *amount = amount.checked_add(more).ok_or_else(|| error.clone())?;
+    }
+    Ok(base)
+}
+
 fn mana_after_production(
     mut balance: ManaPool,
     additions: &[ManaSourceLot],
@@ -632,11 +630,7 @@ fn mana_after_production(
                 "mana production requires a new nonzero unbound lot",
             ));
         }
-        for (amount, produced) in balance.iter_mut().zip(lot.bundle) {
-            *amount = amount
-                .checked_add(produced)
-                .ok_or(StateError::Limit("mana pool"))?;
-        }
+        balance = checked_add_mana_pool(balance, lot.bundle, StateError::Limit("mana pool"))?;
     }
     Ok(balance)
 }
@@ -674,13 +668,11 @@ fn restricted_total(player: &Player) -> Result<ManaPool, StateError> {
     let mut restricted = ManaPool::default();
     for lot in &player.mana_lots {
         if lot.restriction.is_some() {
-            for (amount, tracked) in restricted.iter_mut().zip(lot.bundle) {
-                *amount = amount
-                    .checked_add(tracked)
-                    .ok_or(StateError::InvalidSnapshot(
-                        "restricted mana total overflow",
-                    ))?;
-            }
+            restricted = checked_add_mana_pool(
+                restricted,
+                lot.bundle,
+                StateError::InvalidSnapshot("restricted mana total overflow"),
+            )?;
         }
     }
     if restricted

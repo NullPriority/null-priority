@@ -38,13 +38,15 @@ impl State {
         goader: SeatId,
         rest_of_game: bool,
     ) -> Result<Option<GoadExpiry>, StateError> {
-        let card = self.object(object)?;
-        let player = self.player(goader)?;
-        if self.rules_profile().edition() != RulesEdition::StateAuthority
-            || card.zone != Zone::Battlefield
-            || card.phased_out
-            || !player.in_game
-        {
+        let card = self.require_present_permanent(
+            object,
+            "goad requires a present exact permanent and active goader",
+        )?;
+        let player = self.require_live_seat(
+            goader,
+            "goad requires a present exact permanent and active goader",
+        )?;
+        if self.rules_profile().edition() != RulesEdition::StateAuthority {
             return Err(StateError::InvalidMutation(
                 "goad requires a present exact permanent and active goader",
             ));
@@ -99,8 +101,13 @@ impl State {
             StateError::InvalidMutation("goad expiry has no departed turn boundary")
         })?;
         let owner = boundary.owner();
-        let due = self
-            .player(owner)?
+        let player = self.player(owner)?;
+        if player.in_game {
+            return Err(StateError::InvalidMutation(
+                "departed goad expiry requires a departed seat",
+            ));
+        }
+        let due = player
             .turns_begun
             .checked_add(1)
             .ok_or(StateError::Limit("departed goad expiry turn"))?;

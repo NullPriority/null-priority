@@ -85,9 +85,16 @@ impl ActivationRequirements {
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
+            || self
+                .condition
+                .as_ref()
+                .is_some_and(PublicCondition::requires_v6)
     }
 
     pub fn validate(&self) -> Result<(), Error> {
+        if let Some(condition) = &self.condition {
+            condition.validate()?;
+        }
         if self.source_counter.is_some_and(|cost| cost.amount == 0)
             || self.mana_self_damage == Some(0)
             || self
@@ -105,6 +112,32 @@ impl ActivationRequirements {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "Invalid source counter, mana result or alternate price ordinal",
+            ));
+        }
+        for (index, left) in self.price_options.iter().enumerate() {
+            if self.price_options[index + 1..].iter().any(|right| {
+                left.mana == right.mana && left.life == right.life && left.snow == right.snow
+            }) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Duplicate activation price option",
+                ));
+            }
+        }
+        if self.attachment.is_some() && self.mana_self_damage.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Attachment activation cannot deal mana self-damage",
+            ));
+        }
+        if matches!(
+            self.attachment,
+            Some(AttachmentActivation::ReconfigureAttach | AttachmentActivation::ReconfigureUnattach)
+        ) && (!self.price_options.is_empty() || self.source_counter.is_some())
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Reconfigure activation does not accept alternate prices or source counter costs",
             ));
         }
         // Catalog also validates the shared PublicCondition ingredients and

@@ -60,15 +60,7 @@ pub fn resolve_ordered_setup(
         config,
         players,
     } = setup;
-    let scope = match config.format {
-        GameFormat::Commander => RegistrationScope::Commander,
-        GameFormat::Constructed => RegistrationScope::ConstructedPrivate,
-        GameFormat::Traditional => {
-            return Err(StateError::Unsupported(
-                "Traditional has no native setup and turn contract",
-            ));
-        }
-    };
+    let scope = registration_scope(config.format)?;
     let players = players
         .into_iter()
         .map(|player| {
@@ -258,8 +250,8 @@ impl State {
         let card = self.object(object).ok()?;
         let copy = card.registered_copy?;
         let registration = catalog.registered_deck(self.registration_id(card.owner)?)?;
-        let entry = registration.entries.get(usize::from(copy.slot))?;
-        (entry.slot == copy.slot && entry.card == card.definition && copy.copy < entry.quantity)
+        let entry = lookup_registered_entry(registration, copy)?;
+        (entry.card == card.definition)
             .then_some(entry.printing.as_ref())
             .flatten()
     }
@@ -323,8 +315,7 @@ impl State {
             ))?;
             let entry = decks
                 .get(usize::from(card.owner.0))
-                .and_then(|deck| deck.entries.get(usize::from(copy.slot)))
-                .filter(|entry| entry.slot == copy.slot && copy.copy < entry.quantity)
+                .and_then(|deck| lookup_registered_entry(deck, copy))
                 .ok_or(StateError::InvalidSnapshot(
                     "physical copy is absent from its owner's registration",
                 ))?;
@@ -347,16 +338,27 @@ impl State {
     }
 }
 
+fn registration_scope(format: GameFormat) -> Result<RegistrationScope, StateError> {
+    match format {
+        GameFormat::Commander => Ok(RegistrationScope::Commander),
+        GameFormat::Constructed => Ok(RegistrationScope::ConstructedPrivate),
+        GameFormat::Traditional => Err(StateError::Unsupported(
+            "this game format has no native setup and turn contract",
+        )),
+    }
+}
+
+fn lookup_registered_entry(
+    deck: &RegisteredDeck,
+    copy: RegisteredCopy,
+) -> Option<&RegisteredDeckEntry> {
+    deck.entries
+        .get(usize::from(copy.slot))
+        .filter(|entry| entry.slot == copy.slot && copy.copy < entry.quantity)
+}
+
 fn check_scope(registration: &RegisteredDeck, format: GameFormat) -> Result<(), StateError> {
-    let expected = match format {
-        GameFormat::Commander => RegistrationScope::Commander,
-        GameFormat::Constructed => RegistrationScope::ConstructedPrivate,
-        GameFormat::Traditional => {
-            return Err(StateError::Unsupported(
-                "this game format has no native setup and turn contract",
-            ));
-        }
-    };
+    let expected = registration_scope(format)?;
     if registration.scope != expected {
         return Err(StateError::InvalidSetup(
             "registered deck scope differs from the actual format",

@@ -3280,3 +3280,203 @@ fn exiled_objects_controller_owns_both_optional_search_grants_through_restore() 
         }),
     );
 }
+
+#[test]
+#[ignore = "requires the admitted V6 spell-ledger pack in NP_NATIVE_GAME_PACK_V6"]
+fn current_cast_places_and_announces_targets_before_actual_funding() {
+    use _quorune_rules_native::game::actions::{spell_mana_spent, spell_treasure_mana_spent};
+    use _quorune_rules_native::game::events::{EventScope, event_scope, event_time, final_mana_sources, journal};
+    use _quorune_rules_native::game::scheduler::SchedulerEvent;
+
+    const UNSUMMON: &str = "837182db-1bf3-4a2c-bd01-1af9d9873561";
+    const ISLAND: &str = "b2c6aa39-2d2a-459c-a555-fb48ba993373";
+    const GRIZZLY_BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("admitted spell ledger pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    assert_eq!(catalog.schema_version(), 6);
+    let fixture_card = |definition: &str, seat, zone| FixtureCard {
+        definition: definition.into(),
+        owner: seat,
+        controller: seat,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "state-field-original-targeted-cast".into(),
+            seed: 3401,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|actor| FixturePlayer {
+                    label: format!("Pilot {}", actor.0),
+                    life: 40,
+                })
+                .into(),
+            cards: vec![
+                fixture_card(UNSUMMON, A, Zone::Hand),
+                fixture_card(ISLAND, A, Zone::Battlefield),
+                fixture_card(GRIZZLY_BEARS, B, Zone::Battlefield),
+            ],
+        },
+    )
+    .unwrap();
+    let old_source = source(&game, UNSUMMON);
+    let actual_mana_source = source(&game, ISLAND);
+    let bear = source(&game, GRIZZLY_BEARS);
+    let wanted =
+        |action: &Action| matches!(action, Action::Cast {source,..} if *source == old_source);
+    let target = ChoiceValue::Target {
+        target: Target::Object { object: bear },
+    };
+    let accepted = command(&game, A, wanted, vec![choose("target_0", target)]);
+    let rejected = command(
+        &game,
+        A,
+        wanted,
+        vec![choose(
+            "target_0",
+            ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            },
+        )],
+    );
+    let before = game.snapshot();
+    let before_bytes = serde_json::to_vec(&before).unwrap();
+    let mut partial = accepted.clone();
+    partial.selection.choices.clear();
+    let partial_error = game.submit(&partial).unwrap_err();
+    assert_eq!(ErrorCode::InvalidSelection, partial_error.code);
+    assert_eq!(before_bytes, serde_json::to_vec(&game.snapshot()).unwrap());
+    let rejected_reason = game.submit(&rejected).unwrap_err().code;
+    assert_eq!(ErrorCode::InvalidSelection, rejected_reason);
+    assert_eq!(before_bytes, serde_json::to_vec(&game.snapshot()).unwrap());
+    let mut wrong_pilot = accepted.clone();
+    wrong_pilot.pilot = B;
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        game.submit(&wrong_pilot).unwrap_err().code
+    );
+    assert_eq!(before_bytes, serde_json::to_vec(&game.snapshot()).unwrap());
+
+    game.submit(&accepted).unwrap();
+    let state = game.trusted_state();
+    let item = stack(state).last().unwrap();
+    let stack_source = item.object.source.unwrap();
+    assert_eq!(stack_source.id, old_source.id);
+    assert_eq!(stack_source.incarnation, old_source.incarnation + 1);
+    let position = |witness: &dyn Fn(&EventKind) -> bool| {
+        let mut matches = journal(state).iter().filter(|row| witness(&row.kind));
+        let event = matches.next().unwrap();
+        assert!(matches.next().is_none());
+        event
+    };
+    let arrived = position(&|kind| {
+        matches!(kind, EventKind::ZoneChanged {
+        to: Some(to), origin: Zone::Hand, destination: Zone::Stack, ..
+    } if *to == stack_source)
+    });
+    let placed = position(&|kind| {
+        matches!(kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced {
+        stack, actor: A, source,
+    }) if *stack == item.id && *source == stack_source)
+    });
+    let targeted = position(&|kind| {
+        matches!(kind, EventKind::TargetsAnnounced {
+        stack, actor: A, source, targets, ..
+    } if *stack == item.id && *source == stack_source && targets == &item.object.targets)
+    });
+    let mana = position(&|kind| {
+        matches!(kind, EventKind::ManaProduced { source, seat: A, .. }
+        if *source == actual_mana_source)
+    });
+    let cast = position(&|kind| {
+        matches!(kind, EventKind::SpellCast { source, seat: A, .. }
+        if *source == stack_source)
+    });
+    let added = position(&|kind| {
+        matches!(kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, controller: A, .. })
+        if *stack == item.id)
+    });
+    let order = [arrived.id, placed.id, targeted.id, mana.id, cast.id, added.id];
+    assert!(order.windows(2).all(|events| events[0] < events[1]));
+    assert_eq!(Some(arrived.id), placed.cause);
+    assert_eq!(Some(placed.id), targeted.cause);
+    assert_eq!(Some(cast.id), item.action_announcement);
+    assert_eq!(Some(cast.id), added.cause);
+    assert_eq!(EventScope::Internal, event_scope(placed));
+    assert_eq!(EventScope::Internal, event_scope(targeted));
+    assert_eq!(EventScope::Public, event_scope(cast));
+    assert!(order.iter().all(|&id| event_time(state, id).unwrap().revision == state.revision()));
+    assert!(matches!(&targeted.kind, EventKind::TargetsAnnounced { permanents, .. }
+        if permanents.len() == 1 && permanents[0].object == bear && permanents[0].controller == B));
+    let mut projections = Vec::new();
+    for viewer in [Viewer::Seat(A), Viewer::Seat(B), Viewer::Spectator] {
+        for page in [
+            game.event_page(viewer, 0, 200, false, None).unwrap(),
+            game.trace_page(viewer, 0, 200, false, None).unwrap(),
+        ] {
+            let projection = serde_json::to_value(page).unwrap();
+            let rows = projection["events"].as_array().unwrap();
+            assert!(rows.iter().any(|row| row["id"] == cast.id.0));
+            assert!(rows.iter().all(|row| row["id"] != placed.id.0 && row["id"] != targeted.id.0));
+            projections.push(projection);
+        }
+    }
+    let blue = [0, 1, 0, 0, 0, 0];
+    assert_eq!(Some((stack_source, blue)), spell_mana_spent(item));
+    assert_eq!(Some(0), spell_treasure_mana_spent(state, item).unwrap());
+    let [actual] = final_mana_sources(state, cast.id).unwrap() else {
+        panic!("expected exactly the real Island's final debit");
+    };
+    assert_eq!(
+        (actual_mana_source, Some(mana.id), blue),
+        (actual.source, actual.production_event, actual.amounts)
+    );
+
+    let paid = game.snapshot();
+    let reject_forgery = |id, forge: &dyn Fn(&mut serde_json::Value)| {
+        let mut raw = serde_json::to_value(&paid).unwrap();
+        let event = raw["state"]["events"]["journal"].as_array_mut().unwrap().iter_mut()
+            .find(|event| event["id"] == id).unwrap();
+        forge(&mut event["kind"]["data"]);
+        let forged = serde_json::from_value(raw).unwrap();
+        let Err(error) = Game::restore(catalog.clone(), forged) else {
+            panic!("forged cast receipt was restored");
+        };
+        assert_eq!(ErrorCode::InvalidState, error.code);
+        error
+    };
+    let controller_forgery = reject_forgery(targeted.id.0, &|data| {
+        data["permanents"][0]["controller"] = serde_json::json!(A);
+    });
+    let debit_forgery = reject_forgery(cast.id.0, &|data| {
+        data["spent_sources"][0]["production_event"] = serde_json::json!(targeted.id);
+    });
+    let mut resumed = Game::restore(catalog, paid.clone()).unwrap();
+    assert_eq!(paid, resumed.snapshot());
+    for actor in [A, B] {
+        let mut tape = Vec::new();
+        pass(&mut game, &mut tape, actor);
+        pass(&mut resumed, &mut Vec::new(), actor);
+    }
+    assert_eq!(game.snapshot(), resumed.snapshot());
+    let finished = game.trusted_state();
+    assert_eq!(Zone::Hand, finished.card(bear.id).unwrap().zone);
+    assert_eq!([0; 6], finished.player(A).unwrap().mana);
+    assert!(stack(finished).is_empty());
+    capture_actions_field_case(
+        "actions-v6-placed-targeted-paid-cast.json",
+        &serde_json::json!({
+            "source": old_source, "stack_source": stack_source, "target": bear,
+            "ordered_receipt_ids": order, "prior": before, "paid": paid,
+            "partial_error": partial_error, "rejected_reason": rejected_reason,
+            "rejected_controller_forgery": controller_forgery, "rejected_debit_forgery": debit_forgery,
+            "projections": projections, "resolved": game.snapshot(),
+            "restored_resolved": resumed.snapshot(),
+        }),
+    );
+}
