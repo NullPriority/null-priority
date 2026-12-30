@@ -7,10 +7,12 @@ import type { TargetDraft } from "../tabletop/usePendingTargets";
 import { ContextualDecision } from "../ContextualDecision.tsx";
 import { SessionStagedChoice } from "../table/session/SessionStagedChoice.tsx";
 import {
+  classifyNativePromptFamily,
   faceDownPlaceholder,
   isBattleProtectorDecision,
   isUnauthorizedFaceDownCard,
   nativeDecisionDetail,
+  nativeDecisionHeading,
   sanitizeFaceDownCard,
 } from "../table/session/nativeQuoteDomains.ts";
 import { actionTitle, decisionHeading } from "../tablePresentation.ts";
@@ -131,11 +133,22 @@ export function renderSessionStagedChoice({
   if (!selectedAction || !showStagedForm) return null;
   const rawSourceCard = visibleCards.get(String(selectedAction.card ?? selectedAction.source ?? ""));
   const sourceCard = sanitizeFaceDownCard(rawSourceCard, currentView.principal);
+  const decisionTitle = currentView.decision
+    ? (() => {
+        const generic = decisionHeading(currentView.decision);
+        return generic === "Make a choice"
+          ? nativeDecisionHeading(currentView.decision) || generic
+          : generic;
+      })()
+    : "";
   const useDecisionHeading = Boolean(currentView.decision && (
-    minimizeInsteadOfCancel || isBattleProtectorDecision(currentView.decision)
+    minimizeInsteadOfCancel
+    || isBattleProtectorDecision(currentView.decision)
+    || Boolean(classifyNativePromptFamily(currentView.decision))
+    || Boolean(nativeDecisionHeading(currentView.decision))
   ));
-  const heading = useDecisionHeading && currentView.decision
-    ? decisionHeading(currentView.decision)
+  const heading = useDecisionHeading && decisionTitle
+    ? decisionTitle
     : isUnauthorizedFaceDownCard(rawSourceCard, currentView.principal)
       ? faceDownPlaceholder(rawSourceCard)
       : actionTitle(selectedAction);

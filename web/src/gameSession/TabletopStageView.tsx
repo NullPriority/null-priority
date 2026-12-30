@@ -12,6 +12,7 @@ import type { TableObjectSelection } from "../PublicActionDraft.tsx";
 import type { OpenTableZone } from "../TableZones.tsx";
 import type { Figure, SeatEmote } from "../tabletop/motion/seatAvatarMotion.ts";
 import type { World } from "../tabletop/scene/worlds.ts";
+import { isNativePaymentSlot } from "../table/session/nativeQuoteDomains.ts";
 import type {
   SessionArrivalAppearance,
   SessionBattlefieldAttacks,
@@ -224,8 +225,8 @@ export function TabletopStageView({
           : meridianCombat && JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id,
               meridianCombat.guide.kind, meridianCombat.guide.source])}
         cardTargets={boardChoice?.selection.selected ?? (draftSource ? draftTargets : stackTargets)}
-        payment={publicSelection && (currentStep?.field === "cost_cards" || payers.length)
-          ? { eligible: currentStep?.field === "cost_cards" ? publicSelection?.refs ?? [] : [], selected: payers }
+        payment={publicSelection && ((currentStep ? isNativePaymentSlot(currentStep.field) : false) || payers.length)
+          ? { eligible: currentStep && isNativePaymentSlot(currentStep.field) ? publicSelection?.refs ?? [] : [], selected: payers }
           : undefined}
         {...interactions}
         watchFocus={isSpectator ? { seat: spectatorSeat, follow } : undefined}

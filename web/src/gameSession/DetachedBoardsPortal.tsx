@@ -8,6 +8,7 @@ import { PlayerBoard } from "../PlayerBoard.tsx";
 import { StackPanel } from "../StackPanel.tsx";
 import { TargetArrowLayer } from "../TargetArrowLayer.tsx";
 import { CompanionHeader, CompanionMarkers } from "../CompanionLinks.tsx";
+import { sanitizeFaceDownCard } from "../table/session/nativeQuoteDomains.ts";
 import { effectiveCardScale, type TablePreferences } from "../tablePreferences.ts";
 import type { TableObjectSelection } from "../PublicActionDraft.tsx";
 import type { CombatAim, CombatLink } from "../combatPresentation.ts";
@@ -119,7 +120,7 @@ export function DetachedBoardsPortal({
           {(!tabletop || hasStack) && <StackPanel stack={stack} view={view} labelFor={labelFor} positions={stackPositions} targets={detachedTargets}
             traceRef={detachedTraceStackId} onTraceItem={setDetachedTraceStackId}
             onFocusItem={setDetachedStackFocus} onInspect={inspectDetached} selection={publicSelection} />}
-          {!loopPlayback && <CardInspector value={detachedInspection} view={view} showCurrentKeywords={tabletop} />}
+          {!loopPlayback && <CardInspector value={detachedInspection ? sanitizeFaceDownCard(detachedInspection, view.principal) ?? detachedInspection : null} view={view} showCurrentKeywords={tabletop} />}
         </aside>
       </div>
       <TargetArrowLayer links={links} sourceRef={tabletop && draftSource ? "" : String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}

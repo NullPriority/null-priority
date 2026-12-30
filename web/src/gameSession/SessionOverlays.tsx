@@ -8,6 +8,7 @@ import { type OpenTableZone, ZoneBrowser } from "../TableZones.tsx";
 import { TargetArrowLayer } from "../TargetArrowLayer.tsx";
 import { CompanionMarkers } from "../CompanionLinks.tsx";
 import { ClassicActionDialog, SessionInspectionDialog } from "../table/session/SessionDialogs.tsx";
+import { sanitizeFaceDownCard } from "../table/session/nativeQuoteDomains.ts";
 import type { TableObjectSelection } from "../PublicActionDraft.tsx";
 import type { CombatAim, CombatLink } from "../combatPresentation.ts";
 import type {
@@ -36,6 +37,7 @@ export function SessionOverlays({
   zoneDialogRef,
   view,
   publicSelection,
+  visibleCards,
   selectedCardRef,
   actionsForCard,
   actionDisabled,
@@ -95,6 +97,7 @@ export function SessionOverlays({
   zoneDialogRef: RefObject<HTMLElement | null>;
   view: ProjectedView;
   publicSelection: TableObjectSelection | null;
+  visibleCards?: ReadonlyMap<string, JsonValue>;
   selectedCardRef: string;
   actionsForCard: (ref: string) => LegalAction[];
   actionDisabled: boolean;
@@ -156,18 +159,18 @@ export function SessionOverlays({
         onIntent={(actions, card) => { setZoneBrowser(null); (tabletop ? chooseCardAction : selectCardActions)(actions, card); }} />}
       {tabletop && !loopPlayback && !pinnedCardRef && !responseQueue.intent && !zoneBrowser &&
         !showPublicDraft && !boardChoice?.source && !meridianCombat && previewCard && previewRef &&
-        <PinnedPermanent key={previewRef} source={previewRef} card={previewCard} view={view}
+        <PinnedPermanent key={previewRef} source={previewRef} card={sanitizeFaceDownCard(previewCard, view.principal) ?? previewCard} view={view}
           pinned={Boolean(abilityCard)} locked={inspection.locked} hoverAnchor={abilityCard ? undefined : fieldHover?.anchor}
           controls={controlsFor?.(previewCard)} close={permanent.clear} />}
       {!loopPlayback && !abilityCard && inspection.contextual?.role === "mention" &&
         inspection.contextual.anchor.isConnected && inspection.card &&
-        <FloatingCardPreview anchor={inspection.contextual.anchor} value={inspection.card} view={view} />}
-      {!tabletop && keyboardPinnedCard && <PinnedTableViewer value={keyboardPinnedCard} view={view} onClose={closeKeyboardPinnedCard} />}
+        <FloatingCardPreview anchor={inspection.contextual.anchor} value={sanitizeFaceDownCard(inspection.card, view.principal) ?? inspection.card} view={view} />}
+      {!tabletop && keyboardPinnedCard && <PinnedTableViewer value={sanitizeFaceDownCard(keyboardPinnedCard, view.principal) ?? keyboardPinnedCard} view={view} onClose={closeKeyboardPinnedCard} />}
       {!loopPlayback && pinnedCardRef && <SessionInspectionDialog activations={controlsFor?.(pinnedCard)} card={pinnedCard} view={view} seat={inspectionSeat}
         dialogRef={previewDialogRef} close={() => setPinnedCardRef(null)} />}
       {!tabletop && !isSpectator && actionChoices.length > 0 && <ClassicActionDialog choices={actionChoices}
         seat={decisionSeat} loyalty={choosingLoyaltyAbility} manualMana={manualMana} dialogRef={actionPickerRef}
-        choose={chooseAction} cancel={() => setActionChoices([])} />}
+        choose={chooseAction} cancel={() => setActionChoices([])} cards={visibleCards} definitions={view.definitions} principal={view.principal} />}
       {!isSpectator && confirmConcession && <div className="choice-overlay" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) dismissChoice();
       }}>{renderStagedChoice()}</div>}

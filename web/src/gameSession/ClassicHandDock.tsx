@@ -2,8 +2,8 @@ import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from "reac
 import type { GameLifecycle } from "../api.ts";
 import type { JsonValue, LegalAction } from "../generated/protocol.ts";
 import type { ProjectedView } from "../protocol.ts";
-import { cardName } from "../CardSurface.tsx";
 import { actionTitle } from "../tablePresentation.ts";
+import { safeCardTitle, sanitizeFaceDownCard } from "../table/session/nativeQuoteDomains.ts";
 import { HandRail, HandWidthDivider } from "../HandRail.tsx";
 import { ManaText } from "../ManaText.tsx";
 import type { HandZoneOffer } from "../handZoneOffers.ts";
@@ -88,10 +88,12 @@ export function ClassicHandDock({
           <span className="zone-count">{hand.length} cards</span>{!cardContext && compactInspector}
           <button type="button" className="link-button" onClick={() => setHandManuallyCollapsed(true)}>Collapse</button>
         </div></header>
-        {cardContext && (
+        {cardContext && (() => {
+          const safeContext = sanitizeFaceDownCard(cardContext, view.principal) ?? cardContext;
+          return (
           <div className="selected-card-actions" data-testid="selected-card-actions">
             <div>
-              <strong>{cardName(cardContext)}</strong>
+              <strong>{safeCardTitle(safeContext, view.principal)}</strong>
               {contextualActions.length === 0 && <small>{typeof selectedExplanation.message === "string" ? selectedExplanation.message : "No action is available for this card right now."}</small>}
             </div>
             <div className="selected-card-action-buttons">
@@ -100,11 +102,12 @@ export function ClassicHandDock({
                   <ManaText text={actionTitle(action)} />
                 </button>
               ))}
-              <button type="button" className="secondary-button" onClick={() => pinInspector(cardContext)}>Inspect</button>
+              <button type="button" className="secondary-button" onClick={() => pinInspector(safeContext)}>Inspect</button>
               <button type="button" className="secondary-button" onClick={() => setCardContext(null)}>Close</button>
             </div>
           </div>
-        )}
+          );
+        })()}
         <HandRail cards={hand} artFocused={tablePreferences.handArtFocused} zoneOffers={zoneOffers} view={view} selection={publicSelection}
           selectedRef={selectedCardRef} highlightedRef={choiceRef} actionsForCard={actionsForCard} onIntent={selectCardActions}
           onResize={(height) => setTablePreference("handPanelHeight", Math.max(MIN_HAND_PANEL_HEIGHT, Math.min(MAX_HAND_PANEL_HEIGHT, height)))}

@@ -22,8 +22,50 @@ EXPECTED_OPEN_CARRIERS = 7
 EXPECTED_STATE_MARKERS = 72
 EXPECTED_CONFIG_MARKERS = 6
 EXPECTED_MARKER_SLOTS = EXPECTED_STATE_MARKERS + EXPECTED_CONFIG_MARKERS
-RULES_PROFILE_PATH = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game" / "rules_profile.rs"
+EXPECTED_BASE_CARD_TYPES = (
+    "land",
+    "creature",
+    "artifact",
+    "enchantment",
+    "instant",
+    "sorcery",
+    "planeswalker",
+    "battle",
+)
+OPTIONAL_CARD_TYPES = ("kindred",)
+EXPECTED_BASE_KEYWORDS = (
+    "flying",
+    "reach",
+    "vigilance",
+    "haste",
+    "defender",
+    "first_strike",
+    "double_strike",
+    "trample",
+    "deathtouch",
+    "lifelink",
+    "menace",
+    "hexproof",
+    "shroud",
+    "indestructible",
+    "phasing",
+    "banding",
+)
+EXPECTED_BASE_FACE_DOWN_FORMS = (
+    "manifest",
+    "morph",
+    "disguise",
+    "cloak",
+    "megamorph",
+)
+RULES_RUNTIME_SRC = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game"
+RULES_PROFILE_PATH = RULES_RUNTIME_SRC / "rules_profile.rs"
+ARTIFACTS_PATH = RULES_RUNTIME_SRC / "artifacts.rs"
+OBJECT_FORMS_PATH = RULES_RUNTIME_SRC / "state" / "object_forms.rs"
 MARKER_ENTRY_RE = re.compile(r'=> "([^"]+)" => (Some\(\d+\)|None),')
+MARKER_VERSION_RE = re.compile(r"^Some\((\d+)\)\Z")
+ENUM_VARIANT_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]*)\s*(?:,|$)")
+PASCAL_TO_SNAKE_RE = re.compile(r"(?<!^)(?=[A-Z])")
 TEST_RESULT_OK_RE = re.compile(r"^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored", flags=re.MULTILINE)
 TEST_RESULT_FAILED_RE = re.compile(r"^test result: FAILED", flags=re.MULTILINE)
 
@@ -36,13 +78,38 @@ def is_version_marker(model: str, field: str) -> bool:
     return model in ("GameState", "GameConfig") and field.endswith("_version")
 
 
-def load_rules_profile_markers(path: Path = RULES_PROFILE_PATH) -> set[str]:
+def _camel_to_snake(name: str) -> str:
+    return PASCAL_TO_SNAKE_RE.sub("_", name).lower()
+
+
+def _extract_enum_variants(source: str, enum_name: str, *, path: Path | None = None) -> list[str]:
+    match = re.search(rf"\bpub\s+enum\s+{re.escape(enum_name)}\s*\{{(.*?)\}}", source, flags=re.DOTALL)
+    if match is None:
+        location = f" in {path}" if path else ""
+        raise ValueError(f"missing pub enum {enum_name}{location}")
+    variants: list[str] = []
+    for raw_line in match.group(1).splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line or line.startswith("#["):
+            continue
+        variant = ENUM_VARIANT_RE.match(line)
+        if variant is None:
+            raise ValueError(f"unexpected line in enum {enum_name}: {raw_line!r}")
+        variants.append(_camel_to_snake(variant.group(1)))
+    if not variants or len(set(variants)) != len(variants):
+        raise ValueError(f"empty or duplicate variants in enum {enum_name}")
+    return variants
+
+
+def load_rules_profile_marker_table(path: Path = RULES_PROFILE_PATH) -> dict[str, int]:
     source = path.read_text(encoding="utf-8")
     try:
         after_state = source.split("markers!(StateMarker,", 1)[1]
-        state_block, config_block = after_state.split("markers!(ConfigMarker,", 1)
+        state_block, after_config = after_state.split("markers!(ConfigMarker,", 1)
     except ValueError as error:
         raise ValueError("rules_profile.rs is missing StateMarker or ConfigMarker table") from error
+    state_block = state_block.split(");", 1)[0]
+    config_block = after_config.split(");", 1)[0]
     state_entries = MARKER_ENTRY_RE.findall(state_block)
     config_entries = MARKER_ENTRY_RE.findall(config_block)
     if (
@@ -56,10 +123,71 @@ def load_rules_profile_markers(path: Path = RULES_PROFILE_PATH) -> set[str]:
     unpinned = sorted(name for name, value in all_entries if value == "None")
     if unpinned:
         raise ValueError(f"unpinned rules_profile.rs marker values: {unpinned}")
-    names = {name for name, _ in all_entries}
-    if len(names) != EXPECTED_MARKER_SLOTS:
+    table: dict[str, int] = {}
+    for name, value in all_entries:
+        version_match = MARKER_VERSION_RE.fullmatch(value)
+        if version_match is None:
+            raise ValueError(f"invalid rules_profile.rs marker value for {name}: {value!r}")
+        if name in table:
+            raise ValueError(f"duplicate wire marker names in rules_profile.rs: {name}")
+        table[name] = int(version_match.group(1))
+    if len(table) != EXPECTED_MARKER_SLOTS:
         raise ValueError("duplicate wire marker names in rules_profile.rs")
-    return names
+    return table
+
+
+def load_rules_profile_markers(path: Path = RULES_PROFILE_PATH) -> set[str]:
+    return set(load_rules_profile_marker_table(path))
+
+
+def load_native_vocabulary(
+    artifacts_path: Path = ARTIFACTS_PATH,
+    object_forms_path: Path = OBJECT_FORMS_PATH,
+) -> dict[str, object]:
+    artifacts_src = artifacts_path.read_text(encoding="utf-8")
+    object_forms_src = object_forms_path.read_text(encoding="utf-8")
+    card_types = _extract_enum_variants(artifacts_src, "CardType", path=artifacts_path)
+    missing_types = set(EXPECTED_BASE_CARD_TYPES) - set(card_types)
+    if missing_types:
+        raise ValueError(f"artifacts.rs CardType is missing base variants: {sorted(missing_types)}")
+    extra_types = sorted(set(card_types) - set(EXPECTED_BASE_CARD_TYPES) - set(OPTIONAL_CARD_TYPES))
+    keywords = _extract_enum_variants(artifacts_src, "Keyword", path=artifacts_path)
+    missing_keywords = set(EXPECTED_BASE_KEYWORDS) - set(keywords)
+    if missing_keywords:
+        raise ValueError(f"artifacts.rs Keyword is missing base variants: {sorted(missing_keywords)}")
+    expanded_keywords = sorted(set(keywords) - set(EXPECTED_BASE_KEYWORDS))
+    face_down_forms = _extract_enum_variants(object_forms_src, "FaceDownForm", path=object_forms_path)
+    missing_forms = set(EXPECTED_BASE_FACE_DOWN_FORMS) - set(face_down_forms)
+    if missing_forms:
+        raise ValueError(f"object_forms.rs FaceDownForm is missing base variants: {sorted(missing_forms)}")
+    return {
+        "card_types": card_types,
+        "kindred_admitted": "kindred" in card_types,
+        "extra_card_types": extra_types,
+        "keywords": keywords,
+        "keyword_count": len(keywords),
+        "expanded_keywords": expanded_keywords,
+        "face_down_forms": face_down_forms,
+        "face_down_form_count": len(face_down_forms),
+    }
+
+
+def rules_profile_sync_report(
+    rules_profile_path: Path = RULES_PROFILE_PATH,
+    artifacts_path: Path = ARTIFACTS_PATH,
+    object_forms_path: Path = OBJECT_FORMS_PATH,
+) -> dict[str, object]:
+    table = load_rules_profile_marker_table(rules_profile_path)
+    table_bytes = json.dumps(table, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "state_markers": EXPECTED_STATE_MARKERS,
+        "config_markers": EXPECTED_CONFIG_MARKERS,
+        "total_markers": len(table),
+        "unpinned_markers": 0,
+        "marker_table_sha256": sha256_bytes(table_bytes),
+        "markers": dict(sorted(table.items())),
+        "native_vocabulary": load_native_vocabulary(artifacts_path, object_forms_path),
+    }
 
 
 def write(path: Path, value: object) -> None:
@@ -214,9 +342,17 @@ def ordinary_gate(path: Path | None) -> dict | None:
     return {"path": str(path), "sha256": sha256_bytes(contents), "selector": ORDINARY_SELECTOR}
 
 
+ORDINARY_VOCABULARY_NOTES = {
+    "CardType": "Accepts the 8 base variants plus optional CardType::Kindred (CR 308) read directly from artifacts.rs.",
+    "Keyword": "Reads the live Keyword enum dynamically from artifacts.rs so expanded keywords stay synced without hardcoding.",
+    "FaceDownForm": "Reads Manifest, Morph, Disguise, Cloak, and Megamorph (plus any future variants) from state/object_forms.rs. Legacy v3 admission for face_down remains neutral_required until a dedicated v3 codec exists.",
+}
+
+
 def ordinary_fields(fields: list[dict], gate: dict | None) -> list[dict]:
     markers = set()
-    marker_names = load_rules_profile_markers()
+    marker_table = load_rules_profile_marker_table()
+    marker_names = set(marker_table)
     rows = []
     for row in fields:
         model, field = row["model"], row["field"]
@@ -281,11 +417,24 @@ def audit(args) -> None:
     if args.profile == "m2.1-ordinary":
         if len(output["supplements"]) != EXPECTED_SUPPLEMENTS or len(output["open_carriers"]) != EXPECTED_OPEN_CARRIERS:
             raise ValueError(f"expected {EXPECTED_SUPPLEMENTS} independent sidecars and {EXPECTED_OPEN_CARRIERS} open carriers")
+        sync = rules_profile_sync_report()
         output["schema_version"] = AUDIT_SCHEMA_VERSION
         output["marker_slots"] = EXPECTED_MARKER_SLOTS
+        output["marker_table_sha256"] = sync["marker_table_sha256"]
+        output["unpinned_markers"] = sync["unpinned_markers"]
+        output["native_vocabulary"] = sync["native_vocabulary"]
+        output["vocabulary_notes"] = ORDINARY_VOCABULARY_NOTES
         output["ordinary_gate"] = gate
     write(args.output, output)
     print(json.dumps(output["counts"], sort_keys=True))
+
+
+def markers_command(args) -> None:
+    report = rules_profile_sync_report(args.rules_profile, args.artifacts, args.object_forms)
+    if args.output:
+        write(args.output, report)
+    summary = {k: v for k, v in report.items() if k != "markers"}
+    print(json.dumps(summary, indent=2, sort_keys=True))
 
 
 def main() -> None:
@@ -301,9 +450,16 @@ def main() -> None:
     mapping.add_argument("--output", required=True, type=Path)
     mapping.add_argument("--profile", choices=("m2-pass", "m2.1-ordinary"), default="m2-pass")
     mapping.add_argument("--gate-log", type=Path)
+    markers = commands.add_parser("markers")
+    markers.add_argument("--rules-profile", type=Path, default=RULES_PROFILE_PATH)
+    markers.add_argument("--artifacts", type=Path, default=ARTIFACTS_PATH)
+    markers.add_argument("--object-forms", type=Path, default=OBJECT_FORMS_PATH)
+    markers.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.task == "reference":
         reference(args)
+    elif args.task == "markers":
+        markers_command(args)
     else:
         audit(args)
 

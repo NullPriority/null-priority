@@ -6,9 +6,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from pack_application_routes import file_sha, read_json
 from verify_application_routes import execution_summary
+from verify_native_game import (
+    assert_no_python_fallback,
+    metric_buckets,
+    run_admit_deck,
+    run_np_project,
+)
 
 
 def digest(value):
@@ -124,8 +131,22 @@ def verify(reader, manifest, catalog, output, offset, count, deck_size=None):
               "offset": offset, "requested": count, "compared": compared, "compiled": compiled, "decks": decks,
               "mismatches": mismatches, "stages": stages}
     if trace.is_file():
+        trace_payload = read_json(trace)
+        assert_no_python_fallback(trace_payload, "rust-execution.json")
         report.update(execution_summary(manifest, trace))
         report["trace_sha256"] = file_sha(trace)
+    report["python_fallback_detected"] = False
+    report["metrics"] = metric_buckets(
+        reference={"stage": stages.get("reference"), "compared": compared, "compiled": compiled, "decks": decks},
+        translation={
+            "stage": stages.get("candidate"),
+            "reached": report.get("reached"),
+            "selected": report.get("selected"),
+            "mismatches": len(mismatches),
+        },
+        admission=None,
+        live_play=None,
+    )
     passed = compared > 0 and compiled + decks > 0 and not mismatches and bool(report.get("reached"))
     log = output / "tests.log"
     log.write_text(f"Compared {compared} outcomes, {compiled} programs, {decks} deck reports, {len(mismatches)} mismatches. Passed: {passed}\n",
@@ -135,25 +156,133 @@ def verify(reader, manifest, catalog, output, offset, count, deck_size=None):
     return report
 
 
+def verify_standalone_pipeline(
+    np_project: Path,
+    inputs: list[Path],
+    output: Path,
+    *,
+    schema_version: int = 6,
+    profile: str = "commander_review",
+    threads: int | None = None,
+    output_format: str = "json",
+    diff_baseline: Path | None = None,
+    fail_on_regression: bool = False,
+    np_native: Path | None = None,
+    pack: Path | None = None,
+    decks: list[str] = (),
+):
+    """Run CPython-free np_project (--check-groups, optional --diff-baseline) and optional np_native admit-deck."""
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="np-card-program-pack-") as scratch_dir:
+        scratch = Path(scratch_dir)
+        translation = run_np_project(
+            np_project,
+            inputs,
+            output / "projection",
+            schema_version=schema_version,
+            profile=profile,
+            threads=threads,
+            output_format=output_format,
+            diff_baseline=diff_baseline,
+            check_groups=True,
+            scratch=scratch,
+        )
+        admission = None
+        if np_native is not None:
+            if pack is None or not decks:
+                raise ValueError("--np-native requires --pack and at least one --deck")
+            admission = run_admit_deck(
+                np_native,
+                pack,
+                list(decks),
+                review_profile=profile,
+                scratch=scratch,
+            )
+
+    regressed = bool(translation["diff"] and translation["diff"]["regressed_count"] > 0)
+    passed = (
+        translation["check_groups_passed"]
+        and translation["strict_validation_failed"] == 0
+        and (not fail_on_regression or not regressed)
+        and (admission is None or admission["admitted"])
+    )
+    report = {
+        "mode": "standalone_rust_pipeline",
+        "np_project": str(np_project),
+        "np_native": str(np_native) if np_native else None,
+        "schema_version": schema_version,
+        "profile": profile,
+        "output_format": output_format,
+        "diff_baseline": str(diff_baseline) if diff_baseline else None,
+        "python_fallback_detected": False,
+        "metrics": metric_buckets(
+            reference=None,
+            translation=translation,
+            admission=admission,
+            live_play=None,
+        ),
+        "tests_passed": passed,
+        "test_exit_code": 0 if passed else 1,
+    }
+    write_json(output / "receipt.json", report)
+    return report
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--worker":
         compile_cohort(Path(sys.argv[2]))
         raise SystemExit(0)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reader", required=True, type=Path)
-    parser.add_argument("--manifest", required=True, type=Path)
-    parser.add_argument("--catalog", required=True, type=Path)
+    parser.add_argument("--reader", type=Path)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--catalog", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--offset", type=int, default=0)
-    parser.add_argument("--count", required=True, type=int)
+    parser.add_argument("--count", type=int)
     parser.add_argument("--deck-size", type=int, help="Group the selected catalog records into normal deck preflight fixtures")
+    parser.add_argument("--np-project", type=Path, help="Standalone CPython-free np_project binary")
+    parser.add_argument("--input", action="append", type=Path, default=[], help="Capture .json/.jsonl file or directory for np_project")
+    parser.add_argument("--diff-baseline", type=Path, help="Prior summary.json/results.jsonl/dir for np_project --diff-baseline")
+    parser.add_argument("--schema-version", type=int, choices=range(1, 7), default=6)
+    parser.add_argument("--profile", choices=("commander_review", "commander_duel", "traditional"), default="commander_review")
+    parser.add_argument("--threads", type=int)
+    parser.add_argument("--output-format", choices=("json", "jsonl"), default="json")
+    parser.add_argument("--fail-on-regression", action="store_true")
+    parser.add_argument("--np-native", type=Path, help="Optional standalone CPython-free np_native binary for admit-deck")
+    parser.add_argument("--pack", type=Path, help="Compiled card pack artifact for np_native admit-deck")
+    parser.add_argument("--deck", action="append", default=[], help="Deck name to verify via np_native admit-deck")
     args = parser.parse_args()
-    if args.offset < 0 or args.count < 1:
-        parser.error("use a nonnegative offset and a positive count")
-    if args.deck_size is not None and not 1 <= args.deck_size <= args.count:
-        parser.error("deck size must be between one and the selected record count")
-    report = verify(args.reader.resolve(), args.manifest.resolve(), args.catalog.resolve(), args.output.resolve(),
-                    args.offset, args.count, args.deck_size)
-    print(json.dumps({key: value for key, value in report.items() if key not in {"reached_weights", "mismatches"}}, indent=2))
-    if not report["tests_passed"]:
-        raise SystemExit("The paired card-program verification did not pass")
+    if args.np_project:
+        if not args.input:
+            parser.error("--np-project requires at least one --input path")
+        if args.np_native and (not args.pack or not args.deck):
+            parser.error("--np-native requires --pack and at least one --deck")
+        report = verify_standalone_pipeline(
+            args.np_project.resolve(strict=True),
+            [path.resolve(strict=True) for path in args.input],
+            args.output.resolve(),
+            schema_version=args.schema_version,
+            profile=args.profile,
+            threads=args.threads,
+            output_format=args.output_format,
+            diff_baseline=args.diff_baseline.resolve(strict=True) if args.diff_baseline else None,
+            fail_on_regression=args.fail_on_regression,
+            np_native=args.np_native.resolve(strict=True) if args.np_native else None,
+            pack=args.pack.resolve(strict=True) if args.pack else None,
+            decks=args.deck,
+        )
+        print(json.dumps(report, indent=2))
+        if not report["tests_passed"]:
+            raise SystemExit("The standalone np_project/np_native card-program verification did not pass")
+    else:
+        if not all((args.reader, args.manifest, args.catalog, args.count is not None)):
+            parser.error("supply either --np-project --input ... or legacy --reader --manifest --catalog --count")
+        if args.offset < 0 or args.count < 1:
+            parser.error("use a nonnegative offset and a positive count")
+        if args.deck_size is not None and not 1 <= args.deck_size <= args.count:
+            parser.error("deck size must be between one and the selected record count")
+        report = verify(args.reader.resolve(), args.manifest.resolve(), args.catalog.resolve(), args.output.resolve(),
+                        args.offset, args.count, args.deck_size)
+        print(json.dumps({key: value for key, value in report.items() if key not in {"reached_weights", "mismatches"}}, indent=2))
+        if not report["tests_passed"]:
+            raise SystemExit("The paired card-program verification did not pass")

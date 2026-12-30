@@ -12,7 +12,17 @@ import { PriorityActionMenu } from "../PriorityActionMenu.tsx";
 import { DetectedLoopPrompt } from "../DetectedLoopPrompt.tsx";
 import { PublicActionDraft } from "../PublicActionDraft.tsx";
 import { SpectatorDecisionStatus } from "../SpectatorView.tsx";
+import { ManaText } from "../ManaText.tsx";
 import { ActionChoiceButtons } from "../table/session/ActionChoiceButtons.tsx";
+import {
+  classifyNativePromptFamily,
+  nativeApnapRedactedCount,
+  nativeAttackTaxSummary,
+  nativeDecisionDetail,
+  nativeDecisionHeading,
+  nativeDecisionManaCostLabel,
+  nativePromptFamilyBadge,
+} from "../table/session/nativeQuoteDomains.ts";
 import { CastFaceChoice, type castFaceChoices } from "../tabletop/CastFaceChoice.tsx";
 import { worldIds, worlds, worldSetting } from "../tabletop/scene/worlds.ts";
 import { HandChoiceControls, MeridianOpeningHandActions, MeridianPriorityActions } from "../tabletop/PriorityButtonCluster.tsx";
@@ -221,6 +231,19 @@ export function SessionDecisionTray({
   choiceCard: JsonValue | undefined;
   choicePreview: SessionChoicePreview | undefined;
 }) {
+  const resolvedDecisionHeading = (decision: NonNullable<ProjectedView["decision"]>) => {
+    const generic = decisionHeading(decision);
+    return generic === "Make a choice" ? nativeDecisionHeading(decision) || generic : generic;
+  };
+  const decisionOp = typeof view.decision?.ctx.operation === "string" ? view.decision.ctx.operation : "";
+  const promptFamily = classifyNativePromptFamily(view.decision);
+  const promptBadge = nativePromptFamilyBadge(promptFamily);
+  const apnapRedacted = promptFamily === "choose_cards_apnap" ? nativeApnapRedactedCount(view.decision) : 0;
+  const attackTax = promptFamily === "attack_tax" ? nativeAttackTaxSummary(view.decision) : undefined;
+  const decisionManaCost = (promptFamily === "offer_optional_mana_payment" || promptFamily === "madness_cast_choice")
+    ? nativeDecisionManaCostLabel(view.decision)
+    : "";
+  const decisionCopyDetail = currentChoiceDetail || nativeDecisionDetail(view.decision);
   return (
     <AdaptiveDecisionSurface
       decisionKey={tabletop ? JSON.stringify([gameId, view.principal, view.timeline, decisionSurfaceKey, contextualSurface]) : decisionSurfaceKey}
@@ -233,10 +256,10 @@ export function SessionDecisionTray({
         ? confirmAbility || compactPayment || showPublicDraft || battlefieldAttacks || meridianCombat?.confirm || boardChoice || handChoice ? "table" : (contextualAction && (tabletop || !separateLibraryLook)) || showStagedForm && !confirmConcession ? "choice" : "inactive"
         : "inactive"}
       label={tabletop && (view.decision?.kind === "semantic.search" || view.decision?.kind === "search.fetch") ? "Search library"
-        : tabletop && (view.decision?.ctx.operation === "scry" || view.decision?.ctx.operation === "surveil")
+        : tabletop && (decisionOp === "scry" || decisionOp === "surveil" || decisionOp === "explore")
           ? asList(contextualAction?.form?.fields[0]?.options).length === 1 ? "Choose a destination" : "Place and order cards"
         : tabletop && actionChoices.length ? (choosingLoyaltyAbility ? "Choose an ability" : "Choose an action")
-        : loopPending ? "Loop proposal" : tabletop && selectedAction?.action === "activate" ? "Activate ability" : selectedAction ? actionTitle(selectedAction) : view.decision ? decisionHeading(view.decision) : "Game decision"}
+        : loopPending ? "Loop proposal" : tabletop && selectedAction?.action === "activate" ? "Activate ability" : selectedAction ? actionTitle(selectedAction) : view.decision ? resolvedDecisionHeading(view.decision) : "Game decision"}
       suspended={dockSuspended}>
       {(presentation) => <section
         id="decision-tray"
@@ -246,6 +269,7 @@ export function SessionDecisionTray({
         data-testid="decision-panel"
         data-decision-id={view.decision?.id ?? ""}
         data-decision-kind={view.decision?.kind ?? ""}
+        data-prompt-family={promptFamily}
         aria-live="polite"
       >
         {!loopPlayback && loopResult && <div className="decision-copy" role="status">
@@ -281,8 +305,8 @@ export function SessionDecisionTray({
           <CastFaceChoice offers={faceChoices} view={view} manual={manualMana} choose={chooseAction}
             cancel={() => setActionChoices([])} />
         ) : tabletop && actionChoices.length > 0 ? (
-          <ActionChoiceButtons cards={visibleCards} options={actionChoices} choose={chooseAction} cancel={() => setActionChoices([])}
-            manualMana={manualMana} />
+          <ActionChoiceButtons cards={visibleCards} definitions={view.definitions} options={actionChoices} choose={chooseAction} cancel={() => setActionChoices([])}
+            manualMana={manualMana} principal={view.principal} />
         ) : selectedAction && showPublicDraft ? (
           <PublicActionDraft action={selectedAction} values={choiceValues} steps={publicSteps} activeStep={currentStep?.id ?? ""} view={view}
             formRef={tabletop ? stagedChoiceRef : undefined}
@@ -317,8 +341,20 @@ export function SessionDecisionTray({
         ) : view.decision ? (
           <>
             <div className="decision-copy">
-              <h2>{awaitingProjection ? "Updating the table…" : submitting ? "Sending move…" : decisionHeading(view.decision)}</h2>
-              {currentChoiceDetail && <p>{currentChoiceDetail}</p>}
+              {promptBadge && <span className="decision-family-badge" data-meta-kind="prompt">{promptBadge}</span>}
+              <h2>{awaitingProjection ? "Updating the table…" : submitting ? "Sending move…" : resolvedDecisionHeading(view.decision)}</h2>
+              {decisionCopyDetail && <p>{decisionCopyDetail}</p>}
+              {(decisionManaCost || (attackTax?.taxAmount ?? 0) > 0 || apnapRedacted > 0) && (
+                <p className="decision-family-meta">
+                  {decisionManaCost && <span>Cost <ManaText text={decisionManaCost} /></span>}
+                  {attackTax?.taxAmount !== undefined && attackTax.taxAmount > 0 && (
+                    <span>Tax <ManaText text={`{${attackTax.taxAmount}}`} /></span>
+                  )}
+                  {apnapRedacted > 0 && (
+                    <span>{apnapRedacted} hidden {apnapRedacted === 1 ? "card" : "cards"}</span>
+                  )}
+                </p>
+              )}
             </div>
             {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
               : tabletop && ["mulligan", "mulligan.declare"].includes(view.decision.kind) ?

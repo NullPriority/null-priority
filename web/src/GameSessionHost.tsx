@@ -116,8 +116,11 @@ import { renderSessionContextualChoice, renderSessionStagedChoice } from "./game
 import {
   faceDownPlaceholder,
   isBattleProtectorDecision,
+  isNativeCostSlot,
   isUnauthorizedFaceDownCard,
   nativeDecisionDetail,
+  nativeDecisionHeading,
+  safeCardTitle,
   safeProjectedLabel,
   sanitizeFaceDownCard,
 } from "./table/session/nativeQuoteDomains.ts";
@@ -590,7 +593,9 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   };
   const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => {
     const card = visibleCards.get(ref);
-    return isUnauthorizedFaceDownCard(card, currentView.principal) ? faceDownPlaceholder(card) : labels.get(ref);
+    if (isUnauthorizedFaceDownCard(card, currentView.principal)) return faceDownPlaceholder(card);
+    const label = labels.get(ref);
+    return label?.trim() === "?" ? "Face-down card" : label;
   });
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
   // Use only public events in this projection. Never infer a win condition
@@ -624,7 +629,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const inspectionTarget = guidedReader ?? abilityCard ?? liveInspection;
   const inspectionSeat = pinnedCard ? projectedCardSeat(view, pinnedCard) : undefined;
   const compactInspector = inspectionTarget && <button type="button" className="mobile-inspector-trigger link-button"
-    aria-label={`View ${cardName(inspectionTarget)}`} onClick={() => pinInspector(inspectionTarget)}>Inspect</button>;
+    aria-label={`View ${safeCardTitle(inspectionTarget, currentView.principal)}`} onClick={() => pinInspector(inspectionTarget)}>Inspect</button>;
   const actionDisabled = submitting || Boolean(pendingRetry) || priorityAutomation.openingHoldsPending || loop.loop.kind === "running"
     || !liveDecision;
   const faceChoices = tabletop && ownsMeridianChoice && actionChoices.length === 2
@@ -635,7 +640,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
   const showCardActions = tabletop && !actionDisabled && !reviewCurrentChoice && !actionChoices.length;
   const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : fieldChoice?.source ?? "";
   const draftTargets = fieldChoice?.selection.selected ?? publicSteps.flatMap((step) => step.group ? step.selected : []);
-  const payers = publicSteps.flatMap(step => step.field === "cost_cards" ? step.selected : []);
+  const payers = publicSteps.flatMap(step => step.field === "cost_cards" || isNativeCostSlot(step.field) ? step.selected : []);
   const showTargetList = Boolean(tabletop && showPublicDraft && view.decision?.id === targetListDecision);
   const setTargetList = (open: boolean) => setTargetListDecision(open ? view.decision?.id ?? "" : "");
   const targetLimitReached = currentStep?.maximum === 0 || (currentStep?.group
@@ -775,7 +780,11 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
 
   const tableCommands = () => collectTableCommands({
     choiceDetail: !isSpectator && reviewCurrentChoice && view?.decision
-      ? selectedAction ? actionTitle(selectedAction) : decisionHeading(view.decision) : undefined,
+      ? selectedAction ? actionTitle(selectedAction) : (() => {
+          const generic = decisionHeading(view.decision);
+          return generic === "Make a choice" ? nativeDecisionHeading(view.decision) || generic : generic;
+        })()
+      : undefined,
     actions: !isSpectator && !actionDisabled && !reviewCurrentChoice ? legalActions : [],
     manualMana, actionWindow, visibleCards, stack,
     openStack: () => {
@@ -1116,7 +1125,7 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
         </div>
         <SessionOverlays loopPlayback={loopPlayback} zoneBrowser={zoneBrowser} boardPlayer={boardPlayer}
           players={players} zoneDialogRef={zoneDialogRef} view={view} publicSelection={publicSelection}
-          selectedCardRef={selectedCardRef} actionsForCard={actionsForCard} actionDisabled={actionDisabled}
+          visibleCards={visibleCards} selectedCardRef={selectedCardRef} actionsForCard={actionsForCard} actionDisabled={actionDisabled}
           tabletop={tabletop} setZoneBrowser={setZoneBrowser} chooseCardAction={chooseCardAction}
           selectCardActions={selectCardActions} pinnedCardRef={pinnedCardRef} responseQueue={responseQueue}
           showPublicDraft={showPublicDraft} meridianCombat={meridianCombat} previewCard={previewCard}

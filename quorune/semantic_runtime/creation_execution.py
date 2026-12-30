@@ -834,6 +834,56 @@ def _dispatch_registered_creation_intent(sink: Any, intent: Any) -> tuple[bool, 
     return False, None
 
 
+def _validate_distributed_token_payload(token: Any) -> tuple[str | None, Any | None]:
+    """Validate predefined/copied/tapped token fields and reject silently-dropped keys."""
+    from collections.abc import Mapping
+
+    if not isinstance(token, Mapping):
+        raise SemanticNodeError("Distributed token creation requires a token definition mapping")
+    copy_of = token.get("copy_of")
+    copy_snapshot = token.get("copy_snapshot")
+    if (copy_of is None) != (copy_snapshot is None):
+        raise SemanticNodeError("Distributed copied tokens require both copy_of and copy_snapshot")
+    if copy_of is not None:
+        if type(copy_of) is not str or not copy_of.strip():
+            raise SemanticNodeError("Distributed token copy_of must be a nonempty string")
+        if not isinstance(copy_snapshot, Mapping):
+            raise SemanticNodeError("Distributed token copy_snapshot must be a mapping")
+    name = token.get("name")
+    if type(name) is not str or (not name and copy_of is None):
+        raise SemanticNodeError("Distributed token creation requires a name or paired copy source")
+    quantity = token.get("quantity")
+    if type(quantity) is not int or quantity < 0:
+        raise SemanticNodeError("Distributed token creation quantity must be a nonnegative integer")
+    if "characteristics" not in token or not isinstance(token["characteristics"], Mapping):
+        raise SemanticNodeError("Distributed token creation requires a characteristics mapping")
+    if "tapped" in token and type(token["tapped"]) is not bool:
+        raise SemanticNodeError("Distributed token tapped flag must be a strict boolean")
+    for unsupported in (
+        "attacking", "attacking_groups", "temporary_keywords",
+        "battle_protector", "aura_target_ref", "effect_entry_counters",
+    ):
+        if unsupported in token and token[unsupported]:
+            raise SemanticNodeError(
+                f"Distributed token creation cannot silently drop '{unsupported}'"
+            )
+    if "predefined_type" in token and (type(token["predefined_type"]) is not str or not token["predefined_type"].strip()):
+        raise SemanticNodeError("Predefined token type must be a nonempty string")
+    if "token_kind" in token and (type(token["token_kind"]) is not str or not token["token_kind"].strip()):
+        raise SemanticNodeError("Token kind must be a nonempty string")
+    return copy_of, copy_snapshot
+
+
+def _validate_created_token_refs(created: Any) -> None:
+    if isinstance(created, (str, bytes)) or not isinstance(created, (list, tuple)):
+        raise SemanticNodeError("Token creation must return an ordered sequence of object references")
+    seen: set[str] = set()
+    for ref in created:
+        if type(ref) is not str or not ref or ref in seen:
+            raise SemanticNodeError("Token creation returned invalid or duplicate object references")
+        seen.add(ref)
+
+
 def _validate_distributed_token_creation(sink: Any, intent: Any) -> None:
     item = sink.state.stack[-1] if sink.state.stack else None
     if (
@@ -878,9 +928,13 @@ def _build_exiled_power_followup(sink: Any, intent: Any, created: Any) -> Any:
     from ..replacement.immutable import FrozenMap
     from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
+    if len(intent.creators) != len(intent.exiled_power):
+        raise SemanticNodeError("Exiled power counters must cover every distributed token creator")
     by_creator = {seat: [] for seat in intent.creators}
     for ref in created:
         card = sink._resolve_object(intent.actor, ref, zones={"battlefield"})
+        if card.owner not in by_creator:
+            raise SemanticNodeError("Created token owner is outside the distributed token creators")
         by_creator[card.owner].append(ref)
     return CommittedQuantityFollowup(
         tuple(
@@ -916,15 +970,20 @@ def _execute_distributed_token_creation_intent(sink: Any, intent: Any) -> tuple[
     from ..token_creation import create_distributed_tokens
 
     _validate_distributed_token_creation(sink, intent)
+    token_payload = thaw_value(intent.token)
+    copy_of, copy_snapshot = _validate_distributed_token_payload(token_payload)
     created = create_distributed_tokens(
         sink,
         intent.creators,
-        token=thaw_value(intent.token),
+        token=token_payload,
         stack_ref=f"{intent.stack_ref}:{intent.instruction_pointer}",
         reason=intent.reason,
         creator_quantities=intent.creator_quantities,
+        copy_of=copy_of,
+        copy_snapshot=copy_snapshot,
         replacement_selections=thaw_value(intent.replacement_selections),
     )
+    _validate_created_token_refs(created)
     if intent.exiled_power:
         return intent.actor, _build_exiled_power_followup(sink, intent, created)
     if intent.reward_treasure_creators:

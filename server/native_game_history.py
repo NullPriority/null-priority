@@ -24,12 +24,39 @@ SAVE_NAME = "native-match.json"
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 _TIMELINE = re.compile(r"[a-f0-9]{32}")
 _SAFE_INTEGER = 2**53 - 1
+_MAX_U64 = (1 << 64) - 1
+_MAX_U32 = (1 << 32) - 1
 _REWIND_PAGE_SIZE = 60
 _UNSET: Any = object()
 
 
 def _ordinal(value: object) -> bool:
     return type(value) is int and 0 <= value <= _SAFE_INTEGER
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant in native record: {token}")
+
+
+def decode_json_object(data: bytes | str, error: str = "Invalid native JSON object") -> dict[str, Any]:
+    """Decode strict finite RFC 8259 JSON and guarantee a mapping root."""
+    try:
+        payload = json.loads(data, parse_constant=_reject_json_constant)
+    except (TypeError, ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(error) from exc
+    if not isinstance(payload, dict):
+        raise ValueError(error)
+    return payload
+
+
+def validate_wire_index(value: object, width: int) -> int | None:
+    """Parse canonical ASCII unsigned decimal wire indices within `width` bits."""
+    if type(value) is not str or not value.isascii() or not value.isdecimal():
+        return None
+    if len(value) > (20 if width == 64 else 10):
+        return None
+    index = int(value)
+    return index if value == str(index) and 0 <= index < (1 << width) else None
 
 
 def resolve_save_file(directory: Path) -> Path:
@@ -44,10 +71,7 @@ def resolve_save_file(directory: Path) -> Path:
 
 def read_record(path: Path) -> dict[str, Any]:
     """Decode a persisted native JSON record and guarantee a mapping root."""
-    record = json.loads(path.read_bytes())
-    if not isinstance(record, dict):
-        raise ValueError("Invalid native save record")
-    return record
+    return decode_json_object(path.read_bytes(), "Invalid native save record")
 
 
 def read_tape_head(record: Mapping[str, Any]) -> TapeHead:
@@ -81,8 +105,10 @@ def verify_checkpoint_scope(
         raise ValueError("The native checkpoint belongs to a different history")
     if timeline is not _UNSET and record.get("timeline") != timeline:
         raise ValueError("The native checkpoint belongs to a different history")
-    if require_local_ai_companion and record.get("local_ai") and not record.get("policy_checkpoint"):
-        raise ValueError("The native rewind boundary is missing its Local AI companion")
+    if require_local_ai_companion and record.get("local_ai"):
+        companion = record.get("policy_checkpoint")
+        if type(companion) is not str or not companion:
+            raise ValueError("The native rewind boundary is missing its Local AI companion")
 
 
 def decode_checkpoint_pair(
@@ -118,12 +144,22 @@ def validate_boundary_point(point: object) -> dict[str, Any]:
         if not _ordinal(point.get(key)):
             raise ValueError("The native rewind boundary has an invalid ordinal")
     for key in ("phase", "step", "decision"):
-        if not isinstance(point.get(key), str):
+        if type(point.get(key)) is not str:
             raise ValueError("The native rewind boundary has an invalid field")
     active = point.get("active_seat")
     seat = point.get("seat")
-    if not isinstance(active, str) or active not in "ABCD" or len(active) != 1 or seat not in (None, *"ABCD"):
+    if type(active) is not str or active not in "ABCD" or len(active) != 1:
         raise ValueError("The native rewind boundary has an invalid seat")
+    if seat is not None and (type(seat) is not str or seat not in "ABCD" or len(seat) != 1):
+        raise ValueError("The native rewind boundary has an invalid seat")
+    if "decision_id" in point and point["decision_id"] is not None:
+        decision_id = point["decision_id"]
+        if not (_ordinal(decision_id) or (type(decision_id) is str and validate_wire_index(decision_id, 64) is not None)):
+            raise ValueError("The native rewind boundary has an invalid decision identifier")
+    if "timeline" in point and point["timeline"] is not None:
+        timeline = point["timeline"]
+        if type(timeline) is not str or not _TIMELINE.fullmatch(timeline):
+            raise ValueError("The native rewind boundary has an invalid timeline")
     return point
 
 
@@ -146,15 +182,16 @@ class NativeBoundary:
     def __post_init__(self) -> None:
         if not all(map(_ordinal, (self.command, self.revision, self.turn))):
             raise ValueError("The native rewind boundary has an invalid ordinal")
-        if not _DIGEST.fullmatch(self.digest):
+        if type(self.digest) is not str or not _DIGEST.fullmatch(self.digest):
             raise ValueError("The native rewind boundary has an invalid digest")
-        if self.timeline is not None and not _TIMELINE.fullmatch(self.timeline):
+        if self.timeline is not None and (type(self.timeline) is not str or not _TIMELINE.fullmatch(self.timeline)):
             raise ValueError("The native rewind boundary has an invalid timeline")
-        if self.active_seat not in "ABCD" or len(self.active_seat) != 1 or self.seat not in (None, *"ABCD"):
+        if (type(self.active_seat) is not str or self.active_seat not in "ABCD" or len(self.active_seat) != 1
+                or (self.seat is not None and (type(self.seat) is not str or self.seat not in "ABCD" or len(self.seat) != 1))):
             raise ValueError("The native rewind boundary has an invalid seat")
-        if not all(isinstance(value, str) for value in (self.phase, self.step, self.decision)):
+        if not all(type(value) is str for value in (self.phase, self.step, self.decision)):
             raise ValueError("The native rewind boundary has an invalid field")
-        if not isinstance(self.turn_start, bool):
+        if type(self.turn_start) is not bool:
             raise ValueError("The native rewind boundary has an invalid turn flag")
 
     def public_row(self) -> dict[str, Any]:
@@ -248,7 +285,10 @@ def read_prefix(raw: object) -> tuple[NativeBoundary, ...]:
     if not isinstance(raw, list):
         raise ValueError("Invalid native checkpoint prefix")
     try:
-        boundaries = tuple(NativeBoundary(**row) for row in raw)
+        boundaries = tuple(
+            NativeBoundary(**row) if isinstance(row, dict) else (_ for _ in ()).throw(ValueError("Invalid boundary row"))
+            for row in raw
+        )
     except (TypeError, ValueError) as exc:
         raise ValueError("Invalid native checkpoint boundary") from exc
     if any(left.command >= right.command or left.revision >= right.revision
@@ -274,9 +314,7 @@ def paired_checkpoint(
     raw: bytes, *, game_id: str, catalog: str, revision: int, timeline: str | None,
 ) -> dict[str, Any]:
     """Check the outer storage binding before opaque Game/policy restore."""
-    saved = json.loads(raw)
-    if not isinstance(saved, dict):
-        raise ValueError("The native checkpoint belongs to a different history")
+    saved = decode_json_object(raw, "The native checkpoint belongs to a different history")
     verify_checkpoint_scope(
         saved, game_id=game_id, catalog=catalog, revision=revision, timeline=timeline,
         require_local_ai_companion=True,
@@ -349,8 +387,8 @@ class NativeHistoryIndex:
             prior = save.read_bytes()
             if sha256(prior).hexdigest() != expected_sha:
                 raise ValueError("The native rewind ancestor bytes changed")
-            record = json.loads(prior)
-            if not isinstance(record, dict) or not _ordinal(record.get("revision")) or record["revision"] < cutoff:
+            record = decode_json_object(prior, "Invalid native rewind ancestry")
+            if not _ordinal(record.get("revision")) or record["revision"] < cutoff:
                 raise ValueError("Invalid native rewind ancestry")
 
     def candidates(self, game_id: str, directory: Path, record: dict[str, Any]) -> list[tuple[HistorySource, NativeBoundary, TapeHead | None]]:

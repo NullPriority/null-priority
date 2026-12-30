@@ -12,8 +12,14 @@ import sys
 from tempfile import NamedTemporaryFile
 
 MODULE_NAME = "_quorune_rules_native"
+PACKAGE_NAME = "quorune-rules-native"
+STANDALONE_FEATURE = "native-game"
+STANDALONE_BINARIES = ("np_native", "np_project")
+STANDALONE_FEATURES = ("native-game", "native-profile")
+RECEIPT_SCHEMA_VERSION = 1
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 GIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
+PYTHON_ENV_PREFIXES = ("PYO3_", "PYTHON")
 
 
 def digest(path):
@@ -31,6 +37,36 @@ def command_output(args, *, cwd=None):
 
 def git_head(repo):
     return command_output(("git", "-C", str(repo), "rev-parse", "HEAD")).strip()
+
+
+def git_tree(repo):
+    return command_output(("git", "-C", str(repo), "rev-parse", "HEAD^{tree}")).strip()
+
+
+def host_target_triple(repo):
+    rustc = shutil.which("rustc")
+    if not rustc:
+        raise FileNotFoundError("rustc is required to detect target triple")
+    for line in command_output((rustc, "-vV"), cwd=repo).splitlines():
+        if line.startswith("host: "):
+            return line.split("host: ", 1)[1].strip()
+    raise ValueError("could not determine rustc host target triple")
+
+
+def standalone_binary_name(name):
+    return f"{name}.exe" if sys.platform == "win32" else name
+
+
+def cargo_build_env(*, python_executable=None, standalone=False):
+    env = dict(os.environ)
+    env["CARGO_INCREMENTAL"] = os.environ.get("CARGO_INCREMENTAL", "0") if not standalone else "0"
+    if standalone:
+        for key in list(env):
+            if key.startswith(PYTHON_ENV_PREFIXES):
+                env.pop(key, None)
+    elif python_executable is not None:
+        env["PYO3_PYTHON"] = python_executable
+    return env
 
 
 def native_library_names():
@@ -53,7 +89,13 @@ def source_digests(repo, crate):
     return {path.relative_to(repo).as_posix(): digest(path) for path in inputs}
 
 
-def native_target(output, build_input_sha256):
+def native_target(output, build_input_sha256, *, respect_env=True):
+    if respect_env:
+        configured = os.environ.get("CARGO_TARGET_DIR", "").strip()
+        if configured:
+            target = Path(configured).expanduser().resolve()
+            target.mkdir(parents=True, exist_ok=True)
+            return target
     # Keep enough path space for the Windows linker's object and PDB names.
     for slot in count():
         target = output / f"t{slot}"
@@ -170,7 +212,7 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         command.append("--offline")
     if features:
         command.extend(("--lib", "--no-default-features", "--features", ",".join(features)))
-    subprocess.run(command, cwd=repo, check=True, env={**os.environ, "PYO3_PYTHON": sys.executable})
+    subprocess.run(command, cwd=repo, check=True, env=cargo_build_env(python_executable=sys.executable))
     library, suffix = native_library_names()
     binary = (target / "release" / library).read_bytes()
     if (source_digests(repo, crate) != files
@@ -218,19 +260,196 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
     return receipt
 
 
+def _install_artifact(destination, payload, expected_sha):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if not destination.exists():
+        with NamedTemporaryFile(dir=destination.parent, suffix=".new", delete=False) as staged:
+            staged.write(payload)
+            temporary = Path(staged.name)
+        try:
+            if not destination.exists():
+                os.replace(temporary, destination)
+        except PermissionError:
+            if not destination.exists() or digest(destination) != expected_sha:
+                raise
+        finally:
+            temporary.unlink(missing_ok=True)
+    if digest(destination) != expected_sha:
+        raise ValueError(f"Installed artifact differs from its build checksum: {destination}")
+
+
+def standalone_build(
+    repo,
+    output,
+    *,
+    bins=STANDALONE_BINARIES,
+    offline=True,
+    feature=STANDALONE_FEATURE,
+    release=True,
+    target_triple=None,
+    profile_sha256=None,
+):
+    """Build CPython-free standalone Rust binaries (np_native / np_project)."""
+    selected_bins = tuple(dict.fromkeys(bins))
+    if not selected_bins or any(name not in STANDALONE_BINARIES for name in selected_bins):
+        raise ValueError(f"bins must be a nonempty subset of {STANDALONE_BINARIES}")
+    if feature not in STANDALONE_FEATURES:
+        raise ValueError(f"standalone feature must be one of {STANDALONE_FEATURES}")
+    if "np_project" in selected_bins and feature != STANDALONE_FEATURE:
+        raise ValueError("np_project must be built with --features native-game")
+
+    crate = repo / "rust/rules-runtime"
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        raise FileNotFoundError("Cargo is required to build standalone native binaries")
+    source_commit = git_head(repo)
+    source_tree = git_tree(repo)
+    resolved_triple = target_triple or host_target_triple(repo)
+    cargo_version = command_output((cargo, "--version")).strip()
+    files = source_digests(repo, crate)
+    build_inputs = {
+        "sources": files,
+        "cargo": cargo_version,
+        "bins": list(selected_bins),
+        "features": [feature],
+        "default_features": False,
+        "target_triple": resolved_triple,
+        "release": bool(release),
+        "offline": bool(offline),
+        "cargo_incremental": "0",
+        "cpython_free": True,
+    }
+    if profile_sha256:
+        build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
+    build_input_sha256 = json_digest(build_inputs)
+    target = native_target(output, build_input_sha256, respect_env=True)
+    manifest = crate / "Cargo.toml"
+    lockfile = crate / "Cargo.lock"
+    command = [
+        cargo, "build",
+        *(("--release",) if release else ()),
+        *(("--offline",) if offline else ()),
+        "--locked",
+        "--no-default-features",
+        "--features", feature,
+        "--manifest-path", str(manifest),
+        "--target-dir", str(target),
+    ]
+    if target_triple:
+        command.extend(("--target", target_triple))
+    for bin_name in selected_bins:
+        command.extend(("--bin", bin_name))
+
+    env = cargo_build_env(standalone=True)
+    subprocess.run(command, cwd=repo, check=True, env=env)
+    if source_digests(repo, crate) != files or git_head(repo) != source_commit:
+        raise ValueError("Native sources or their Git head changed during the standalone build")
+
+    profile_dir = "release" if release else "debug"
+    built_root = (target / target_triple / profile_dir) if target_triple else (target / profile_dir)
+    manifest_sha = digest(manifest)
+    lock_sha = digest(lockfile)
+    binaries_report = {}
+    for bin_name in selected_bins:
+        exe_name = standalone_binary_name(bin_name)
+        built_path = built_root / exe_name
+        payload = built_path.read_bytes()
+        sha = sha256(payload).hexdigest()
+        installed = output / "bins" / sha / exe_name
+        _install_artifact(installed, payload, sha)
+        per_bin_receipt = {
+            "schema_version": RECEIPT_SCHEMA_VERSION,
+            "kind": "native-game-build",
+            "source": {"commit": source_commit, "tree": source_tree},
+            "package": PACKAGE_NAME,
+            "target": bin_name,
+            "target_triple": resolved_triple,
+            "features": [feature],
+            "default_features": False,
+            "offline": bool(offline),
+            "locked": True,
+            "cpython_free": True,
+            "cargo_incremental": "0",
+            "cargo_target_dir": str(target),
+            "cargo": cargo_version,
+            "manifest_sha256": manifest_sha,
+            "lock_sha256": lock_sha,
+            "binary_sha256": sha,
+            "binary": str(installed),
+            "build_input_sha256": build_input_sha256,
+        }
+        if profile_sha256:
+            per_bin_receipt["release_environment"] = build_inputs["release_environment"]
+        receipt_id = json_digest(per_bin_receipt)
+        receipt_path = installed.parent / f"build-receipt-{bin_name}-{receipt_id}.json"
+        if not receipt_path.exists():
+            receipt_path.write_text(json.dumps(per_bin_receipt, indent=2), encoding="utf-8")
+        per_bin_receipt["receipt_path"] = str(receipt_path)
+        binaries_report[bin_name] = per_bin_receipt
+
+    if len(selected_bins) == 1:
+        return binaries_report[selected_bins[0]]
+    bundle = {
+        "schema_version": RECEIPT_SCHEMA_VERSION,
+        "kind": "standalone-native-bundle",
+        "source": {"commit": source_commit, "tree": source_tree},
+        "target_triple": resolved_triple,
+        "features": [feature],
+        "default_features": False,
+        "offline": bool(offline),
+        "locked": True,
+        "cpython_free": True,
+        "cargo_incremental": "0",
+        "cargo_target_dir": str(target),
+        "build_input_sha256": build_input_sha256,
+        "binaries": binaries_report,
+    }
+    bundle_id = json_digest(bundle)
+    bundle_path = output / "bins" / f"standalone-bundle-{bundle_id}.json"
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    if not bundle_path.exists():
+        bundle_path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    bundle["receipt_path"] = str(bundle_path)
+    return bundle
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--allow-online", action="store_true", help="Permit online Cargo resolution for standalone builds")
     parser.add_argument("--native-game", action="store_true", help="Build the opt-in native gameplay Python adapter")
+    parser.add_argument("--standalone", action="store_true",
+                        help="Build standalone CPython-free np_native and np_project (--no-default-features --features native-game --offline --locked)")
+    parser.add_argument("--bin", dest="bins", action="append", choices=STANDALONE_BINARIES,
+                        help="Build one or more standalone CPython-free binaries (implies --standalone)")
+    parser.add_argument("--feature", choices=STANDALONE_FEATURES, default=STANDALONE_FEATURE,
+                        help="Root Cargo feature for standalone builds (default: native-game)")
+    parser.add_argument("--target-triple", help="Optional explicit Rust target triple for standalone builds")
+    parser.add_argument("--debug", action="store_true", help="Build standalone binaries in debug profile instead of release")
     parser.add_argument("--profile-sha256", help="Reviewed release toolchain/profile digest")
     parser.add_argument("--reuse", type=Path, help="Exact verified builder receipt")
     parser.add_argument("--receipt-sha256", help="Independent digest of the builder receipt")
     args = parser.parse_args()
     repo = args.repo.resolve()
     output = (args.output or (repo / "local/native-rules")).resolve()
-    print(json.dumps(native_build(
-        repo, output, args.offline, profile_sha256=args.profile_sha256,
-        reuse=args.reuse, receipt_sha256=args.receipt_sha256, native_game=args.native_game,
-    ), indent=2))
+    if args.standalone or args.bins:
+        if args.native_game or args.reuse or args.receipt_sha256:
+            parser.error("--standalone/--bin cannot be combined with --native-game or --reuse")
+        selected = args.bins or list(STANDALONE_BINARIES)
+        print(json.dumps(standalone_build(
+            repo,
+            output,
+            bins=selected,
+            offline=not args.allow_online,
+            feature=args.feature,
+            release=not args.debug,
+            target_triple=args.target_triple,
+            profile_sha256=args.profile_sha256,
+        ), indent=2))
+    else:
+        print(json.dumps(native_build(
+            repo, output, args.offline, profile_sha256=args.profile_sha256,
+            reuse=args.reuse, receipt_sha256=args.receipt_sha256, native_game=args.native_game,
+        ), indent=2))

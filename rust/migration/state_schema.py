@@ -9,6 +9,7 @@ import argparse
 import ast
 from collections import Counter
 import hashlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -20,6 +21,18 @@ SUITE_SCHEMA_VERSION = 1
 EXPECTED_DECLARED_FIELDS = 370
 EXPECTED_SUPPLEMENTS = 8
 EXPECTED_OPEN_CARRIERS = 7
+EXPECTED_STATE_MARKERS = 72
+EXPECTED_CONFIG_MARKERS = 6
+EXPECTED_MARKER_SLOTS = EXPECTED_STATE_MARKERS + EXPECTED_CONFIG_MARKERS
+RULES_RUNTIME_SRC = Path(__file__).resolve().parents[1] / "rules-runtime" / "src" / "game"
+RULES_PROFILE_PATH = RULES_RUNTIME_SRC / "rules_profile.rs"
+ARTIFACTS_PATH = RULES_RUNTIME_SRC / "artifacts.rs"
+OBJECT_FORMS_PATH = RULES_RUNTIME_SRC / "state" / "object_forms.rs"
+# Extended native paths recorded when --sync-rules-profile is requested (kept
+# separate from NATIVE_PATH so existing m1/m2 --check baselines stay unchanged).
+EXTENDED_NATIVE_PATH = {
+    ("CardInstance", "face_down"): "card.face_down, card.face_down_form (FaceDownForm), card.turn_face_up_cost, card.manifest_arrival",
+}
 GIT_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 SUMMARY_RE = re.compile(
     r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; "
@@ -554,17 +567,74 @@ def m2_storage_report(
         "storage_proofs": proof_manifest,
     }
 
+def _load_compatibility_module():
+    path = Path(__file__).with_name("state_compatibility.py")
+    spec = importlib.util.spec_from_file_location("np_state_compatibility", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def rules_profile_sync_summary(
+    rules_profile_path: Path = RULES_PROFILE_PATH,
+    artifacts_path: Path = ARTIFACTS_PATH,
+    object_forms_path: Path = OBJECT_FORMS_PATH,
+) -> dict[str, object]:
+    compat = _load_compatibility_module()
+    report = compat.rules_profile_sync_report(
+        rules_profile_path=rules_profile_path,
+        artifacts_path=artifacts_path,
+        object_forms_path=object_forms_path,
+    )
+    if (
+        report["state_markers"] != EXPECTED_STATE_MARKERS
+        or report["config_markers"] != EXPECTED_CONFIG_MARKERS
+        or report["total_markers"] != EXPECTED_MARKER_SLOTS
+        or report["unpinned_markers"] != 0
+    ):
+        raise ValueError("rules_profile.rs marker table is out of sync or contains None entries")
+    return {
+        "state_markers": report["state_markers"],
+        "config_markers": report["config_markers"],
+        "total_markers": report["total_markers"],
+        "unpinned_markers": report["unpinned_markers"],
+        "marker_table_sha256": report["marker_table_sha256"],
+        "native_vocabulary": report["native_vocabulary"],
+        "extended_native_paths": {
+            f"{model}.{field}": location
+            for (model, field), location in EXTENDED_NATIVE_PATH.items()
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--repo", required=True, type=Path)
+    parser.add_argument("--repo", type=Path)
     parser.add_argument("--contract", default=Path(__file__).with_name("state_contract.json"), type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--storage-contract", choices=("m1", "m2"), default="m1")
     parser.add_argument("--source-receipt", type=Path)
     parser.add_argument("--verification-log", type=Path)
     parser.add_argument("--suite-receipt", type=Path)
+    parser.add_argument("--sync-rules-profile", action="store_true",
+                        help="Verify all 78 rules_profile.rs markers (0 None) and embed live CardType/Keyword/FaceDownForm vocabulary")
+    parser.add_argument("--check-markers", action="store_true",
+                        help="Verify rules_profile.rs markers and live enum vocabulary without reading M0 git history")
+    parser.add_argument("--rules-profile", type=Path, default=RULES_PROFILE_PATH)
+    parser.add_argument("--artifacts", type=Path, default=ARTIFACTS_PATH)
+    parser.add_argument("--object-forms", type=Path, default=OBJECT_FORMS_PATH)
     args = parser.parse_args()
+    if args.check_markers:
+        summary = rules_profile_sync_summary(args.rules_profile, args.artifacts, args.object_forms)
+        if args.output:
+            args.output.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return
+    if not args.repo or not args.output:
+        parser.error("--repo and --output are required unless --check-markers is used")
     contract = json.loads(args.contract.read_text(encoding="utf-8-sig"))
     if contract["commit"] != M0:
         raise ValueError("incorrectly pinned State contract")
@@ -592,6 +662,10 @@ def main():
         data.update(m2_storage_report(
             args.repo, rows, args.source_receipt, args.verification_log, args.suite_receipt,
         ))
+    if args.sync_rules_profile:
+        data["rules_profile_sync"] = rules_profile_sync_summary(
+            args.rules_profile, args.artifacts, args.object_forms,
+        )
     result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     if args.check:
         if args.output.read_text(encoding="utf-8-sig") != result:

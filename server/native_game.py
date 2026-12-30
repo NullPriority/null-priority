@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 from base64 import b64decode, b64encode
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import sqlite3
 from threading import Lock
 from time import perf_counter
@@ -32,8 +33,9 @@ from .native_catalog_archive import CatalogIdentity, CatalogPin, NativeCatalogAr
 from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
 from .native_game_history import (
     HistorySource, NativeBoundary, NativeCheckpointPrefix, NativeHistoryIndex, SAVE_NAME, atomic_bytes,
-    checkpoint_hashes, decode_checkpoint_pair, paired_checkpoint, policy_wire_revision, read_prefix, read_record,
-    read_tape_head, resolve_save_file, rewind_rows, scheduler_policy_revision, verify_checkpoint_scope,
+    checkpoint_hashes, decode_checkpoint_pair, decode_json_object, paired_checkpoint, policy_wire_revision,
+    read_prefix, read_record, read_tape_head, resolve_save_file, rewind_rows, scheduler_policy_revision,
+    validate_wire_index, verify_checkpoint_scope,
 )
 from .native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 from .practice import lesson_for_room
@@ -55,6 +57,21 @@ _PRIVATE_CHOICE_PILOT_VERSION = "bounded-continuations-v5"
 _COMBINATION_PILOT_VERSION = "bounded-combinations-v6"
 _ARCHIVED_CATALOG_CACHE = 8
 _CHECKPOINT_INTERVAL = 12
+_MAX_U32 = (1 << 32) - 1
+_ATTACK_AIM_RE = re.compile(r"^aim:(0|[1-9]\d*):(0|[1-9]\d*):(planeswalker|battle)$")
+_LIBRARY_PARTITION_PAIRS = (
+    ("surveil_top", "surveil_graveyard"),
+    ("explore_top", "explore_graveyard"),
+)
+_ORDERED_NATIVE_SLOTS = frozenset({
+    "mana_sources", "trigger_order", "bottom_order", "bottom",
+    "surveil_top", "replacement", "choose_cards_apnap",
+})
+_PUBLIC_FACE_DOWN_KEYS = frozenset({
+    "id", "owner", "ctl", "tap", "fd", "face_down", "phased_out", "protect",
+    "t", "k", "p", "q", "ctr", "dmg", "at", "paired_with", "foretold", "tok",
+})
+_ZONE_CARD_LIST_KEYS = ("bf", "gy", "ex", "cmd", "hand", "known_hand", "known_top")
 
 
 class _Match(Protocol):
@@ -129,6 +146,170 @@ def _encode(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
 
 
+def _is_valid_attack_aim(value: object) -> bool:
+    if type(value) is not str:
+        return False
+    match = _ATTACK_AIM_RE.fullmatch(value)
+    if match is None:
+        return False
+    return int(match.group(2)) <= _MAX_U32
+
+
+def _aim_role_suffix(value: str) -> str | None:
+    match = _ATTACK_AIM_RE.fullmatch(value)
+    if match is None or int(match.group(2)) > _MAX_U32:
+        return None
+    return "Planeswalker" if match.group(3) == "planeswalker" else "Battle"
+
+
+def _is_face_down_card(card: Mapping[str, Any]) -> bool:
+    fd = card.get("fd")
+    return fd == 1 or fd is True or card.get("face_down") is True
+
+
+def _redact_face_down_card(card: dict[str, Any], seat: str | None) -> tuple[dict[str, Any], bool]:
+    if not _is_face_down_card(card):
+        return card, False
+    # Spectators and non-controllers/non-owners (and explicit "?" placeholders)
+    # must never receive hidden identity fields.
+    authorized = (
+        seat is not None
+        and (card.get("ctl") == seat or card.get("owner") == seat)
+        and card.get("n") != "?"
+        and card.get("name") != "?"
+    )
+    if authorized:
+        return card, False
+    safe = {k: v for k, v in card.items() if k in _PUBLIC_FACE_DOWN_KEYS}
+    if card.get("n") == "?" or card.get("name") == "?":
+        safe["n"] = "?"
+    return safe, True
+
+
+def _sanitize_observation_state(
+    state: dict[str, Any],
+    seat: str | None,
+) -> tuple[dict[str, Any], set[str], dict[str, Mapping[str, Any]]]:
+    hidden_refs: set[str] = set()
+    cards_by_ref: dict[str, Mapping[str, Any]] = {}
+    players = state.get("players")
+    if isinstance(players, dict):
+        valid_seats = set(players)
+        for player_label, pdata in players.items():
+            if not isinstance(pdata, dict):
+                continue
+            # Strict seat isolation: foreign hands are never projected to another seat or spectator.
+            if player_label != seat:
+                pdata.pop("hand", None)
+            for zone_key in _ZONE_CARD_LIST_KEYS:
+                cards = pdata.get(zone_key)
+                if not isinstance(cards, list):
+                    continue
+                sanitized_zone: list[Any] = []
+                for card in cards:
+                    if isinstance(card, dict):
+                        if zone_key == "bf" and "protect" in card and card["protect"] not in valid_seats:
+                            card.pop("protect", None)
+                        card, redacted = _redact_face_down_card(card, seat)
+                        ref = card.get("id")
+                        if type(ref) is str and ref:
+                            cards_by_ref[ref] = card
+                            if redacted:
+                                hidden_refs.add(ref)
+                    sanitized_zone.append(card)
+                pdata[zone_key] = sanitized_zone
+    stack = state.get("stack")
+    if isinstance(stack, list):
+        for item in stack:
+            if not isinstance(item, dict):
+                continue
+            if _is_face_down_card(item) or item.get("n") == "?":
+                if seat is None or item.get("ctl") != seat or item.get("n") == "?":
+                    for hidden_key in ("n", "name", "cid", "printing", "notes", "trace"):
+                        item.pop(hidden_key, None)
+                    item["label"] = "Face-down spell"
+    return state, hidden_refs, cards_by_ref
+
+
+def _sanitize_decision(
+    decision: Any,
+    seat: str | None,
+    hidden_refs: set[str],
+    cards_by_ref: dict[str, Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    if not isinstance(decision, dict):
+        return None
+    # Strict seat isolation: spectators and foreign seats never receive an active decision.
+    if seat is None or decision.get("actor") != seat:
+        return None
+    actions = decision.get("legal_actions")
+    if not isinstance(actions, list):
+        return decision
+    for action in actions:
+        if not isinstance(action, dict):
+            continue
+        form = action.get("form")
+        if not isinstance(form, dict):
+            continue
+        fields = form.get("fields")
+        if not isinstance(fields, list):
+            continue
+        for field in fields:
+            if not isinstance(field, dict):
+                continue
+            fname = field.get("name")
+            if type(fname) is str and fname in _ORDERED_NATIVE_SLOTS and field.get("ordered") is not True:
+                field["ordered"] = True
+            if field.get("control") == "targets" and isinstance(field.get("schema"), dict):
+                schema = field["schema"]
+                mode_count = schema.get("mode_count")
+                if type(mode_count) is int and mode_count > 1:
+                    schema.setdefault("min_modes", mode_count)
+                    schema.setdefault("max_modes", mode_count)
+            options = field.get("options")
+            if not isinstance(options, list):
+                continue
+            for opt in options:
+                if not isinstance(opt, dict):
+                    continue
+                val = opt.get("value")
+                if type(val) is str:
+                    if val in hidden_refs:
+                        card = cards_by_ref.get(val)
+                        opt["label"] = "Foretold card" if card and card.get("foretold") else "Face-down card"
+                    elif val.startswith("aim:"):
+                        role = _aim_role_suffix(val)
+                        raw_label = opt.get("label")
+                        if role is not None and (type(raw_label) is not str or not raw_label.strip() or raw_label == val):
+                            opt["label"] = f"Attack as {role}"
+    return decision
+
+
+def _validate_choice_domain_invariants(choices: object) -> str | None:
+    if not isinstance(choices, dict):
+        return "Command choices must be a JSON object"
+    for key, value in choices.items():
+        if type(key) is not str or not key:
+            return "Command choice keys must be nonempty strings"
+        if isinstance(value, list):
+            for entry in value:
+                if type(entry) is str and entry.startswith("aim:") and not _is_valid_attack_aim(entry):
+                    return "Invalid dual-role attack aim option"
+    for top_key, grave_key in _LIBRARY_PARTITION_PAIRS:
+        if top_key in choices and grave_key in choices:
+            top = choices[top_key]
+            grave = choices[grave_key]
+            if not isinstance(top, list) or not isinstance(grave, list):
+                return "Library partition slots must be lists of card references"
+            if any(type(ref) is not str or not ref for ref in (*top, *grave)):
+                return "Library partition entries must be nonempty strings"
+            if len(set(top)) != len(top) or len(set(grave)) != len(grave):
+                return "Library partition cannot assign a card more than once"
+            if set(top) & set(grave):
+                return "Library partition cannot place the same card on top and in the graveyard"
+    return None
+
+
 class _PriorityInputError(ValueError):
     """The scoped native settings parser rejected a request."""
 
@@ -186,9 +367,7 @@ class NativeGames:
         if not hasattr(catalog, "_archive_identity"):
             raise GameActorUnavailable("The native extension needs its matching archive adapter")
         try:
-            payload = json.loads(catalog._archive_identity())
-            if not isinstance(payload, dict):
-                raise ValueError("Invalid native catalog identity payload")
+            payload = decode_json_object(catalog._archive_identity(), "Invalid native catalog identity payload")
             return CatalogIdentity(**payload)
         except (TypeError, ValueError) as exc:
             raise GameActorUnavailable("The native catalog provenance is invalid") from exc
@@ -436,8 +615,8 @@ class NativeGames:
         snapshot, companion, descriptor = owner.match._snapshot_record(include_pilots)
         if include_pilots and companion is None:
             raise GameActorUnavailable("The native Local AI companion is missing")
-        boundary = json.loads(descriptor)
-        if boundary["revision"] != owner.revision:
+        boundary = decode_json_object(descriptor, "Invalid native checkpoint boundary descriptor")
+        if boundary.get("revision") != owner.revision:
             raise GameActorUnavailable("The native checkpoint boundary changed")
         tape = NativeRewindTape(directory, owner.timeline)
         head = owner.tape_head
@@ -492,7 +671,7 @@ class NativeGames:
 
     @staticmethod
     def _capture(match: _Match, seat: int | None = None) -> dict[str, Any]:
-        return json.loads(match.observe(seat))
+        return decode_json_object(match.observe(seat), "Invalid native match observation")
 
     def _match_from_checkpoint(self, game_id: str, catalog: _Catalog, data: dict[str, Any]) -> tuple[_Match, bool]:
         if (data["version"] != _SAVE_VERSION or data["game_id"] != game_id
@@ -549,7 +728,9 @@ class NativeGames:
                 pause_kind=data.get("pause_kind", "administrative_stop"), local_ai=local_ai,
                 pilot_version=preset, pilot_recovery_required=pilot_recovery,
                 timeline=data.get("timeline"), history=read_prefix(data.get("history", [])), saved_revision=revision,
-                saved_boundary=data.get("boundary") or json.loads(match._snapshot_record(False)[2]),
+                saved_boundary=data.get("boundary") or decode_json_object(
+                    match._snapshot_record(False)[2], "Invalid native checkpoint boundary descriptor",
+                ),
                 tape_head=read_tape_head(data) if "tape_head" in data else None,
                 tape_origin=data.get("tape_origin"),
                 history_parent=data.get("history_parent"),
@@ -647,11 +828,15 @@ class NativeGames:
                                                            principal_binding, full)
         else:
             raw, boundary = owner.match.observe(seat_id, True, principal_binding), None
-        capture = json.loads(raw)
-        decision = capture["decision"] if owner.status == "active" else None
+        capture = decode_json_object(raw, "Invalid native match observation")
+        state = capture.get("state")
+        if not isinstance(state, dict):
+            raise GameActorUnavailable("The native observation is missing its state object")
+        state, hidden_refs, cards_by_ref = _sanitize_observation_state(state, seat)
+        raw_decision = capture.get("decision") if owner.status == "active" else None
+        decision = _sanitize_decision(raw_decision, seat, hidden_refs, cards_by_ref)
         packet_no = owner.cursors.get(cursor_key, 0) + 1
         owner.cursors[cursor_key] = packet_no
-        state = capture["state"]
         principal = capture["principal"]
         digest = view_hash(state)
         packet = None
@@ -688,7 +873,10 @@ class NativeGames:
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
         owner = self._owner(game_id)
-        return json.loads(owner.match.activity(self._seat(owner, seat), after, limit, newest, before))
+        return decode_json_object(
+            owner.match.activity(self._seat(owner, seat), after, limit, newest, before),
+            "Invalid native activity payload",
+        )
 
     async def public_events(
         self, game_id: str, token: str, guest_id: str, seat: str | None, *,
@@ -723,9 +911,7 @@ class NativeGames:
         anchor_bytes = tape.checkpoint_path(root).read_bytes()
         if root.rows == 0 and sha256(anchor_bytes).hexdigest() != source.record.get("tape_origin"):
             raise ValueError("The native rewind starting checkpoint changed")
-        anchor = json.loads(anchor_bytes)
-        if not isinstance(anchor, dict):
-            raise ValueError("Invalid paired native checkpoint")
+        anchor = decode_json_object(anchor_bytes, "Invalid paired native checkpoint")
         verify_checkpoint_scope(
             anchor, game_id=game_id, catalog=catalog.fingerprint(),
             timeline=source.record.get("timeline"),
@@ -752,7 +938,7 @@ class NativeGames:
         for offset in range(root.rows, len(source.steps) + 1):
             if offset == position.rows:
                 snapshot, companion, boundary = scratch._snapshot_record(includes_pilots)
-                point = json.loads(boundary)
+                point = decode_json_object(boundary, "Invalid native rewind boundary descriptor")
                 selected = {**anchor, "snapshot": b64encode(snapshot).decode("ascii"), "boundary": point,
                             "revision": point["revision"], "receipts": dict(receipts)}
                 if companion is not None:
@@ -790,8 +976,8 @@ class NativeGames:
 
     def prepare_rewind(self, game_id: str, original: Path, prepared: Path, vote: dict[str, Any]) -> list[str]:
         current_bytes = resolve_save_file(original).read_bytes()
-        current = json.loads(current_bytes)
-        if not isinstance(current, dict) or not isinstance(current.get("receipts"), dict):
+        current = decode_json_object(current_bytes, "Invalid native rewind source record")
+        if not isinstance(current.get("receipts"), dict):
             raise ValueError("Invalid native rewind source record")
         if (current.get("status") != "paused" or current.get("revision") != vote["from_revision"]
                 or current.get("timeline") != vote.get("timeline_id")):
@@ -823,7 +1009,7 @@ class NativeGames:
         epoch = int(policy_wire_revision(timeline, "0" * 32)[:16], 16)
         match._fork_timeline(epoch)
         snapshot, companion, descriptor = match._snapshot_record(bool(data.get("local_ai")))
-        boundary = json.loads(descriptor)
+        boundary = decode_json_object(descriptor, "Invalid native rewind boundary descriptor")
         if boundary != data["boundary"] or data.get("local_ai") and companion is None:
             raise ValueError("The native rewind changed the selected Game boundary")
         initial = TapeHead()
@@ -867,8 +1053,10 @@ class NativeGames:
                 seat_index, list(owner.seats), _encode(settings) if settings is not None else None,
                 uuid4().hex if settings is not None and "policy" not in settings else "",
             )
-            reply = json.loads(response)
+            reply = decode_json_object(response, "Invalid native priority reply")
             accepted = reply["ok"]
+            if type(accepted) is not bool:
+                raise GameActorUnavailable("The native priority reply has an invalid status flag")
             if accepted and reply["changed"]:
                 if issued is None:
                     raise GameActorUnavailable("The native priority change has no replay receipt")
@@ -897,12 +1085,34 @@ class NativeGames:
     ) -> dict[str, Any]:
         return await self._run(game_id, self._priority_holds, game_id, token, guest_id, seat, settings, admit)
 
-    @staticmethod
-    def _wire_index(value: str, width: int) -> int | None:
-        if not value.isascii() or not value.isdecimal() or len(value) > (20 if width == 64 else 10):
-            return None
-        index = int(value)
-        return index if value == str(index) and index < 1 << width else None
+    def _prepare_authorized_payload(
+        self,
+        owner: _OwnedMatch,
+        seat: str,
+        *,
+        revision: int,
+        decision: str,
+        action: str,
+        choices: dict[str, Any],
+    ) -> tuple[int, bytes | None, str | None]:
+        if type(revision) is not int or revision < 0:
+            return -1, None, "stale_revision"
+        decision_id = validate_wire_index(decision, 64)
+        if decision_id is None:
+            return -1, None, "stale_decision"
+        offer = validate_wire_index(action, 32)
+        if offer is None:
+            return -1, None, "stale_action"
+        if _validate_choice_domain_invariants(choices) is not None:
+            return -1, None, "invalid_selection"
+        seat_id = self._player_seat(owner, seat)
+        try:
+            payload = _encode({
+                "expected_revision": revision, "decision_id": decision_id, "offer_id": offer, "choices": choices,
+            })
+        except (ValueError, TypeError, RecursionError):
+            return -1, None, "invalid_selection"
+        return seat_id, payload, None
 
     def _quote_payment(
         self, game_id: str, token: str, guest_id: str, seat: str, revision: int,
@@ -912,17 +1122,18 @@ class NativeGames:
         owner = self._owner(game_id)
         if owner.status != "active":
             return {"ok": False, "code": "game_inactive"}
-        decision_id, offer = self._wire_index(decision, 64), self._wire_index(action, 32)
-        if decision_id is None or offer is None:
-            return {"ok": False, "code": "stale_decision" if decision_id is None else "stale_action"}
-        seat_id = self._player_seat(owner, seat)
-        try:
-            payload = _encode({
-                "expected_revision": revision, "decision_id": decision_id, "offer_id": offer, "choices": choices,
-            })
-        except (ValueError, TypeError, RecursionError):
-            return {"ok": False, "code": "invalid_selection"}
-        return json.loads(owner.match._quote_authorized(seat_id, guest_id, capability, payload))
+        seat_id, payload, error_code = self._prepare_authorized_payload(
+            owner, seat, revision=revision, decision=decision, action=action, choices=choices,
+        )
+        if error_code is not None or payload is None:
+            return {"ok": False, "code": error_code}
+        reply = decode_json_object(
+            owner.match._quote_authorized(seat_id, guest_id, capability, payload),
+            "Invalid native payment quote reply",
+        )
+        if type(reply.get("ok")) is not bool:
+            raise GameActorUnavailable("The native payment quote reply is malformed")
+        return reply
 
     async def quote_payment(
         self, game_id: str, token: str, guest_id: str, seat: str, *,
@@ -940,7 +1151,7 @@ class NativeGames:
             return "waiting"
         try:
             response, issued = owner.match._pilot_step_recorded()
-            step = json.loads(response)
+            step = decode_json_object(response, "Invalid native pilot step reply")
             if not step["ok"]:
                 owner.status = "paused"
                 owner.pause_kind = "native_pilot_stop"
@@ -990,35 +1201,52 @@ class NativeGames:
             return replace(prior[1], replayed=True)
         if owner.status != "active":
             return reject("game_paused" if owner.status == "paused" else "game_inactive", "The match is not active")
-        decision_id = self._wire_index(envelope.decision_id, 64)
-        offer = self._wire_index(envelope.action_id, 32)
-        if decision_id is None:
-            return reject("stale_decision", "The decision is no longer current")
-        if offer is None:
-            return reject("stale_action", "The action is not in the current native catalog")
+        if (choice_error := _validate_choice_domain_invariants(envelope.choices)) is not None:
+            return reject("invalid_choices", choice_error)
+        _, payload, prep_error = self._prepare_authorized_payload(
+            owner, seat, revision=envelope.expected_view_revision,
+            decision=envelope.decision_id, action=envelope.action_id, choices=envelope.choices,
+        )
+        if prep_error is not None or payload is None:
+            messages = {
+                "stale_revision": ("stale_view", "The view revision is no longer current"),
+                "stale_decision": ("stale_decision", "The decision is no longer current"),
+                "stale_action": ("stale_action", "The action is not in the current native catalog"),
+                "invalid_selection": ("invalid_choices", "Expected finite UTF-8 JSON command data"),
+            }
+            code, msg = messages.get(prep_error or "", ("invalid_envelope", "Invalid command request"))
+            return reject(code, msg)
         try:
-            response, issued = owner.match._submit_authorized(seat_id, guest_id, envelope.capability, _encode({
-                "expected_revision": envelope.expected_view_revision, "decision_id": decision_id,
-                "offer_id": offer, "choices": envelope.choices,
-            }))
-            native = json.loads(response)
+            response, issued = owner.match._submit_authorized(seat_id, guest_id, envelope.capability, payload)
+            native = decode_json_object(response, "Invalid native submission reply")
             accepted = native["ok"]
+            if type(accepted) is not bool:
+                raise GameActorUnavailable("The native submission reply has an invalid status flag")
         except BaseException:
             self._evict(game_id)
             raise
         if not accepted:
             code = {
                 "stale_revision": "stale_view", "stale_decision": "stale_decision",
-                "foreign_pilot": "unauthorized_capability", "unknown_offer": "stale_action",
-                "invalid_selection": "invalid_choices", "unsupported_capability": "unsupported_capability",
-                "terminal_game": "game_inactive",
-            }.get(native["code"], "action_rejected")
+                "foreign_pilot": "unauthorized_capability", "unauthorized_capability": "unauthorized_capability",
+                "unknown_offer": "stale_action", "invalid_selection": "invalid_choices",
+                "unsupported_capability": "unsupported_capability",
+                "budget_exceeded": "budget_exceeded", "bounded_incumbent": "bounded_incumbent",
+                "terminal_game": "game_inactive", "game_inactive": "game_inactive",
+            }.get(native.get("code"), "action_rejected")
             return reject(code, "The native rules did not accept this response")
         try:
-            owner.revision = native["revision"]
-            owner.status = native["status"]
+            next_revision = native["revision"]
+            next_status = native["status"]
+            event_ids = native["event_ids"]
+            if (type(next_revision) is not int or next_revision < 0
+                    or next_status not in _MATCH_STATUSES
+                    or not isinstance(event_ids, list)):
+                raise GameActorUnavailable("The native acceptance receipt is malformed")
+            owner.revision = next_revision
+            owner.status = next_status
             receipt = CommandReceipt(True, "accepted", "Accepted native action", game_id, envelope.command_id,
-                                     envelope.decision_id, owner.revision, True, tuple(native["event_ids"]))
+                                     envelope.decision_id, owner.revision, True, tuple(event_ids))
             owner.receipts[key] = digest, receipt
             if issued is None:
                 raise GameActorUnavailable("The native response has no replay receipt")

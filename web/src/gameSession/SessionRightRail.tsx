@@ -7,6 +7,7 @@ import { StackPanel } from "../StackPanel.tsx";
 import { RecentActivity } from "../RecentActivity.tsx";
 import { projectedActivityEvents, recordedPublicEventSummary } from "../activityPresentation.ts";
 import { TableCardViewer } from "../TableCardViewer.tsx";
+import { sanitizeFaceDownCard } from "../table/session/nativeQuoteDomains.ts";
 import type { TableObjectSelection } from "../PublicActionDraft.tsx";
 import type { RightRailPanel, TablePreferences } from "../tablePreferences.ts";
 import type {
@@ -23,7 +24,6 @@ export function renderSessionStackPanel({
   fullScreen,
   stack,
   currentView,
-  labels,
   labelFor,
   tabletop,
   stackPositions,
@@ -42,7 +42,7 @@ export function renderSessionStackPanel({
   fullScreen: boolean;
   stack: JsonValue[];
   currentView: ProjectedView;
-  labels: ReadonlyMap<string, string>;
+  labels?: ReadonlyMap<string, string>;
   labelFor: (ref: string) => string;
   tabletop: boolean;
   stackPositions: Map<string, number>;
@@ -59,17 +59,17 @@ export function renderSessionStackPanel({
   pinInspector: (value: JsonValue | null) => void;
 }) {
   return <StackPanel key="stack" stack={stack} view={currentView} labelFor={labelFor}
-    rowLabel={id => labels.get(id) ?? "Unavailable object"} compact={tabletop && !fullScreen}
+    rowLabel={id => labelFor(id)} compact={tabletop && !fullScreen}
     positions={stackPositions} targets={draftSource ? [] : stackTargets}
     traceRef={traceStackId} onTraceItem={setTraceStackId}
     onFocusItem={setFocusedStackId} onMinimize={fullScreen ? undefined : () => {
       toggleStackRail();
       stackToggleRef.current?.focus();
     }}
-    onInspect={setInspectedCard} selection={publicSelection}
+    onInspect={card => setInspectedCard(card ? sanitizeFaceDownCard(card, currentView.principal) ?? card : null)} selection={publicSelection}
     onOpenInspector={(card) => {
       if (fullScreen) setActivityFullscreen(false);
-      pinInspector(card);
+      pinInspector(card ? sanitizeFaceDownCard(card, currentView.principal) ?? card : null);
     }} />;
 }
 
@@ -154,7 +154,10 @@ export function renderSessionRailPanel({
     const events = activityFullscreen ? logHistory.events : recent;
     const recentActivity = <RecentActivity key={panel} events={events} impactFacts={tabletop ? currentView.events : undefined} history={activityFullscreen ? { ...logHistory, startLabel: logStartLabel } : undefined}
       cards={visibleCards} describeEvent={describeEvent} seatTurns={players} latestTurn={latestTurn}
-      onInspect={(card, wasPublic) => setInspectedCard(wasPublic ? { ...asRecord(card), activity: true } : card)}
+      onInspect={(card, wasPublic) => {
+        const safe = sanitizeFaceDownCard(card, currentView.principal) ?? card;
+        setInspectedCard(wasPublic ? { ...asRecord(safe), activity: true } : safe);
+      }}
       collapsed={activityCollapsed} onToggle={() => setActivityCollapsed((value) => !value)}
       showPanel={tablePreferences.activityVisible} fullScreen={activityFullscreen}
       onFullScreenChange={setActivityFullscreen} dialogHost={activityDialogHost.current}
@@ -174,14 +177,19 @@ export function renderSessionRailPanel({
       seatTurns={seatTurns} latestTurn={latestTurn} detachedHost={activityHost}
       showPanel={false} fullScreen onFullScreenChange={closeActivityWindow} /></>;
   }
-  return <TableCardViewer controlsFor={controlsFor} sizing={sizing} key={panel} value={inspectionTarget} view={currentView} collapsed={!guidedReader && tablePreferences.inspectorCollapsed && !choiceCard}
+  const safeInspectionTarget = inspectionTarget ? sanitizeFaceDownCard(inspectionTarget, currentView.principal) ?? inspectionTarget : null;
+  const safeChoiceCard = choiceCard ? sanitizeFaceDownCard(choiceCard, currentView.principal) ?? choiceCard : undefined;
+  const safeAbilityCard = abilityCard ? sanitizeFaceDownCard(abilityCard, currentView.principal) ?? abilityCard : undefined;
+  const safeInspectionCard = inspection.card ? sanitizeFaceDownCard(inspection.card, currentView.principal) ?? inspection.card : undefined;
+  const safeReadingCard = inspection.readingCard ? sanitizeFaceDownCard(inspection.readingCard, currentView.principal) ?? inspection.readingCard : undefined;
+  return <TableCardViewer controlsFor={controlsFor} sizing={sizing} key={panel} value={safeInspectionTarget} view={currentView} collapsed={!guidedReader && tablePreferences.inspectorCollapsed && !safeChoiceCard}
     meridian={tabletop} locked={!!guidedReader || inspection.locked}
-    relations={relatedCards} relatedFocus={abilityCard ?? inspection.card ?? choiceCard ?? (inspectionTarget === inspection.readingCard ? inspection.readingCard : undefined)}
+    relations={relatedCards} relatedFocus={safeAbilityCard ?? safeInspectionCard ?? safeChoiceCard ?? (inspectionTarget === inspection.readingCard ? safeReadingCard : undefined)}
     onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
-    onExpand={() => pinInspector(inspectionTarget)} onExpandRelated={pinInspector}
-    onPin={tabletop && inspectionTarget ? anchor => {
-      if (abilityCard) { if (!selectedAction) permanent.clear(); return; }
-      const ref = asRecord(inspectionTarget).id;
+    onExpand={() => pinInspector(safeInspectionTarget)} onExpandRelated={pinInspector}
+    onPin={tabletop && safeInspectionTarget ? anchor => {
+      if (safeAbilityCard) { if (!selectedAction) permanent.clear(); return; }
+      const ref = asRecord(safeInspectionTarget).id;
       if (typeof ref === "string") inspection.channel.togglePin(ref, anchor);
-    } : undefined} pinned={Boolean(abilityCard || inspection.pinned)} />;
+    } : undefined} pinned={Boolean(safeAbilityCard || inspection.pinned)} />;
 }

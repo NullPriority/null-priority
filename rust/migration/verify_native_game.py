@@ -23,16 +23,64 @@ MANIFEST = "rust/rules-runtime/Cargo.toml"
 LOCKFILE = "rust/rules-runtime/Cargo.lock"
 PACKAGE = "quorune-rules-native"
 BINARY = "np_native"
+PROJECT_BINARY = "np_project"
+STANDALONE_BINARIES = (BINARY, PROJECT_BINARY)
 PROFILE_FEATURE = "native-game"
 GIT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
+SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 PYTHON_PACKAGE = re.compile(r"^(?:pyo3|cpython|rustpython|pythonize)(?:$|-)|^python3-dll-a$")
 PYTHON_LIBRARY = re.compile(r"(?i)^(?:lib)?(?:python(?:\d|[.-])|pypy(?:\d|[.-]))")
 PE_LIBRARY = re.compile(r"(?im)^\s*([A-Z0-9_+.-]+\.dll)\s*$")
 ELF_LIBRARY = re.compile(r"(?m)\(NEEDED\).*?\[([^]]+)\]")
 COFF_LIBRARY = re.compile(r"(?im)^\s*Name:\s*([A-Z0-9_+.-]+\.dll)\s*$")
+FALLBACK_BOOL_KEYS = frozenset({
+    "python_fallback",
+    "fallback_to_python",
+    "used_python_callback",
+    "python_callback_invoked",
+    "python_runtime_used",
+    "fallback_invoked",
+})
+FALLBACK_COUNT_KEYS = frozenset({
+    "fallback_callbacks",
+    "attempted_rules_fallbacks",
+    "required_fallbacks",
+    "python_fallback_count",
+})
 
 
-def run(args, *, cwd: Path, env=None, input_text: str | None = None, codes=(0,)):
+def assert_no_python_fallback(payload, context: str) -> None:
+    """Fail closed if any CLI payload reports a Python runtime fallback."""
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            lowered = str(key).lower()
+            if lowered in FALLBACK_BOOL_KEYS and value:
+                raise ValueError(f"Python fallback detected in {context}: {key}={value!r}")
+            if lowered in FALLBACK_COUNT_KEYS and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                raise ValueError(f"Python fallback count detected in {context}: {key}={value!r}")
+            assert_no_python_fallback(value, f"{context}.{key}")
+    elif isinstance(payload, list):
+        for index, item in enumerate(payload):
+            assert_no_python_fallback(item, f"{context}[{index}]")
+
+
+def metric_buckets(
+    *,
+    reference: dict | None = None,
+    translation: dict | None = None,
+    admission: dict | None = None,
+    live_play: dict | None = None,
+) -> dict[str, dict | None]:
+    """Keep reference, translation, admission, and live-play axes strictly separated."""
+    return {
+        "reference": reference,
+        "translation": translation,
+        "admission": admission,
+        "live_play": live_play,
+    }
+
+
+def run(args, *, cwd: Path, env=None, input_text: str | None = None, codes=(0,), timeout: int = 55):
     result = subprocess.run(
         [str(arg) for arg in args],
         cwd=cwd,
@@ -41,7 +89,7 @@ def run(args, *, cwd: Path, env=None, input_text: str | None = None, codes=(0,))
         capture_output=True,
         encoding="utf-8",
         errors="replace",
-        timeout=55,
+        timeout=timeout,
         check=False,
     )
     if result.returncode not in codes:
@@ -85,7 +133,9 @@ def file_hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def selected_graph(repo: Path, target: str) -> dict:
+def selected_graph(repo: Path, target: str, binary_name: str = BINARY) -> dict:
+    if binary_name not in STANDALONE_BINARIES:
+        raise ValueError(f"Unsupported standalone binary target: {binary_name!r}")
     base = ["--offline", "--locked", "--manifest-path", MANIFEST]
     graph = run(
         [
@@ -118,13 +168,13 @@ def selected_graph(repo: Path, target: str) -> dict:
         target_row
         for package in metadata["packages"] if package["name"] == PACKAGE
         for target_row in package["targets"]
-        if target_row["name"] == BINARY and target_row["kind"] == ["bin"]
+        if target_row["name"] == binary_name and target_row["kind"] == ["bin"]
     ]
     if len(targets) != 1 or targets[0].get("required-features") != [PROFILE_FEATURE]:
-        raise ValueError("The standalone runner must be gated by native-game in Cargo metadata")
+        raise ValueError(f"The standalone binary {binary_name} must be gated by native-game in Cargo metadata")
     return {
         "target_triple": target,
-        "binary_target": BINARY,
+        "binary_target": binary_name,
         "cargo_version": run(["cargo", "--version"], cwd=repo).stdout.strip(),
         "root_features": features,
         "default_features": False,
@@ -194,7 +244,7 @@ def linkage(binary: Path, executable: Path | None, cwd: Path) -> dict:
     }
 
 
-def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_path: Path) -> dict:
+def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_path: Path, binary_name: str = BINARY) -> dict:
     raw = receipt_path.read_bytes()
     build = json.loads(raw)
     expected = {
@@ -202,7 +252,7 @@ def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_pa
         "kind": "native-game-build",
         "source": source,
         "package": PACKAGE,
-        "target": BINARY,
+        "target": binary_name,
         "target_triple": target,
         "features": [PROFILE_FEATURE],
         "default_features": False,
@@ -393,10 +443,331 @@ def strict_probe(
     }
 
 
+def verify_project_outputs(output_dir: Path, *, expect_diff: bool = False) -> dict:
+    summary_path = output_dir / "summary.json"
+    demand_path = output_dir / "demand.json"
+    refusal_path = output_dir / "refusal-reasons.json"
+    for path in (summary_path, demand_path, refusal_path):
+        if not path.is_file():
+            raise ValueError(f"Missing required np_project artifact: {path}")
+    summary = read_json(summary_path)
+    demand = read_json(demand_path)
+    refusals = read_json(refusal_path)
+    for label, payload in (("summary.json", summary), ("demand.json", demand), ("refusal-reasons.json", refusals)):
+        assert_no_python_fallback(payload, label)
+    if summary.get("format") == "jsonl":
+        results_path = output_dir / summary.get("results_file", "results.jsonl")
+        if not results_path.is_file():
+            raise ValueError(f"Missing JSONL results file referenced by summary.json: {results_path}")
+    total = int(demand["cards_checked"])
+    lowered = int(demand["lowered"])
+    blocked_native = int(demand["blocked_native"])
+    blocked_upstream = int(demand["blocked_upstream"])
+    if lowered + blocked_native + blocked_upstream != total:
+        raise ValueError("np_project partition invariant violated in demand.json")
+    if (
+        int(refusals["single_rejected_ability_cards"])
+        + int(refusals["multi_rejected_ability_cards"])
+        + int(refusals["card_level_only_blocks"])
+        != blocked_native
+    ):
+        raise ValueError("np_project blocked_native partition invariant violated in refusal-reasons.json")
+    if not SHA256_RE.fullmatch(str(demand.get("report_sha256", ""))):
+        raise ValueError("np_project demand.json missing valid report_sha256")
+    if demand["report_sha256"] != refusals.get("report_sha256"):
+        raise ValueError("np_project report_sha256 mismatch between demand.json and refusal-reasons.json")
+    diff_summary = None
+    diff_path = output_dir / "diff.json"
+    if expect_diff or diff_path.is_file():
+        if not diff_path.is_file():
+            raise ValueError(f"Expected diff.json from --diff-baseline but missing: {diff_path}")
+        diff = read_json(diff_path)
+        assert_no_python_fallback(diff, "diff.json")
+        diff_summary = {
+            "baseline_cards": diff["baseline_cards"],
+            "current_cards": diff["current_cards"],
+            "baseline_lowered": diff["baseline_lowered"],
+            "current_lowered": diff["current_lowered"],
+            "net_delta": diff["net_delta"],
+            "newly_lowered_count": diff["newly_lowered_count"],
+            "regressed_count": diff["regressed_count"],
+            "still_blocked_count": diff["still_blocked_count"],
+            "added_cards_count": diff["added_cards_count"],
+            "removed_cards_count": diff["removed_cards_count"],
+            "diff_sha256": file_hash(diff_path),
+        }
+    return {
+        "cards_total": int(summary["cards_total"]),
+        "lowered": lowered,
+        "blocked_native": blocked_native,
+        "blocked_upstream": blocked_upstream,
+        "strict_validation_failed": int(summary.get("strict_validation_failed", 0)),
+        "commander_legal_checked": int(demand.get("commander_legal_checked", 0)),
+        "single_gap_cards": int(refusals["single_rejected_ability_cards"]),
+        "multi_gap_cards": int(refusals["multi_rejected_ability_cards"]),
+        "card_level_only": int(refusals["card_level_only_blocks"]),
+        "solo_templates": len(demand.get("solo_templates", [])),
+        "report_sha256": demand["report_sha256"],
+        "summary_sha256": file_hash(summary_path),
+        "diff": diff_summary,
+    }
+
+
+def _parse_last_json(stdout: str, context: str) -> dict:
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        raise ValueError(f"{context} produced no JSON output")
+    payload = json.loads(lines[-1])
+    if not isinstance(payload, dict):
+        raise ValueError(f"{context} did not return a JSON object")
+    assert_no_python_fallback(payload, context)
+    return payload
+
+
+def run_np_project(
+    binary: Path,
+    inputs: list[Path],
+    output_dir: Path,
+    *,
+    schema_version: int = 6,
+    profile: str = "commander_review",
+    threads: int | None = None,
+    output_format: str = "json",
+    diff_baseline: Path | None = None,
+    check_groups: bool = True,
+    scratch: Path,
+    timeout: int = 600,
+) -> dict:
+    if not inputs:
+        raise ValueError("np_project requires at least one --input path")
+    cmd = [binary]
+    for path in inputs:
+        cmd.extend(["--input", path])
+    cmd.extend([
+        "--output", output_dir,
+        "--schema-version", str(schema_version),
+        "--profile", profile,
+        "--format", output_format,
+    ])
+    if threads is not None:
+        cmd.extend(["--threads", str(threads)])
+    if diff_baseline is not None:
+        cmd.extend(["--diff-baseline", diff_baseline])
+    if check_groups:
+        cmd.append("--check-groups")
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), timeout=timeout)
+    receipt = _parse_last_json(result.stdout, "np_project")
+    verified = verify_project_outputs(output_dir, expect_diff=diff_baseline is not None)
+    if receipt.get("report_sha256") != verified["report_sha256"]:
+        raise ValueError("np_project stdout receipt report_sha256 differs from written artifacts")
+    return {
+        "binary_sha256": file_hash(binary),
+        "check_groups_passed": bool(check_groups),
+        "stdout_receipt": receipt,
+        **verified,
+    }
+
+
+def run_admit_deck(
+    binary: Path,
+    pack: Path,
+    decks: list[str],
+    *,
+    review_profile: str = "commander_review",
+    scratch: Path,
+    timeout: int = 120,
+) -> dict:
+    """Invoke S24 `np_native admit-deck` with zero Python fallback."""
+    if not decks:
+        raise ValueError("admit-deck requires at least one --deck name")
+    cmd = [binary, "admit-deck", "--artifact", pack, "--review-profile", review_profile]
+    for deck in decks:
+        cmd.extend(["--deck", deck])
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    payload = _parse_last_json(result.stdout, "np_native admit-deck")
+    return {
+        "exit_code": result.returncode,
+        "admitted": result.returncode == 0 and payload.get("status") in ("admitted", "deck_admitted", "pack_admitted"),
+        "pack_sha256": file_hash(pack),
+        "binary_sha256": file_hash(binary),
+        "review_profile": review_profile,
+        "decks": list(decks),
+        "response": payload,
+    }
+
+
+def run_native_replay(
+    binary: Path,
+    pack: Path,
+    commands: Path,
+    *,
+    resume: Path | None = None,
+    expected_revision: int | None = None,
+    scratch: Path,
+    timeout: int = 120,
+) -> dict:
+    """Invoke S24 `np_native replay` with zero Python fallback."""
+    expected = read_json(commands)
+    if not isinstance(expected, list) or not expected:
+        raise ValueError("Replay requires a nonempty JSON array of typed native commands")
+    cmd = [binary, "replay", "--artifact", pack, "--commands", commands]
+    if resume is not None:
+        cmd.extend(["--resume", resume])
+    if expected_revision is not None:
+        cmd.extend(["--expected-revision", str(expected_revision)])
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    payload = _parse_last_json(result.stdout, "np_native replay")
+    return {
+        "exit_code": result.returncode,
+        "commands_sha256": file_hash(commands),
+        "starting_checkpoint_sha256": file_hash(resume) if resume else None,
+        "command_count": len(expected),
+        "pack_sha256": file_hash(pack),
+        "binary_sha256": file_hash(binary),
+        "response": payload,
+    }
+
+
+def run_native_duel(
+    binary: Path,
+    pack: Path,
+    decks: list[str],
+    *,
+    seed: int = 1,
+    first: int = 0,
+    life: int = 40,
+    policy: str | None = None,
+    policy_seed: int | None = None,
+    max_decisions: int | None = None,
+    max_ms: int | None = None,
+    review_profile: str = "commander_review",
+    scratch: Path,
+    timeout: int = 300,
+) -> dict:
+    """Invoke S24 `np_native duel` with zero Python fallback."""
+    if len(decks) != 2:
+        raise ValueError("duel requires exactly two --deck names")
+    cmd = [
+        binary, "duel",
+        "--artifact", pack,
+        "--deck", decks[0],
+        "--deck", decks[1],
+        "--seed", str(seed),
+        "--first", str(first),
+        "--life", str(life),
+        "--review-profile", review_profile,
+    ]
+    if policy is not None:
+        cmd.extend(["--policy", policy])
+    if policy_seed is not None:
+        cmd.extend(["--policy-seed", str(policy_seed)])
+    if max_decisions is not None:
+        cmd.extend(["--max-decisions", str(max_decisions)])
+    if max_ms is not None:
+        cmd.extend(["--max-ms", str(max_ms)])
+    result = run(cmd, cwd=scratch, env=isolated_environment(scratch), codes=(0, 3), timeout=timeout)
+    payload = _parse_last_json(result.stdout, "np_native duel")
+    return {
+        "exit_code": result.returncode,
+        "seed": seed,
+        "first": first,
+        "life": life,
+        "decks": list(decks),
+        "policy": policy,
+        "pack_sha256": file_hash(pack),
+        "binary_sha256": file_hash(binary),
+        "response": payload,
+    }
+
+
 def inspect(args):
+    if args.mode == "project":
+        with tempfile.TemporaryDirectory(prefix="np-project-verify-", dir=args.scratch) as directory:
+            translation = run_np_project(
+                args.binary.resolve(strict=True),
+                [path.resolve(strict=True) for path in args.input],
+                args.project_output.resolve(),
+                schema_version=args.schema_version,
+                profile=args.profile,
+                threads=args.threads,
+                output_format=args.output_format,
+                diff_baseline=args.diff_baseline.resolve(strict=True) if args.diff_baseline else None,
+                check_groups=True,
+                scratch=Path(directory),
+            )
+        passed = translation["strict_validation_failed"] == 0 and (
+            not args.fail_on_regression
+            or not translation["diff"]
+            or translation["diff"]["regressed_count"] == 0
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-project",
+            "result": "passed" if passed else "failed",
+            "python_fallback_detected": False,
+            "metrics": metric_buckets(translation=translation),
+        }
+    if args.mode == "admit-deck":
+        with tempfile.TemporaryDirectory(prefix="np-admit-deck-", dir=args.scratch) as directory:
+            admission = run_admit_deck(
+                args.binary.resolve(strict=True),
+                args.pack.resolve(strict=True),
+                args.deck,
+                review_profile=args.review_profile,
+                scratch=Path(directory),
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-admit-deck",
+            "result": "passed" if admission["admitted"] else "failed",
+            "python_fallback_detected": False,
+            "metrics": metric_buckets(admission=admission),
+        }
+    if args.mode == "replay":
+        with tempfile.TemporaryDirectory(prefix="np-replay-", dir=args.scratch) as directory:
+            replay_result = run_native_replay(
+                args.binary.resolve(strict=True),
+                args.pack.resolve(strict=True),
+                args.commands.resolve(strict=True),
+                resume=args.resume.resolve(strict=True) if args.resume else None,
+                expected_revision=args.expected_revision,
+                scratch=Path(directory),
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-replay",
+            "result": "passed" if replay_result["exit_code"] == 0 else "failed",
+            "python_fallback_detected": False,
+            "metrics": metric_buckets(live_play=replay_result),
+        }
+    if args.mode == "duel":
+        with tempfile.TemporaryDirectory(prefix="np-duel-", dir=args.scratch) as directory:
+            duel_result = run_native_duel(
+                args.binary.resolve(strict=True),
+                args.pack.resolve(strict=True),
+                args.deck,
+                seed=args.seed,
+                first=args.first,
+                life=args.life,
+                policy=args.policy,
+                policy_seed=args.policy_seed,
+                max_decisions=args.max_decisions,
+                max_ms=args.max_ms,
+                review_profile=args.review_profile,
+                scratch=Path(directory),
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "native-duel",
+            "result": "passed" if duel_result["exit_code"] == 0 else "failed",
+            "python_fallback_detected": False,
+            "metrics": metric_buckets(live_play=duel_result),
+        }
+
     repo = args.repo.resolve()
     source = frozen_source(repo, args.revision)
-    graph = selected_graph(repo, args.target_triple)
+    binary_name = getattr(args, "bin_name", BINARY)
+    graph = selected_graph(repo, args.target_triple, binary_name)
     if args.mode == "graph":
         receipt = {
             "schema_version": SCHEMA_VERSION,
@@ -408,7 +779,7 @@ def inspect(args):
     else:
         binary = args.binary.resolve(strict=True)
         pack = args.pack.resolve(strict=True)
-        build = verify_build(repo, source, args.target_triple, binary, args.build_receipt)
+        build = verify_build(repo, source, args.target_triple, binary, args.build_receipt, binary_name)
         import_evidence = linkage(binary, args.link_tool, repo)
         with tempfile.TemporaryDirectory(prefix="np-native-boundary-", dir=args.scratch) as directory:
             execution = strict_probe(
@@ -443,6 +814,7 @@ def main():
         command.add_argument("--repo", type=Path, required=True)
         command.add_argument("--revision", required=True)
         command.add_argument("--target-triple", required=True)
+        command.add_argument("--bin", dest="bin_name", choices=STANDALONE_BINARIES, default=BINARY)
         command.add_argument("--output", type=Path)
     boundary.add_argument("--binary", type=Path, required=True)
     boundary.add_argument("--link-tool", type=Path)
@@ -454,9 +826,57 @@ def main():
     boundary.add_argument("--commands", type=Path)
     boundary.add_argument("--resume", type=Path, help="Initial trusted fixture for the scripted replay")
     boundary.add_argument("--scratch", type=Path, required=True)
+
+    project = modes.add_parser("project")
+    project.add_argument("--binary", type=Path, required=True)
+    project.add_argument("--input", action="append", type=Path, required=True)
+    project.add_argument("--project-output", type=Path, required=True)
+    project.add_argument("--schema-version", type=int, choices=range(1, 7), default=6)
+    project.add_argument("--profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
+    project.add_argument("--threads", type=int)
+    project.add_argument("--output-format", choices=["json", "jsonl"], default="json")
+    project.add_argument("--diff-baseline", type=Path)
+    project.add_argument("--fail-on-regression", action="store_true")
+    project.add_argument("--scratch", type=Path)
+    project.add_argument("--output", type=Path)
+
+    admit = modes.add_parser("admit-deck")
+    admit.add_argument("--binary", type=Path, required=True)
+    admit.add_argument("--pack", type=Path, required=True)
+    admit.add_argument("--deck", action="append", required=True)
+    admit.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
+    admit.add_argument("--scratch", type=Path)
+    admit.add_argument("--output", type=Path)
+
+    replay = modes.add_parser("replay")
+    replay.add_argument("--binary", type=Path, required=True)
+    replay.add_argument("--pack", type=Path, required=True)
+    replay.add_argument("--commands", type=Path, required=True)
+    replay.add_argument("--resume", type=Path)
+    replay.add_argument("--expected-revision", type=int)
+    replay.add_argument("--scratch", type=Path)
+    replay.add_argument("--output", type=Path)
+
+    duel = modes.add_parser("duel")
+    duel.add_argument("--binary", type=Path, required=True)
+    duel.add_argument("--pack", type=Path, required=True)
+    duel.add_argument("--deck", action="append", required=True)
+    duel.add_argument("--seed", type=int, default=1)
+    duel.add_argument("--first", type=int, choices=[0, 1], default=0)
+    duel.add_argument("--life", type=int, choices=[20, 40], default=40)
+    duel.add_argument("--policy")
+    duel.add_argument("--policy-seed", type=int)
+    duel.add_argument("--max-decisions", type=int)
+    duel.add_argument("--max-ms", type=int)
+    duel.add_argument("--review-profile", choices=["commander_review", "commander_duel", "traditional"], default="commander_review")
+    duel.add_argument("--scratch", type=Path)
+    duel.add_argument("--output", type=Path)
+
     args = parser.parse_args()
     if args.mode == "boundary" and args.resume and not args.commands:
         boundary.error("--resume requires --commands")
+    if args.mode == "duel" and len(args.deck) != 2:
+        duel.error("duel requires exactly two --deck names")
     result = inspect(args)
     data = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:
@@ -464,6 +884,8 @@ def main():
             out.write(data)
     else:
         print(data, end="")
+    if result.get("result") != "passed":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

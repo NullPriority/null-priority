@@ -38,13 +38,21 @@ export function restoreProjectionText(packet: DecisionPacket, texts: unknown): D
     }
   }
 
+  function isHiddenObjectRecord(value: Record<string, unknown>): boolean {
+    if (value.fd === 1 || value.fd === true || value.face_down === true) return true;
+    if (value.n === "?" || value.name === "?") return true;
+    return value.foretold === true && !value.n && !value.name;
+  }
+
   function restoreState(value: unknown) {
     if (Array.isArray(value)) {
       for (const child of value) restoreState(child);
     } else if (isRecord(value)) {
+      const hiddenObject = typeof value.id === "string" && isHiddenObjectRecord(value);
       for (const [key, child] of Object.entries(value)) {
-        if (key === "display_v1") restoreDisplay(child);
-        else if (key === "o" && typeof value.id === "string" && !value.fd && value.n !== "?") {
+        if (key === "display_v1") {
+          if (!hiddenObject) restoreDisplay(child);
+        } else if (key === "o" && typeof value.id === "string" && !hiddenObject) {
           value.o = restoreText(child);
         } else restoreState(child);
       }

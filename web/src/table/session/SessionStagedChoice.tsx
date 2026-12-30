@@ -13,16 +13,39 @@ import { SeatLabel } from "../../SeatLabel";
 import { activationCostLabel, cardActionCost, choiceSubmitLabel, manaCostOptionLabels } from "../../tablePresentation";
 import { dismissInlineChoiceOnEscape } from "../../useStagedChoiceFocus";
 import {
+  chooseCardsApnapKind,
+  classifyNativePromptFamily,
   clearChangedDependencies,
   clearFallbackPaymentExtensions,
   dedupeErrors,
+  detectNativeCastRoute,
+  extractNativeCardSurfaceMetadata,
   findNativeLibraryPartitionPairs,
   formatNativeManaPrice,
+  isAttackTaxDecision,
+  isAttachmentSetDecision,
   isBattleProtectorDecision,
-  isEscapeActionContext,
+  isChooseSiegeModeDecision,
+  isCreateTokenCopyDecision,
+  isEachTargetDecision,
+  isMadnessCastChoiceDecision,
+  isOfferOptionalManaPaymentDecision,
+  isReanimateTargetsDecision,
+  isReplacementOrderDecision,
+  isReturnLinkedExiledDecision,
+  isSoulbondDecision,
+  isSplitAmountDecision,
+  isTransformDecision,
+  isUnauthorizedFaceDownCard,
+  isWardDecision,
   mergeNativePaymentFields,
   mergeNativeQuoteDomains,
+  nativeApnapRedactedCount,
+  nativeAttackTaxSummary,
   nativeChoiceValidationIssues,
+  nativeDecisionDetail,
+  nativeDecisionManaCostLabel,
+  nativePromptFamilyBadge,
   nativeQuoteKey,
   normalizeNativeChoiceForm,
   sanitizeFaceDownCard,
@@ -106,19 +129,34 @@ export function SessionStagedChoice({
     ? mergeNativeQuoteDomains(paymentForm, values, nativePayment.updates) : undefined;
   const invalidQuote = Boolean(nativePayment?.updates && !quoted);
   const baseForm = quoted?.form ?? paymentForm;
+  const castRoute = detectNativeCastRoute(action, values);
   const renderedForm = baseForm
     ? normalizeNativeChoiceForm(baseForm, {
         principal: view.principal,
         cards: visibleCards,
-        isEscape: isEscapeActionContext(action, values),
+        castRoute,
       })
     : undefined;
   const renderedValues = quoted?.choices ?? values;
-  const nativeIssues = renderedForm ? nativeChoiceValidationIssues(renderedForm, renderedValues) : [];
+  const nativeIssues = renderedForm
+    ? nativeChoiceValidationIssues(renderedForm, renderedValues, {
+        cards: visibleCards,
+        players: record(view.state.players),
+        principal: view.principal,
+      })
+    : [];
   const displayedErrors = dedupeErrors(errors, nativeIssues);
-  const blockedPayment = Boolean(nativePayment && (!nativePayment.canFinish || invalidQuote)) || nativeIssues.length > 0;
-  const hasLibraryPartition = findNativeLibraryPartitionPairs(renderedForm).length > 0;
+  const blockedPayment = Boolean(nativePayment && (!nativePayment.canFinish || invalidQuote || Boolean(nativePayment.problem))) || nativeIssues.length > 0;
+  const partitionPairs = findNativeLibraryPartitionPairs(renderedForm);
+  const hasLibraryPartition = partitionPairs.length > 0;
+  const partitionHint = partitionPairs.some(pair => pair.secondaryKind === "bottom")
+    ? "Assign every looked-at card to either the top or the bottom of your library."
+    : "Assign every looked-at card to either the top of your library or your graveyard.";
   const safeSourceCard = sanitizeFaceDownCard(sourceCard, view.principal);
+  const hiddenSource = isUnauthorizedFaceDownCard(sourceCard, view.principal);
+  const sourceCid = !hiddenSource && safeSourceCard ? record(safeSourceCard).cid : undefined;
+  const sourceDefinition = typeof sourceCid === "string" && sourceCid ? view.definitions[sourceCid] : undefined;
+  const sourceMeta = extractNativeCardSurfaceMetadata(safeSourceCard, view.principal, sourceDefinition);
   const safeInspect = (card: JsonValue, anchor?: HTMLElement) => {
     onInspect(sanitizeFaceDownCard(card, view.principal) ?? card, anchor);
   };
@@ -132,17 +170,64 @@ export function SessionStagedChoice({
     onChange(syncLibraryPartitionDraft(renderedForm, values, updated));
   };
   const ability = presentation?.docked && action.action === "activate" && !minimizedOnDismiss;
+  const promptFamily = classifyNativePromptFamily(view.decision);
+  const promptBadge = nativePromptFamilyBadge(promptFamily);
   const battleProtector = isBattleProtectorDecision(view.decision);
+  const siegeMode = isChooseSiegeModeDecision(view.decision);
+  const optionalMana = isOfferOptionalManaPaymentDecision(view.decision);
+  const reanimate = isReanimateTargetsDecision(view.decision);
+  const madness = isMadnessCastChoiceDecision(view.decision);
+  const splitAmount = isSplitAmountDecision(view.decision);
+  const eachTarget = isEachTargetDecision(view.decision);
+  const transform = isTransformDecision(view.decision);
+  const returnLinkedExiled = isReturnLinkedExiledDecision(view.decision);
+  const createTokenCopy = isCreateTokenCopyDecision(view.decision);
+  const wardDecision = isWardDecision(view.decision);
+  const attackTaxDecision = isAttackTaxDecision(view.decision);
+  const soulbondDecision = isSoulbondDecision(view.decision);
+  const replacementOrderDecision = isReplacementOrderDecision(view.decision);
+  const attachmentSetDecision = isAttachmentSetDecision(view.decision);
+  const apnapKind = chooseCardsApnapKind(view.decision);
+  const apnapRedactedCount = apnapKind ? nativeApnapRedactedCount(view.decision) : 0;
+  const attackTaxSummary = attackTaxDecision ? nativeAttackTaxSummary(view.decision) : undefined;
+  const decisionManaCost = (optionalMana || madness) ? nativeDecisionManaCostLabel(view.decision) : "";
   const description = action.action === "activate" ? <ManaText text={activationCostLabel(action)} />
     : action.action === "concede" ? "Leave as a player and stay to watch the table."
       : action.action === "cast" ? <ManaText text={cardActionCost([action]) || "Review the spell’s choices."} />
-        : battleProtector ? (detail || "Choose an eligible player to protect this battle.")
-          : detail;
+        : detail || nativeDecisionDetail(view.decision);
+  const hasSurfaceMeta = Boolean(
+    promptBadge
+    || decisionManaCost
+    || (attackTaxSummary?.taxAmount ?? 0) > 0
+    || apnapRedactedCount > 0
+    || sourceMeta?.isKindred
+    || sourceMeta?.copyLabel
+    || sourceMeta?.saga
+    || sourceMeta?.battle?.seat
+    || (sourceMeta?.highlightedKeywords.length ?? 0) > 0,
+  );
   const cancel = <button type="button" className="secondary-button" data-keyboard-choice={ability && !action.form || undefined} data-testid="cancel-choice" onClick={onDismiss}>
     {minimizedOnDismiss ? "Minimize choice" : "Cancel"}
   </button>;
   return <form ref={formRef} data-ability={ability ? action.form ? "form" : "confirm" : undefined} data-compact-payment={compactPayment || undefined} data-face-payment={compactPayment && isFacePayment(action)||undefined}
+    data-prompt-family={promptFamily}
+    data-siege-mode={siegeMode || undefined}
+    data-optional-mana={optionalMana || undefined}
+    data-reanimate={reanimate || undefined}
+    data-madness={madness || undefined}
+    data-split-amount={splitAmount || undefined}
+    data-each-target={eachTarget || undefined}
+    data-transform={transform || undefined}
+    data-return-linked-exiled={returnLinkedExiled || undefined}
+    data-create-token-copy={createTokenCopy || undefined}
     data-battle-protector={battleProtector || undefined}
+    data-ward={wardDecision || undefined}
+    data-attack-tax={attackTaxDecision || undefined}
+    data-soulbond={soulbondDecision || undefined}
+    data-replacement-order={replacementOrderDecision || undefined}
+    data-attachment-set={attachmentSetDecision || undefined}
+    data-apnap={apnapKind}
+    data-cast-route={castRoute}
     className={presentation ? "choice-dialog adaptive-staged-choice" : "choice-dialog"}
     data-seat={seat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
     aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
@@ -172,7 +257,34 @@ export function SessionStagedChoice({
       {!compactPayment && cancel}
     </header>}
     <div className="adaptive-choice-body">
-      {hasLibraryPartition && <p className="choice-help" role="status">Assign every looked-at card to either the top of your library or your graveyard.</p>}
+      {hasSurfaceMeta && <div className="choice-surface-meta" data-testid="choice-surface-meta">
+        {promptBadge && <span className="choice-meta-badge" data-meta-kind="prompt">{promptBadge}</span>}
+        {decisionManaCost && <span className="choice-meta-badge" data-meta-kind="mana"><ManaText text={decisionManaCost} /></span>}
+        {attackTaxSummary?.taxAmount !== undefined && attackTaxSummary.taxAmount > 0 && (
+          <span className="choice-meta-badge" data-meta-kind="attack-tax">Tax <ManaText text={`{${attackTaxSummary.taxAmount}}`} /></span>
+        )}
+        {apnapRedactedCount > 0 && (
+          <span className="choice-meta-badge" data-meta-kind="redacted">
+            {apnapRedactedCount} hidden {apnapRedactedCount === 1 ? "card" : "cards"}
+          </span>
+        )}
+        {sourceMeta?.isKindred && <span className="choice-meta-badge" data-meta-kind="kindred">Kindred</span>}
+        {sourceMeta?.copyLabel && <span className="choice-meta-badge" data-meta-kind="copy">{sourceMeta.copyLabel}</span>}
+        {sourceMeta?.saga && (
+          <span className="choice-meta-badge" data-meta-kind="saga" data-final-ready={sourceMeta.saga.finalReady || undefined}>
+            Saga {sourceMeta.saga.finalChapter ? `${sourceMeta.saga.numeral}/${sourceMeta.saga.finalChapter}` : sourceMeta.saga.numeral}
+          </span>
+        )}
+        {sourceMeta?.battle?.seat && (
+          <span className="choice-meta-badge" data-meta-kind="battle-protector">
+            Protector · Seat {sourceMeta.battle.seat}{sourceMeta.battle.defense !== undefined ? ` (${sourceMeta.battle.defense})` : ""}
+          </span>
+        )}
+        {sourceMeta?.highlightedKeywords.slice(0, 4).map(keyword => (
+          <span key={keyword} className="choice-meta-badge" data-meta-kind="keyword">{keyword}</span>
+        ))}
+      </div>}
+      {hasLibraryPartition && <p className="choice-help" role="status">{partitionHint}</p>}
       {renderedForm && action.action !== "concede" && <ChoiceFormView form={renderedForm} modeText={choiceRules(safeSourceCard, view, action)}
         values={renderedValues} onChange={changeValues} labelFor={labelFor} view={view} onInspect={safeInspect}
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}

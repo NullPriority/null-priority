@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import re
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -16,6 +17,10 @@ from quorune.mana_restrictions import is_spell_mana_spend_context
 from quorune.mana_source_counter_payment_model import MANA_AUTO_PAYMENT_PREFERENCE_VERSION
 from quorune.mana_source_discovery import available_mana_sources
 from quorune.mana_undo import mana_tag_for_ability
+from quorune.printed_mana_cost_model import (
+    PrintedSymbol,
+    printed_phyrexian_life_payment,
+)
 from quorune.protocol import PROTOCOL_VERSION
 from quorune.runtime import GameActor, GameActorUnavailable, GameLifecycleConflict
 from quorune.util import normalize_mana_bundle
@@ -63,21 +68,234 @@ def _plan_id(steps: list[dict[str, Any]], pool_spent: Mapping[str, int], optiona
     return sha256(payload).hexdigest()[:16]
 
 
-def _extract_requirements_for_offer(host: Any, seat: str, offer: Mapping[str, Any], choices: Mapping[str, Any]) -> tuple[dict[str, int], str | None, int]:
+_COST_SLOT_RE = re.compile(r"^cost_(?:0|[1-9]\d*)$")
+_CANONICAL_UINT_RE = re.compile(r"^(?:0|[1-9]\d*)$")
+_COST_MODIFIER_NAMES = ("convoke", "delve", "improvise", "escape", "overload")
+_ALLOWED_REQUIREMENT_KEYS = frozenset({"W", "U", "B", "R", "G", "C", "GENERIC"})
+_HYBRID_COLORS = frozenset("WUBRG")
+_HYBRID_BASE_TOKENS = frozenset({"2", "C"})
+
+
+def _is_strict_nonneg_int(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _classify_mana_cost_text(cost_text: str) -> dict[str, Any]:
+    """Parse canonical CR 107.4 mana cost symbols without guessing malformed text."""
+    symbols = PrintedSymbol.parse_cost(cost_text)
+    hybrid: list[str] = []
+    twobrid: list[str] = []
+    phyrexian: list[str] = []
+    snow_count = 0
+    has_x = False
+    choices: list[dict[str, Any]] = []
+    for sym in symbols:
+        tok = sym.token
+        if tok == "S":
+            snow_count += 1
+        elif tok == "X":
+            has_x = True
+        elif "/" in tok:
+            parts = tok.split("/")
+            braced = "{" + tok + "}"
+            if "P" in parts:
+                phyrexian.append(braced)
+            elif parts[0] in _HYBRID_BASE_TOKENS and len(parts) == 2 and parts[1] in _HYBRID_COLORS:
+                twobrid.append(braced)
+            else:
+                hybrid.append(braced)
+            choices.append({
+                "symbol": braced,
+                "arms": [
+                    {"kind": kind, "value": value}
+                    for kind, value in sym.complex_payment_choices()
+                ],
+            })
+    return {
+        "hybrid": hybrid,
+        "twobrid": twobrid,
+        "phyrexian": phyrexian,
+        "snow_count": snow_count,
+        "has_x": has_x,
+        "complex_choices": choices,
+    }
+
+
+def _detect_cost_modifiers(
+    offer: Mapping[str, Any],
+    chosen: Mapping[str, Any] | None,
+    choices: Mapping[str, Any],
+) -> tuple[list[str], bool]:
+    """Detect Convoke/Delve/Improvise/Escape/Overload and alternate-cost signals."""
+    modifiers: list[str] = []
+    seen: set[str] = set()
+
+    def add(name: str) -> None:
+        if name not in seen:
+            seen.add(name)
+            modifiers.append(name)
+
+    sources: list[Mapping[str, Any]] = [offer]
+    if isinstance(chosen, Mapping):
+        sources.append(chosen)
+
+    for src in sources:
+        for flag in _COST_MODIFIER_NAMES:
+            if src.get(flag):
+                add(flag)
+        for field_name in ("cost_kind", "cast_method", "method", "payment_mode"):
+            raw = src.get(field_name)
+            if type(raw) is str:
+                lower = raw.strip().lower()
+                if lower in _COST_MODIFIER_NAMES:
+                    add(lower)
+                elif lower in {"alternate", "alternative", "alternate_cost"}:
+                    add("alternate_cost")
+        keywords = src.get("keywords")
+        if isinstance(keywords, (list, tuple, set, frozenset)):
+            for kw in keywords:
+                if type(kw) is str and kw.strip().lower() in _COST_MODIFIER_NAMES:
+                    add(kw.strip().lower())
+
+    alternate = bool(
+        (isinstance(chosen, Mapping) and (chosen.get("alternate_cost") or chosen.get("is_alternate")))
+        or offer.get("alternate_cost")
+        or "alternate_cost" in seen
+    )
+    if alternate:
+        add("alternate_cost")
+    has_cost_slots = any(
+        type(k) is str and _COST_SLOT_RE.fullmatch(k) and bool(v)
+        for k, v in choices.items()
+    )
+    if has_cost_slots:
+        add("additional_cost_slots")
+    return modifiers, has_cost_slots
+
+
+def _extract_requirements_for_offer(
+    host: Any,
+    seat: str,
+    offer: Mapping[str, Any],
+    choices: Mapping[str, Any],
+) -> tuple[dict[str, int], str | None, int, dict[str, Any] | None, str | None]:
     cost_options = offer.get("cost_options") or ()
+    if cost_options and not isinstance(cost_options, (list, tuple)):
+        return {}, None, 0, None, "Malformed cost options cannot be priced safely."
     selected_id = choices.get("cost_option")
-    chosen = None
-    if selected_id and cost_options:
-        chosen = next((opt for opt in cost_options if isinstance(opt, Mapping) and opt.get("id") == selected_id), None)
-    if chosen is None and cost_options:
-        chosen = cost_options[0] if isinstance(cost_options[0], Mapping) else None
-    raw_reqs = chosen.get("requirements") if isinstance(chosen, Mapping) else offer.get("requirements")
-    if not isinstance(raw_reqs, Mapping):
-        return {}, None, 0
-    reqs = {str(k): int(v) for k, v in raw_reqs.items() if isinstance(v, int) and v > 0}
-    snow_req = int(chosen.get("snow", 0)) if isinstance(chosen, Mapping) else 0
-    spend_ctx = offer.get("spend_context") if isinstance(offer.get("spend_context"), str) else None
-    return reqs, spend_ctx, snow_req
+    chosen: Mapping[str, Any] | None = None
+    if selected_id is not None:
+        if type(selected_id) is not str or not selected_id:
+            return {}, None, 0, None, "Invalid cost option selector."
+        if not cost_options:
+            return {}, None, 0, None, "Selected cost option is not offered for this action."
+        chosen = next(
+            (opt for opt in cost_options if isinstance(opt, Mapping) and opt.get("id") == selected_id),
+            None,
+        )
+        if chosen is None:
+            # Never silently fall back to cost_options[0] when an explicit selection does not match.
+            return {}, None, 0, None, f"Selected cost option '{selected_id}' is not offered."
+    elif cost_options:
+        first = cost_options[0]
+        if not isinstance(first, Mapping):
+            return {}, None, 0, None, "Malformed cost option cannot be priced safely."
+        chosen = first
+
+    container: Mapping[str, Any] = chosen if isinstance(chosen, Mapping) else offer
+    raw_reqs = container.get("requirements")
+    reqs: dict[str, int] = {}
+    if raw_reqs is not None:
+        if not isinstance(raw_reqs, Mapping):
+            return {}, None, 0, None, "Malformed mana requirements cannot be priced safely."
+        for k, v in raw_reqs.items():
+            if type(k) is not str or k not in _ALLOWED_REQUIREMENT_KEYS or not _is_strict_nonneg_int(v):
+                return {}, None, 0, None, f"Unsupported mana requirement entry '{k}'."
+            if v > 0:
+                reqs[k] = v
+
+    raw_snow = container.get("snow", 0)
+    if not _is_strict_nonneg_int(raw_snow):
+        return {}, None, 0, None, "Malformed snow mana requirement cannot be priced safely."
+    snow_req = int(raw_snow)
+
+    try:
+        phyrexian_life = printed_phyrexian_life_payment(container)
+    except ValueError as exc:
+        return {}, None, 0, None, str(exc)
+
+    spend_ctx = offer.get("spend_context") if type(offer.get("spend_context")) is str else None
+    modifiers, has_cost_slots = _detect_cost_modifiers(offer, chosen, choices)
+
+    cost_text = next(
+        (
+            candidate for candidate in (
+                container.get("mana_cost_text"),
+                container.get("cost_text"),
+                offer.get("mana_cost_text") if chosen is None else None,
+            )
+            if type(candidate) is str and candidate.strip()
+        ),
+        None,
+    )
+    parsed_cost: dict[str, Any] | None = None
+    if cost_text is not None:
+        try:
+            parsed_cost = _classify_mana_cost_text(cost_text.strip())
+        except ValueError as exc:
+            return {}, spend_ctx, snow_req, None, f"Unsupported mana cost syntax: {exc}"
+
+    meta: dict[str, Any] = {}
+    if isinstance(chosen, Mapping) and type(chosen.get("id")) is str:
+        meta["cost_option_id"] = chosen["id"]
+    if cost_text is not None:
+        meta["mana_cost_text"] = cost_text.strip()
+    if parsed_cost is not None:
+        for key in ("hybrid", "twobrid", "phyrexian"):
+            if parsed_cost[key]:
+                meta[key] = parsed_cost[key]
+        if parsed_cost["complex_choices"]:
+            meta["complex_choices"] = parsed_cost["complex_choices"]
+        if parsed_cost["has_x"]:
+            meta["has_x"] = True
+    if snow_req:
+        meta["snow_required"] = snow_req
+    if phyrexian_life:
+        meta["phyrexian_life_payment"] = phyrexian_life
+    if modifiers:
+        meta["modifiers"] = modifiers
+
+    # Fail closed on unresolved complex symbols or cost-altering mechanics; never silently approximate.
+    if has_cost_slots:
+        return {}, spend_ctx, snow_req, meta, (
+            "Additional cost slot payments require the authoritative native payment quote."
+        )
+    resolved_branch = bool(container.get("resolved_payment_branch") or container.get("payment_branch"))
+    if parsed_cost is not None:
+        if parsed_cost["snow_count"] > snow_req:
+            return {}, spend_ctx, snow_req, meta, (
+                "Snow mana cost ({S}) is not fully represented in the resolved requirements."
+            )
+        if (parsed_cost["hybrid"] or parsed_cost["twobrid"]) and not reqs and not resolved_branch:
+            return {}, spend_ctx, snow_req, meta, (
+                "Hybrid or 2-brid mana cost requires an explicit resolved payment branch."
+            )
+        if parsed_cost["phyrexian"] and not reqs and not phyrexian_life and not resolved_branch:
+            return {}, spend_ctx, snow_req, meta, (
+                "Phyrexian mana cost requires an explicit mana-or-life payment selection."
+            )
+    if modifiers and not resolved_branch:
+        unsupported_mods = [m for m in modifiers if m in _COST_MODIFIER_NAMES or m == "alternate_cost"]
+        if unsupported_mods and not reqs:
+            return {}, spend_ctx, snow_req, meta, (
+                f"Cost modifier ({', '.join(unsupported_mods)}) requires authoritative native or resolved pricing."
+            )
+        reduction_mods = [m for m in modifiers if m in {"convoke", "delve", "improvise"}]
+        if reduction_mods and not container.get("reduction_resolved"):
+            return {}, spend_ctx, snow_req, meta, (
+                f"Cost reduction ({', '.join(reduction_mods)}) cannot be approximated without resolved payer selections."
+            )
+    return reqs, spend_ctx, snow_req, (meta or None), None
 
 
 def _build_optional_costs(host: Any, seat: str, enabled_map: Mapping[str, bool], payable_extort: bool) -> list[dict[str, Any]]:
@@ -102,8 +320,15 @@ _NATIVE_QUOTE_ERROR_CODES = {
     "stale_view": "stale_revision",
     "stale_decision": "stale_revision",
     "stale_action": "stale_revision",
+    "unknown_offer": "stale_revision",
+    "game_inactive": "stale_revision",
     "invalid_selection": "unpayable",
+    "invalid_choices": "unpayable",
     "illegal_action": "unpayable",
+    "budget_exceeded": "budget_exceeded",
+    "bounded_incumbent": "bounded_incumbent",
+    "unsupported_capability": "unsupported",
+    "priority_controls_unavailable": "unsupported",
 }
 
 
@@ -122,6 +347,9 @@ def _preview_response(
     plans: list[dict[str, Any]] | None = None,
     optional_costs: list[dict[str, Any]] | None = None,
     reason: str | None = None,
+    pricing_status: str | None = None,
+    optimality_proven: bool | None = None,
+    cost_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "ok": ok,
@@ -134,6 +362,12 @@ def _preview_response(
     }
     if reason is not None:
         payload["reason"] = reason
+    if pricing_status is not None:
+        payload["pricing_status"] = pricing_status
+    if optimality_proven is not None:
+        payload["optimality_proven"] = optimality_proven
+    if cost_metadata is not None:
+        payload["cost_metadata"] = cost_metadata
     return payload
 
 
@@ -144,10 +378,16 @@ def _preview_error(
     action_id: str,
     reason: str,
     optional_costs: list[dict[str, Any]] | None = None,
+    *,
+    pricing_status: str | None = None,
+    optimality_proven: bool | None = None,
+    cost_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return _preview_response(
         False, code, expected_view_revision, decision_id, action_id,
         optional_costs=optional_costs, reason=reason,
+        pricing_status=pricing_status, optimality_proven=optimality_proven,
+        cost_metadata=cost_metadata,
     )
 
 
@@ -203,7 +443,11 @@ def _build_preview_step(
     spends = _nonzero_bundle(step.get("input", {}).get("payment", {}))
     bundle = _nonzero_bundle(step.get("bundle", {}))
     side_effects = step.get("side_effects", ())
-    life_cost = sum(int(eff.get("amount", 0)) for eff in side_effects if eff.get("op") in {"damage_self", "pay_life"})
+    life_cost = sum(
+        eff["amount"]
+        for eff in side_effects
+        if eff.get("op") in {"damage_self", "pay_life"} and _is_strict_nonneg_int(eff.get("amount"))
+    )
     life_kind = None
     requires_confirm = False
     if life_cost > 0:
@@ -391,9 +635,19 @@ def compute_mana_preview(
     if error is not None or offer is None:
         return error
 
-    reqs, spend_ctx, snow_req = _extract_requirements_for_offer(host, seat, offer, choices or {})
+    reqs, spend_ctx, snow_req, cost_meta, cost_err = _extract_requirements_for_offer(
+        host, seat, offer, choices or {},
+    )
+    if cost_err is not None:
+        return _preview_error(
+            "unsupported", state.revision, decision_id, action_id, cost_err,
+            pricing_status="unsupported", optimality_proven=False, cost_metadata=cost_meta,
+        )
     if not reqs and not snow_req:
-        return _preview_response(True, "ok", state.revision, decision_id, action_id)
+        return _preview_response(
+            True, "ok", state.revision, decision_id, action_id,
+            pricing_status="optimal", optimality_proven=True, cost_metadata=cost_meta,
+        )
 
     enabled_map = dict(optional_payments or {})
     (
@@ -413,14 +667,27 @@ def compute_mana_preview(
         return _preview_error(
             "unpayable", state.revision, decision_id, action_id,
             str(exc), _build_optional_costs(host, seat, enabled_map, False),
+            pricing_status="unpayable", optimality_proven=False, cost_metadata=cost_meta,
         )
 
     plan_wire, opt_costs = _assemble_preview_plan(
         host, seat, state, plan, starting_pool, sources, extort_specs, enabled_map,
     )
+    raw_status = getattr(plan, "solver_status", None)
+    bounded = raw_status == "bounded_incumbent" or bool(getattr(plan, "bounded_incumbent", False))
+    code = "bounded_incumbent" if bounded else "ok"
+    pricing_status = "bounded_incumbent" if bounded else "optimal"
+    optimality_proven = not bounded
+    plan_wire["pricing_status"] = pricing_status
+    plan_wire["optimality_proven"] = optimality_proven
+    if cost_meta:
+        plan_wire["cost_metadata"] = cost_meta
     return _preview_response(
-        True, "ok", state.revision, decision_id, action_id,
+        True, code, state.revision, decision_id, action_id,
         plans=[plan_wire], optional_costs=opt_costs,
+        reason="Bounded feasible incumbent returned; optimality is not proven." if bounded else None,
+        pricing_status=pricing_status, optimality_proven=optimality_proven,
+        cost_metadata=cost_meta,
     )
 
 
@@ -477,27 +744,79 @@ def register_mana_preview_routes(app: FastAPI) -> None:
         )
 
 
+def _valid_native_price(price: object) -> bool:
+    if not isinstance(price, Mapping):
+        return False
+    generic = price.get("generic")
+    colored = price.get("colored")
+    if type(generic) is not str or not _CANONICAL_UINT_RE.fullmatch(generic):
+        return False
+    if not isinstance(colored, list) or len(colored) != 6:
+        return False
+    return all(_is_strict_nonneg_int(amount) for amount in colored)
+
+
 def _native_quote_response(body: ManaPreviewRequest, quote: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(quote, Mapping) or not isinstance(quote.get("ok"), bool):
+    if not isinstance(quote, Mapping) or type(quote.get("ok")) is not bool:
         raise HTTPException(status_code=503, detail="Native payment quote is unavailable")
     if not quote["ok"]:
         raw_code = quote.get("code")
         if raw_code in {"unauthorized_capability", "foreign_pilot"}:
             raise HTTPException(status_code=403, detail="Invalid capability token")
-        code = _NATIVE_QUOTE_ERROR_CODES.get(raw_code, "unsupported") if isinstance(raw_code, str) else "unsupported"
+        code = _NATIVE_QUOTE_ERROR_CODES.get(raw_code, "unsupported") if type(raw_code) is str else "unsupported"
+        if code == "budget_exceeded":
+            reason = "Native payment search reached its budget before proving a price."
+            pricing_status = "budget_exceeded"
+        elif code == "bounded_incumbent":
+            reason = "Native payment search hit its visit limit without proving optimality."
+            pricing_status = "bounded_incumbent"
+        else:
+            reason = "The native rules cannot extend this payment."
+            pricing_status = code
         return _preview_error(
             code, body.expected_view_revision, body.decision_id, body.action_id,
-            "The native rules cannot extend this payment.",
+            reason, pricing_status=pricing_status, optimality_proven=False,
         )
     can_finish = quote.get("can_finish")
     fields = quote.get("fields")
-    if not isinstance(can_finish, bool) or not isinstance(fields, list):
+    if type(can_finish) is not bool or not isinstance(fields, list):
         raise HTTPException(status_code=503, detail="Native payment quote is unavailable")
-    response = _preview_response(True, "ok", body.expected_view_revision, body.decision_id, body.action_id)
+    if "price" in quote and not _valid_native_price(quote["price"]):
+        raise HTTPException(status_code=503, detail="Native payment quote returned an invalid price")
+    if "updates" in quote and not isinstance(quote["updates"], list):
+        raise HTTPException(status_code=503, detail="Native payment quote returned invalid domain updates")
+    raw_status = quote.get("solver_status") if "solver_status" in quote else quote.get("status")
+    if raw_status == "budget_exceeded" or quote.get("budget_exceeded") is True:
+        return _preview_error(
+            "budget_exceeded", body.expected_view_revision, body.decision_id, body.action_id,
+            "Native payment search reached its budget before proving a price.",
+            pricing_status="budget_exceeded", optimality_proven=False,
+        )
+    bounded = (
+        raw_status == "bounded_incumbent"
+        or quote.get("bounded_incumbent") is True
+        or quote.get("optimality_proven") is False
+    )
+    code = "bounded_incumbent" if bounded else "ok"
+    pricing_status = "bounded_incumbent" if bounded else "optimal"
+    optimality_proven = not bounded
+    response = _preview_response(
+        True, code, body.expected_view_revision, body.decision_id, body.action_id,
+        reason="Bounded feasible incumbent returned; optimality is not proven." if bounded else None,
+        pricing_status=pricing_status, optimality_proven=optimality_proven,
+    )
     response["native_quote"] = {
         "can_finish": can_finish,
         "fields": fields,
         **({"price": quote["price"]} if "price" in quote else {}),
         **({"updates": quote["updates"]} if "updates" in quote else {}),
+        **(
+            {
+                "solver_status": "bounded_incumbent",
+                "optimality_proven": False,
+            }
+            if bounded
+            else {}
+        ),
     }
     return response
