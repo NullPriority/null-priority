@@ -837,6 +837,38 @@ def _trigger_node(
         residuals=residuals,
     ):
         return pcd_node
+    from .compiler.external_suspend_grant_templates import external_suspend_grant_template
+    from .rules.external_suspend_grant import variant_metadata as _esg_variant_metadata
+
+    if esg_tpl := external_suspend_grant_template(material_line, card_name=card_name):
+        from .compiler.gated_node import build_gated_triggered_node
+        from .rules.external_suspend_grant import external_suspend_grant_node_capabilities
+
+        _esg_tid, _esg_effs, _esg_tgt, _esg_mechs = esg_tpl
+        _esg_variant = _esg_effs[0]["variant"]
+        _esg_ev, _esg_zone, _esg_cond, _ = _esg_variant_metadata(_esg_variant)
+        _esg_deps = external_suspend_grant_node_capabilities(
+            effects=_esg_effs, target_schema=_esg_tgt, mechanic_ids=_esg_mechs, cost_schema=None,
+        )
+        if _esg_deps:
+            return build_gated_triggered_node(
+                node_id=node_id,
+                line=line,
+                span=span,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+                residuals=residuals,
+                runtime_coverage=("external_suspend_grant",),
+                reason="Triggered external suspend grant requires trusted suspend/exile/counter capabilities.",
+                event=_esg_ev,
+                active_zone=_esg_zone,
+                template_id=_esg_tid,
+                event_condition=_esg_cond,
+                effects=_esg_effs,
+                target_schema=_esg_tgt,
+                mechanics=_esg_mechs,
+                dependencies=_esg_deps,
+            )
     trigger = _source_self_zone_trigger_match(
         material_line,
         card_name=card_name,

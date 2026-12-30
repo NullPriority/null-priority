@@ -951,6 +951,32 @@ def _counter_and_permanent_result_closure(program):
             and (program.event, program.active_zone) == ("resolve", "stack")
             and not program.handlers and program.event_condition is None and program.trigger_limit is None
         )
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping):
+        op_name = program.effects[0].get("op")
+        if op_name in {
+            "scheduled_upkeep_counter_toggle_reflexive_damage",
+            "scheduled_end_step_other_life_loss_may_draw",
+        }:
+            from ..rules.scheduled_upkeep_counter_toggle_reflexive import (
+                upkeep_counter_toggle_program_dependencies,
+            )
+            from ..rules.scheduled_end_step_life_loss_draw import (
+                end_step_life_loss_draw_program_dependencies,
+            )
+
+            try:
+                if op_name == "scheduled_upkeep_counter_toggle_reflexive_damage":
+                    return bool(upkeep_counter_toggle_program_dependencies(program))
+                return bool(end_step_life_loss_draw_program_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
+        if op_name == "external_suspend_grant":
+            from ..rules.external_suspend_grant import external_suspend_grant_runtime_dependencies
+
+            try:
+                return bool(external_suspend_grant_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     if (
         len(program.effects) == 1
         and program.target_schema is None

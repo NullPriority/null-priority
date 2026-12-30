@@ -93,6 +93,9 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from .opponent_turn_spell_suspend_templates import opponent_turn_spell_suspend_trigger_template
     if otss := opponent_turn_spell_suspend_trigger_template(binding, body):
         return otss
+    from .external_suspend_grant_templates import external_suspend_grant_trigger_template
+    if esg := external_suspend_grant_trigger_template(binding, body, card_name=card_name):
+        return esg
     if (
         binding.event.value == "spell.cast"
         and binding.active_zone == "battlefield"

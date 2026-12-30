@@ -1047,6 +1047,10 @@ def _cast_and_counter_capabilities(effects, target_schema, mechanics, cost_schem
         MECHANIC as OTSS_MECH,
         opponent_turn_spell_suspend_node_capabilities,
     )
+    from .external_suspend_grant import (
+        MECHANIC as ESG_MECH,
+        external_suspend_grant_node_capabilities,
+    )
     from .commander_return_choice import (
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
         commander_return_node_capabilities,
@@ -1102,6 +1106,10 @@ def _cast_and_counter_capabilities(effects, target_schema, mechanics, cost_schem
         )
     if OTSS_MECH in mechanics:
         return opponent_turn_spell_suspend_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+        )
+    if ESG_MECH in mechanics:
+        return external_suspend_grant_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
         )
     if CMD_RET_MECH in mechanics:
@@ -1161,6 +1169,8 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
         etb_hand_exile_node_capabilities,
         ltb_hand_return_node_capabilities,
     )
+    from .scheduled_upkeep_counter_toggle_reflexive import upkeep_counter_toggle_node_capabilities
+    from .scheduled_end_step_life_loss_draw import end_step_life_loss_draw_node_capabilities
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1190,6 +1200,10 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
     choice = controller_choice_spell_capabilities(effects, target_schema, mechanics, cost_schema)
     if choice is not None:
         return choice
+    if caps := upkeep_counter_toggle_node_capabilities(effects, target_schema, mechanics):
+        return caps
+    if caps := end_step_life_loss_draw_node_capabilities(effects, target_schema, mechanics):
+        return caps
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,

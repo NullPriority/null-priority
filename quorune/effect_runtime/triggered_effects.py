@@ -1089,6 +1089,29 @@ RESOLUTION_HANDLERS = {
     'choose_per_power_destroy_rest': lambda host, effect, *, actor, operation, reason: None,
     'cast_hand_spell_for_suspend_cost': lambda host, effect, *, actor, operation, reason: None,
     'reanimate_each_player_decayed_zombie': lambda host, effect, *, actor, operation, reason: None,
+    'scheduled_upkeep_counter_toggle_reflexive_damage': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.scheduled_upkeep_counter_toggle_reflexive',
+        fromlist=('resolve_upkeep_counter_toggle',),
+    ).resolve_upkeep_counter_toggle(
+        host, effect,
+        controller=effect.get('_controller', actor),
+        parent_stack_ref=effect.get('_stack_ref', ''),
+    ),
+    'scheduled_upkeep_counter_toggle_reflexive_damage_trigger': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.scheduled_upkeep_counter_toggle_reflexive',
+        fromlist=('resolve_reflexive_damage_trigger',),
+    ).resolve_reflexive_damage_trigger(host, effect, controller=actor),
+    'scheduled_end_step_other_life_loss_may_draw': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.scheduled_end_step_life_loss_draw',
+        fromlist=('resolve_end_step_life_loss_draw',),
+    ).resolve_end_step_life_loss_draw(
+        host, effect,
+        controller=effect.get('_controller', actor),
+    ),
+    'external_suspend_grant': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.external_suspend_grant',
+        fromlist=('execute_external_suspend_grant_effect',),
+    ).execute_external_suspend_grant_effect(host, effect, actor=actor, operation=operation, reason=reason),
     'opponent_turn_spell_suspend': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_turn_spell_suspend',
         fromlist=('mark_resolving_spell_from_effect',),

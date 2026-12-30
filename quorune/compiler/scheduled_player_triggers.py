@@ -414,6 +414,11 @@ def _each_player_upkeep_result(binding, body, *, card_name):
 
         return ("scheduled-player-land-untap-v2", (scheduled_land_untap_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, UNTARGETED_UNTAP_MECHANIC, "tap-and-untap")), True
+    from .scheduled_upkeep_counter_toggle_reflexive_templates import (
+        scheduled_upkeep_counter_toggle_result,
+    )
+    if upkeep_toggle := scheduled_upkeep_counter_toggle_result(binding, body):
+        return upkeep_toggle
     return None
 
 
@@ -474,6 +479,11 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
                 return compiled, False
     if each_upkeep := _each_player_upkeep_result(binding, body, card_name=card_name):
         return each_upkeep
+    from .scheduled_end_step_life_loss_draw_templates import (
+        scheduled_end_step_life_loss_draw_result,
+    )
+    if end_step_draw := scheduled_end_step_life_loss_draw_result(binding, body):
+        return end_step_draw
     from .scheduled_life_return import scheduled_life_return_result
     if life_return := scheduled_life_return_result(binding, body):
         return life_return

@@ -253,9 +253,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
 
             for name in (
-                "Jhoira of the Ghitu", "Rory Williams",
-                "Sinister Concierge", "Alaundo the Seer",
-                "The Eleventh Doctor",
+                "Jhoira of the Ghitu", "Alaundo the Seer",
             ):
                 with self.subTest(card=name):
                     rec = db.lookup(name)

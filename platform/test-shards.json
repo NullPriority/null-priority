@@ -3298,6 +3298,7 @@
       "test_zero_mana_damage_and_life_gain_permission"
     ],
     "functional-07": [
+      "test_external_suspend_grant_e2e",
       "test_partner_and_crew_attack_tokens_e2e",
       "test_a290_1_test_multiplayer_rules",
       "test_a290_5_batch_b_attachment_reassignment",
@@ -4465,6 +4466,7 @@
       "test_same_turn_cast_keyword",
       "test_same_turn_graveyard_return_sets",
       "test_scheduled_player_triggers",
+      "test_scheduled_upkeep_and_end_step_triggers_e2e",
       "test_search_lib_any_number_exile",
       "test_search_opp_lib_onto_bf",
       "test_second_creature_entry_scry",

@@ -121,6 +121,18 @@ from ..rules.suspend_cost_hand_cast import (
     bind_suspend_cost_hand_cast_effect,
     execute_suspend_cost_hand_cast_intent,
 )
+from ..rules.scheduled_upkeep_counter_toggle_reflexive import (
+    OPS as UCTR_OPS,
+    bind_upkeep_counter_toggle_effect,
+)
+from ..rules.scheduled_end_step_life_loss_draw import (
+    OPS as ESLLD_OPS,
+    bind_end_step_life_loss_draw_effect,
+)
+from ..rules.external_suspend_grant import (
+    OPS as ESG_OPS,
+    bind_external_suspend_grant_effect,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -165,6 +177,9 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (CPPDR_OPS, bind_choose_per_power_destroy_effect),
     (REPDZ_OPS, bind_reanimate_each_player_decayed_zombie_effect),
     (SCHC_OPS, bind_suspend_cost_hand_cast_effect),
+    (UCTR_OPS, bind_upkeep_counter_toggle_effect),
+    (ESLLD_OPS, bind_end_step_life_loss_draw_effect),
+    (ESG_OPS, bind_external_suspend_grant_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (

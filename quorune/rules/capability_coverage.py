@@ -217,6 +217,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         DEPENDENCIES as SCHC_DEPS,
         MECHANIC as SCHC_MECH,
     )
+    from .external_suspend_grant import (
+        ALL_DEPENDENCIES as ESG_DEPS,
+        MECHANIC as ESG_MECH,
+    )
     from .commander_return_choice import (
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
@@ -264,6 +268,7 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (SRP_BASE_DEPS, SRP_MECH),
         (OTSS_DEPS, OTSS_MECH),
         (SCHC_DEPS, SCHC_MECH),
+        (ESG_DEPS, ESG_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
         (CPPDR_DEPS, CPPDR_MECH),
         (REPDZ_DEPS, REPDZ_MECH),
@@ -446,7 +451,7 @@ def _combat_prevention_and_counter_covered_mechanics(supplied: set[str]) -> set[
     if "keyword_action.monstrosity.fixed" in supplied:
         covered.update({"monstrosity", "cr-122-counters"})
     if "damage.amount.positive" in supplied and supplied.intersection(
-        {"damage.result.player_life", "damage.result.multitype_permanent"}
+        {"damage.result.player_life", "damage.result.multitype_permanent", "damage.result.creature_mark"}
     ):
         covered.add("cr-120-damage")
     return covered

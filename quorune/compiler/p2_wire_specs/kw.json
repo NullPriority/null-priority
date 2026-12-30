@@ -208,84 +208,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-rory-williams",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Rory Williams",
-      "face_name": "Rory Williams",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "The Last Centurion \u2014 When you cast this spell from anywhere other than exile,"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "stack",
-          "event": "spell.cast",
-          "template_id": "kw2-suspend-rory-williams-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_exile_self_grant_and_investigate",
-              "time_counters": 3
-            }
-          ],
-          "mechanics": [
-            "suspend-external-grant"
-          ],
-          "capability_deps": [
-            "casting.suspend.external_grant",
-            "casting.lifecycle.fixed_public",
-            "casting.lifecycle.fixed_zone_cast",
-            "counter.placement.quantity_replacement",
-            "zone.change.destination_replacement",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Rory Williams exiles self when cast from anywhere other than exile with 3 time counters and suspend"
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-suspend-sinister-concierge",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Sinister Concierge",
-      "face_name": "Sinister Concierge",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "When this creature dies, you may exile it and put three time counters on it."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "zone.change",
-          "template_id": "kw2-suspend-sinister-concierge-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_dies_exile_self_and_creature_grant",
-              "time_counters": 3
-            }
-          ],
-          "mechanics": [
-            "suspend-external-grant"
-          ],
-          "capability_deps": [
-            "casting.suspend.external_grant",
-            "casting.lifecycle.fixed_public",
-            "casting.lifecycle.fixed_zone_cast",
-            "counter.placement.quantity_replacement",
-            "zone.change.destination_replacement",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Sinister Concierge exiles self and up to one target creature with 3 time counters and suspend"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-alaundo-the-seer",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Alaundo the Seer",
@@ -321,44 +243,6 @@
             "cost"
           ],
           "reason": "Alaundo the Seer exiles card from hand with MV time counters, grants cast trigger, removes 1 time counter from each other exiled card"
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-suspend-the-eleventh-doctor",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "The Eleventh Doctor",
-      "face_name": "The Eleventh Doctor",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "I. AM. TALKING! \u2014 Whenever The Eleventh Doctor deals combat damage to a player,"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "damage.dealt",
-          "template_id": "kw2-suspend-eleventh-doctor-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_exile_hand_mv_grant"
-            }
-          ],
-          "mechanics": [
-            "suspend-external-grant"
-          ],
-          "capability_deps": [
-            "casting.suspend.external_grant",
-            "casting.lifecycle.fixed_public",
-            "casting.lifecycle.fixed_zone_cast",
-            "counter.placement.quantity_replacement",
-            "zone.change.destination_replacement",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "The Eleventh Doctor may exile a card from hand with MV time counters and suspend"
         }
       ]
     }

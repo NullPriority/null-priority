@@ -75,7 +75,7 @@ _DRAW_REVEAL_LINKED_DRAW = re.compile(
     re.IGNORECASE,
 )
 _TRIGGER_ABILITY_WORD = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9, '’!?-]+\s+[—-]\s+"
+    r"^[A-Za-z0-9][A-Za-z0-9., '’!?-]+\s+[—-]\s+"
     r"(?P<body>(?:when|whenever|at the beginning of)\b.+)$",
     re.IGNORECASE,
 )

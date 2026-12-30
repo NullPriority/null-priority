@@ -573,6 +573,20 @@ def _zone_move_runtime_requirements(program, required, blockers):
         required.update(blight_punisher_runtime_dependencies(program))
     except (ValueError, TypeError) as exc:
         blockers.add(f'runtime_rottenmouth_viper:invalid:{exc}')
+    from ..rules.scheduled_upkeep_counter_toggle_reflexive import (
+        upkeep_counter_toggle_program_dependencies,
+    )
+    from ..rules.scheduled_end_step_life_loss_draw import (
+        end_step_life_loss_draw_program_dependencies,
+    )
+    for resolver, label in (
+        (upkeep_counter_toggle_program_dependencies, 'scheduled_upkeep_counter_toggle'),
+        (end_step_life_loss_draw_program_dependencies, 'scheduled_end_step_life_loss_draw'),
+    ):
+        try:
+            required.update(resolver(program))
+        except (ValueError, TypeError) as exc:
+            blockers.add(f'runtime_{label}:invalid:{exc}')
 
 
 def is_closed_target_death_return_program(program) -> bool:
@@ -631,6 +645,7 @@ def _entry_and_departure_result_resolvers():
         partner_cast_draw_program_dependencies,
         saga_reveal_partner_program_dependencies,
     )
+    from ..rules.external_suspend_grant import external_suspend_grant_program_dependencies
     from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
     from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
     from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
@@ -670,6 +685,7 @@ def _entry_and_departure_result_resolvers():
         (vehicle_attack_crew_treasure_program_dependencies, 'vehicle_attack_crew_treasure'),
         (partner_cast_draw_program_dependencies, 'partner_reference_cast_draw'),
         (saga_reveal_partner_program_dependencies, 'saga_reveal_until_partner'),
+        (external_suspend_grant_program_dependencies, 'external_suspend_grant'),
         (opponent_turn_spell_suspend_runtime_dependencies, 'opponent_turn_spell_suspend'),
         (suspend_cost_hand_cast_runtime_dependencies, 'cast_hand_spell_for_suspend_cost'),
         (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),

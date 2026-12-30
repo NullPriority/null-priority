@@ -26,6 +26,15 @@ def extension_choice_handlers():
     from ..rules.choose_per_power_destroy_rest import CHOICE_HANDLERS as CPPDR_CHOICE_HANDLERS
     from ..rules.reanimate_each_player_decayed_zombie import CHOICE_HANDLERS as REPDZ_CHOICE_HANDLERS
     from ..rules.suspend_cost_hand_cast import CHOICE_HANDLERS as SCHC_CHOICE_HANDLERS
+    from ..rules.scheduled_upkeep_counter_toggle_reflexive import (
+        CHOICE_HANDLERS as UCTR_CHOICE_HANDLERS,
+    )
+    from ..rules.scheduled_end_step_life_loss_draw import (
+        CHOICE_HANDLERS as ESLLD_CHOICE_HANDLERS,
+    )
+    from ..rules.external_suspend_grant import (
+        CHOICE_HANDLERS as ESG_CHOICE_HANDLERS,
+    )
     from .extended_resolution_choices import EXTENDED_RESOLUTION_CHOICE_HANDLERS
     from ..semantic_runtime.goldwardens_gambit_runtime import DistinctEquipmentChoiceHandler
 
@@ -52,5 +61,8 @@ def extension_choice_handlers():
         *CPPDR_CHOICE_HANDLERS,
         *REPDZ_CHOICE_HANDLERS,
         *SCHC_CHOICE_HANDLERS,
+        *UCTR_CHOICE_HANDLERS,
+        *ESLLD_CHOICE_HANDLERS,
+        *ESG_CHOICE_HANDLERS,
         *EXTENDED_RESOLUTION_CHOICE_HANDLERS,
     )

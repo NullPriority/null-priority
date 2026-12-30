@@ -64,7 +64,7 @@ _RESERVED_LABELS = {"visit", "solve", "max speed", *(label.casefold() for label 
 
 def without_ability_word_label(text: str) -> str | None:
     """Expose a complete ability body, rejecting functional or condition labels."""
-    match = re.fullmatch(r"(?P<label>[A-Z0-9][A-Za-z0-9, '’!?-]{0,79}) [—-] (?P<body>.+)", text, re.IGNORECASE)
+    match = re.fullmatch(r"(?P<label>[A-Z0-9][A-Za-z0-9., '’!?-]{0,79}) [—-] (?P<body>.+)", text, re.IGNORECASE)
     if match is None:
         return None if re.search(r" [—-] ", text) else text
     label = " ".join(match["label"].casefold().split())
