@@ -218,6 +218,9 @@ def _effect_template(
     """Compile only whole, reviewed Oracle sentence templates."""
 
     normalized = text.strip()
+    from .compiler.adjust_time_counter_choice_templates import adjust_time_counter_choice_spell_template
+    if adjust_time := adjust_time_counter_choice_spell_template(normalized, source_is_permanent=source_is_permanent):
+        return adjust_time
     variant = (fixed_monarch_effect_template(normalized) or fixed_venture_effect_template(normalized)
                or fixed_initiative_effect_template(normalized))
     if variant is not None:

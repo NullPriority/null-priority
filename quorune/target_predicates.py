@@ -309,6 +309,12 @@ def _qualified_zone_target_matches(
             and row.get("category") == "permanent" and "creature" in types
             and _other_aura_attached(host, card, source_ref)
         )
+    from .rules.adjust_time_counter_choice import (
+        TARGET_PREDICATES as ADJUST_TIME_COUNTER_TARGET_PREDICATES,
+        matches_adjust_time_counter_target,
+    )
+    if predicate in ADJUST_TIME_COUNTER_TARGET_PREDICATES:
+        return matches_adjust_time_counter_target(host, predicate, row, controller=controller)
     return None
 
 

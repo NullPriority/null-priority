@@ -444,44 +444,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-clockspinning",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Clockspinning",
-      "face_name": "Clockspinning",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Choose a counter on target permanent or suspended card."
-          },
-          "kind": "spell_effect",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "kw2-suspend-clockspinning-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_add_or_remove_counter",
-              "target": "permanent_or_suspended"
-            }
-          ],
-          "mechanics": [
-            "suspend-time-counter-manipulation"
-          ],
-          "capability_deps": [
-            "counter.time.external_suspend_manipulation",
-            "counter.placement.quantity_replacement",
-            "counter.producer.fixed_effect",
-            "zone.change.destination_replacement",
-            "zone.move.fixed_public_set"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Clockspinning requires trusted external Suspend time-counter manipulation"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-rift-elemental",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Rift Elemental",
@@ -554,45 +516,6 @@
             "cost"
           ],
           "reason": "Amy Pond removes combat-damage count of time counters from a suspended card"
-        }
-      ]
-    },
-    {
-      "handler_id": "kw2-suspend-jhoira-s-timebug",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "Jhoira's Timebug",
-      "face_name": "Jhoira's Timebug",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "{T}: Choose target permanent you control or suspended card you own."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "kw2-suspend-jhoiras-timebug-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_add_or_remove_counter",
-              "counter": "time",
-              "target": "own_permanent_or_suspended"
-            }
-          ],
-          "mechanics": [
-            "suspend-time-counter-manipulation"
-          ],
-          "capability_deps": [
-            "counter.time.external_suspend_manipulation",
-            "counter.placement.quantity_replacement",
-            "counter.producer.fixed_effect",
-            "zone.change.destination_replacement",
-            "zone.move.fixed_public_set"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "Jhoira's Timebug adds or removes a time counter on permanent or suspended card"
         }
       ]
     },

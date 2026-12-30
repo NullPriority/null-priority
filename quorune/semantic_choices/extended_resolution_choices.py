@@ -2007,12 +2007,14 @@ from ..rules.dies_distribute_source_counters import DiesDistributeSourceCounters
 from .verse_prevention_choice import VerseCounterSacrificeChoiceHandler
 from .dies_create_token_triggers_choices import DiesCreateTokenTriggersAuraChoiceHandler
 from ..rules.etb_if_madness_paid_return_gy import EtbIfMadnessPaidReturnGyChoiceHandler
+from ..rules.adjust_time_counter_choice import AdjustTimeCounterChoiceChoiceHandler
 
 EXTENDED_RESOLUTION_CHOICE_HANDLERS = (
     DiesDistributeSourceCountersChoiceHandler(),
     VerseCounterSacrificeChoiceHandler(),
     DiesCreateTokenTriggersAuraChoiceHandler(),
     EtbIfMadnessPaidReturnGyChoiceHandler(),
+    AdjustTimeCounterChoiceChoiceHandler(),
     OptionalPayXSearchChoiceHandler(),
     DynamicPunisherSacrificeChoiceHandler(),
     TurnDiedGyBatchReturnChoiceHandler(),

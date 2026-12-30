@@ -835,6 +835,16 @@ def _domain_capabilities(operation):
             "zone.change.destination_replacement",
             "zone.exile.linked_ability_pair",
         )
+    if operation == "adjust_time_counter_choice":
+        return (
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "counter.removal.fixed_effect",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set",
+        )
     if operation == "etb_divided_damage_per_controller_power":
         return (
             "damage.batch.announced_allocation",
@@ -1000,6 +1010,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "etb_opponent_sacrifice_unless_pay",
                          "etb_hand_exile_until_ltb",
                          "adjust_each_counter_kind_on_target",
+                         "adjust_time_counter_choice",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",
                          "tap_any_number_creatures_gain_life",

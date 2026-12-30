@@ -814,6 +814,9 @@ def _compiled_activated_effect(
 
     if no_regen := activated_cant_be_regenerated_effect_template(text, source_is_permanent=True):
         return no_regen
+    from .adjust_time_counter_choice_templates import adjust_time_counter_choice_activated_template
+    if adjust_time := adjust_time_counter_choice_activated_template(text, source_is_permanent=True):
+        return adjust_time
     from .exile_self_and_nonflying_attacker_templates import exile_self_and_nonflying_attacker_body
 
     if exile_nonflying := exile_self_and_nonflying_attacker_body(text):
@@ -1260,8 +1263,23 @@ def activated_oracle_node(
     )
     from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
     from ..rules.random_hand_exile_cast import activation_gate as random_hand_exile_gate
+    from ..rules.adjust_time_counter_choice import (
+        DEPENDENCIES as _atcc_deps,
+        adjust_time_counter_choice_node_capabilities as _atcc_caps,
+    )
+    from .dependency_gate import explicit_capabilities_gate as _explicit_caps_gate
+    _atcc_gate = (
+        _explicit_caps_gate(
+            _atcc_deps,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        if _atcc_caps(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost)
+        else None
+    )
     gate = (
-        random_hand_exile_gate(**effect_scope)
+        _atcc_gate
+        or random_hand_exile_gate(**effect_scope)
         or opponents_only_gate(**effect_scope)
         or activated_result_dependency_gate(**effect_scope)
         or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)

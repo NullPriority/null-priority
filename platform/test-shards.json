@@ -3279,7 +3279,8 @@
       "test_wave_b2m_ten_sections",
       "test_whole_hand_mana",
       "test_zero_mana_damage_and_life_gain_permission",
-      "tests.test_etb_each_may_discard_search_basic_e2e"
+      "tests.test_etb_each_may_discard_search_basic_e2e",
+      "tests.test_adjust_time_counter_choice_e2e"
     ],
     "functional-07": [
       "test_a290_1_test_multiplayer_rules",

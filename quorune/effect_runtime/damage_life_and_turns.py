@@ -1993,4 +1993,19 @@ HANDLERS = {
         'quorune.rules.etb_divided_damage_per_controller_power',
         fromlist=('execute_etb_divided_damage_per_controller_power_effect',),
     ).execute_etb_divided_damage_per_controller_power_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'adjust_time_counter_choice': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.adjust_time_counter_choice', fromlist=('resolve_adjust_time_counter_choice',),
+    ).resolve_adjust_time_counter_choice(
+        host,
+        actor=actor,
+        target=effect['target'],
+        source_ref=effect.get('source'),
+        target_scope=effect['target_scope'],
+        counter_kind=effect.get('counter_kind'),
+        optional=effect['optional'],
+        counter_kind_choice=effect.get('counter_kind_choice'),
+        counter_action=effect.get('counter_action'),
+        reason=reason,
+        replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
+    ),
 }

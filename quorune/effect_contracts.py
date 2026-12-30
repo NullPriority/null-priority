@@ -157,6 +157,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "etb_hand_exile_until_ltb",
                 "etb_hand_exile_until_ltb_return",
                 "adjust_each_counter_kind_on_target",
+                "adjust_time_counter_choice",
                 "etb_sacrifice_unless_random_discard",
                 "reveal_hand_draw_per_match",
                 "remove_ability_fragment",
