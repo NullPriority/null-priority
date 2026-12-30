@@ -1,11 +1,13 @@
 import unittest
-from copy import copy
+from dataclasses import replace
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
 from quorune.errors import GameRuleError, StateInvariantError
 from quorune.phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION
+from quorune.replacement.immutable import FrozenMap
 from quorune.trigger_processing import collect_trigger_items
+from quorune.zone_trigger_events import ZoneChangeOccurrence
 from quorune.zone_trigger_processing import (
     capture_zone_trigger_snapshot, dispatch_committed_batch_zone_events,
     order_observing_trigger_sources,
@@ -52,24 +54,20 @@ class EventTests(unittest.TestCase):
                   controller="A", zone_change_counter=2, is_token=False, is_card_object=True, counters={})
         departure = NS(origin="graveyard", logical_object_id="old", controller="A",
                        attachments=(), attached_to=None, counters={}, characteristics={}, copy_snapshot=None)
-        event = NS(object_id="a", card_ref="A", owner="A", previous_logical_object_id="old", origin="graveyard",
-                   current_logical_object_id="new", destination="hand", previous_controller="A",
-                   current_controller="A", zone_change_counter=2, token=False, card_object=True,
-                   current_counters=None, previous_attachments=(), previous_attached_to=None,
-                   previous_counters={}, previous_characteristics={}, previous_copy_snapshot=None,
-                   cast_option=None, paid_entry_copy=None, multikicker_paid=None,
-                   declared_cast_costs=None, putting_player=None,
-                   source_entry_cast_information=None, source_entry_x_information=None,
-                   paid_alternative_entry_information=None, paired_kicker_paid=None, exiling_controller=None, discard_was_revealed=False)
+        event = ZoneChangeOccurrence(
+            object_id="a", card_ref="A", owner="A", previous_logical_object_id="old", origin="graveyard",
+            current_logical_object_id="new", destination="hand", previous_controller="A",
+            current_controller="A", zone_change_counter=2, token=False, card_object=True,
+            previous_counters={}, current_counters={}, previous_characteristics=FrozenMap({}),
+            current_characteristics=FrozenMap({}), schema_version=2,
+        )
         pending = []
-        other = copy(event)
-        other.object_id = "x"
+        other = replace(event, object_id="x")
         for group in ([], [event, event], [event, other]):
             with self.assertRaises(StateInvariantError):
                 dispatch_committed_batch_zone_events(NS(), [(card, departure)] * 2, group,
                                                      trigger_batch=pending)
-        event.destination = "library"
         with self.assertRaises(StateInvariantError):
-            dispatch_committed_batch_zone_events(NS(), [(card, departure)], [event],
+            dispatch_committed_batch_zone_events(NS(), [(card, departure)], [replace(event, destination="library")],
                                                  trigger_batch=pending)
         self.assertFalse(pending)

@@ -140,7 +140,18 @@ class ManifestCompilerTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         self.assertIn(MANIFEST_COUNTERS_CAPABILITY, node.capability_dependencies)
         self.assertIn(DECLARED_AMOUNT_CAPABILITY, node.capability_dependencies)
-        for invalid in (text.replace("on it", "on target creature"), text.replace("X", "five")):
+        targeted = compile_oracle_card(
+            replace(card, oracle_text=text.replace("on it", "on target creature")),
+            capability_registry=registry,
+        )
+        self.assertEqual("exact", targeted.status, targeted.material_residuals)
+        targeted_node, = targeted.faces[0].nodes
+        self.assertNotIn(MANIFEST_COUNTERS_CAPABILITY, targeted_node.capability_dependencies)
+        manifest, counters = targeted_node.effects
+        self.assertEqual("manifest_card", manifest["op"])
+        self.assertEqual("place_counters", counters["op"])
+        self.assertEqual("$target.0", counters["card"])
+        for invalid in (text.replace("X", "five"), text.replace("X", "half X")):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=invalid),
                                 capability_registry=registry).status)
         with patch("quorune.compiler.manifest_templates._manifest_counter_template", return_value=None):

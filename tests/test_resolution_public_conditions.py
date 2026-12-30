@@ -201,8 +201,10 @@ class ResolutionPublicConditionCompilerTests(unittest.TestCase):
                     capability_registry=registry,capability_profile='commander_review')
                 self.assertEqual('exact',ir.status,ir.to_dict())
                 node=next(n for n in ir.faces[0].nodes if n.kind=='triggered_ability')
-                child_program=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,active_zone=child.active_zone)
-                composed=SimpleNamespace(event=node.event,event_condition=node.event_condition,active_zone=node.active_zone)
+                child_program=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,
+                    active_zone=child.active_zone,capability_dependencies=child.public_capabilities)
+                composed=SimpleNamespace(event=node.event,event_condition=node.event_condition,
+                    active_zone=node.active_zone,capability_dependencies=node.capability_dependencies)
                 for ref,expected in (('observer',True),('friendly',False),('opponent',False),('same-name',False)):
                     context={**facts,'card':ref,'controller':'B' if ref=='opponent' else 'A'}
                     if event=='damage.dealt':
@@ -262,8 +264,10 @@ class ResolutionPublicConditionCompilerTests(unittest.TestCase):
         from quorune.model import CardInstance
         source=CardInstance(object_id='source',ref='actual-source',oracle_id='fixture:dual-source',
             printed_name='Fixture',owner='A',controller='A',zone='battlefield')
-        standalone=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,active_zone=child.active_zone)
-        program=SimpleNamespace(event=node.event,event_condition=node.event_condition,active_zone=node.active_zone)
+        standalone=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,
+            active_zone=child.active_zone,capability_dependencies=child.public_capabilities)
+        program=SimpleNamespace(event=node.event,event_condition=node.event_condition,
+            active_zone=node.active_zone,capability_dependencies=node.capability_dependencies)
         cases=(('actual-source',True,'player',True),('friendly-other',True,'player',False),
                ('opponent-other',True,'player',False),('same-name-other',True,'player',False),
                ('actual-source',False,'player',False),('actual-source',True,'permanent',False))

@@ -22,7 +22,8 @@ def position(*, friendly=False, life=4):
                            turn={"active": "A", "phase": "precombat_main"}, stack=[], combat={},
                            controller={c["id"]: s for s, rows in groups.items() for c in rows},
                            cards={c["id"]: c for rows in groups.values() for c in rows},
-                           hand=[], mana_sources=set(), future_damage={"A": 3 * len(allies), "B": 6})
+                           hand=[], castable=set(), mana_sources=set(),
+                           future_damage={"A": 3 * len(allies), "B": 6})
 
 
 def clear(board, **extra):
@@ -39,6 +40,7 @@ def alternative(board, option="evoke", amount=2):
                 effects={"entry": {"draw": amount, "_engine": 1}})
     board.cards["source"] = card
     board.hand = [card]
+    board.castable.add("source")
     choice = Candidate({"kind": "cast", "id": "offer", "card": "source",
                         "cost_options": [{"kind": "alternate", "id": option, "label": "arbitrary"},
                                          {"kind": "mana", "id": "normal"}]},

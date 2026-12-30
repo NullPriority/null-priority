@@ -540,6 +540,15 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         promoted = self.compile('Spells you cast cost {1} less to cast for each target.', 601502299)
         self.assertEqual('exact', promoted.status, promoted.material_residuals)
         self.assertIn('casting.cost.distinct_target_generic', promoted.faces[0].nodes[0].capability_dependencies)
+        bounded = self.compile(
+            "This spell costs {1} less to cast for each creature type among creatures you control. "
+            "This effect can't reduce the amount of mana this spell costs by more than {5}.",
+            601502300,
+        )
+        self.assertEqual("exact", bounded.status, bounded.material_residuals)
+        bounded_node, = bounded.faces[0].nodes
+        self.assertIn("casting.cost.self_creature_type_reduction", bounded_node.capability_dependencies)
+        self.assertEqual(5, bounded_node.handlers[0]["reduction"]["max_generic_reduction"])
         excluded = (
             (
                 "This spell costs {X} less to cast, where X is the total power "
@@ -549,7 +558,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
             "Spells you cast of the chosen type cost {1} less to cast for each opponent.",
             (
                 "This spell costs {1} less to cast for each creature type among "
-                "creatures you control. This effect can't reduce the amount of "
+                "creature cards in your graveyard. This effect can't reduce the amount of "
                 "mana this spell costs by more than {5}."
             ),
         )

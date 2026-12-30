@@ -206,12 +206,11 @@ class EtbHandExileUntilLtbUnitTests(unittest.TestCase):
             ),
             compiled_single_1,
         )
-        self.assertEqual(
+        self.assertIsNone(
             etb_hand_exile_until_ltb_trigger_template(
                 ltb_binding,
                 "return the exiled card to its owner's hand.",
-            ),
-            compiled_ltb,
+            )
         )
 
         # Fail-closed checks

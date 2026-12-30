@@ -24153,6 +24153,10 @@
         "quorune/rules/behold_additional_cost.py",
         "quorune/rules/casting/behold_costs.py",
         "quorune/compiler/behold_cost_templates.py",
+        "quorune/compiler/beheld_exile_nodes.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/etb_hand_exile_until_ltb_templates.py",
+        "quorune/compiler/linked_exile_return_templates.py",
         "quorune/compiler/spell_additional_cost_templates.py",
         "quorune/rules/casting_additional_cost_groups.py",
         "quorune/rules/casting/nonmoving_additional_costs.py",
@@ -24164,8 +24168,11 @@
         "test_card_program_trust",
         "test_choice_forms",
         "test_fixed_alternative_additional_costs",
+        "test_etb_hand_exile_until_ltb",
         "test_fixed_behold_additional_costs",
+        "test_fixed_creature_power_damage",
         "test_fixed_reveal_additional_costs",
+        "test_linked_exile_return",
         "test_permanent_additional_costs"
       ]
     },

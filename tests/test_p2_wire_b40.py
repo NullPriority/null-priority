@@ -125,23 +125,24 @@ class P2WireB40CompilerTests(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile="commander_review",
             )
+            self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status}")
+            self.assertEqual(ir.material_residuals, (), f"{card_name} had material residuals")
+            faces = ir.faces
             if card_name == "Primordial Mist":
-                from wire_assertion_support import assert_blocked_wire_boundary
+                from wire_assertion_support import dispatch_unclaimed_nodes
 
-                wire = assert_blocked_wire_boundary(
-                    self, ir, 0, "fixed-typed-effect-step-trigger-v1", "mechanic:fixed-optional-effect-choice",
-                    registry=self.reg_with_caps, profile="commander_review",
+                face, = faces
+                manifest, exile_play = face.nodes
+                self.assertEqual("fixed-typed-effect-step-trigger-v1", manifest.template_id)
+                self.assertEqual("p2-b40-primordial-mist-exile-play-v1", exile_play.template_id)
+                wire = dispatch_unclaimed_nodes(
+                    face, (0,), registry=self.reg_with_caps, profile="commander_review",
                 )
+                self.assertTrue(wire.exact)
                 self.assertEqual(wire.residuals, ())
-                self.assertEqual(
-                    [n.template_id for n in wire.nodes],
-                    ["p2-b40-primordial-mist-end-step-manifest-v1", "p2-b40-primordial-mist-exile-play-v1"],
-                )
-                faces = (wire,)
-            else:
-                self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status}")
-                self.assertEqual(ir.material_residuals, (), f"{card_name} had material residuals")
-                faces = ir.faces
+                wire_manifest, wire_exile_play = wire.nodes
+                self.assertEqual("p2-b40-primordial-mist-end-step-manifest-v1", wire_manifest.template_id)
+                self.assertEqual(exile_play, wire_exile_play)
             self.assertTrue(all(face.exact for face in faces))
             self.assertTrue(
                 any(cap_id in node.capability_dependencies for face in faces for node in face.nodes),
@@ -169,6 +170,10 @@ class P2WireB40CompilerTests(unittest.TestCase):
             self.assertNotEqual(ir_missing.status, "exact", f"{card_name} should fail closed without cap")
             missing_blockers = {b for r in ir_missing.material_residuals for b in r.blockers}
             self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
+            if card_name == "Primordial Mist":
+                manifest, exile_play = ir_missing.faces[0].nodes
+                self.assertTrue(manifest.exact)
+                self.assertFalse(exile_play.exact)
 
             ir_untrusted = compile_oracle_card(
                 card,

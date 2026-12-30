@@ -1129,7 +1129,7 @@ def entry_and_upkeep_trigger_node(*, material_line, **kwargs):
     if "each opponent sacrifices" in folded and "unless" in folded and "pay {" in folded:
         if node := _etb_opp_sac_pay_node(material_line=material_line, **kwargs):
             return node
-    if ("reveals their hand" in folded and "exile that card" in folded) or ("leaves the battlefield" in folded and "return the exiled card to its owner's hand" in folded):
+    if "reveals their hand" in folded and "exile that card until" in folded:
         if node := _etb_hand_exile_ltb_node(material_line=material_line, **kwargs):
             return node
     if "for each kind of counter on target permanent" in folded and "or remove one from it" in folded:
@@ -1497,22 +1497,15 @@ def _etb_opp_sac_pay_node(*, node_id, line, material_line, span, capability_regi
 
 
 def _etb_hand_exile_ltb_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):
-    from ..rules.etb_hand_exile_until_ltb import DEPENDENCIES
-    from .etb_hand_exile_until_ltb_templates import etb_hand_exile_linked_template, etb_hand_exile_until_ltb_template, ltb_hand_return_linked_template
-    for event, fn in (
-        ("permanent.enter.self", etb_hand_exile_until_ltb_template),
-        ("permanent.enter.self", etb_hand_exile_linked_template),
-        ("permanent.leave.self", ltb_hand_return_linked_template),
-    ):
-        if (compiled := fn(material_line, source_is_permanent=True)) is not None:
-            return _build_simple_trigger_node(
-                node_id=node_id, line=line, span=span, active_zone="battlefield", event=event,
-                event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
-                compiled=compiled, dependencies=DEPENDENCIES,
-                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-                reason="ETB hand exile until LTB requires its trusted runtime",
-            )
-    return None
+    from .etb_hand_exile_until_ltb_templates import etb_hand_exile_until_ltb_template, hand_exile_trigger_node
+
+    compiled = etb_hand_exile_until_ltb_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    return hand_exile_trigger_node(
+        node_id=node_id, line=line, span=span, event="permanent.enter.self", compiled=compiled,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
 
 
 def _etb_each_kind_counter_adjust_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals, **_unused):

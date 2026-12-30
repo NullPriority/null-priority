@@ -75,16 +75,20 @@ class RulesB8W2Tests(unittest.TestCase):
         card = find_fixture_card(engine, "A", "Sol Ring")
         engine.move_card(card.object_id, "hand", log=False)
         self.assertEqual(
-            {"include_sneak": False, "include_surcharge": False, "include_offering": False},
+            {"include_sneak": False, "include_surcharge": False, "include_offering": False,
+             "include_tap_flash": False},
             _paid_timing_sources({}),
         )
-        from quorune.cast_timing import SURCHARGE_FLASH_OPTION_FIELD
+        from quorune.cast_timing import CLASSIC_FLASH_HANDLER, SURCHARGE_FLASH_HANDLER, SURCHARGE_FLASH_OPTION_FIELD
         from quorune.rules.casting.offering_costs import OFFERING_FIELD
+        from quorune.rules.tap_creatures_flash_cost import TAP_FLASH_HANDLER, TAP_FLASH_OPTION_FIELD
 
         paid = _paid_timing_sources({SURCHARGE_FLASH_OPTION_FIELD: True, OFFERING_FIELD: True})
         self.assertTrue(paid["include_surcharge"])
         self.assertTrue(paid["include_offering"])
         self.assertFalse(paid["include_sneak"])
+        self.assertFalse(paid["include_tap_flash"])
+        self.assertTrue(_paid_timing_sources({TAP_FLASH_OPTION_FIELD: {}})["include_tap_flash"])
 
         with (
             patch(
@@ -113,7 +117,7 @@ class RulesB8W2Tests(unittest.TestCase):
                 face_down=False,
                 **paid,
             )
-            self.assertEqual((), compiled_mock.call_args.kwargs["exclude_handler_ids"])
+            self.assertEqual((TAP_FLASH_HANDLER,), compiled_mock.call_args.kwargs["exclude_handler_ids"])
             offering_mock.assert_called_once()
 
             offering_mock.reset_mock()
@@ -129,7 +133,10 @@ class RulesB8W2Tests(unittest.TestCase):
                 include_offering=False,
                 include_sneak=False,
             )
-            self.assertEqual(2, len(compiled_mock.call_args.kwargs["exclude_handler_ids"]))
+            self.assertEqual(
+                (CLASSIC_FLASH_HANDLER, SURCHARGE_FLASH_HANDLER, TAP_FLASH_HANDLER),
+                compiled_mock.call_args.kwargs["exclude_handler_ids"],
+            )
             offering_mock.assert_not_called()
 
     def test_b8w2_601_6_stack_payment_rejects_retroactive_mutation_allows_reorder(self):

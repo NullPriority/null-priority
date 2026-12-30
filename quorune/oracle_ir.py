@@ -183,7 +183,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1301"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1304"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -1306,15 +1306,17 @@ def _compile_face(
         capability_registry=capability_registry,capability_profile=capability_profile,effect_template=contextual_effect_template,
         activated_or_event_node=_activated_or_fixed_event_trigger_node,trigger_node=_trigger_node,
         allow_linked_card_type=permanent and class_context is None and leveler_context is None)
-    compile_inner, contextual_trigger_node = linked_face_ability_compilers(
+    compile_inner, contextual_trigger_node, compile_beheld_departure = linked_face_ability_compilers(
         record, material_rows, contextual_trigger_effect_template, compile_inner,
         card_name=face_name or record.name, card_types=card_types, permanent=permanent,
         trigger_node=_trigger_node, match_source=_source_self_zone_trigger_match)
     from .compiler.chosen_creature_departure_nodes import linked_creature_pair_material, source_linked_exile_node
+    from .compiler.etb_hand_exile_until_ltb_templates import hand_exile_trigger_node, linked_hand_exile_triggers
 
     linked_creature_rows = linked_creature_pair_material(
         record, material_rows, source_name=face_name or record.name, card_types=card_types,
     )
+    hand_exile_rows = linked_hand_exile_triggers(material_rows, card_name=face_name or record.name) if permanent else {}
     for index, row in (_class_context.class_compilation_rows(class_context, material_rows) if class_context is not None else _leveler_compilation_rows(leveler_context, material_rows)):
         if modal_blocks.append_to(index - 1, nodes=nodes, residuals=residuals):
             continue
@@ -1334,6 +1336,20 @@ def _compile_face(
             span=span, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
         if player_nodes is not None:
             nodes.extend(player_nodes)
+            continue
+        if compile_beheld_departure is not None and (departure := compile_beheld_departure(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            card_name=face_name or record.name, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )) is not None:
+            nodes.append(departure)
+            continue
+        if hand_exile := hand_exile_rows.get(span.start):
+            event, compiled = hand_exile
+            nodes.append(hand_exile_trigger_node(
+                node_id=node_id, line=line, span=span, event=event, compiled=compiled,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            ))
             continue
         early_nodes = _early_material_nodes(
             record=record, face_id=face_id, node_id=node_id, line=line, type_line=type_line,

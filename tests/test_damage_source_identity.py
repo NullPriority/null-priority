@@ -33,7 +33,8 @@ class DamageSourceIdentityOwnerTests(unittest.TestCase):
             with self.subTest(head=head):
                 binding=fixed_counter_trigger_binding('Whenever '+head+', draw a card.',card_name='Generic Source')
                 self.assertIsNotNone(binding)
-                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',event_condition=binding.event_condition)
+                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',
+                    event_condition=binding.event_condition,capability_dependencies=binding.public_capabilities)
                 source=SimpleNamespace(ref='source',object_id='source-id',logical_object_id='source@1',controller='A',owner='A',zone='battlefield')
                 context={'card':'source','source':'source','source_logical_object_id':'source@0','target_kind':'player','target':'C','combat':True}
                 self.assertFalse(semantic_event_matches(host,program,source,'damage.dealt',context))
@@ -53,7 +54,8 @@ class DamageSourceIdentityOwnerTests(unittest.TestCase):
                     {'source':'other','card':'provider','source_logical_object_id':'other@7','target':'provider','target_logical_object_id':'provider@1','target_kind':'permanent','amount':1})):
             with self.subTest(event=event):
                 binding=fixed_counter_trigger_binding(text,card_name='Generic Source');self.assertIsNotNone(binding)
-                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',event_condition=binding.event_condition)
+                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',
+                    event_condition=binding.event_condition,capability_dependencies=binding.public_capabilities)
                 self.assertTrue(semantic_event_matches(host,program,source,event,context))
 
     def test_event_source_identity_value_requires_a_real_logical_identity(self):

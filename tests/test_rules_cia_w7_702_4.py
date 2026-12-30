@@ -547,10 +547,21 @@ class RulesCiaW7CrewTests(unittest.TestCase):
         self.assertIsNotNone(spec)
         assert spec is not None
         self.assertEqual(3, spec.threshold)
+        self.assertFalse(spec.once_each_turn)
         self.assertEqual(spec, OrdinaryCrewAbilitySpec.from_dict(spec.to_dict()))
 
+        limited = "Crew 1. Activate only once each turn."
+        limited_spec = compile_ordinary_crew_ability(
+            material_line=limited, oracle_line=limited, line_index=0
+        )
+        self.assertIsNotNone(limited_spec)
+        assert limited_spec is not None
+        self.assertEqual(1, limited_spec.threshold)
+        self.assertTrue(limited_spec.once_each_turn)
+        self.assertEqual(limited_spec, OrdinaryCrewAbilitySpec.from_dict(limited_spec.to_dict()))
+
         # Negative: unsupported wording returns None cleanly.
-        for unsupported in ("Crew X", "Crew 1. Activate only once each turn.", "Crew -1", "Crews 2"):
+        for unsupported in ("Crew X", "Crew 1. Activate only twice each turn.", "Crew -1", "Crews 2"):
             with self.subTest(unsupported=unsupported):
                 self.assertIsNone(
                     compile_ordinary_crew_ability(

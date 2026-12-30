@@ -73,6 +73,7 @@ class PaidTimingTests(unittest.TestCase):
                     patch.object(lifecycle_costs, "compiled_fixed_cast_lifecycle_specs", return_value=(spec,)),
                     patch("quorune.compiled_cast_lifecycles.compiled_fixed_cast_lifecycle_spec", return_value=spec),
                     patch("quorune.compiled_cast_timing.compiled_mana_surcharge_flash_spec", return_value=None),
+                    patch("quorune.rules.tap_creatures_flash_cost.compiled_tap_permanents_flash_spec", return_value=None),
                     patch("quorune.rules.casting.offering_costs.compiled_offering_spec", return_value=None),
                     patch("quorune.rules.casting.offering_costs.offering_timing_permissions", return_value=()),
                     patch("quorune.compiled_cast_timing.owned_off_battlefield_flash_permissions", return_value=()),

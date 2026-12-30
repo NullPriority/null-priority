@@ -7,6 +7,7 @@ single-duration abilities (CR 610.3).
 from __future__ import annotations
 
 from ..rules.etb_hand_exile_until_ltb import (
+    DEPENDENCIES,
     EtbHandExileMode,
     HandExileQuality,
     MECHANIC,
@@ -20,7 +21,9 @@ from ..rules.etb_hand_exile_until_ltb import (
 )
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from . import regex_working_set as re
+from .dependency_gate import dependency_gate
 from .effect_template_result import CompiledEffectTemplate
+from .gated_node import build_gated_triggered_node
 
 
 _QUALITY_GROUP = r"(?P<quality>noncreature,\s*nonland|nonland|noncreature|creature)"
@@ -263,19 +266,48 @@ def etb_hand_exile_until_ltb_trigger_template(
     *,
     card_name: str | None = None,
 ) -> CompiledEffectTemplate | None:
-    """Compile a battlefield self-entry or self-leave trigger matching this slice."""
+    """Compile a self-entry trigger whose own text defines the exile duration."""
     event = getattr(getattr(binding, "event", None), "value", None)
     active_zone = getattr(binding, "active_zone", None)
     if (event, active_zone) == ("permanent.enter.self", "battlefield"):
-        single = etb_hand_exile_until_ltb_body_template(
+        return etb_hand_exile_until_ltb_body_template(
             body, source_is_permanent=True, card_name=card_name
         )
-        if single is not None:
-            return single
-        return etb_hand_exile_linked_body_template(body, source_is_permanent=True)
-    if (event, active_zone) == ("permanent.leave.self", "battlefield"):
-        return ltb_hand_return_linked_body_template(body, source_is_permanent=True)
     return None
+
+
+def linked_hand_exile_triggers(material_rows, *, card_name):
+    """Resolve the printed entry and departure to one unambiguous pair on a face."""
+    entries = {}
+    departures = {}
+    for _, text, span in material_rows:
+        folded = text.casefold()
+        if "exile that card" in folded:
+            entry = etb_hand_exile_linked_template(text, source_is_permanent=True, card_name=card_name)
+            if entry is not None:
+                entries[span.start] = ("permanent.enter.self", entry)
+        elif "return the exiled card" in folded:
+            departure = ltb_hand_return_linked_template(text, source_is_permanent=True, card_name=card_name)
+            if departure is not None:
+                departures[span.start] = ("permanent.leave.self", departure)
+    return entries | departures if len(entries) == len(departures) == 1 else {}
+
+
+def hand_exile_trigger_node(*, event, compiled, node_id, line, span,
+                            capability_registry, capability_profile, residuals):
+    template_id, effects, target_schema, mechanics = compiled
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target_schema,
+        trusted_mechanics=frozenset(mechanics), explicit_capabilities=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals, event=event,
+        template_id=template_id, effects=effects, target_schema=target_schema,
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        mechanics=mechanics, runtime_coverage=(), gate=gate,
+        reason="ETB hand exile until LTB requires its trusted runtime",
+    )
 
 
 __all__ = [

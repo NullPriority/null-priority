@@ -4260,20 +4260,12 @@ class CommanderEngine(
             str | Mapping[str, Any]
         ] = (),
     ) -> None:
-        from .rules.combat_damage_linked_exile_play import (
-            GRANT_LINKED_NORMAL_PLAY_OP,
-            apply_linked_play_after_exile,
-            prepare_apnap_linked_play,
-        )
+        from .rules.combat_damage_linked_exile_play import prepare_apnap_linked_play
         from .stack_resolution import live_resolution_item
         item = live_resolution_item(self, stack_ref)
         item.context["currently_resolving"] = True
         index = 0
         while index < len(effects):
-            if effects[index].get("op") == GRANT_LINKED_NORMAL_PLAY_OP:
-                apply_linked_play_after_exile(self, effects[index])
-                index += 1
-                continue
             effect = prepare_resolution_instruction(self, item, effects, index=index,
                                                     instruction_pointer=instruction_pointer, destination=destination, note=note)
             if effect is RESOLUTION_SUSPENDED:

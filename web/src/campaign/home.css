@@ -93,7 +93,13 @@
   .lobby-profile-adventure .duel-invitation::before { background-size: cover, 62% 100%, cover; }
 }
 @media (max-width: 480px) {
-  .lobby-profile-adventure .duel-invitation .campaign-invitation-copy { width: 55%; }
+  .lobby-profile-adventure .duel-invitation {
+    min-height: 5.5rem;
+    padding-block: .5rem;
+    gap: .45rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lobby-profile-adventure .duel-invitation .campaign-invitation-copy { width: auto; }
   .lobby-profile-adventure .duel-invitation::before { background-position: center, right -28% center, center; }
   .hero-copy .duel-invitation::before { background-position: center, 74% 50%, center; background-size: cover, 82% auto, cover; }
 }

@@ -215,7 +215,12 @@ class SoulbondRuntimeTests(unittest.TestCase):
             profile='commander_review')['strict_capability_ready'])
 
     def test_original_soulbond_cards_close_only_with_independent_paired_children(self):
-        boundaries = {'Breathkeeper Seraph', 'Mirage Phalanx'}
+        from capability_registry_support import registry_without_cap_transitive
+        from quorune.rules.soulbond_death_return import CAPABILITY as SELF_DEATH_RETURN
+
+        without_child = registry_without_cap_transitive(
+            ROOT/'quorune/rules/capability-registry.json', SELF_DEATH_RETURN,
+        )
         fixture = json.loads((ROOT/'tests/fixtures/soulbond-cards.json').read_text(encoding='utf-8'))
         semantics = SemanticRegistry()
         for row in fixture['cards']:
@@ -223,9 +228,16 @@ class SoulbondRuntimeTests(unittest.TestCase):
             program = compile_best_available_card_program(self.db, card, semantic_registry=semantics,
                 capability_registry=self.registry, capability_profile='commander_review')
             with self.subTest(card=card.name):
-                self.assertEqual(card.name not in boundaries,
+                self.assertEqual(card.name != 'Mirage Phalanx',
                     bind_card_program_runtime(program, capability_registry=self.registry,
                         profile='commander_review')['strict_capability_ready'])
+                if card.name == 'Breathkeeper Seraph':
+                    without_return = compile_best_available_card_program(
+                        self.db, card, semantic_registry=semantics, capability_registry=without_child,
+                        capability_profile='commander_review',
+                    )
+                    self.assertFalse(bind_card_program_runtime(without_return,
+                        capability_registry=without_child, profile='commander_review')['strict_capability_ready'])
 
     def test_paired_grant_omission_is_detected_by_real_entry_and_choice(self):
         from quorune.semantic_runtime.soulbond import SoulbondPairedGrantHandler

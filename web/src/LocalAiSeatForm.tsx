@@ -116,7 +116,7 @@ export function LocalAiSeatForm({ roomId, openSeats, ownSeat, library, meridian,
               onChange={event => setCommander(event.target.value)} /></label>
           </>}
         </div>
-        {available && <LocalAiDifficulty value={difficulty} scope={`Seat ${seat}`}
+        {available && <LocalAiDifficulty key={seat} value={difficulty} scope={`Seat ${seat}`}
           onChange={level => setLevels(current => ({ ...current, [seat]: level }))} />}
         {source === "library" && <>
           <RoomDeckPicker library={library} selectedId={selection.id} meridian={meridian} compact

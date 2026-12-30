@@ -410,6 +410,10 @@ class KwGoadMsscTests(unittest.TestCase):
     # --- CR 702.122a: Crew ---
 
     def test_kw_gm_crew_ordinary_exact_vs_once_per_turn_and_alt_cost_residual(self) -> None:
+        from dataclasses import replace
+        from quorune.activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+        from quorune.crew import RESOLVED_CREW_CAPABILITY
+
         copter = _card(
             oracle_id="49136bdc-bc50-49a2-999a-1ef9c16ea130",
             name="Smuggler's Copter",
@@ -445,15 +449,19 @@ class KwGoadMsscTests(unittest.TestCase):
             keywords=("Treasure", "Crew"),
         )
         loco_ir = self._compile(loco)
-        self.assertTrue(
-            any(
-                n.template_id == "kw2-crew-once-each-turn-v1" and n.exact
-                for f in loco_ir.faces
-                for n in f.nodes
-            )
+        self.assertEqual("exact", loco_ir.status, loco_ir.material_residuals)
+        activation = next(node for node in loco_ir.faces[0].nodes if node.event == "activate")
+        self.assertIn(ACTIVATION_ONCE_PER_TURN_CAPABILITY, activation.capability_dependencies)
+        attack = next(node for node in loco_ir.faces[0].nodes if node.event == "creature.attacks")
+        self.assertIn(RESOLVED_CREW_CAPABILITY, attack.capability_dependencies)
+        self.assertEqual(
+            "distinct_crew_payers_this_turn",
+            attack.effects[0]["vehicle_attack_treasure_per_crew"]["count_source"],
         )
-        loco_res = [r for f in loco_ir.faces for r in f.residuals]
-        self.assertTrue(any(r.kind == "trigger_effect" for r in loco_res))
+        unsupported = replace(
+            loco, oracle_text=loco.oracle_text.replace("Activate only once each turn.", "Activate only twice each turn."),
+        )
+        self.assertTrue(self._compile(unsupported).material_residuals)
 
         spec = OrdinaryCrewAbilitySpec(ability_id="ab1", line_index=0, oracle_line="Crew 2", threshold=2)
         self.assertEqual(OrdinaryCrewAbilitySpec.from_dict(spec.to_dict()), spec)

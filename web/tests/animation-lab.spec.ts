@@ -132,20 +132,26 @@ test("@browser-rules engine captures show the physical source and each impact fr
   await page.goto("/tabletop#/admin/animations");
   const lab = page.getByRole("region", {name:"Animations"});
   const camera = lab.getByRole("combobox", { name: "Perspective" });
-  const board = lab.locator("[data-animation-stage]");
-  const canvas = board.locator("[data-field-paint] canvas:not([data-terrain-bridge])").first();
+  const reset = lab.getByRole("button", { name: "Reset", exact: true });
+  const start = lab.getByRole("button", { name: "Play", exact: true });
   const sounds = lab.getByRole("status").filter({hasText:"Sound cues"});
   const observed = () => page.evaluate(() => (window as unknown as { seen: Record<string,string>[] }).seen);
   await expect(lab.locator("[data-animation-case='engine/beast-within']")).toBeVisible();
   const play = async (id: string, seat: string, family: string, hits: number, source: string) => {
-    await page.evaluate(() => { (window as unknown as {seen:unknown[]}).seen.length = 0; });
-    await lab.locator("[data-animation-case='engine/" + id + "']").click();
     await camera.selectOption(seat);
-    await expect(canvas).toHaveAttribute("data-resolution", family);
-    await expect(canvas).toHaveAttribute("data-resolution-targets", String(hits));
-    await expect(canvas).toHaveAttribute("data-resolution-" + (id === "raid-bombardment" ? "emitter" : "spell"), source);
-    if (id === "end-the-festivities") await expect(canvas).toHaveAttribute("data-blast-hits", "2");
-    await expect.poll(observed).toContainEqual(expect.objectContaining({event:"impact", resolution:family}));
+    await lab.locator("[data-animation-case='engine/" + id + "']").click();
+    await reset.click();
+    await expect(start).toBeEnabled();
+    await page.evaluate(() => { (window as unknown as {seen:unknown[]}).seen.length = 0; });
+    await start.click();
+    // Capture the fields together while the scene owns the canvas marker.
+    await expect.poll(observed).toContainEqual(expect.objectContaining({
+      event: "impact",
+      resolution: family,
+      resolutionTargets: String(hits),
+      [id === "raid-bombardment" ? "resolutionEmitter" : "resolutionSpell"]: source,
+      ...(id === "end-the-festivities" ? { blastHits: "2" } : {}),
+    }));
     if (evidence) await page.screenshot({ path: evidence + "/" + id + "-" + seat + ".png" });
     await expect(sounds).toContainText(/damage|destroy|blast/i);
     if (id === "raid-bombardment") {

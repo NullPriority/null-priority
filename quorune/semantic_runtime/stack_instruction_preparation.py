@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from .. import regeneration
+from ..rules.combat_damage_linked_exile_play import GRANT_LINKED_NORMAL_PLAY_OP, apply_linked_play_after_exile
 from .context import SemanticNodeError
 
 
@@ -14,9 +15,13 @@ RESOLUTION_SUSPENDED = object()
 def prepare_resolution_instruction(host, item, effects, *, index, instruction_pointer, destination, note):
     from .executor import prepare_stack_resolution_effect
 
+    effect = effects[index]
+    if effect.get("op") == GRANT_LINKED_NORMAL_PLAY_OP:
+        apply_linked_play_after_exile(host, effect)
+        return None
     pointer = instruction_pointer + index
     try:
-        return prepare_stack_resolution_effect(host, item, effects[index], instruction_pointer=pointer)
+        return prepare_stack_resolution_effect(host, item, effect, instruction_pointer=pointer)
     except StackPreparationChoiceRequired as required:
         required.issue(host, item, remaining=effects[index + 1:], destination=destination,
                        note=note, instruction_pointer=pointer)

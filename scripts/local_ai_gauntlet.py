@@ -30,7 +30,7 @@ STRATEGIST_SOURCES = tuple(
     f"quorune/local_ai{suffix}.py"
     for suffix in ("", "_choices", "_combat", "_forecast", "_observation", "_planning", "_scoring", "_targets")
 )
-STRATEGIST = "01c863a05e46a88d9b08236a723a0e9adb992edee5b217c7d9aa50b3d2319f94"
+STRATEGIST = "cc3e2b18483ff8d1e72e0663ef07b6ca31059a9b9d95e36b8a4cf824cdc4b9e6"
 FINAL = {2: (40601, 32, 39), 4: (40801, 16, 26)}
 
 

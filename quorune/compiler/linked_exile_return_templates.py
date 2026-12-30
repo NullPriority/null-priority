@@ -234,9 +234,11 @@ def linked_face_ability_compilers(record, material_rows, effect_template, compil
     )
     from .beheld_exile_nodes import linked_behold_compilers
 
-    return linked_behold_compilers(compile_ability, trigger_compiler, record=record,
-        material_rows=material_rows, card_types=card_types, card_name=card_name,
-        permanent=permanent, trigger_node=trigger_node, match_source=match_source)
+    compile_ability, compile_beheld_departure = linked_behold_compilers(
+        compile_ability, record=record, material_rows=material_rows, card_types=card_types,
+        card_name=card_name, permanent=permanent, trigger_node=trigger_node, match_source=match_source,
+    )
+    return compile_ability, trigger_compiler, compile_beheld_departure
 
 
 def linked_ability_trigger_compiler(fallback, *, trigger_node, material_rows, card_name, match_source, permanent):

@@ -324,6 +324,7 @@ class ReplacementCr614Cib2Tests(unittest.TestCase):
             kind="zone.change",
             affected_player=None,
             affected_object=AffectedObject("l2", "A", "A"),
+            applied_effects=(f"{BASIC_LAND_ENTRY_HANDLER_ID}:L2:land-entry:Island",),
             payload={
                 "object_ref": "L2",
                 "destination": "battlefield",
@@ -365,6 +366,11 @@ class ReplacementCr614Cib2Tests(unittest.TestCase):
         self.assertEqual(basic_payment.decline_operations, updated[0].operations)
         # Non-basic-land entry payment is not rewritten by available_basic_land_payments.
         self.assertEqual(generic_shock, updated[1])
+
+        # Payload fields alone do not establish that L2 made the intrinsic choice.
+        without_choice = replace(batch, events=(ev1, replace(ev2, applied_effects=())))
+        effects = (basic_payment, generic_shock)
+        self.assertEqual(effects, available_basic_land_payments(without_choice, effects))
 
     def test_cib2_cr614_17_prohibited_counter_event_only_allows_self_replacement(self):
         # CR 614.17 / 614.17c: "prohibit" fails closed as a replacement op; prohibited

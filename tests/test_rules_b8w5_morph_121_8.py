@@ -36,6 +36,7 @@ from quorune.rules.casting.commit import (
 )
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
+from quorune.semantics import SemanticRegistry
 from quorune.zone_object_state import ZoneObjectStateError, mark_card_face_down_for_morph
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import make_duel_session as _make_duel_session
@@ -204,7 +205,7 @@ class RulesB8W5Schema4MorphCastCommitTests(unittest.TestCase):
         }
         host = SimpleNamespace(
             state=SimpleNamespace(),
-            semantics=SimpleNamespace(),
+            semantics=SemanticRegistry(include_builtin_packs=False),
             card_record=lambda _card: SimpleNamespace(
                 oracle_id="oid-wt",
                 name="Warbreak Trumpeter",

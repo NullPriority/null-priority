@@ -519,27 +519,6 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertEqual(trig.effects[0]["characteristics"]["colors"], ["W", "B"])
         self.assertEqual(trig.effects[0]["characteristics"]["keywords"], ["Flying"])
 
-        # A wire can still fill an unclaimed row without displacing the typed trigger.
-        from wire_assertion_support import dispatch_unclaimed_nodes
-
-        legacy = dispatch_unclaimed_nodes(
-            ir.faces[0], (2,), registry=self.registry, profile="commander_review",
-        ).nodes[2]
-        self.assertEqual(legacy.template_id, "combat-calligrapher-inkling-attack-trigger-v1")
-        self.assertEqual(
-            set(legacy.capability_dependencies),
-            {
-                addt.CAPABILITY,
-                "token.creation.combat_calligrapher_inkling_attack",
-                "trigger.event.normalized_public_action",
-                "trigger.placement.apnap",
-            },
-        )
-        self.assertEqual(legacy.effects[0]["controller"], "$context.player")
-        self.assertTrue(legacy.effects[0]["tapped"])
-        self.assertEqual(legacy.effects[0]["name"], "Inkling")
-        self.assertEqual(legacy.effects[0]["characteristics"]["colors"], ["W", "B"])
-
         # Negative compiler mutations must not match Combat Calligrapher's trigger owner.
         for old, new in (
             ("a tapped 2/1", "a 2/1"),

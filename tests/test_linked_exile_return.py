@@ -137,6 +137,29 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
                 self.assertFalse(any("zone.exile.linked_ability_pair" in node.capability_dependencies
                                      for node in candidate.faces[0].nodes))
 
+    def test_hand_return_requires_its_own_printed_hand_exile(self):
+        from quorune.rules.etb_hand_exile_until_ltb import PAIR_LINKED_TWO_TRIGGER, SPEC_FIELD, TEMPLATE_LINKED_RETURN
+
+        hand_entry = ("When this creature enters, target opponent reveals their hand and you choose a "
+                      "nonland card from it. Exile that card.")
+        battlefield_entry = "When this creature enters, you may exile another target creature."
+        leave = "When this creature leaves the battlefield, return the exiled card to its owner's hand."
+        options = dict(capability_registry=load_default_capability_registry(), capability_profile="commander_review")
+
+        for entry, is_paired in ((hand_entry, True), (battlefield_entry, False)):
+            with self.subTest(is_paired=is_paired):
+                ir = compile_oracle_card(record(f"{entry}\n{leave}", type_line="Creature — Cleric"), **options)
+                arrival, departure = ir.faces[0].nodes
+                self.assertTrue(arrival.exact, ir.material_residuals)
+                self.assertEqual(is_paired, departure.exact)
+                self.assertEqual(is_paired, "zone.exile.linked_ability_pair" in departure.capability_dependencies)
+                if is_paired:
+                    self.assertEqual(TEMPLATE_LINKED_RETURN, departure.template_id)
+                    self.assertEqual(PAIR_LINKED_TWO_TRIGGER, arrival.effects[0][SPEC_FIELD]["ability_pair"])
+                    self.assertEqual(PAIR_LINKED_TWO_TRIGGER, departure.effects[0]["ability_pair"])
+                else:
+                    self.assertTrue(departure.residual_ids)
+
     def test_optional_cardinality_and_source_exclusion_are_independent(self):
         registry = load_default_capability_registry()
         for subject, maximum, optional, excluded in (

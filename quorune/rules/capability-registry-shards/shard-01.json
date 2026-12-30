@@ -20907,7 +20907,6 @@
         "quorune.compiler.event_counter_results.public_event_source_counter_result",
         "quorune.compiler.fixed_counter_trigger_nodes.fixed_counter_event_trigger_node",
         "quorune.compiler.fixed_counter_trigger_nodes.FixedCounterTriggerBinding",
-        "quorune.compiler.fixed_counter_trigger_nodes.FixedSpellCastSubject",
         "quorune.compiler.fixed_effect_payment_templates.is_optional_resolution_payment",
         "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec",
         "quorune.counter_placement.place_counters_on_refs",

@@ -31,7 +31,9 @@ class ClockTests(TestCase):
     def test_reachable_haste_threat_justifies_mana_over_a_larger_body(self):
         producer = creature("mana", 1, 1, m="{G}", mv=1, produced_mana=["G"],
                             forecast={"ability": {"mana_source": True}})
-        body = creature("body", 4, 4, m="{2}{G}{G}", mv=4)
+        body = creature("body", 4, 4, m="{2}{G}{G}", mv=4,
+                        forecast={"entry": {"trigger": "permanent.enter.self"}},
+                        effects={"entry": {"draw": 2, "_engine": 1}})
         finisher = creature("quick", 5, 5, m="{4}{R}", mv=5, k=["Haste"])
         self.me["hand"] = [producer, body, finisher]
         req = decision("priority", ["pass", issue("body", price={"GENERIC": 2, "G": 2}),

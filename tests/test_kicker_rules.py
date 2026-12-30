@@ -34,6 +34,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.casting.commit import commit_cast
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
+from quorune.rules.variable_kicker_effects import COST_TEMPLATE_ID, TEMPLATE_ENTRY_COUNTERS
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.kicker import (
     default_fixed_mana_kicker_registry,
@@ -175,7 +176,7 @@ class FixedKickerCompilerTests(unittest.TestCase):
         record = self.db.lookup("Kavu Titan")
         for text in (
             "Kicker {R} and/or {G} and/or {W}\nIf this creature was kicked, it enters with three +1/+1 counters on it.",
-            "Kicker {X}{U}\nIf this creature was kicked, it enters with X +1/+1 counters on it.",
+            "Kicker {X}{U}\nIf this creature was kicked, each creature enters with X +1/+1 counters on it.",
             "Kicker—Sacrifice an unrepresented moon.\nIf this creature was kicked, draw a card.",
         ):
             with self.subTest(text=text):
@@ -187,6 +188,24 @@ class FixedKickerCompilerTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+    def test_variable_kicker_and_source_entry_counters_compile_together(self):
+        from test_bound_effect_programs import record
+
+        source = record(
+            "Kicker {X}{U}\nIf this creature was kicked, it enters with X +1/+1 counters on it.",
+            "Creature — Beast",
+        )
+        ir = compile_oracle_card(
+            replace(source, keywords=("Kicker",)),
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(
+            {COST_TEMPLATE_ID, TEMPLATE_ENTRY_COUNTERS},
+            {node.template_id for node in ir.faces[0].nodes if node.exact and node.lowerable},
+        )
 
     def test_kicker_dependency_and_compiler_mutations_fail_closed(self):
         for capability_id in (KICKER_CAPABILITY_ID, KICKED_ENTRY_CAPABILITY_ID):

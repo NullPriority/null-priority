@@ -475,6 +475,18 @@ class KwKcsSuspendTests(unittest.TestCase):
                 )
 
     def test_kw_kcs_702_62a_unmodeled_external_time_counter_cards_remain_partial(self):
+        from test_bound_effect_programs import record
+
+        text = "Remove a time counter from target face-down exiled card."
+        ir = compile_oracle_card(
+            record(text),
+            capability_registry=self.registry,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", ir.status)
+        self.assertIn(text, [residual.text for residual in ir.material_residuals])
+
+    def test_kw_kcs_702_62a_modeled_external_time_counter_cards_compile_exact(self):
         if self.db is None:
             self.skipTest("catalog DB unavailable")
         for name in (
@@ -488,15 +500,14 @@ class KwKcsSuspendTests(unittest.TestCase):
             "Jhoira's Timebug",
         ):
             with self.subTest(card=name):
-                card = self.db.lookup(name)
-                if card is None:
-                    continue
+                card = self.db.lookup(name, fuzzy=False)
+                self.assertIsNotNone(card, name)
                 ir = compile_oracle_card(
                     card,
                     capability_registry=self.registry,
                     capability_profile="commander_review",
                 )
-                self.assertNotEqual("exact", ir.status)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
 
 
 if __name__ == "__main__":

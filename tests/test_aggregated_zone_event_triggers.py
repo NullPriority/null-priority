@@ -52,7 +52,8 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
         host = SimpleNamespace(active_seats=tuple('ABCD'), state=SimpleNamespace(cards={}, active_player='A'))
         text = 'Whenever an Assassin you control deals combat damage to an opponent, draw a card.'
         binding = fixed_counter_trigger_binding(text)
-        program = SimpleNamespace(event=binding.event.value, active_zone='battlefield', event_condition=binding.public_condition)
+        program = SimpleNamespace(event=binding.event.value, active_zone='battlefield',
+            event_condition=binding.public_condition, capability_dependencies=binding.public_capabilities)
         event = {'source_controller': 'A', 'source_types': ['creature'], 'source_subtypes': ['assassin'],
             'source_colors': ['B'], 'source_zone': 'battlefield', 'target_kind': 'player', 'player': 'B', 'combat': True}
         self.assertTrue(semantic_event_matches(host, program, source, 'damage.dealt', event))
@@ -108,7 +109,8 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
         host = SimpleNamespace(active_seats=tuple('ABCD'), state=SimpleNamespace(cards={}, active_player='A'))
         text = 'Whenever one or more Faeries you control deal combat damage to a player, draw a card.'
         binding = fixed_counter_trigger_binding(text)
-        program = SimpleNamespace(event=binding.event.value, active_zone='battlefield', event_condition=binding.public_condition)
+        program = SimpleNamespace(event=binding.event.value, active_zone='battlefield',
+            event_condition=binding.public_condition, capability_dependencies=binding.public_capabilities)
         event = {'source_controller':'A', 'source_types':['creature'], 'source_subtypes':['faerie'],
                  'source_colors':['U'], 'source_zone':'battlefield', 'target_kind':'player', 'player':'B', 'combat':True}
         self.assertTrue(semantic_event_matches(host, program, source, 'damage.dealt', event))

@@ -51,13 +51,14 @@ def self_target_reduction_template(text):
             TARGETED_SPELL_COST_EVENT,
             modifier=spec.to_dict(),
         ),(TARGETED_SPELL_COST_CAPABILITY,SELF_TARGET_REDUCTION_CAPABILITY)
+    if (schema.get('zones'), schema.get('categories'), schema.get('count')) != (['stack'], ['spell'], 1):
+        return None
     from ..util import mana_cost_to_vector
-    from ..replacement.immutable import FrozenMap as _FM
     vec, complex_syms = mana_cost_to_vector(cost_text)
     if complex_syms:return None
     nonzero = {k: v for k, v in vec.items() if v > 0}
     if not nonzero:return None
-    spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,0,7,FrozenMap(schema),mana_reduction=_FM(nonzero))
+    spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,0,7,FrozenMap(schema),mana_reduction=FrozenMap(nonzero))
     return 'self-target-fixed-colored-reduction-v1',descriptor_envelope(
         TARGETED_SPELL_COST_HANDLER,
         TARGETED_SPELL_COST_EVENT,

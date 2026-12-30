@@ -39,6 +39,8 @@ class Offer(TestCase):
         args = (host, "A", NS(zone="hand"), None, "Creature", (plain, aura, paid))
         with (patch("quorune.compiled_cast_timing.compiled_mana_surcharge_flash_spec"),
               patch("quorune.rules.casting.offering_costs.compiled_offering_spec", return_value=None),
+              patch("quorune.rules.tap_creatures_flash_cost.compiled_tap_permanents_flash_spec",
+                    return_value=None),
               patch.object(p, "compiled_sneak_timing_permissions", return_value=()),
               patch.object(p, "_combined_cast_timing_permissions", return_value=())):
             self.assertEqual((aura, paid), p._timed_prices(*args, skip=False))
