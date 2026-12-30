@@ -90,6 +90,12 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
 
     if rotation := flying_attack_rotation_result(binding, body):
         return rotation
+    from .flying_attack_dragon_transform_templates import flying_attack_dragon_result
+    if dragon := flying_attack_dragon_result(binding, body):
+        return dragon, False
+    from .countered_creature_dies_delayed_return_templates import countered_death_return_result
+    if cdr := countered_death_return_result(binding, body):
+        return cdr, False
     from .opponent_turn_spell_suspend_templates import opponent_turn_spell_suspend_trigger_template
     if otss := opponent_turn_spell_suspend_trigger_template(binding, body):
         return otss

@@ -1112,6 +1112,18 @@ RESOLUTION_HANDLERS = {
         'quorune.rules.external_suspend_grant',
         fromlist=('execute_external_suspend_grant_effect',),
     ).execute_external_suspend_grant_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'optional_become_red_dragon_4_4_eot': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.flying_attack_dragon_transform',
+        fromlist=('apply_flying_attack_dragon_transform_on_host',),
+    ).apply_flying_attack_dragon_transform_on_host(host, effect, actor=actor, reason=reason),
+    'schedule_countered_death_return_under_controller': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.countered_creature_dies_delayed_return',
+        fromlist=('schedule_countered_death_return_on_host',),
+    ).schedule_countered_death_return_on_host(host, effect, actor=actor, reason=reason),
+    'resolve_countered_death_return_next_end_step': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.countered_creature_dies_delayed_return',
+        fromlist=('apply_countered_death_return_on_host',),
+    ).apply_countered_death_return_on_host(host, effect, actor=actor, reason=reason),
     'opponent_turn_spell_suspend': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_turn_spell_suspend',
         fromlist=('mark_resolving_spell_from_effect',),

@@ -133,6 +133,14 @@ from ..rules.external_suspend_grant import (
     OPS as ESG_OPS,
     bind_external_suspend_grant_effect,
 )
+from ..rules.flying_attack_dragon_transform import (
+    OPS as FADT_OPS,
+    bind_flying_attack_dragon_effect,
+)
+from ..rules.countered_creature_dies_delayed_return import (
+    OPS as CDR_OPS,
+    bind_countered_death_return_effect,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -180,6 +188,8 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (UCTR_OPS, bind_upkeep_counter_toggle_effect),
     (ESLLD_OPS, bind_end_step_life_loss_draw_effect),
     (ESG_OPS, bind_external_suspend_grant_effect),
+    (FADT_OPS, bind_flying_attack_dragon_effect),
+    (CDR_OPS, bind_countered_death_return_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (

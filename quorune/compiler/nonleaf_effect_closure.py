@@ -977,6 +977,20 @@ def _counter_and_permanent_result_closure(program):
                 return bool(external_suspend_grant_runtime_dependencies(program))
             except (TypeError, ValueError, KeyError):
                 return False
+        if op_name == "optional_become_red_dragon_4_4_eot":
+            from ..rules.flying_attack_dragon_transform import flying_attack_dragon_runtime_dependencies
+
+            try:
+                return bool(flying_attack_dragon_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
+        if op_name == "schedule_countered_death_return_under_controller":
+            from ..rules.countered_creature_dies_delayed_return import countered_death_return_runtime_dependencies
+
+            try:
+                return bool(countered_death_return_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     if (
         len(program.effects) == 1
         and program.target_schema is None

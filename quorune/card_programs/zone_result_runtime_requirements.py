@@ -579,9 +579,17 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.scheduled_end_step_life_loss_draw import (
         end_step_life_loss_draw_program_dependencies,
     )
+    from ..rules.flying_attack_dragon_transform import (
+        flying_attack_dragon_runtime_dependencies,
+    )
+    from ..rules.countered_creature_dies_delayed_return import (
+        countered_death_return_runtime_dependencies,
+    )
     for resolver, label in (
         (upkeep_counter_toggle_program_dependencies, 'scheduled_upkeep_counter_toggle'),
         (end_step_life_loss_draw_program_dependencies, 'scheduled_end_step_life_loss_draw'),
+        (flying_attack_dragon_runtime_dependencies, 'flying_attack_dragon_transform'),
+        (countered_death_return_runtime_dependencies, 'countered_creature_dies_delayed_return'),
     ):
         try:
             required.update(resolver(program))

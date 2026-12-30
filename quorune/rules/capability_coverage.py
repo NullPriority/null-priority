@@ -221,6 +221,14 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         ALL_DEPENDENCIES as ESG_DEPS,
         MECHANIC as ESG_MECH,
     )
+    from .flying_attack_dragon_transform import (
+        REUSED_DEPENDENCIES as FADT_DEPS,
+        MECHANIC as FADT_MECH,
+    )
+    from .countered_creature_dies_delayed_return import (
+        REUSED_DEPENDENCIES as CDR_DEPS,
+        MECHANIC as CDR_MECH,
+    )
     from .commander_return_choice import (
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
@@ -269,6 +277,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (OTSS_DEPS, OTSS_MECH),
         (SCHC_DEPS, SCHC_MECH),
         (ESG_DEPS, ESG_MECH),
+        (FADT_DEPS, FADT_MECH),
+        (CDR_DEPS, CDR_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
         (CPPDR_DEPS, CPPDR_MECH),
         (REPDZ_DEPS, REPDZ_MECH),
