@@ -588,12 +588,24 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.monarch_combat_hand_tax import (
         monarch_combat_hand_tax_runtime_dependencies,
     )
+    from ..rules.will_of_the_council_etb import (
+        will_of_the_council_etb_runtime_dependencies,
+    )
+    from ..rules.cast_coin_bounce_or_copy import (
+        cast_coin_bounce_or_copy_program_dependencies,
+    )
+    from ..rules.cast_from_hand_attacked_rebound import (
+        grant_spell_rebound_program_dependencies,
+    )
     for resolver, label in (
         (upkeep_counter_toggle_program_dependencies, 'scheduled_upkeep_counter_toggle'),
         (end_step_life_loss_draw_program_dependencies, 'scheduled_end_step_life_loss_draw'),
         (flying_attack_dragon_runtime_dependencies, 'flying_attack_dragon_transform'),
         (countered_death_return_runtime_dependencies, 'countered_creature_dies_delayed_return'),
         (monarch_combat_hand_tax_runtime_dependencies, 'monarch_combat_hand_tax'),
+        (will_of_the_council_etb_runtime_dependencies, 'will_of_the_council_etb'),
+        (cast_coin_bounce_or_copy_program_dependencies, 'cast_coin_bounce_or_copy'),
+        (grant_spell_rebound_program_dependencies, 'grant_spell_rebound'),
     ):
         try:
             required.update(resolver(program))

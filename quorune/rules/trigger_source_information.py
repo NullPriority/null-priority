@@ -260,6 +260,9 @@ def _collect_spell_cast_copy_source_information(
         from .spell_cast_events import shortfall_trigger_context
 
         result.update(shortfall_trigger_context(program, event, occurrence_context, source.controller))
+        from .cast_coin_bounce_or_copy import capture_cast_coin_copy_context
+
+        result.update(capture_cast_coin_copy_context(host, program, event, occurrence_context))
 
 
 def _collect_targeting_and_event_source_information(

@@ -524,6 +524,18 @@ RESULT_REQUIREMENTS = MappingProxyType({
             "combat.attack.restriction.directional_until_next_turn",
             "combat.declaration.public_state_conditions",
         ),
+    'will_of_the_council_reanimate_or_destroy': (
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "permanent.destroy.fixed_set",
+        ),
+    'will_of_the_council_graveyard_vote_return': (
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "card.return.own_graveyard_to_owner_hand",
+        ),
     "return_nonland_or_suspended": (
         "permanent.return.owner_hand",
         "target.revalidate_resolution",

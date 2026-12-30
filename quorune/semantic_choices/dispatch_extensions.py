@@ -41,6 +41,15 @@ def extension_choice_handlers():
     from ..rules.monarch_combat_hand_tax import (
         CHOICE_HANDLERS as MCHT_CHOICE_HANDLERS,
     )
+    from ..rules.will_of_the_council_etb import (
+        CHOICE_HANDLERS as WOTC_ETB_CHOICE_HANDLERS,
+    )
+    from ..rules.cast_coin_bounce_or_copy import (
+        CHOICE_HANDLERS as CCBC_CHOICE_HANDLERS,
+    )
+    from ..rules.cast_from_hand_attacked_rebound import (
+        CHOICE_HANDLERS as CFHAR_CHOICE_HANDLERS,
+    )
     from .extended_resolution_choices import EXTENDED_RESOLUTION_CHOICE_HANDLERS
     from ..semantic_runtime.goldwardens_gambit_runtime import DistinctEquipmentChoiceHandler
 
@@ -72,5 +81,8 @@ def extension_choice_handlers():
         *ESG_CHOICE_HANDLERS,
         *FADT_CHOICE_HANDLERS,
         *MCHT_CHOICE_HANDLERS,
+        *WOTC_ETB_CHOICE_HANDLERS,
+        *CCBC_CHOICE_HANDLERS,
+        *CFHAR_CHOICE_HANDLERS,
         *EXTENDED_RESOLUTION_CHOICE_HANDLERS,
     )

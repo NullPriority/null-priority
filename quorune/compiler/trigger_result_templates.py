@@ -102,6 +102,12 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from .external_suspend_grant_templates import external_suspend_grant_trigger_template
     if esg := external_suspend_grant_trigger_template(binding, body, card_name=card_name):
         return esg
+    from .cast_coin_bounce_or_copy_templates import cast_coin_bounce_or_copy_trigger_template
+    if ccbc := cast_coin_bounce_or_copy_trigger_template(binding, body):
+        return ccbc
+    from .cast_from_hand_attacked_rebound_templates import cast_from_hand_attacked_rebound_trigger_template
+    if cfhar := cast_from_hand_attacked_rebound_trigger_template(binding, body):
+        return cfhar
     if (
         binding.event.value == "spell.cast"
         and binding.active_zone == "battlefield"

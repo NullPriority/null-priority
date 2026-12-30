@@ -691,6 +691,8 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "external_suspend_grant",
                          "optional_become_red_dragon_4_4_eot",
                          "monarch_combat_hand_tax",
+                         "will_of_the_council_reanimate_or_destroy",
+                         "will_of_the_council_graveyard_vote_return",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",
                          "tap_any_number_creatures_gain_life",

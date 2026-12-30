@@ -233,6 +233,19 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         DEPENDENCIES as MCHT_DEPS,
         MECHANIC as MCHT_MECH,
     )
+    from .will_of_the_council_etb import (
+        GRACE_OR_CONDEMN_DEPS as WOTC_GC_DEPS,
+        GY_VOTE_RETURN_DEPS as WOTC_GY_DEPS,
+        MECHANIC as WOTC_ETB_MECH,
+    )
+    from .cast_coin_bounce_or_copy import (
+        DEPENDENCIES as CCBC_DEPS,
+        MECHANIC as CCBC_MECH,
+    )
+    from .cast_from_hand_attacked_rebound import (
+        DEPENDENCIES as CFHAR_DEPS,
+        MECHANIC as CFHAR_MECH,
+    )
     from .commander_return_choice import (
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
@@ -284,6 +297,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (FADT_DEPS, FADT_MECH),
         (CDR_DEPS, CDR_MECH),
         (MCHT_DEPS, MCHT_MECH),
+        (WOTC_GC_DEPS, WOTC_ETB_MECH),
+        (WOTC_GY_DEPS, WOTC_ETB_MECH),
+        (CCBC_DEPS, CCBC_MECH),
+        (CFHAR_DEPS, CFHAR_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
         (CPPDR_DEPS, CPPDR_MECH),
         (REPDZ_DEPS, REPDZ_MECH),

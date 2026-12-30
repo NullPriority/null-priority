@@ -412,6 +412,10 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
 
         if entry := fixed_draw_then_hand_entry_template(body, entry_collection=True):
             return (*entry, None)
+        from .will_of_the_council_etb_templates import will_of_the_council_etb_body_result
+
+        if wotc := will_of_the_council_etb_body_result(body, event_phrase=event_phrase):
+            return wotc
         if native_surveil_return_body(" ".join(body.split())):
             from ..rules.surveil_reflexive import compiled
             return (*compiled(), None)

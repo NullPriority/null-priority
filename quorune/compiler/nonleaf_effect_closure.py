@@ -998,6 +998,30 @@ def _counter_and_permanent_result_closure(program):
                 return bool(monarch_combat_hand_tax_runtime_dependencies(program))
             except (TypeError, ValueError, KeyError):
                 return False
+        if op_name in {
+            "will_of_the_council_reanimate_or_destroy",
+            "will_of_the_council_graveyard_vote_return",
+        }:
+            from ..rules.will_of_the_council_etb import will_of_the_council_etb_runtime_dependencies
+
+            try:
+                return bool(will_of_the_council_etb_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
+        if op_name == "cast_coin_bounce_or_copy":
+            from ..rules.cast_coin_bounce_or_copy import cast_coin_bounce_or_copy_runtime_dependencies
+
+            try:
+                return bool(cast_coin_bounce_or_copy_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
+        if op_name == "grant_spell_rebound":
+            from ..rules.cast_from_hand_attacked_rebound import grant_spell_rebound_runtime_dependencies
+
+            try:
+                return bool(grant_spell_rebound_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     if (
         len(program.effects) == 1
         and program.target_schema is None

@@ -1089,6 +1089,16 @@ RESOLUTION_HANDLERS = {
     'choose_per_power_destroy_rest': lambda host, effect, *, actor, operation, reason: None,
     'cast_hand_spell_for_suspend_cost': lambda host, effect, *, actor, operation, reason: None,
     'reanimate_each_player_decayed_zombie': lambda host, effect, *, actor, operation, reason: None,
+    'will_of_the_council_reanimate_or_destroy': lambda host, effect, *, actor, operation, reason: None,
+    'will_of_the_council_graveyard_vote_return': lambda host, effect, *, actor, operation, reason: None,
+    'cast_coin_bounce_or_copy': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.cast_coin_bounce_or_copy',
+        fromlist=('execute_cast_coin_bounce_or_copy_effect',),
+    ).execute_cast_coin_bounce_or_copy_effect(host, effect, actor=actor, operation=operation, reason=reason),
+    'grant_spell_rebound': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.cast_from_hand_attacked_rebound',
+        fromlist=('execute_grant_spell_rebound_effect',),
+    ).execute_grant_spell_rebound_effect(host, effect, actor=actor, operation=operation, reason=reason),
     'scheduled_upkeep_counter_toggle_reflexive_damage': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.scheduled_upkeep_counter_toggle_reflexive',
         fromlist=('resolve_upkeep_counter_toggle',),
