@@ -198,7 +198,32 @@ pub struct EventState {
     damage_departures: Vec<occurrences::DamageDeparture>,
 }
 
+/// Uniquely owned history temporarily held by the state transaction.
+/// The only permitted write here removes entries after a saved checkpoint.
+pub(in crate::game) struct TransactionJournal(Vec<Event>);
+
+impl TransactionJournal {
+    pub(in crate::game) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(in crate::game) fn truncate(&mut self, committed_len: usize) {
+        self.0.truncate(committed_len);
+    }
+}
+
 impl EventState {
+    /// Detach history so the transaction may stage the remaining state.
+    /// The state with detached history must not be used for a rules read.
+    pub(in crate::game) fn take_transaction_journal(&mut self) -> TransactionJournal {
+        TransactionJournal(std::mem::take(&mut self.journal))
+    }
+
+    /// Install the uniquely owned history into an empty transfer slot.
+    pub(in crate::game) fn install_transaction_journal(&mut self, journal: TransactionJournal) {
+        self.journal = journal.0;
+    }
+
     /// Validate base receipts before admitting a restored native checkpoint.
     pub fn validate(&self) -> Result<(), EventError> {
         for (index, event) in self.journal.iter().enumerate() {
@@ -263,4 +288,61 @@ pub fn emit_caused(
     kind: EventKind,
 ) -> Result<EventId, EventError> {
     state.events.append(Some(cause), kind)
+}
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+
+    #[test]
+    fn transferred_journal_rolls_back_its_suffix_and_preserves_causal_history() {
+        let mut original = EventState::default();
+        let start = original
+            .append(None, EventKind::CardDrawn { seat: SeatId(0) })
+            .unwrap();
+        let cause = original
+            .append(
+                Some(start),
+                EventKind::LifeChanged {
+                    seat: SeatId(0),
+                    delta: 2,
+                },
+            )
+            .unwrap();
+        let sibling = original.clone();
+        let before = serde_json::to_vec(&original).unwrap();
+        let prefix_allocation = original.journal.as_ptr();
+
+        let journal = original.take_transaction_journal();
+        let committed_len = journal.len();
+        let mut staged = original.clone();
+        staged.install_transaction_journal(journal);
+        assert_eq!(staged.journal.as_ptr(), prefix_allocation);
+        assert_eq!(staged.journal, sibling.journal);
+
+        let rejected = staged
+            .append(Some(cause), EventKind::CardDrawn { seat: SeatId(1) })
+            .unwrap();
+        let mut journal = staged.take_transaction_journal();
+        journal.truncate(committed_len);
+        original.install_transaction_journal(journal);
+        assert_eq!(serde_json::to_vec(&original).unwrap(), before);
+        original.validate().unwrap();
+
+        let accepted = original
+            .append(
+                Some(cause),
+                EventKind::LifeChanged {
+                    seat: SeatId(1),
+                    delta: 1,
+                },
+            )
+            .unwrap();
+        assert_eq!(accepted, rejected);
+        assert_eq!(original.journal[..committed_len], sibling.journal);
+        assert_eq!(original.journal.last().unwrap().cause, Some(cause));
+        assert_eq!(sibling.last_event(), cause);
+        assert_eq!(serde_json::to_vec(&sibling).unwrap(), before);
+        original.validate().unwrap();
+    }
 }

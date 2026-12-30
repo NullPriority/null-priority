@@ -3,7 +3,7 @@ use super::{
     Zone, archive::LegacyCheckpointArchive,
 };
 
-fn match_state(seed: u64, seats: usize) -> State {
+pub(super) fn match_state(seed: u64, seats: usize) -> State {
     State::empty(
         "native-state-test".into(),
         seed,
@@ -198,19 +198,16 @@ fn archival_unknown_fields_roundtrip_losslessly_and_cannot_execute() {
     ));
 }
 
-#[test]
-fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
-    use crate::game::{
-        artifacts::{
-            AbilityDefinition, AbilityKind, ActivationSpec, CardDefinition, CardProvenance,
-            CardType, ManaColor, ManaCost, fixture_catalog,
-        },
-        state::{DeckSetup, PlayerSetup},
+const COMMANDER: &str = "cfb756dd-6fe1-430a-8f04-8b10cac62a86";
+const PLAINS: &str = "bc71ebf6-2056-41f7-be35-b2e5c34afa99";
+const INELIGIBLE: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";
+
+fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationSpec, CardDefinition, CardProvenance, CardType,
+        ManaColor, ManaCost, fixture_catalog,
     };
 
-    const COMMANDER: &str = "cfb756dd-6fe1-430a-8f04-8b10cac62a86";
-    const PLAINS: &str = "bc71ebf6-2056-41f7-be35-b2e5c34afa99";
-    const INELIGIBLE: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";
     let pin = "0".repeat(64);
     let source = CardProvenance {
         oracle_source_hash: pin.clone(),
@@ -274,6 +271,17 @@ fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
     ineligible.source.commander_legal = false;
     let other_catalog = fixture_catalog(vec![commander.clone(), plains.clone()]).unwrap();
     let catalog = fixture_catalog(vec![commander, plains, ineligible]).unwrap();
+    (catalog, other_catalog)
+}
+
+#[test]
+fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
+    use crate::game::{
+        artifacts::ManaColor,
+        state::{DeckSetup, PlayerSetup},
+    };
+
+    let (catalog, other_catalog) = admission_catalogs();
     let setup = DeckSetup {
         game_id: "configured-native-setup".into(),
         players: ["a", "b"]
@@ -530,4 +538,166 @@ fn paired_counters_and_mana_overflow_commit_atomically() {
     state.set_mana(a, [0, 0, 0, u32::MAX, 0, 0]).unwrap();
     assert!(state.add_mana(a, [1, 0, 0, 1, 0, 0]).is_err());
     assert_eq!(state.player(a).unwrap().mana, [0, 0, 0, u32::MAX, 0, 0]);
+}
+
+#[test]
+fn late_transaction_error_restores_prefix_state_and_same_command() {
+    use std::sync::Arc;
+
+    use crate::game::{
+        Game,
+        events::{self, EventKind},
+        scheduler::{self, Step},
+        state::{DeckSetup, PlayerSetup},
+        wire::{Action, Command, Selection, Viewer},
+    };
+
+    fn chosen(game: &Game, wanted: impl Fn(&Action) -> bool) -> Command {
+        let pilot = game.decision_owner().expect("ordinary decision");
+        let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| wanted(&offer.action))
+            .unwrap();
+        Command {
+            pilot,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            expected_revision: decision.revision,
+            selection: Selection::default(),
+        }
+    }
+
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let catalog = Arc::new(admission_catalogs().0);
+    let mut game = Game::create(
+        Arc::clone(&catalog),
+        DeckSetup {
+            game_id: "transaction-rollback".into(),
+            players: ["A", "B"]
+                .map(|label| PlayerSetup {
+                    label: label.into(),
+                    library: vec![PLAINS.into(); 99],
+                    commanders: vec![COMMANDER.into()],
+                })
+                .to_vec(),
+            seed: 547,
+            first_player: a,
+            config: GameConfig::default(),
+        },
+    )
+    .unwrap();
+    for expected in [Action::Keep, Action::Keep, Action::Pass, Action::Pass] {
+        let command = chosen(&game, |action| action == &expected);
+        game.submit(&command).unwrap();
+    }
+    let saved = game.snapshot();
+    assert_eq!(scheduler::turn(saved.state()).step, Step::PrecombatMain);
+    let command = chosen(&game, |action| matches!(action, Action::PlayLand { .. }));
+    let before = serde_json::to_vec(&saved).unwrap();
+    let mut working = saved.state().clone();
+    let sibling = working.clone();
+    let prefix = events::journal(saved.state());
+    let last = events::tail(saved.state());
+    let allocation = events::journal(&working).as_ptr();
+    assert!(!std::ptr::eq(
+        allocation,
+        events::journal(&sibling).as_ptr()
+    ));
+
+    let failed = (|| -> Result<(), &'static str> {
+        let mut stage = working.stage_transaction();
+        let staged = stage.state_mut();
+        assert!(std::ptr::eq(allocation, events::journal(staged).as_ptr()));
+        assert_eq!(events::journal(staged), prefix);
+        let transition = scheduler::submit(&catalog, staged, &command).unwrap();
+        assert_eq!(transition.revision, saved.state().revision() + 1);
+        assert_eq!(staged.objects_in(a, Zone::Battlefield).len(), 1);
+        assert_eq!(&events::journal(staged)[..prefix.len()], prefix);
+        assert!(events::tail(staged) > last);
+
+        staged.random_below(Some("rollback-witness"), 37).unwrap();
+        staged.scheduler.turn.number += 1;
+        staged.scheduler.turn.active = b;
+        staged.begin_player_turn(b).unwrap();
+        assert_ne!(staged.rng_position(Some("rollback-witness")), 0);
+        assert_eq!(staged.player(b).unwrap().turns_begun, 1);
+        let added = events::emit_caused(staged, last, EventKind::CardDrawn { seat: b }).unwrap();
+        assert_eq!(
+            Some(last),
+            events::events_after(staged, last).last().unwrap().cause
+        );
+        assert_eq!(events::tail(staged), added);
+        Err("late postcondition")
+    })();
+    assert_eq!(failed, Err("late postcondition"));
+    assert_eq!(
+        serde_json::to_vec(&working.snapshot(catalog.fingerprint())).unwrap(),
+        before
+    );
+    assert_eq!(
+        serde_json::to_vec(&sibling.snapshot(catalog.fingerprint())).unwrap(),
+        before
+    );
+    assert_eq!(events::tail(&working), last);
+    assert!(events::events_after(&working, last).is_empty());
+
+    let mut restored = Game::restore(
+        Arc::clone(&catalog),
+        working.snapshot(catalog.fingerprint()),
+    )
+    .unwrap();
+    let mut rewound = Game::restore(catalog, serde_json::from_slice(&before).unwrap()).unwrap();
+    let expected = game.submit(&command).unwrap();
+    for replay in [&mut restored, &mut rewound] {
+        let accepted = replay.submit(&command).unwrap();
+        assert_eq!(accepted.revision, expected.revision);
+        assert_eq!(accepted.events, expected.events);
+        assert_eq!(
+            serde_json::to_vec(&replay.snapshot()).unwrap(),
+            serde_json::to_vec(&game.snapshot()).unwrap()
+        );
+    }
+    assert_eq!(expected.events.first().unwrap().id.0, last.0 + 1);
+    assert_eq!(events::journal(&sibling), prefix);
+}
+
+#[test]
+fn unwinding_transaction_restores_owned_and_causal_history() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use crate::game::events::{self, EventKind};
+
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let mut state = match_state(59, 2);
+    let card = add(&mut state, a, a, Zone::Hand, false);
+    let initial = events::emit(&mut state, EventKind::CardDrawn { seat: a }).unwrap();
+    let last = events::emit_caused(&mut state, initial, EventKind::CardDrawn { seat: b }).unwrap();
+    let before = serde_json::to_vec(&state).unwrap();
+    let raised = catch_unwind(AssertUnwindSafe(|| {
+        let mut transaction = state.stage_transaction();
+        let staged = transaction.state_mut();
+        staged
+            .move_object(card, Zone::Battlefield, Some(a))
+            .unwrap();
+        staged.random_below(Some("unwind"), 17).unwrap();
+        staged.begin_player_turn(b).unwrap();
+        let added = events::emit_caused(staged, last, EventKind::CardDrawn { seat: a }).unwrap();
+        assert_eq!(added.0, last.0 + 1);
+        panic!("late unwind witness");
+    }));
+    assert_eq!(
+        raised.unwrap_err().downcast_ref::<&str>(),
+        Some(&"late unwind witness")
+    );
+    assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+    assert_eq!(events::tail(&state), last);
+    let replacement =
+        events::emit_caused(&mut state, last, EventKind::CardDrawn { seat: b }).unwrap();
+    assert_eq!(replacement.0, last.0 + 1);
+    assert_eq!(events::events_after(&state, last)[0].cause, Some(last));
+    state.events.validate().unwrap();
 }

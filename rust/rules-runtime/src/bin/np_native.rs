@@ -29,6 +29,7 @@ enum Mode {
     Play,
     Session,
     Checkpoint,
+    Proof,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -72,12 +73,14 @@ struct Options {
     max_decisions: usize,
     max_time: Duration,
     profile_out: Option<PathBuf>,
+    attempt_index: usize,
 }
 
-const HELP: &str = "np_native play|session|checkpoint --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
+const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
   play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
+  proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]
 Repeat --deck in seat order. --commands reads a JSON array of authoritative commands.";
 
 fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -85,7 +88,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         Some("play") => Mode::Play,
         Some("session") => Mode::Session,
         Some("checkpoint") => Mode::Checkpoint,
-        _ => return Err("expected play, session or checkpoint".to_owned()),
+        Some("proof") => Mode::Proof,
+        _ => return Err("expected play, session, checkpoint or proof".to_owned()),
     };
     let mut fields = BTreeMap::new();
     let mut decks = Vec::new();
@@ -150,15 +154,15 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     } else {
         None
     };
-    let output = (mode == Mode::Checkpoint)
+    let output = matches!(mode, Mode::Checkpoint | Mode::Proof)
         .then(|| take_required(&mut fields, "--output").map(PathBuf::from))
         .transpose()?;
-    let commands = if mode != Mode::Session {
+    let commands = if matches!(mode, Mode::Play | Mode::Checkpoint) {
         fields.remove("--commands").map(PathBuf::from)
     } else {
         None
     };
-    let policy_version = if mode == Mode::Play && commands.is_none() {
+    let policy_version = if matches!(mode, Mode::Play | Mode::Proof) && commands.is_none() {
         fields
             .remove("--policy")
             .map(|id| {
@@ -177,36 +181,52 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     if profile_out.is_some() && !cfg!(feature = "native-profile") {
         return Err("--profile-out requires an opt-in native-profile build".to_owned());
     }
-    let (policy_seed, games, jobs, max_decisions, max_time) = if mode == Mode::Play {
-        let jobs = number(&mut fields, "--jobs")?.unwrap_or(1);
-        let games = number(&mut fields, "--games")?.unwrap_or(1);
-        let max_decisions = number(&mut fields, "--max-decisions")?.unwrap_or(20_000);
-        let max_ms = number(&mut fields, "--max-ms")?.unwrap_or(120_000);
-        if games == 0 || jobs == 0 || jobs > games || max_decisions == 0 || max_ms == 0 {
-            return Err(
-                "games, jobs, command and time caps must be positive; jobs cannot exceed games"
-                    .to_owned(),
-            );
-        }
-        if games > 1 && (commands.is_some() || matches!(source, Source::Resume(_))) {
-            return Err("fixed command runs and resumed runs take one game".to_owned());
-        }
-        if let Source::Fresh { seed, .. } = &source {
-            let offset = u64::try_from(games - 1).map_err(|_| "too many games".to_owned())?;
-            if seed.checked_add(offset).is_none() {
-                return Err("seed schedule exceeds u64".to_owned());
-            }
-        }
-        (
-            number(&mut fields, "--policy-seed")?,
-            games,
-            jobs,
-            max_decisions,
-            Duration::from_millis(max_ms),
-        )
+    let attempt_index = if mode == Mode::Proof {
+        number(&mut fields, "--attempt-index")?.unwrap_or(0)
     } else {
-        (None, 1, 1, 0, Duration::ZERO)
+        0
     };
+    let (policy_seed, games, jobs, max_decisions, max_time) =
+        if matches!(mode, Mode::Play | Mode::Proof) {
+            let (games, jobs) = if mode == Mode::Play {
+                (
+                    number(&mut fields, "--games")?.unwrap_or(1),
+                    number(&mut fields, "--jobs")?.unwrap_or(1),
+                )
+            } else {
+                (1, 1)
+            };
+            let max_decisions = number(&mut fields, "--max-decisions")?.unwrap_or(20_000);
+            let max_ms = number(&mut fields, "--max-ms")?.unwrap_or(120_000);
+            if games == 0 || jobs == 0 || jobs > games || max_decisions == 0 || max_ms == 0 {
+                return Err(
+                    "games, jobs, command and time caps must be positive; jobs cannot exceed games"
+                        .to_owned(),
+                );
+            }
+            if (games > 1 && commands.is_some())
+                || ((games > 1 || attempt_index > 0) && matches!(source, Source::Resume(_)))
+            {
+                return Err("fixed command runs and resumed runs take one game".to_owned());
+            }
+            if let Source::Fresh { seed, .. } = &source {
+                let offset = (games - 1).max(attempt_index);
+                let offset =
+                    u64::try_from(offset).map_err(|_| "attempt index exceeds u64".to_owned())?;
+                if seed.checked_add(offset).is_none() {
+                    return Err("seed schedule exceeds u64".to_owned());
+                }
+            }
+            (
+                number(&mut fields, "--policy-seed")?,
+                games,
+                jobs,
+                max_decisions,
+                Duration::from_millis(max_ms),
+            )
+        } else {
+            (None, 1, 1, 0, Duration::ZERO)
+        };
     if let Some((flag, _)) = fields.first_key_value() {
         return Err(format!("{flag} is unavailable for this invocation"));
     }
@@ -224,6 +244,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         max_decisions,
         max_time,
         profile_out,
+        attempt_index,
     })
 }
 
@@ -432,6 +453,7 @@ fn attempt(
             options,
             policy_seed.unwrap_or(0),
             &mut metrics,
+            drop::<Command>,
         ),
         Err(error) if error.code == ErrorCode::UnsupportedCapability => {
             Outcome::Unsupported { error }
@@ -460,6 +482,7 @@ fn execute(
     options: &Options,
     policy_seed: u64,
     metrics: &mut Metrics,
+    mut on_command: impl FnMut(Command),
 ) -> Outcome {
     #[cfg(feature = "native-profile")]
     let _profile = _quorune_rules_native::game::profile::scope("runner.execute");
@@ -486,7 +509,12 @@ fn execute(
             let policy = policies
                 .entry(seat)
                 .or_insert_with(|| Policy::with_version(seat, policy_seed, options.policy_version));
-            game.submit_pilot(seat, policy)
+            game.submit_pilot_with_command(seat, policy).map(|result| {
+                result.map(|(command, transition)| {
+                    on_command(command);
+                    transition
+                })
+            })
         };
         match transaction {
             Ok(Some(transition)) => {
@@ -810,6 +838,76 @@ fn checkpoint(mut game: Game, commands: &[Command], path: &Path) -> Result<ExitC
     Ok(ExitCode::SUCCESS)
 }
 
+/// Trusted diagnostic only. Normal timed play does not retain command bodies or snapshots.
+fn prove(
+    mut game: Game,
+    options: &Options,
+    policy_seed: u64,
+    fingerprint: &str,
+    path: &Path,
+) -> Result<ExitCode, String> {
+    let initial_snapshot =
+        serde_json::to_string(&game.snapshot()).map_err(|error| error.to_string())?;
+    let mut commands = Vec::new();
+    let mut metrics = Metrics::default();
+    let outcome = execute(
+        &mut game,
+        None,
+        options,
+        policy_seed,
+        &mut metrics,
+        |command| {
+            commands.push(command);
+        },
+    );
+    let Metrics {
+        accepted,
+        revision,
+        turn,
+        events,
+        ..
+    } = metrics;
+    let final_snapshot =
+        serde_json::to_string(&game.snapshot()).map_err(|error| error.to_string())?;
+    let done = outcome.completed();
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    write_line(
+        &mut output,
+        &json!({
+            "version": 1,
+            "catalog_fingerprint": fingerprint,
+            "policy": options.policy_version.id(),
+            "policy_seed": policy_seed,
+            "accepted": accepted,
+            "revision": revision,
+            "turn": turn,
+            "events": events,
+            "outcome": outcome,
+            "commands": commands,
+            "initial_snapshot_json": initial_snapshot,
+            "final_snapshot_json": final_snapshot,
+        }),
+    )?;
+    write_line(
+        &mut io::stdout().lock(),
+        &json!({
+            "status": "proof_saved",
+            "accepted": accepted,
+            "revision": revision,
+            "outcome": outcome,
+        }),
+    )?;
+    Ok(if done {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(3)
+    })
+}
+
 fn write_line(output: &mut impl Write, value: &Value) -> Result<(), String> {
     serde_json::to_writer(&mut *output, value).map_err(|error| error.to_string())?;
     output
@@ -843,7 +941,7 @@ fn run(options: Options) -> Result<ExitCode, String> {
             started.elapsed().saturating_sub(artifact_load),
         );
     }
-    let game = match prepared.start(catalog, 0) {
+    let game = match prepared.start(Arc::clone(&catalog), options.attempt_index) {
         Ok(game) => game,
         Err(error) => {
             let status = if error.code == ErrorCode::UnsupportedCapability {
@@ -862,6 +960,17 @@ fn run(options: Options) -> Result<ExitCode, String> {
     };
     if let Some(viewer) = options.principal {
         return session(game, viewer, io::stdin().lock(), io::stdout().lock());
+    }
+    if options.mode == Mode::Proof {
+        let policy_seed = options
+            .policy_seed
+            .or(prepared.seed(options.attempt_index))
+            .unwrap_or(0);
+        let output = options
+            .output
+            .as_deref()
+            .ok_or_else(|| "--output is required".to_owned())?;
+        return prove(game, &options, policy_seed, catalog.fingerprint(), output);
     }
     checkpoint(
         game,

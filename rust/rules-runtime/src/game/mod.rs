@@ -118,21 +118,22 @@ impl Game {
         #[cfg(feature = "native-profile")]
         let _profile = profile::scope("game.submit");
         scheduler::validate_command_header(&self.state, command)?;
-        // Stage the complete state once so an error drops prospective RNG,
-        // events and continuations together. The immutable catalog is shared.
-        let mut staged = {
+        // Move the committed journal into staging. The transaction restores the
+        // old history and rules state on rejection.
+        let mut transaction = {
             #[cfg(feature = "native-profile")]
             let _profile = profile::scope("game.stage_state");
-            self.state.clone()
+            self.state.stage_transaction()
         };
-        let transition = scheduler::submit(&self.catalog, &mut staged, command)?;
+        let staged = transaction.state_mut();
+        let transition = scheduler::submit(&self.catalog, staged, command)?;
         if transition.revision != staged.revision() {
             return Err(Error::new(
                 ErrorCode::InvalidState,
                 "Transition revision differs from staged state",
             ));
         }
-        self.state = staged;
+        transaction.commit();
         Ok(transition)
     }
 
@@ -142,6 +143,17 @@ impl Game {
         seat: SeatId,
         policy: &mut policy::Policy,
     ) -> Result<Option<Transition>, policy::PilotError> {
+        Ok(self
+            .submit_pilot_with_command(seat, policy)?
+            .map(|(_, transition)| transition))
+    }
+
+    /// Returns the accepted command for a trusted replay writer.
+    pub fn submit_pilot_with_command(
+        &mut self,
+        seat: SeatId,
+        policy: &mut policy::Policy,
+    ) -> Result<Option<(Command, Transition)>, policy::PilotError> {
         use policy::PilotError;
 
         #[cfg(feature = "native-profile")]
@@ -166,8 +178,8 @@ impl Game {
             return Ok(None);
         };
         let transition = self.submit(&pick.command).map_err(PilotError::Authority)?;
-        policy.record(pick);
-        Ok(Some(transition))
+        let command = policy.record(pick);
+        Ok(Some((command, transition)))
     }
 }
 

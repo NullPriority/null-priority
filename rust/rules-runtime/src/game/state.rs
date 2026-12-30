@@ -4,6 +4,7 @@ pub mod archive;
 pub mod legacy;
 mod links;
 mod objects;
+mod transaction;
 
 pub use links::ObjectLki;
 mod rng;
