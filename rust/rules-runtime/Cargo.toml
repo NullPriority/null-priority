@@ -30,3 +30,9 @@ required-features = ["native-game"]
 name = "np_project"
 path = "src/bin/np_project.rs"
 required-features = ["native-game"]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"

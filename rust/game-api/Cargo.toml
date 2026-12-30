@@ -20,3 +20,9 @@ serde_json = { version = "=1.0.154", features = ["arbitrary_precision", "raw_val
 subtle = "=2.6.1"
 tempfile = "=3.27.0"
 tiny_http = "=0.12.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
