@@ -78,6 +78,10 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
           fetch-depth: 0
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.90"
       - id: source
         name: Pin exact source commit
         env:
@@ -1024,6 +1028,10 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
           fetch-depth: 1
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.90"
       - name: Cache native-game Cargo target and registry
         uses: actions/cache@v4
         with:

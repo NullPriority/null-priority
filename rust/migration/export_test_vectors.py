@@ -414,20 +414,29 @@ def pytest_unconfigure(config: Any) -> None:
     _PLUGIN_OUTPUT_PATH = None
 
 
-@dataclass
 class VectorRecorder:
     """Collects one reference game's setup, command tape, rejections, and expectations."""
 
-    vector_id: str
-    session: Any = None
-    setup: dict[str, Any] = field(default_factory=dict)
-    commands: list[dict[str, Any]] = field(default_factory=list)
-    rejected_attempts: list[dict[str, Any]] = field(default_factory=list)
-    checkpoints: list[dict[str, Any]] = field(default_factory=list)
-    choices: list[dict[str, Any]] = field(default_factory=list)
-    visibility: list[dict[str, Any]] = field(default_factory=list)
-    metadata: dict[str, Any] = field(default_factory=dict)
-    data: dict[str, Any] | None = None
+    def __init__(
+        self,
+        vector_id: str,
+        session: Any = None,
+        *,
+        setup: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        _orig_act: Any = None,
+    ) -> None:
+        self.vector_id = vector_id
+        self.session = session
+        self.setup = setup if setup is not None else {}
+        self.metadata = metadata if metadata is not None else {}
+        self._orig_act = _orig_act
+        self.commands: list[dict[str, Any]] = []
+        self.rejected_attempts: list[dict[str, Any]] = []
+        self.checkpoints: list[dict[str, Any]] = []
+        self.choices: list[dict[str, Any]] = []
+        self.visibility: list[dict[str, Any]] = []
+        self.data: dict[str, Any] | None = None
 
     def checkpoint(self, label: str) -> dict[str, Any]:
         """Record a labeled authoritative checkpoint from the attached session."""
@@ -504,6 +513,33 @@ class VectorRecorder:
             "unchanged": before_hash == after_hash if before_hash is not None and after_hash is not None else True,
         }))
 
+    def act(
+        self,
+        principal: str,
+        response: Mapping[str, Any],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Invoke ``self.session.act(...)`` and record the transition (works on slotted sessions)."""
+        if self.session is None:
+            raise ValueError("VectorRecorder.act requires an attached session")
+        before = state_hash(self.session.state)
+        fn = self._orig_act if self._orig_act is not None else self.session.act
+        result = fn(principal, response, *args, **kwargs)
+        after = state_hash(self.session.state)
+        self.record_command(
+            principal=principal,
+            response=response,
+            result=result,
+            before_hash=before,
+            after_hash=after,
+            client_command_id=kwargs.get("client_command_id"),
+        )
+        choice = _extract_choices(self.session.state)
+        if choice is not None:
+            self.choices.append(choice)
+        return result
+
     def record_visibility(self, label: str = "final") -> dict[str, Any]:
         """Record a privacy/visibility snapshot from the attached session."""
         if self.session is None:
@@ -577,26 +613,21 @@ def capture_vector(
 
     orig_act = getattr(target_session, "act", None) if target_session is not None else None
     orig_cmd = getattr(service, "command", None) if service is not None else None
+    recorder._orig_act = orig_act
+    patched_act = False
+    patched_cmd = False
 
     if orig_act is not None and callable(orig_act):
         def _wrapped_act(principal: str, response: Mapping[str, Any], *args: Any, **kwargs: Any) -> Any:
-            before = state_hash(target_session.state)
-            result = orig_act(principal, response, *args, **kwargs)
-            after = state_hash(target_session.state)
-            recorder.record_command(
-                principal=principal,
-                response=response,
-                result=result,
-                before_hash=before,
-                after_hash=after,
-                client_command_id=kwargs.get("client_command_id"),
-            )
-            choice = _extract_choices(target_session.state)
-            if choice is not None:
-                recorder.choices.append(choice)
-            return result
+            return recorder.act(principal, response, *args, **kwargs)
 
-        target_session.act = _wrapped_act
+        try:
+            target_session.act = _wrapped_act
+            patched_act = True
+        except (AttributeError, TypeError):
+            # Slotted sessions (e.g. real CommanderSession) are read-only;
+            # callers invoke ``recorder.act(...)`` directly instead.
+            pass
 
     if orig_cmd is not None and callable(orig_cmd):
         def _wrapped_command(principal: str, envelope: Any, *args: Any, **kwargs: Any) -> Any:
@@ -621,14 +652,18 @@ def capture_vector(
             )
             return receipt
 
-        service.command = _wrapped_command
+        try:
+            service.command = _wrapped_command
+            patched_cmd = True
+        except (AttributeError, TypeError):
+            pass
 
     try:
         yield recorder
     finally:
-        if target_session is not None and orig_act is not None:
+        if patched_act and target_session is not None and orig_act is not None:
             target_session.act = orig_act
-        if service is not None and orig_cmd is not None:
+        if patched_cmd and service is not None and orig_cmd is not None:
             service.command = orig_cmd
         if target_session is not None:
             recorder.checkpoint("final")
