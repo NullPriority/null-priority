@@ -70,6 +70,7 @@ belongs in the changelog or `docs/history/`.
 - [Visibility](architecture/visibility.md)
 - [Dependency and mutation rules](architecture/dependency-rules.md)
 - [Architecture decisions](adr/index.md)
+- [Native game authority and migration gates](adr/0184-native-gameplay-authority.md)
 
 ## Rules, compiler, and extension references
 

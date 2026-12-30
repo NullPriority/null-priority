@@ -1,0 +1,880 @@
+//! Native Commander execution through the shared authoritative game.
+
+#[cfg(feature = "python")]
+compile_error!("Build np_native with --no-default-features --features native-game");
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use _quorune_rules_native::game::{
+    Game,
+    artifacts::{CardType, Catalog},
+    policy::{Policy, PolicyVersion},
+    state::{DeckSetup, GameConfig, GameResult, PlayerSetup, SeatId, Snapshot},
+    view::browser,
+    wire::{Command, Error, ErrorCode, Viewer},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Mode {
+    Play,
+    Session,
+    Checkpoint,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Format {
+    Duel,
+    Pod,
+}
+
+impl Format {
+    fn seats(self) -> usize {
+        match self {
+            Self::Duel => 2,
+            Self::Pod => 4,
+        }
+    }
+}
+
+enum Source {
+    Fresh {
+        format: Format,
+        decks: Vec<String>,
+        seed: u64,
+        first: SeatId,
+        life: i32,
+    },
+    Resume(PathBuf),
+}
+
+struct Options {
+    mode: Mode,
+    artifact: PathBuf,
+    source: Source,
+    policy_version: PolicyVersion,
+    policy_seed: Option<u64>,
+    commands: Option<PathBuf>,
+    principal: Option<Viewer>,
+    output: Option<PathBuf>,
+    games: usize,
+    jobs: usize,
+    max_decisions: usize,
+    max_time: Duration,
+}
+
+const HELP: &str = "+np_native play|session|checkpoint --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH]
+  session: --principal SEAT|spectator
+  checkpoint: --output PATH [--commands PATH]
+Repeat --deck in seat order. --commands reads a JSON array of authoritative commands.";
+
+fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
+    let mode = match arguments.next().as_deref() {
+        Some("play") => Mode::Play,
+        Some("session") => Mode::Session,
+        Some("checkpoint") => Mode::Checkpoint,
+        _ => return Err("expected play, session or checkpoint".to_owned()),
+    };
+    let mut fields = BTreeMap::new();
+    let mut decks = Vec::new();
+    while let Some(flag) = arguments.next() {
+        let value = arguments
+            .next()
+            .ok_or_else(|| format!("{flag} requires a value"))?;
+        if flag == "--deck" {
+            decks.push(value);
+        } else if fields.insert(flag.clone(), value).is_some() {
+            return Err(format!("{flag} may be supplied only once"));
+        }
+    }
+    let artifact = take_required(&mut fields, "--artifact")?.into();
+    let source = if let Some(path) = fields.remove("--resume") {
+        if !decks.is_empty()
+            || ["--format", "--seed", "--first", "--life"]
+                .iter()
+                .any(|field| fields.contains_key(*field))
+        {
+            return Err("resume and fresh setup arguments cannot be combined".to_owned());
+        }
+        Source::Resume(path.into())
+    } else {
+        let format = match take_required(&mut fields, "--format")?.as_str() {
+            "duel" => Format::Duel,
+            "pod" => Format::Pod,
+            _ => return Err("--format must be duel or pod".to_owned()),
+        };
+        if decks.len() != format.seats() {
+            return Err(format!(
+                "supply exactly {} --deck names in seat order",
+                format.seats()
+            ));
+        }
+        let seed = number(&mut fields, "--seed")?.unwrap_or(1);
+        let first = SeatId(number(&mut fields, "--first")?.unwrap_or(0));
+        if usize::from(first.0) >= format.seats() {
+            return Err("--first is outside this format".to_owned());
+        }
+        let life = i32::from(number::<u8>(&mut fields, "--life")?.unwrap_or(40));
+        if life != 40 && (!matches!(format, Format::Duel) || life != 20) {
+            return Err("duels permit 20 or 40 starting life and pods use 40".to_owned());
+        }
+        Source::Fresh {
+            format,
+            decks,
+            seed,
+            first,
+            life,
+        }
+    };
+    let principal = if mode == Mode::Session {
+        let value = take_required(&mut fields, "--principal")?;
+        Some(if value == "spectator" {
+            Viewer::Spectator
+        } else {
+            Viewer::Seat(SeatId(value.parse().map_err(|_| {
+                "--principal must be a zero-based seat or spectator".to_owned()
+            })?))
+        })
+    } else {
+        None
+    };
+    let output = (mode == Mode::Checkpoint)
+        .then(|| take_required(&mut fields, "--output").map(PathBuf::from))
+        .transpose()?;
+    let commands = if mode != Mode::Session {
+        fields.remove("--commands").map(PathBuf::from)
+    } else {
+        None
+    };
+    let policy_version = if mode == Mode::Play && commands.is_none() {
+        fields
+            .remove("--policy")
+            .map(|id| {
+                PolicyVersion::from_id(&id).ok_or_else(|| format!("unknown native policy {id:?}"))
+            })
+            .transpose()?
+            .unwrap_or_default()
+    } else {
+        PolicyVersion::default()
+    };
+    let (policy_seed, games, jobs, max_decisions, max_time) = if mode == Mode::Play {
+        let jobs = number(&mut fields, "--jobs")?.unwrap_or(1);
+        let games = number(&mut fields, "--games")?.unwrap_or(1);
+        let max_decisions = number(&mut fields, "--max-decisions")?.unwrap_or(20_000);
+        let max_ms = number(&mut fields, "--max-ms")?.unwrap_or(120_000);
+        if games == 0 || jobs == 0 || jobs > games || max_decisions == 0 || max_ms == 0 {
+            return Err(
+                "games, jobs, command and time caps must be positive; jobs cannot exceed games"
+                    .to_owned(),
+            );
+        }
+        if games > 1 && (commands.is_some() || matches!(source, Source::Resume(_))) {
+            return Err("fixed command runs and resumed runs take one game".to_owned());
+        }
+        if let Source::Fresh { seed, .. } = &source {
+            let offset = u64::try_from(games - 1).map_err(|_| "too many games".to_owned())?;
+            if seed.checked_add(offset).is_none() {
+                return Err("seed schedule exceeds u64".to_owned());
+            }
+        }
+        (
+            number(&mut fields, "--policy-seed")?,
+            games,
+            jobs,
+            max_decisions,
+            Duration::from_millis(max_ms),
+        )
+    } else {
+        (None, 1, 1, 0, Duration::ZERO)
+    };
+    if let Some((flag, _)) = fields.first_key_value() {
+        return Err(format!("{flag} is unavailable for this invocation"));
+    }
+    Ok(Options {
+        mode,
+        artifact,
+        source,
+        policy_version,
+        policy_seed,
+        commands,
+        principal,
+        output,
+        games,
+        jobs,
+        max_decisions,
+        max_time,
+    })
+}
+
+fn take_required(fields: &mut BTreeMap<String, String>, name: &str) -> Result<String, String> {
+    fields
+        .remove(name)
+        .ok_or_else(|| format!("{name} is required"))
+}
+
+fn number<T: std::str::FromStr>(
+    fields: &mut BTreeMap<String, String>,
+    name: &str,
+) -> Result<Option<T>, String> {
+    fields
+        .remove(name)
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| format!("{name} requires an integer"))
+        })
+        .transpose()
+}
+
+enum StartingPosition {
+    Fresh {
+        players: Vec<PlayerSetup>,
+        land_counts: Vec<usize>,
+        seed: u64,
+        first: SeatId,
+        life: i32,
+    },
+    Resume(Snapshot),
+}
+
+impl StartingPosition {
+    fn read(catalog: &Catalog, source: &Source) -> Result<Self, String> {
+        match source {
+            Source::Fresh {
+                decks,
+                seed,
+                first,
+                life,
+                ..
+            } => {
+                let mut players = Vec::with_capacity(decks.len());
+                let mut land_counts = Vec::with_capacity(decks.len());
+                for (seat, name) in decks.iter().enumerate() {
+                    let deck = catalog
+                        .decks()
+                        .iter()
+                        .find(|deck| deck.name == *name)
+                        .ok_or_else(|| format!("compiled artifact has no deck named {name:?}"))?;
+                    let library = deck
+                        .main
+                        .iter()
+                        .flat_map(|entry| {
+                            std::iter::repeat_n(entry.card.clone(), usize::from(entry.quantity))
+                        })
+                        .collect();
+                    land_counts.push(
+                        deck.main
+                            .iter()
+                            .filter(|entry| {
+                                catalog
+                                    .card(&entry.card)
+                                    .is_some_and(|card| card.has_type(CardType::Land))
+                            })
+                            .map(|entry| usize::from(entry.quantity))
+                            .sum(),
+                    );
+                    players.push(PlayerSetup {
+                        label: format!("seat-{seat}"),
+                        library,
+                        commanders: vec![deck.commander.clone()],
+                    });
+                }
+                Ok(Self::Fresh {
+                    players,
+                    land_counts,
+                    seed: *seed,
+                    first: *first,
+                    life: *life,
+                })
+            }
+            Source::Resume(path) => Ok(Self::Resume(read_json(path)?)),
+        }
+    }
+
+    fn seed(&self, index: usize) -> Option<u64> {
+        match self {
+            Self::Fresh { seed, .. } => Some(seed + index as u64),
+            Self::Resume(_) => None,
+        }
+    }
+
+    fn start(&self, catalog: Arc<Catalog>, index: usize) -> Result<Game, Error> {
+        match self {
+            Self::Fresh {
+                players,
+                first,
+                seed,
+                life,
+                ..
+            } => Game::create(
+                catalog,
+                DeckSetup {
+                    game_id: format!("native-{}-{}", seed + index as u64, index),
+                    players: players.clone(),
+                    seed: seed + index as u64,
+                    first_player: *first,
+                    config: GameConfig {
+                        starting_life: *life,
+                        ..GameConfig::default()
+                    },
+                },
+            ),
+            Self::Resume(snapshot) => Game::restore(catalog, snapshot.clone()),
+        }
+    }
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Outcome {
+    Win { winner: SeatId },
+    Draw,
+    Unsupported { error: Error },
+    AdmissionRejected { error: Error },
+    Rejected { error: Error },
+    EngineError { error: Error },
+    PolicyStop { detail: String },
+    DecisionCap,
+    Timeout,
+    Stalled,
+    InputExhausted,
+    UnusedCommands { count: usize },
+}
+
+impl Outcome {
+    fn from_terminal(result: GameResult) -> Self {
+        match result {
+            GameResult::Winner(winner) => Self::Win { winner },
+            GameResult::Draw => Self::Draw,
+        }
+    }
+
+    fn completed(&self) -> bool {
+        matches!(self, Self::Win { .. } | Self::Draw)
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Metrics {
+    submitted: usize,
+    accepted: usize,
+    events: usize,
+    revision: Option<u64>,
+    turn: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct Attempt {
+    index: usize,
+    seed: Option<u64>,
+    policy_seed: Option<u64>,
+    setup_ms: f64,
+    execute_ms: f64,
+    total_ms: f64,
+    process_cpu_ms: Option<f64>,
+    #[serde(flatten)]
+    metrics: Metrics,
+    outcome: Outcome,
+}
+
+fn attempt(
+    options: &Options,
+    prepared: &StartingPosition,
+    catalog: &Arc<Catalog>,
+    commands: Option<&[Command]>,
+    index: usize,
+) -> Attempt {
+    let begin = Instant::now();
+    let cpu_begin = (options.jobs == 1).then(process_cpu).flatten();
+    let seed = prepared.seed(index);
+    let policy_seed = commands
+        .is_none()
+        .then(|| options.policy_seed.or(seed).unwrap_or(0));
+    let game = prepared.start(Arc::clone(catalog), index);
+    let setup = begin.elapsed();
+    let mut metrics = Metrics::default();
+    let outcome = match game {
+        Ok(mut game) => execute(
+            &mut game,
+            commands,
+            options,
+            policy_seed.unwrap_or(0),
+            &mut metrics,
+        ),
+        Err(error) if error.code == ErrorCode::UnsupportedCapability => {
+            Outcome::Unsupported { error }
+        }
+        Err(error) => Outcome::AdmissionRejected { error },
+    };
+    let total = begin.elapsed();
+    Attempt {
+        index,
+        seed,
+        policy_seed,
+        setup_ms: millis(setup),
+        execute_ms: millis(total.saturating_sub(setup)),
+        total_ms: millis(total),
+        process_cpu_ms: cpu_begin
+            .and_then(|start| process_cpu()?.checked_sub(start))
+            .map(millis),
+        metrics,
+        outcome,
+    }
+}
+
+fn execute(
+    game: &mut Game,
+    commands: Option<&[Command]>,
+    options: &Options,
+    policy_seed: u64,
+    metrics: &mut Metrics,
+) -> Outcome {
+    let start = Instant::now();
+    let mut policies = BTreeMap::new();
+    let mut outcome = loop {
+        if start.elapsed() >= options.max_time {
+            break Outcome::Timeout;
+        }
+        let Some(seat) = game.decision_owner() else {
+            break Outcome::Stalled;
+        };
+        if metrics.accepted == options.max_decisions {
+            break Outcome::DecisionCap;
+        }
+        let selected;
+        let command = if let Some(commands) = commands {
+            let Some(command) = commands.get(metrics.accepted) else {
+                break Outcome::InputExhausted;
+            };
+            command
+        } else {
+            let view = match game.observe(Viewer::Seat(seat)) {
+                Ok(view) => view,
+                Err(error) => break engine_outcome(error),
+            };
+            let policy = policies
+                .entry(seat)
+                .or_insert_with(|| Policy::with_version(seat, policy_seed, options.policy_version));
+            selected = match policy.choose(&view) {
+                Ok(Some(command)) => command,
+                Ok(None) => break Outcome::Stalled,
+                Err(error) => {
+                    break Outcome::PolicyStop {
+                        detail: error.to_string(),
+                    };
+                }
+            };
+            &selected
+        };
+        if start.elapsed() >= options.max_time {
+            break Outcome::Timeout;
+        }
+        metrics.submitted += 1;
+        match game.submit(command) {
+            Ok(transition) => {
+                metrics.accepted += 1;
+                metrics.events += transition.events.len();
+                metrics.revision = Some(transition.revision);
+            }
+            Err(error) if error.code == ErrorCode::UnsupportedCapability => {
+                break Outcome::Unsupported { error };
+            }
+            Err(error) => break Outcome::Rejected { error },
+        }
+    };
+    match game.observe(Viewer::Spectator) {
+        Ok(view) => {
+            metrics.revision = Some(view.revision);
+            metrics.turn = Some(view.turn.number);
+            if matches!(outcome, Outcome::Stalled) {
+                if let Some(result) = view.result {
+                    outcome = match commands {
+                        Some(commands) if commands.len() > metrics.accepted => {
+                            Outcome::UnusedCommands {
+                                count: commands.len() - metrics.accepted,
+                            }
+                        }
+                        _ => Outcome::from_terminal(result),
+                    };
+                }
+            }
+        }
+        Err(error) if matches!(outcome, Outcome::Stalled) => outcome = engine_outcome(error),
+        Err(_) => {}
+    }
+    outcome
+}
+
+fn engine_outcome(error: Error) -> Outcome {
+    if error.code == ErrorCode::UnsupportedCapability {
+        Outcome::Unsupported { error }
+    } else {
+        Outcome::EngineError { error }
+    }
+}
+
+fn play(
+    options: &Options,
+    prepared: &StartingPosition,
+    catalog: &Arc<Catalog>,
+    commands: Option<&[Command]>,
+    artifact_load: Duration,
+    input_setup: Duration,
+) -> Result<ExitCode, String> {
+    let start = Instant::now();
+    let start_cpu = process_cpu();
+    let run_partition = |worker: usize| {
+        (worker..options.games)
+            .step_by(options.jobs)
+            .map(|index| attempt(options, prepared, catalog, commands, index))
+            .collect::<Vec<_>>()
+    };
+    let mut attempts = if options.jobs == 1 {
+        run_partition(0)
+    } else {
+        thread::scope(|scope| {
+            let threads = (0..options.jobs)
+                .map(|worker| scope.spawn(move || run_partition(worker)))
+                .collect::<Vec<_>>();
+            let mut results = Vec::with_capacity(options.games);
+            for thread in threads {
+                results.extend(
+                    thread
+                        .join()
+                        .map_err(|_| "native worker panicked".to_owned())?,
+                );
+            }
+            Ok::<_, String>(results)
+        })?
+    };
+    let cpu = start_cpu.and_then(|start| process_cpu()?.checked_sub(start));
+    let wall = start.elapsed();
+    attempts.sort_unstable_by_key(|attempt| attempt.index);
+    let completed = attempts
+        .iter()
+        .filter(|attempt| attempt.outcome.completed())
+        .count();
+    let mut times: Vec<_> = attempts
+        .iter()
+        .filter(|row| row.outcome.completed())
+        .map(|row| row.execute_ms)
+        .collect();
+    times.sort_unstable_by(f64::total_cmp);
+    let setup = match (&options.source, prepared) {
+        (
+            Source::Fresh {
+                format,
+                decks,
+                seed,
+                first,
+                life,
+            },
+            StartingPosition::Fresh { land_counts, .. },
+        ) => json!({
+            "format": format, "decks": decks, "seed": seed, "first": first, "starting_life": life,
+            "land_counts_by_seat": land_counts,
+        }),
+        _ => json!({ "source": "native_checkpoint" }),
+    };
+    let summary = json!({
+        "version": 1,
+        "profile": if cfg!(debug_assertions) { "debug_assertions" } else { "optimized" },
+        "artifact_source_revision": catalog.provenance().source_revision,
+        "catalog_fingerprint": catalog.fingerprint(),
+        "setup": setup,
+        "policy": commands.is_none().then_some(options.policy_version.id()),
+        "workers": options.jobs,
+        "max_decisions": options.max_decisions,
+        "max_ms": millis(options.max_time),
+        "artifact_load_ms": millis(artifact_load),
+        "input_setup_ms": millis(input_setup),
+        "elapsed_ms": millis(wall),
+        "process_cpu_ms": cpu.map(millis),
+        "completed": completed,
+        "execute_median_ms": percentile(&times, 50),
+        "execute_p95_ms": percentile(&times, 95),
+        "completed_per_wall_second": rate(completed, wall),
+        "completed_per_cpu_second": cpu.and_then(|elapsed| rate(completed, elapsed)),
+        "attempts": attempts,
+    });
+    write_line(&mut io::stdout().lock(), &summary)?;
+    Ok(if completed == options.games {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(3)
+    })
+}
+
+fn percentile(sorted: &[f64], percent: usize) -> Option<f64> {
+    let rank = sorted.len().saturating_mul(percent).div_ceil(100);
+    rank.checked_sub(1).map(|index| sorted[index])
+}
+
+fn rate(completed: usize, elapsed: Duration) -> Option<f64> {
+    (!elapsed.is_zero()).then(|| completed as f64 / elapsed.as_secs_f64())
+}
+
+fn millis(elapsed: Duration) -> f64 {
+    elapsed.as_secs_f64() * 1_000.0
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum SessionRequest {
+    Observe,
+    Submit { pilot: SeatId, command: Value },
+    Quit,
+}
+
+fn session(
+    mut game: Game,
+    viewer: Viewer,
+    input: impl BufRead,
+    mut output: impl Write,
+) -> Result<ExitCode, String> {
+    // Check that the chosen scope exists before reading commands.
+    if let Err(error) = game.observe(viewer) {
+        write_line(
+            &mut output,
+            &json!({ "status": "error", "code": error.code }),
+        )?;
+        return Ok(ExitCode::from(3));
+    }
+    for line in input.lines() {
+        let line = line.map_err(|error| error.to_string())?;
+        let response = match serde_json::from_str(&line) {
+            Ok(SessionRequest::Observe) => match game
+                .observe(viewer)
+                .and_then(|view| browser::capture(&view))
+            {
+                Ok(observation) => json!({ "status": "observation", "observation": observation }),
+                Err(error) => json!({ "status": "error", "code": error.code }),
+            },
+            Ok(SessionRequest::Submit { pilot, command }) if viewer == Viewer::Seat(pilot) => {
+                let wire = serde_json::to_vec(&command).map_err(|error| error.to_string())?;
+                match browser::submit(&mut game, pilot, &wire) {
+                    Ok(receipt) => json!({ "status": "accepted", "revision": receipt["revision"] }),
+                    Err(error) => json!({ "status": "error", "code": error.code }),
+                }
+            }
+            Ok(SessionRequest::Submit { .. }) => {
+                json!({ "status": "error", "code": ErrorCode::ForeignPilot })
+            }
+            Ok(SessionRequest::Quit) => {
+                write_line(&mut output, &json!({ "status": "bye" }))?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            Err(_) => json!({ "status": "error", "code": "invalid_request" }),
+        };
+        write_line(&mut output, &response)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn checkpoint(mut game: Game, commands: &[Command], path: &Path) -> Result<ExitCode, String> {
+    for (index, command) in commands.iter().enumerate() {
+        if let Err(error) = game.submit(command) {
+            let outcome = if error.code == ErrorCode::UnsupportedCapability {
+                "unsupported"
+            } else {
+                "rejected"
+            };
+            let reply = json!({ "status": outcome, "accepted": index, "error": error });
+            write_line(&mut io::stdout().lock(), &reply)?;
+            return Ok(ExitCode::from(3));
+        }
+    }
+    let revision = game
+        .observe(Viewer::Spectator)
+        .map_err(|error| error.to_string())?
+        .revision;
+    let bytes = serde_json::to_vec(&game.snapshot()).map_err(|error| error.to_string())?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    output
+        .write_all(&bytes)
+        .and_then(|_| output.sync_all())
+        .map_err(|error| error.to_string())?;
+    write_line(
+        &mut io::stdout().lock(),
+        &json!({
+            "status": "saved", "accepted": commands.len(), "revision": revision,
+        }),
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn write_line(output: &mut impl Write, value: &Value) -> Result<(), String> {
+    serde_json::to_writer(&mut *output, value).map_err(|error| error.to_string())?;
+    output
+        .write_all(b"\n")
+        .and_then(|_| output.flush())
+        .map_err(|error| error.to_string())
+}
+
+fn run(options: Options) -> Result<ExitCode, String> {
+    let started = Instant::now();
+    let bytes = fs::read(&options.artifact)
+        .map_err(|error| format!("{}: {error}", options.artifact.display()))?;
+    let catalog = match Catalog::from_json(&bytes) {
+        Ok(catalog) => Arc::new(catalog),
+        Err(error) => {
+            let reply = json!({ "status": "artifact_rejected", "detail": error.to_string() });
+            write_line(&mut io::stdout().lock(), &reply)?;
+            return Ok(ExitCode::from(3));
+        }
+    };
+    let artifact_load = started.elapsed();
+    let prepared = StartingPosition::read(&catalog, &options.source)?;
+    let commands: Option<Vec<Command>> = options.commands.as_deref().map(read_json).transpose()?;
+    if options.mode == Mode::Play {
+        return play(
+            &options,
+            &prepared,
+            &catalog,
+            commands.as_deref(),
+            artifact_load,
+            started.elapsed().saturating_sub(artifact_load),
+        );
+    }
+    let game = match prepared.start(catalog, 0) {
+        Ok(game) => game,
+        Err(error) => {
+            let status = if error.code == ErrorCode::UnsupportedCapability {
+                "unsupported"
+            } else {
+                "admission_rejected"
+            };
+            let reply = if options.mode == Mode::Session {
+                json!({ "status": "error", "code": error.code })
+            } else {
+                json!({ "status": status, "error": error })
+            };
+            write_line(&mut io::stdout().lock(), &reply)?;
+            return Ok(ExitCode::from(3));
+        }
+    };
+    if let Some(viewer) = options.principal {
+        return session(game, viewer, io::stdin().lock(), io::stdout().lock());
+    }
+    checkpoint(
+        game,
+        commands.as_deref().unwrap_or_default(),
+        options
+            .output
+            .as_deref()
+            .ok_or_else(|| "--output is required".to_owned())?,
+    )
+}
+
+fn main() -> ExitCode {
+    let arguments = env::args().skip(1);
+    if env::args().nth(1).as_deref() == Some("--help") {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    match parse(arguments).and_then(run) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("{error}\n{HELP}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn process_cpu() -> Option<Duration> {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn GetProcessTimes(
+            process: *mut c_void,
+            created: *mut FileTime,
+            exited: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+
+    let (mut created, mut exited, mut kernel, mut user) = Default::default();
+    // The process pseudo-handle and writable FILETIME buffers are live for the call.
+    let status = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    if status == 0 {
+        return None;
+    }
+    fn ticks(value: FileTime) -> u64 {
+        (u64::from(value.high) << 32) | u64::from(value.low)
+    }
+    let nanos = ticks(kernel).checked_add(ticks(user))?.checked_mul(100)?;
+    Some(Duration::from_nanos(nanos))
+}
+
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn process_cpu() -> Option<Duration> {
+    use std::ffi::{c_int, c_long};
+
+    #[repr(C)]
+    struct Timespec {
+        seconds: c_long,
+        nanos: c_long,
+    }
+
+    unsafe extern "C" {
+        fn clock_gettime(clock: c_int, result: *mut Timespec) -> c_int;
+    }
+
+    const CLOCK_PROCESS_CPUTIME_ID: c_int = 2;
+    let mut time = Timespec {
+        seconds: 0,
+        nanos: 0,
+    };
+    // The output is a live writable Linux timespec for the native process clock.
+    if unsafe { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &mut time) } != 0 {
+        return None;
+    }
+    Some(Duration::new(
+        time.seconds.try_into().ok()?,
+        time.nanos.try_into().ok()?,
+    ))
+}
+
+#[cfg(not(any(windows, all(target_os = "linux", target_pointer_width = "64"))))]
+fn process_cpu() -> Option<Duration> {
+    None
+}

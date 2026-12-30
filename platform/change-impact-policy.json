@@ -43017,6 +43017,31 @@
       ]
     },
     {
+      "id": "native-gameplay",
+      "patterns": [
+        ".agents/skills/native-migration/assets/interaction-roster.json",
+        "rust/rules-runtime/Cargo.toml",
+        "rust/rules-runtime/Cargo.lock",
+        "rust/rules-runtime/src/game/**",
+        "rust/rules-runtime/src/bin/np_native.rs",
+        "rust/rules-runtime/src/python_game.rs",
+        "rust/rules-runtime/tests/game_*.rs",
+        "rust/migration/state_contract.json",
+        "rust/migration/state_schema.py",
+        "rust/migration/verify_native_game.py",
+        "scripts/native_game_pack.py",
+        "scripts/native_pack/**",
+        "server/native_game.py",
+        "server/native_game_routes.py",
+        "tests/test_native_game_*.py"
+      ],
+      "test_modules": [
+        "test_native_game_app",
+        "test_native_game_certification",
+        "test_native_game_pack"
+      ]
+    },
+    {
       "id": "local-release-handoff",
       "patterns": [
         "scripts/local_release.py",
@@ -43162,6 +43187,11 @@
     {
       "id": "authoritative-state-and-protocol-sources",
       "patterns": [
+        "rust/rules-runtime/src/game/**",
+        "rust/rules-runtime/src/bin/np_native.rs",
+        "rust/rules-runtime/src/python_game.rs",
+        "scripts/native_game_pack.py",
+        "scripts/native_pack/**",
         "quorune/engine.py",
         "quorune/persistence.py",
         "quorune/projection.py",

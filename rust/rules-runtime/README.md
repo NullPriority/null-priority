@@ -9,11 +9,11 @@ maintenance: "hand-maintained"
 
 # Null Priority native rules
 
-The Rust rules library can run without CPython. The default build also exports
+The Rust rules library can run without CPython. The default build exports
 the `_quorune_rules_native` extension required by the Python rules entry
-points. Both entry points consume detached, validated state
-and leave authoritative mutations, events, and persistence with their
-existing owners.
+points. Its existing detached kernels leave authoritative mutations, events,
+and persistence with their current callers. The `native-game` feature adds
+the shared authoritative game core for the admitted native mechanic slice.
 
 Closed small-cardinal words are shared through the private
 `src/small_cardinal.rs` parser. Cast-Amass, impulse-access and paired-counter
@@ -31,6 +31,29 @@ These commands use the worktree's private CPython 3.12 interpreter on Windows.
 The builder records the exact Rust input checksums and stores each binary in
 its own module directory. The loaded extension must match the ABI published by
 each owner.
+
+## Build the native game
+
+The standalone runner consumes the core and prebuilt card artifacts.
+
+```powershell
+cargo build --release --locked --no-default-features --features native-game --bin np_native --manifest-path rust/rules-runtime/Cargo.toml
+cargo test --locked --no-default-features --features native-game --manifest-path rust/rules-runtime/Cargo.toml
+```
+
+To build the opt-in Python adapter to the same core, select `--native-game`
+with the same private interpreter. The builder records explicit `python` and
+`native-game` features and binds them into its build receipt and cache key.
+Use a single build receipt for that interpreter and native-game selection.
+
+```powershell
+$build = ./.venv/Scripts/python.exe -B rust/migration/build_native.py --offline --native-game | ConvertFrom-Json
+$env:PYTHONPATH = $build.module_directory
+```
+
+The command builds the extension library only. Select the native backend
+explicitly at match creation. Restore with the catalog identity pinned by the
+checkpoint.
 
 ## Reuse a verified module on the same build host
 

@@ -62,10 +62,10 @@ async def _pause_if_idle(runtime: ServerRuntime, candidate: _Candidate) -> None:
     if _busy(runtime, game_id):
         return
 
-    def admit(actor) -> None:
-        # This runs inside the ordinary serialized writer after all earlier moves.
+    def check_current() -> None:
+        # This runs inside the serialized writer after all earlier moves.
         # No write lock or network work is held while waiting in the mailbox.
-        if _busy(runtime, game_id) or actor.requires_recovery or runtime._game_actor(game_id) is not actor:
+        if _busy(runtime, game_id):
             raise _NoLongerIdle
         with runtime.store._connection() as db:
             db.execute("PRAGMA busy_timeout=0")
@@ -81,7 +81,17 @@ async def _pause_if_idle(runtime: ServerRuntime, candidate: _Candidate) -> None:
                 raise _NoLongerIdle
 
     unit = "minute" if candidate.minutes == 1 else "minutes"
-    await runtime.pause_game(game_id, f"Paused after {candidate.minutes} {unit} without a move.", admit=admit)
+    reason = f"Paused after {candidate.minutes} {unit} without a move."
+    if game_id in runtime.native_games:
+        await runtime.native_games.change_lifecycle(game_id, "paused", reason, lambda _: check_current())
+        return
+
+    def admit(actor) -> None:
+        if actor.requires_recovery or runtime._game_actor(game_id) is not actor:
+            raise _NoLongerIdle
+        check_current()
+
+    await runtime.pause_game(game_id, reason, admit=admit)
 
 
 async def enforce_idle_policy(runtime: ServerRuntime) -> None:

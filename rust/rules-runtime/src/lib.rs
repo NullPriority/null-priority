@@ -556,6 +556,11 @@ mod python_discard_shortfall;
 #[cfg(feature = "python")]
 mod generated_intent_dispatch;
 
+#[cfg(feature = "native-game")]
+pub mod game;
+#[cfg(all(feature = "python", feature = "native-game"))]
+mod python_game;
+
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
@@ -578,6 +583,9 @@ fn native_counter_slots(total: u32, shares: Vec<u32>, live: Vec<bool>) -> Option
 #[cfg(feature = "python")]
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "native-game")]
+    python_game::register(module)?;
+
     use exiled_power::exiled_power_by_controller;
     module.add_function(wrap_pyfunction!(navigator_search::python::rank, module)?)?;
     module.add_function(wrap_pyfunction!(exiled_power_by_controller, module)?)?;

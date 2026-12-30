@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 
 from .request_auth import RequestRuntime, _bearer, _guest, _runtime, _translate_store_error
 from .spectator_delay import SpectatorDelay
 from .store import StoreForbidden, StoreNotFound
+
+if TYPE_CHECKING:
+    from .native_game import NativeGames
 
 
 class _EventActor(Protocol):
@@ -19,6 +22,7 @@ class _EventActor(Protocol):
 
 class _EventRuntime(RequestRuntime, Protocol):
     spectator_delay: SpectatorDelay
+    native_games: NativeGames
 
     async def actor(self, game_id: str) -> _EventActor: ...
 
@@ -30,19 +34,32 @@ class _EventRuntime(RequestRuntime, Protocol):
 async def _read_page(runtime: _EventRuntime, request: Request, game_id: str, guest_id: str,
                      *, after: int = 0, limit: int, newest: bool = False, before: int | None = None) -> dict[str, Any]:
     try:
+        token = _bearer(request) or ""
         member = runtime.store.game_membership(game_id, guest_id)
-        if runtime.delayed_delivery(game_id, guest_id, member):
+        delayed = runtime.delayed_delivery(game_id, guest_id, member)
+        if delayed:
             runtime.warm_delayed_game(game_id)
             page = runtime.spectator_delay.event_page(game_id, after=after, limit=limit, newest=newest, before=before)
+        elif game_id in runtime.native_games:
+            page = await runtime.native_games.public_events(
+                game_id, token, guest_id, member["seat"], after=after, limit=limit, newest=newest, before=before,
+            )
         else:
             actor = await runtime.actor(game_id)
             if newest:
                 page = await actor.public_events(limit=limit, newest=True, before=before)
             else:
                 page = await actor.public_events(after=after, limit=limit)
-            runtime.delayed_delivery(game_id, guest_id, member)
-        if runtime.store.authenticate(_bearer(request) or "")["guest_id"] != guest_id:
+        if runtime.store.authenticate(token)["guest_id"] != guest_id:
             raise StoreForbidden("Game access changed while opening the log")
+        current = runtime.store.game_membership(game_id, guest_id)
+        if (current["spectator"], current["seat"]) != (member["spectator"], member["seat"]):
+            raise StoreForbidden("Game access changed while opening the log")
+        if not delayed and runtime.delayed_delivery(game_id, guest_id, current):
+            runtime.warm_delayed_game(game_id)
+            return runtime.spectator_delay.event_page(
+                game_id, after=after, limit=limit, newest=newest, before=before,
+            )
         return page
     except (StoreForbidden, StoreNotFound) as exc:
         raise _translate_store_error(exc) from exc

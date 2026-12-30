@@ -40,6 +40,7 @@ class RoomStartRequest(StrictModel):
     use_reviewed_card_data: bool = Field(default=False, strict=True)
     first_player: Literal["random", "A", "B", "C", "D"] = "random"
     starting_life: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
+    backend: Literal["reference", "native"] = "reference"
 
 
 class StopGameRequest(StrictModel):
@@ -92,11 +93,13 @@ def _register_room_start_route(
     ) -> dict[str, Any]:
         try:
             options = body or RoomStartRequest()
+            if options.backend == "native" and options.use_reviewed_card_data:
+                raise StoreConflict("The native profile requires its pinned card program pack")
             start_spec = await asyncio.to_thread(
                 runtime.store.start_spec, room_id, guest["guest_id"],
                 use_reviewed_card_data=options.use_reviewed_card_data,
             )
-            if start_spec.codex_seats:
+            if start_spec.codex_seats and options.backend == "reference":
                 require_live_permission(runtime.store, guest["guest_id"], _bearer(request) or "", "match.codex")
                 runtime.codex_lobby.require_provider()
             profile = start_spec.profile
@@ -107,6 +110,10 @@ def _register_room_start_route(
                 first_player = choose_first_player(tuple(start_spec.decks))
             elif first_player not in start_spec.decks:
                 raise HTTPException(status_code=422, detail="Choose an occupied starting seat in this room")
+            if options.backend == "native":
+                return await runtime.native_games.start(
+                    room_id, start_spec, first_player, options.starting_life, _bearer(request) or "",
+                )
             config = GameConfig(
                 seed=start_spec.seed,
                 profile=profile,
@@ -186,6 +193,18 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
 
         try:
             moderator = runtime.game_control_access(game_id, guest_id, token, "match.pause")
+            if game_id in runtime.native_games:
+                result = await runtime.native_games.change_lifecycle(
+                    game_id, "paused", body.reason, lambda live: runtime.game_control_access(
+                        game_id, guest_id, token, "match.pause", active_seats=live["active_seats"],
+                    ),
+                )
+                try:
+                    return {"game": runtime.describe_game(game_id, guest_id, result)}
+                except StoreForbidden:
+                    if moderator:
+                        return {"game": {"game_id": game_id, "status": result["status"]}}
+                    raise
             result = await runtime.pause_game(game_id, body.reason, admit=admit)
             if moderator:
                 try:
@@ -237,6 +256,14 @@ def _register_game_lifecycle_routes(app: FastAPI) -> None:
 
         try:
             moderator = admit()
+            if game_id in runtime.native_games:
+                result = await runtime.native_games.change_lifecycle(game_id, "active", None, lambda _: admit())
+                try:
+                    return {"game": runtime.describe_game(game_id, guest_id, result)}
+                except StoreForbidden:
+                    if moderator:
+                        return {"game": {"game_id": game_id, "status": result["status"]}}
+                    raise
             actor = await runtime.resume_game(game_id, admit=admit)
             if moderator:
                 try:
@@ -266,7 +293,7 @@ def _register_game_command_route(app: FastAPI) -> None:
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         guest_id, token = guest["guest_id"], _bearer(request) or ""
-        if game_id in runtime.resident_commands:
+        if runtime.projection_owner(game_id) is runtime.resident_commands:
             status, wire = await runtime.resident_commands.submit(game_id, token, guest_id, seat, await request.body())
             return Response(wire, status_code=status, media_type="application/json")
         principal = f"pilot:{seat}"
@@ -286,6 +313,9 @@ def _register_game_command_route(app: FastAPI) -> None:
                 raise StoreForbidden("The game seat changed")
 
         try:
+            if game_id in runtime.native_games:
+                receipt = await runtime.native_games.submit(game_id, token, guest_id, seat, envelope)
+                return {"receipt": receipt.to_dict()}
             actor = await runtime.actor(game_id)
             reported = re.fullmatch(r"([am]):([0-9]{1,7})(?::([0-9]{1,7}))?",
                                     request.headers.get("X-NP-Decision-Timing", ""))

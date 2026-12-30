@@ -11,6 +11,22 @@ maintenance: "hand-maintained"
 
 [Project README](../../README.md) · [Semantic compiler README](../../quorune/compiler/README.md)
 
+## Check the execution boundary
+
+Read the [gameplay ownership decision](../adr/0184-native-gameplay-authority.md).
+Identify the printed source, exported program and runtime owner before
+closing a residual. Prefer an existing shared operation whose full behavior
+matches the source. If a new operation is needed, describe its inputs,
+preconditions, choices, state changes, timing and expected events. Keep
+the compiler free of live-state mutations.
+
+Report current-engine support, export readiness and native execution
+separately. Record any required Python predicate, generator, registry
+callback or mutation as an open dependency. Preserve supported parts of
+partial cards and report unsupported siblings. Verify both a real legal
+action and an adjacent case that must fail. Include the actual generated
+artifact and application route in evidence for native claims.
+
 ## Inspect the pinned source
 
 Work from a bootstrapped development checkout with the

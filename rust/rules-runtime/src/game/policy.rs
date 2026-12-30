@@ -1,0 +1,563 @@
+//! Deterministic headless decisions over the same seat-limited view as a client.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use super::artifacts::{CardType, Keyword};
+use super::combat::declaration_slot_id;
+use super::state::{ObjectRef, SeatId};
+use super::view::{CardView, Observation};
+use super::wire::{
+    Action, ChoiceInput, ChoiceSlot, ChoiceValue, Command, Decision, Offer, Selection, Target,
+    Viewer,
+};
+
+const MAX_OPTIONS: usize = 65_536;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PolicyVersion {
+    V1,
+    #[default]
+    V1_1,
+}
+
+impl PolicyVersion {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::V1 => "bounded-aggro-v1",
+            Self::V1_1 => "bounded-aggro-v1.1",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::V1, Self::V1_1]
+            .into_iter()
+            .find(|version| version.id() == id)
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum PolicyStop {
+    WrongViewer,
+    WorkLimit,
+    UnsupportedDecision,
+}
+
+impl fmt::Display for PolicyStop {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::WrongViewer => "policy requires the routed pilot's own observation",
+            Self::WorkLimit => "policy work limit exceeded by this decision",
+            Self::UnsupportedDecision => "policy could not fill an offered decision",
+        })
+    }
+}
+
+/// Mutable strategy memory is local to one seat and never contains a game or catalog.
+pub struct Policy {
+    seat: SeatId,
+    version: PolicyVersion,
+    tie_state: u64,
+    mulligans: u8,
+}
+
+impl Policy {
+    pub fn new(seat: SeatId, game_seed: u64) -> Self {
+        Self::with_version(seat, game_seed, PolicyVersion::default())
+    }
+
+    pub fn with_version(seat: SeatId, game_seed: u64, version: PolicyVersion) -> Self {
+        Self {
+            seat,
+            version,
+            tie_state: mix(game_seed ^ u64::from(seat.0) ^ 0xa6d1_399e_78d3_b4c7),
+            mulligans: 0,
+        }
+    }
+
+    pub fn choose(&mut self, view: &Observation) -> Result<Option<Command>, PolicyStop> {
+        if view.viewer != Viewer::Seat(self.seat) {
+            return Err(PolicyStop::WrongViewer);
+        }
+        let Some(decision) = &view.decision else {
+            return Ok(None);
+        };
+        if decision.actor != self.seat || decision.revision != view.revision {
+            return Err(PolicyStop::WrongViewer);
+        }
+        check_budget(decision)?;
+        let mut offers: Vec<_> = decision
+            .offers
+            .iter()
+            .filter_map(|offer| {
+                let score = self.score(view, offer)?;
+                Some((score, self.public_tie(view, &offer.action), offer))
+            })
+            .collect();
+        offers.sort_by_key(|(score, tie, _)| std::cmp::Reverse((*score, *tie)));
+        for (_, _, offer) in offers {
+            if let Some(selection) = self.selection(view, offer) {
+                self.tie_state = mix(self.tie_state);
+                if matches!(offer.action, Action::Mulligan) {
+                    self.mulligans += 1;
+                }
+                return Ok(Some(Command {
+                    pilot: self.seat,
+                    expected_revision: decision.revision,
+                    decision_id: decision.id,
+                    offer_id: offer.id,
+                    selection,
+                }));
+            }
+        }
+        Err(PolicyStop::UnsupportedDecision)
+    }
+
+    fn public_tie(&self, view: &Observation, action: &Action) -> u64 {
+        let source = match action {
+            Action::PlayLand { source } | Action::Cast { source, .. } => Some(*source),
+            _ => None,
+        };
+        let definition = source
+            .and_then(|reference| view.visible_card(reference))
+            .and_then(|card| card.definition.as_deref())
+            .unwrap_or_default();
+        definition
+            .bytes()
+            .fold(self.tie_state, |seed, byte| mix(seed ^ u64::from(byte)))
+    }
+
+    fn score(&self, view: &Observation, offer: &Offer) -> Option<i32> {
+        match offer.action {
+            Action::Keep => Some(100),
+            Action::Mulligan => {
+                let me = view
+                    .players
+                    .iter()
+                    .find(|player| player.seat == self.seat)?;
+                let lands = me
+                    .hand
+                    .iter()
+                    .filter(|card| card.card_types.contains(&CardType::Land))
+                    .count();
+                // Keep a known playable hand. Never infer a hidden hand from counts.
+                (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
+            }
+            Action::PlayLand { .. } => Some(90),
+            Action::Cast { .. } => Some(if view.stack.is_empty() { 70 } else { -10 }),
+            Action::DeclareAttackers | Action::DeclareBlockers | Action::AssignCombatDamage => {
+                Some(100)
+            }
+            Action::CommanderZone { .. } | Action::Choose => Some(100),
+            Action::Pass => Some(0),
+            // Price formation already accounts for ordinary mana sources. The
+            // baseline does not float mana, choose arbitrary activations, or concede.
+            Action::Activate { .. } | Action::Concede => None,
+        }
+    }
+
+    fn selection(&self, view: &Observation, offer: &Offer) -> Option<Selection> {
+        let mut selected = Selection::default();
+        let mut blocked = BTreeSet::new();
+        for slot in &offer.choices {
+            let values = match offer.action {
+                Action::DeclareAttackers => self.attack(view, slot),
+                Action::DeclareBlockers => self.block(view, slot, &mut blocked),
+                Action::AssignCombatDamage => damage_amount(slot).map(|amount| vec![amount])?,
+                Action::CommanderZone { .. } => option(slot, "command")
+                    .or_else(|| forced_value(slot))
+                    .into_iter()
+                    .collect(),
+                Action::Choose
+                    if self.version == PolicyVersion::V1_1 && slot.id == "replacement" =>
+                {
+                    vec![replacement_choice(slot)?]
+                }
+                Action::Cast { .. } if slot.id.starts_with("target_") => slot
+                    .options
+                    .iter()
+                    .filter_map(|value| self.target_score(view, value).map(|score| (score, value)))
+                    .max_by_key(|(score, _)| *score)
+                    .map(|(_, value)| value.clone())
+                    .into_iter()
+                    .collect(),
+                Action::Cast { .. } if slot.id == "payment" => {
+                    if slot.min == 0 {
+                        Vec::new()
+                    } else {
+                        option(slot, "auto").into_iter().collect()
+                    }
+                }
+                Action::Keep | Action::Choose
+                    if matches!(slot.id.as_str(), "bottom" | "discard" | "order") =>
+                {
+                    slot.options
+                        .iter()
+                        .take(usize::from(slot.min))
+                        .cloned()
+                        .collect()
+                }
+                _ if slot.min == 0 => Vec::new(),
+                _ => forced_value(slot).into_iter().collect(),
+            };
+            if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&values.len()) {
+                return None;
+            }
+            if !values.is_empty() {
+                selected.choices.push(ChoiceInput {
+                    slot: slot.id.clone(),
+                    values,
+                });
+            }
+        }
+        Some(selected)
+    }
+
+    fn target_score(&self, view: &Observation, value: &ChoiceValue) -> Option<i32> {
+        // The admitted player-target spell is burn. The present view has no
+        // directional hint for creature-only spells, which cover both buffs
+        // and removal. Leave those decisions to the human or fixed input path.
+        let ChoiceValue::Target {
+            target: Target::Player { seat },
+        } = value
+        else {
+            return None;
+        };
+        if *seat == self.seat {
+            return None;
+        }
+        view.player(*seat)
+            .map(|player| player.life.saturating_neg())
+    }
+
+    fn attack(&self, view: &Observation, slot: &ChoiceSlot) -> Vec<ChoiceValue> {
+        let source = declaration_source(view, self.seat, slot);
+        if source.is_some_and(|card| card.power.unwrap_or(0) <= 0) {
+            return Vec::new();
+        }
+        // Prefer a thinner public defense. An aggressive baseline attacks with each
+        // creature when possible, so mirror matches do not depend on a wall clock.
+        slot.options
+            .iter()
+            .filter_map(|option| {
+                let ChoiceValue::Target {
+                    target: Target::Player { seat },
+                } = option
+                else {
+                    return None;
+                };
+                let player = view.players.iter().find(|player| player.seat == *seat)?;
+                let defenders = player
+                    .battlefield
+                    .iter()
+                    .filter(|card| !card.tapped && card.power.is_some())
+                    .count();
+                Some(((defenders, player.life, *seat), option))
+            })
+            .min_by_key(|(score, _)| *score)
+            .map(|(_, choice)| choice.clone())
+            .into_iter()
+            .collect()
+    }
+
+    fn block(
+        &self,
+        view: &Observation,
+        slot: &ChoiceSlot,
+        already_blocked: &mut BTreeSet<ObjectRef>,
+    ) -> Vec<ChoiceValue> {
+        let Some(blocker) = declaration_source(view, self.seat, slot) else {
+            return Vec::new();
+        };
+        let best = slot
+            .options
+            .iter()
+            .filter_map(|option| {
+                let ChoiceValue::Target {
+                    target: Target::Object { object },
+                } = option
+                else {
+                    return None;
+                };
+                let attacker = battlefield_card(view, *object)?;
+                if already_blocked.contains(object) || attacker.keywords.contains(&Keyword::Menace)
+                {
+                    return None;
+                }
+                let (power, toughness) = (attacker.power?, attacker.toughness?);
+                let (block_power, block_toughness) = (blocker.power?, blocker.toughness?);
+                let life = view
+                    .players
+                    .iter()
+                    .find(|player| player.seat == self.seat)?
+                    .life;
+                let favorable =
+                    block_power >= toughness || block_toughness > power || power >= life;
+                favorable.then_some((power, *object, option))
+            })
+            .max_by_key(|(power, _, _)| *power);
+        if let Some((_, object, choice)) = best {
+            already_blocked.insert(object);
+            return vec![choice.clone()];
+        }
+        Vec::new()
+    }
+}
+
+fn check_budget(decision: &Decision) -> Result<(), PolicyStop> {
+    let mut remaining = MAX_OPTIONS.saturating_sub(decision.offers.len());
+    if decision.offers.len() > MAX_OPTIONS {
+        return Err(PolicyStop::WorkLimit);
+    }
+    for offer in &decision.offers {
+        remaining = remaining
+            .checked_sub(offer.choices.len())
+            .ok_or(PolicyStop::WorkLimit)?;
+        for slot in &offer.choices {
+            remaining = remaining
+                .checked_sub(slot.options.len())
+                .ok_or(PolicyStop::WorkLimit)?;
+        }
+    }
+    Ok(())
+}
+
+fn mix(mut value: u64) -> u64 {
+    value = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
+
+fn option(slot: &ChoiceSlot, id: &str) -> Option<ChoiceValue> {
+    slot.options
+        .iter()
+        .find(|value| matches!(value, ChoiceValue::Option { id: candidate } if candidate == id))
+        .cloned()
+}
+
+fn forced_value(slot: &ChoiceSlot) -> Option<ChoiceValue> {
+    match slot.options.as_slice() {
+        [
+            ChoiceValue::NumberRange {
+                minimum, maximum, ..
+            },
+        ] if minimum == maximum => Some(ChoiceValue::Number { value: *minimum }),
+        [ChoiceValue::NumberRange { .. }] => None,
+        [choice] => Some(choice.clone()),
+        _ => None,
+    }
+}
+
+fn damage_amount(slot: &ChoiceSlot) -> Option<ChoiceValue> {
+    match slot.options.as_slice() {
+        [
+            ChoiceValue::NumberRange {
+                minimum,
+                maximum,
+                suggested: Some(amount),
+            },
+        ] if (minimum..=maximum).contains(&amount) => Some(ChoiceValue::Number { value: *amount }),
+        _ => None,
+    }
+}
+
+fn replacement_choice(slot: &ChoiceSlot) -> Option<ChoiceValue> {
+    if slot.min != 1 || slot.max != 1 {
+        return None;
+    }
+    if slot.options.len() == 2 && option(slot, "normal").is_some() {
+        return option(slot, "command");
+    }
+    // Damage options are opaque selections in their authority's order. Without
+    // effect-direction facts, prefer the first issued alternative.
+    let is_damage_choice = slot.options.iter().all(|value| {
+        matches!(value, ChoiceValue::Option { id }
+            if id.strip_prefix("replacement:").is_some_and(|id| id.parse::<u32>().is_ok()))
+    });
+    is_damage_choice
+        .then(|| slot.options.first().cloned())
+        .flatten()
+}
+
+fn battlefield_card(view: &Observation, object: ObjectRef) -> Option<&CardView> {
+    view.players
+        .iter()
+        .flat_map(|player| &player.battlefield)
+        .find(|card| card.reference == object)
+}
+
+fn declaration_source<'a>(
+    view: &'a Observation,
+    seat: SeatId,
+    slot: &ChoiceSlot,
+) -> Option<&'a CardView> {
+    view.players
+        .iter()
+        .find(|player| player.seat == seat)?
+        .battlefield
+        .iter()
+        .find(|card| declaration_slot_id(card.reference) == slot.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{
+        Game,
+        artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor,
+            fixture_catalog,
+        },
+        state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone},
+        view::browser,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn uses_numeric_recommendation_without_sending_range() {
+        let slot = ChoiceSlot {
+            id: "damage".to_owned(),
+            min: 1,
+            max: 1,
+            options: vec![ChoiceValue::NumberRange {
+                minimum: 0,
+                maximum: 5,
+                suggested: Some(3),
+            }],
+        };
+        assert_eq!(damage_amount(&slot), Some(ChoiceValue::Number { value: 3 }));
+        assert_eq!(forced_value(&slot), None);
+    }
+
+    #[test]
+    fn replacement_prefers_command_and_keeps_the_issued_damage_order() {
+        let mut slot = ChoiceSlot {
+            id: "replacement".into(),
+            min: 1,
+            max: 1,
+            options: ["normal", "command"]
+                .into_iter()
+                .map(|id| ChoiceValue::Option { id: id.into() })
+                .collect(),
+        };
+        assert_eq!(replacement_choice(&slot), Some(slot.options[1].clone()));
+        assert_eq!(forced_value(&slot), None);
+        slot.options = ["replacement:4", "replacement:1"]
+            .into_iter()
+            .map(|id| ChoiceValue::Option { id: id.into() })
+            .collect();
+        assert_eq!(replacement_choice(&slot), Some(slot.options[0].clone()));
+        slot.options.push(ChoiceValue::Option {
+            id: "unknown".into(),
+        });
+        assert_eq!(replacement_choice(&slot), None);
+    }
+
+    #[test]
+    fn changing_unseen_card_ids_and_order_does_not_change_policy() {
+        let definitions: Vec<_> = [
+            ("Mountain", ManaColor::Red),
+            ("Island", ManaColor::Blue),
+            ("Forest", ManaColor::Green),
+            ("Plains", ManaColor::White),
+            ("Swamp", ManaColor::Black),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, color))| fixture_land(index, name, color))
+        .collect();
+        let seat = SeatId(0);
+        let opponent = SeatId(1);
+        let cards = definitions
+            .iter()
+            .zip([
+                (seat, Zone::Hand),
+                (opponent, Zone::Hand),
+                (opponent, Zone::Hand),
+                (opponent, Zone::Library),
+                (opponent, Zone::Library),
+            ])
+            .map(|(definition, (owner, zone))| FixtureCard {
+                definition: definition.id.clone(),
+                owner,
+                controller: owner,
+                zone,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+        let basic = Fixture {
+            game_id: "policy-observer-fixture".into(),
+            seed: 17,
+            first_player: seat,
+            config: GameConfig::default(),
+            players: ["first", "second"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        };
+        let mut permuted = basic.clone();
+        // Fixture row order allocates object and physical IDs. Rotate every
+        // hidden row while preserving the one publicly addressable offer source.
+        permuted.cards[1..].rotate_left(1);
+        let catalog = Arc::new(fixture_catalog(definitions).unwrap());
+        let first = Game::from_checked_fixture(Arc::clone(&catalog), basic).unwrap();
+        let second = Game::from_checked_fixture(catalog, permuted).unwrap();
+        let before = first.observe(Viewer::Seat(seat)).unwrap();
+        let after = second.observe(Viewer::Seat(seat)).unwrap();
+        assert!(before.player(opponent).unwrap().hand.is_empty());
+        assert!(after.player(opponent).unwrap().known_library_top.is_empty());
+        assert_eq!(
+            browser::capture(&before).unwrap(),
+            browser::capture(&after).unwrap()
+        );
+        let selected = Policy::new(seat, 17).choose(&before).unwrap().unwrap();
+        assert_eq!(
+            Policy::new(seat, 17).choose(&after).unwrap(),
+            Some(selected.clone())
+        );
+        assert_eq!(
+            Policy::new(opponent, 17).choose(&before),
+            Err(PolicyStop::WrongViewer)
+        );
+        assert!(before.decision.unwrap().offers.iter().any(|offer| {
+            offer.id == selected.offer_id && matches!(offer.action, Action::PlayLand { .. })
+        }));
+    }
+
+    fn fixture_land(index: usize, name: &str, color: ManaColor) -> CardDefinition {
+        let id = format!("50000000-0000-0000-0000-{index:012}");
+        CardDefinition {
+            id: id.clone(),
+            name: name.into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            token: false,
+            subtypes: vec![name.into()],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            color_identity: vec![color],
+            mana_cost: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Mana { output: color },
+                targets: vec![],
+                instructions: vec![],
+            }],
+            static_modifiers: vec![],
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+        }
+    }
+}

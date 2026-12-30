@@ -1,0 +1,4 @@
+interface:
+  display_name: "Native gameplay migration"
+  short_description: "Port and verify shared Rust gameplay behavior"
+  default_prompt: "Use $native-migration to trace, migrate and verify an assigned gameplay capability."

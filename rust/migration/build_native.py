@@ -66,7 +66,7 @@ def release_environment(repo, cargo, profile_sha256):
     }
 
 
-def reuse_native(output, origin, expected, inputs, files, commit):
+def reuse_native(output, origin, expected, inputs, files, commit, *, features=()):
     """Bind a separate consumer receipt. Never relabel or overwrite the original build."""
     data = origin.read_bytes()
     if sha256(data).hexdigest() != expected:
@@ -84,6 +84,7 @@ def reuse_native(output, origin, expected, inputs, files, commit):
             or record["module_directory"] != str(directory)
             or not re.fullmatch("[0-9a-f]{40}", record["source_commit"])
             or record["build_input_sha256"] != inputs or record["source_sha256"] != files
+            or record.get("features", []) != list(features)
             or digest(library) != binary):
         raise ValueError("Native provenance mismatch. Build the reviewed inputs afresh")
     receipt = {
@@ -93,6 +94,8 @@ def reuse_native(output, origin, expected, inputs, files, commit):
         "receipt_path": str(origin), "receipt_sha256": expected,
         "module_directory": str(directory), "library": str(library),
     }
+    if features:
+        receipt["features"] = list(features)
     path = directory / f"consumer-{commit}-{expected}.json"
     if not path.exists():
         with path.open("x", encoding="utf-8") as out:
@@ -102,7 +105,7 @@ def reuse_native(output, origin, expected, inputs, files, commit):
     return {**receipt, "consumer_receipt_path": str(path)}
 
 
-def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, receipt_sha256=None):
+def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, receipt_sha256=None, native_game=False):
     crate = repo / "rust/rules-runtime"
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -117,13 +120,19 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         "python_executable": str(Path(sys.executable).resolve()),
         "python_version": sys.version,
     }
+    features = ("python", "native-game") if native_game else ()
+    if features:
+        build_inputs["features"] = list(features)
     if profile_sha256:
         build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
     if bool(reuse) != bool(receipt_sha256) or (reuse and not profile_sha256):
         raise ValueError("Reuse requires an origin, receipt hash and reviewed native profile")
     build_input_sha256 = sha256(json.dumps(build_inputs, sort_keys=True).encode("utf-8")).hexdigest()
     if reuse:
-        consumed = reuse_native(output, reuse.absolute(), receipt_sha256, build_input_sha256, files, source_commit)
+        consumed = reuse_native(
+            output, reuse.absolute(), receipt_sha256, build_input_sha256, files, source_commit,
+            features=features,
+        )
         if (source_digests(repo, crate) != files
                 or subprocess.check_output(head_command, text=True).strip() != source_commit
                 or release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]):
@@ -135,6 +144,8 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
     command = [cargo, "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target)]
     if offline:
         command.append("--offline")
+    if features:
+        command.extend(("--lib", "--no-default-features", "--features", ",".join(features)))
     subprocess.run(command, cwd=repo, check=True, env={**os.environ, "PYO3_PYTHON": sys.executable})
     if sys.platform == "win32":
         library, suffix = "_quorune_rules_native.dll", ".pyd"
@@ -174,6 +185,8 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         "python": sys.version,
         "source_sha256": files,
     }
+    if features:
+        receipt["features"] = list(features)
     if profile_sha256:
         if release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]:
             raise ValueError("Native profile changed during build")
@@ -191,6 +204,7 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--native-game", action="store_true", help="Build the opt-in native gameplay Python adapter")
     parser.add_argument("--profile-sha256", help="Reviewed release toolchain/profile digest")
     parser.add_argument("--reuse", type=Path, help="Exact verified builder receipt")
     parser.add_argument("--receipt-sha256", help="Independent digest of the builder receipt")
@@ -199,5 +213,5 @@ if __name__ == "__main__":
     output = (args.output or (repo / "local/native-rules")).resolve()
     print(json.dumps(native_build(
         repo, output, args.offline, profile_sha256=args.profile_sha256,
-        reuse=args.reuse, receipt_sha256=args.receipt_sha256,
+        reuse=args.reuse, receipt_sha256=args.receipt_sha256, native_game=args.native_game,
     ), indent=2))

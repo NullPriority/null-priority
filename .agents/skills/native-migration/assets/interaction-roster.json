@@ -1,0 +1,34 @@
+{
+  "cards": ["Isamaru, Hound of Konda", "Murder"],
+  "decks": [
+    {
+      "name": "The Lady of the Mountain",
+      "commander": "The Lady of the Mountain",
+      "main": [
+        {"card": "Mountain", "quantity": 49},
+        {"card": "Forest", "quantity": 42},
+        {"card": "Lightning Bolt", "quantity": 1},
+        {"card": "Grizzly Bears", "quantity": 1},
+        {"card": "Elvish Visionary", "quantity": 1},
+        {"card": "Giant Growth", "quantity": 1},
+        {"card": "Raging Goblin", "quantity": 1},
+        {"card": "Hill Giant", "quantity": 1},
+        {"card": "Thornweald Archer", "quantity": 1},
+        {"card": "Llanowar Elves", "quantity": 1}
+      ]
+    },
+    {
+      "name": "Jedit Ojanen",
+      "commander": "Jedit Ojanen",
+      "main": [
+        {"card": "Plains", "quantity": 49},
+        {"card": "Island", "quantity": 45},
+        {"card": "Glorious Anthem", "quantity": 1},
+        {"card": "Unsummon", "quantity": 1},
+        {"card": "Flying Men", "quantity": 1},
+        {"card": "Wind Drake", "quantity": 1},
+        {"card": "Spirited Companion", "quantity": 1}
+      ]
+    }
+  ]
+}

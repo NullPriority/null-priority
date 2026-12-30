@@ -106,6 +106,27 @@ pub struct StateBasedBatch {
     pub deathtouch_checks: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CreatureStateBasedAction {
+    PutIntoGraveyard,
+    Destroy,
+}
+
+/// CR 704.5f-h. The caller applies destruction protection and rechecks stability.
+pub fn creature_state_based_action(
+    toughness: i64,
+    marked_damage: i64,
+    deathtouch_damage: bool,
+) -> Option<CreatureStateBasedAction> {
+    if toughness <= 0 {
+        Some(CreatureStateBasedAction::PutIntoGraveyard)
+    } else if marked_damage >= toughness || deathtouch_damage {
+        Some(CreatureStateBasedAction::Destroy)
+    } else {
+        None
+    }
+}
+
 pub fn evaluate(
     permanents: &[PermanentSnapshot],
     objects: impl IntoIterator<Item = ObjectSnapshot>,
@@ -200,13 +221,21 @@ pub fn evaluate_with_influence(
         if permanent.saga_sacrifice {
             saga.push(index);
         }
-        if permanent.creature {
-            if let Some(toughness) = permanent.toughness {
-                if toughness <= 0 {
+        if permanent.creature
+            && let Some(toughness) = permanent.toughness
+        {
+            match creature_state_based_action(
+                toughness,
+                permanent.marked_damage,
+                permanent.deathtouch_damage,
+            ) {
+                Some(CreatureStateBasedAction::PutIntoGraveyard) => {
                     graveyard.insert(id);
-                } else if permanent.marked_damage >= toughness || permanent.deathtouch_damage {
+                }
+                Some(CreatureStateBasedAction::Destroy) => {
                     destroy.insert(id);
                 }
+                None => {}
             }
         }
         if (permanent.planeswalker && permanent.loyalty.is_some_and(|n| n <= 0))
@@ -428,6 +457,7 @@ mod tests {
                 id: "zero".into(),
                 creature: true,
                 toughness: Some(0),
+                deathtouch_damage: true,
                 ..Default::default()
             },
             PermanentSnapshot {
@@ -435,6 +465,21 @@ mod tests {
                 creature: true,
                 toughness: Some(2),
                 marked_damage: 2,
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "deathtouch".into(),
+                creature: true,
+                toughness: Some(3),
+                marked_damage: 1,
+                deathtouch_damage: true,
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "sublethal".into(),
+                creature: true,
+                toughness: Some(3),
+                marked_damage: 1,
                 ..Default::default()
             },
         ];
@@ -455,7 +500,8 @@ mod tests {
         ];
         let batch = evaluate(&permanents, objects).unwrap();
         assert_eq!(batch.put_in_graveyard, ["zero"]);
-        assert_eq!(batch.destroy, ["lethal"]);
+        assert_eq!(batch.destroy, ["deathtouch", "lethal"]);
+        assert_eq!(batch.deathtouch_checks, ["deathtouch", "zero"]);
         assert_eq!(batch.cease, ["departed"]);
     }
 

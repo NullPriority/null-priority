@@ -61,6 +61,14 @@ _GENERATED_CHECK_ALIASES = frozenset(
 
 _RUST_TRIGGER_PREFIXES = ("rust/rules-runtime/", "rust/migration/")
 _RUST_TRIGGER_PATHS = frozenset({"schemas/command-envelope.schema.json"})
+_NATIVE_GAME_TRIGGER_PREFIXES = ("rust/rules-runtime/src/game/", "rust/rules-runtime/tests/game_")
+_NATIVE_GAME_TRIGGER_PATHS = frozenset({
+    "rust/rules-runtime/Cargo.toml",
+    "rust/rules-runtime/Cargo.lock",
+    "rust/rules-runtime/src/bin/np_native.rs",
+    "rust/rules-runtime/src/python_game.rs",
+    "rust/migration/build_native.py",
+})
 
 _PROMOTION_CONTRACT_PREFIXES = (
     "quorune/compiler/",
@@ -206,12 +214,24 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     if not any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS for path in paths):
         return []
     native_manifest = "rust/rules-runtime/Cargo.toml"
-    return [
+    steps = [
         QuickStep("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
         QuickStep("rust-format", ("cargo", "fmt", "--manifest-path", native_manifest, "--", "--check")),
         QuickStep("rust-rules", ("cargo", "test", "--locked", "--no-default-features", "--manifest-path", native_manifest)),
         QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", native_manifest)),
     ]
+    if any(path.startswith(_NATIVE_GAME_TRIGGER_PREFIXES) or path in _NATIVE_GAME_TRIGGER_PATHS for path in paths):
+        steps.extend((
+            QuickStep("rust-native-game", (
+                "cargo", "test", "--locked", "--manifest-path", native_manifest,
+                "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
+            )),
+            QuickStep("rust-native-game-python-adapter", (
+                "cargo", "check", "--locked", "--manifest-path", native_manifest,
+                "--no-default-features", "--features", "python,native-game", "--lib",
+            )),
+        ))
+    return steps
 
 
 def _policy_steps(python: str, paths: Sequence[str], *, base_ref: str) -> list[QuickStep]:

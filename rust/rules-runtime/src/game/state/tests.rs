@@ -1,0 +1,421 @@
+use super::{
+    Card, CommanderDesignationId, FixtureCard, GameConfig, ObjectKind, SeatId, State, StateError,
+    Zone, archive::LegacyCheckpointArchive,
+};
+
+fn match_state(seed: u64, seats: usize) -> State {
+    State::empty(
+        "native-state-test".into(),
+        seed,
+        SeatId(0),
+        GameConfig::default(),
+        (0..seats).map(|seat| (format!("player-{seat}"), 40)),
+    )
+    .unwrap()
+}
+
+fn add(
+    state: &mut State,
+    owner: SeatId,
+    controller: SeatId,
+    zone: Zone,
+    commander: bool,
+) -> super::ObjectRef {
+    state
+        .insert_card(
+            FixtureCard {
+                definition: "fixture-definition".into(),
+                owner,
+                controller,
+                zone,
+                tapped: false,
+                commander,
+            },
+            ObjectKind::Card,
+        )
+        .unwrap()
+}
+
+#[test]
+fn commander_choices_are_incarnation_local_and_control_is_not_a_zone_change() {
+    let mut state = match_state(17, 2);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let original = add(&mut state, a, a, Zone::Command, true);
+    let designation = state.object(original).unwrap().commander.unwrap();
+    let original_public_ref = state.object(original).unwrap().public_ref.clone();
+    let stack = state.move_object(original, Zone::Stack, Some(a)).unwrap();
+    let permanent = state
+        .move_object(stack, Zone::Battlefield, Some(a))
+        .unwrap();
+    assert_ne!(
+        original_public_ref,
+        state.object(permanent).unwrap().public_ref
+    );
+    assert_eq!(
+        state.object(original),
+        Err(StateError::StaleObject(original))
+    );
+
+    state.add_counters(permanent, "+1/+1", 2).unwrap();
+    state.mark_damage(permanent, 2, true).unwrap();
+    state.set_tapped(permanent, true).unwrap();
+    state.change_control(permanent, b).unwrap();
+    let stolen = state.object(permanent).unwrap();
+    assert_eq!((stolen.owner, stolen.controller), (a, b));
+    assert_eq!(stolen.commander, Some(designation));
+    assert_eq!(state.objects_in(b, Zone::Battlefield), &[permanent.id]);
+    assert!(state.objects_in(a, Zone::Battlefield).is_empty());
+
+    let grave = state.move_object(permanent, Zone::Graveyard, None).unwrap();
+    let card = state.object(grave).unwrap();
+    assert_eq!(card.controller, a);
+    assert_eq!(card.commander, Some(designation));
+    assert!(card.commander_zone_pending);
+    assert!(!card.tapped);
+    assert!(!card.deathtouch_damage);
+    assert!(card.counters.is_empty());
+    state.clear_commander_zone_pending(grave).unwrap();
+    assert!(!state.object(grave).unwrap().commander_zone_pending);
+    assert!(state.clear_commander_zone_pending(grave).is_err());
+
+    let exile = state.move_object(grave, Zone::Exile, None).unwrap();
+    assert_eq!(state.object(exile).unwrap().commander, Some(designation));
+    assert!(state.object(exile).unwrap().commander_zone_pending);
+    let command = state.move_object(exile, Zone::Command, None).unwrap();
+    assert!(!state.object(command).unwrap().commander_zone_pending);
+    state.record_commander_cast(a, designation).unwrap();
+    state.commander_damage(b, designation, 8).unwrap();
+    assert_eq!(state.player(a).unwrap().commander_casts[&designation], 1);
+    assert_eq!(
+        state.player(b).unwrap().commander_damage[&CommanderDesignationId(designation.0)],
+        8
+    );
+}
+
+#[test]
+fn named_streams_and_order_resume_exactly_after_snapshot_roundtrip() {
+    let mut state = match_state(42, 2);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    for owner in [a, b] {
+        for _ in 0..10 {
+            add(&mut state, owner, owner, Zone::Library, false);
+        }
+        state.shuffle_opening(owner).unwrap();
+    }
+    let saved = serde_json::to_string(&state.snapshot("test-catalog")).unwrap();
+    let snapshot: super::Snapshot = serde_json::from_str(&saved).unwrap();
+    let mut restored = snapshot.state;
+    assert!(restored.rng_position(Some("opening-library:0")) >= 9);
+
+    let b_order = state.objects_in(b, Zone::Library).to_vec();
+    state.shuffle_library(a).unwrap();
+    restored.shuffle_library(a).unwrap();
+    assert_eq!(
+        state.objects_in(a, Zone::Library),
+        restored.objects_in(a, Zone::Library)
+    );
+    assert_eq!(state.objects_in(b, Zone::Library), b_order);
+    assert!(state.rng_position(Some("library-shuffles:0")) >= 9);
+    assert_eq!(state.rng_position(Some("library-shuffles:1")), 0);
+
+    let top = state.top_of_library(a).unwrap();
+    let drawn = state.draw(a, 3).unwrap();
+    assert_eq!(top.id, drawn[0].id);
+    assert!(matches!(state.object(top), Err(StateError::StaleObject(_))));
+    assert_eq!(
+        state
+            .object(drawn[0])
+            .unwrap()
+            .known_to
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![a]
+    );
+    assert!(state.object(drawn[0]).unwrap().revealed_to.is_empty());
+    state.bottom_hand(a, &[drawn[1], drawn[0]]).unwrap();
+    assert_eq!(
+        state.objects_in(a, Zone::Library)[..2],
+        [drawn[1].id, drawn[0].id]
+    );
+    assert_eq!(state.draw(a, 100).unwrap().len(), 9);
+    assert!(state.player(a).unwrap().attempted_empty_draw);
+}
+
+#[test]
+fn failed_move_and_simultaneous_elimination_leave_exact_liveness_and_custody() {
+    let mut state = match_state(5, 4);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let c = SeatId(2);
+    let permanent = add(&mut state, a, b, Zone::Battlefield, false);
+    let departed_pair_custody = add(&mut state, c, b, Zone::Battlefield, false);
+    let before = serde_json::to_string(&state).unwrap();
+    assert!(
+        state
+            .move_object(permanent, Zone::Graveyard, Some(b))
+            .is_err()
+    );
+    assert!(state.eliminate_many(&[b, b]).is_err());
+    assert_eq!(serde_json::to_string(&state).unwrap(), before);
+
+    state.eliminate_many(&[b, c]).unwrap();
+    assert_eq!(state.live_seats().collect::<Vec<_>>(), vec![a, SeatId(3)]);
+    assert_eq!(state.object(permanent).unwrap().controller, a);
+    assert_eq!(state.objects_in(a, Zone::Battlefield), &[permanent.id]);
+    assert!(state.object(departed_pair_custody).is_err());
+    assert_eq!(
+        state
+            .card(departed_pair_custody.id)
+            .map(|card: &Card| card.zone),
+        Some(Zone::Outside)
+    );
+    assert!(state.objects_in(c, Zone::Battlefield).is_empty());
+}
+
+#[test]
+fn archival_unknown_fields_roundtrip_losslessly_and_cannot_execute() {
+    let source = r#"  { "schema_version": 3, "kind": "authoritative-checkpoint", "state":
+        { "game_id": "historical", "cards": {}, "players": {},
+          "unrecognized_future_field": {"counter": 90071992547409932452} } }  "#;
+    let supplemental = std::collections::BTreeMap::from([
+        ("events.jsonl".to_owned(), br#"{"id":1}"#.to_vec()),
+        ("initial-checkpoint.json.gz".to_owned(), vec![31, 139, 8, 0]),
+        ("private-variant-checkpoint".to_owned(), vec![0, 255, 1]),
+    ]);
+    let archive = LegacyCheckpointArchive::parse(source.into())
+        .unwrap()
+        .with_members(supplemental.clone())
+        .unwrap();
+    assert_eq!(archive.game_id(), "historical");
+    assert_eq!(archive.original().as_bytes(), source.as_bytes());
+    assert_eq!(archive.members(), &supplemental);
+    assert!(matches!(
+        archive.into_native(),
+        Err(StateError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn setup_delegates_deck_admission_and_restore_requires_the_same_catalog() {
+    use crate::game::{
+        artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+            ManaCost, fixture_catalog,
+        },
+        state::{DeckSetup, PlayerSetup},
+    };
+
+    const COMMANDER: &str = "cfb756dd-6fe1-430a-8f04-8b10cac62a86";
+    const PLAINS: &str = "bc71ebf6-2056-41f7-be35-b2e5c34afa99";
+    const INELIGIBLE: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";
+    let pin = "0".repeat(64);
+    let source = CardProvenance {
+        oracle_source_hash: pin.clone(),
+        rulings_source_hash: pin.clone(),
+        card_program_fingerprint: pin,
+        commander_legal: true,
+    };
+    let commander = CardDefinition {
+        id: COMMANDER.into(),
+        name: "Isamaru, Hound of Konda".into(),
+        card_types: vec![CardType::Creature],
+        legendary: true,
+        basic: false,
+        token: false,
+        subtypes: vec!["Dog".into()],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: Vec::new(),
+        color_identity: vec![ManaColor::White],
+        mana_cost: Some(ManaCost {
+            generic: 0,
+            colored: [1, 0, 0, 0, 0, 0],
+        }),
+        abilities: vec![AbilityDefinition {
+            id: format!("{COMMANDER}:spell"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+        }],
+        static_modifiers: Vec::new(),
+        source: source.clone(),
+    };
+    let plains = CardDefinition {
+        id: PLAINS.into(),
+        name: "Plains".into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        basic: true,
+        token: false,
+        subtypes: vec!["Plains".into()],
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        color_identity: vec![ManaColor::White],
+        mana_cost: None,
+        abilities: vec![AbilityDefinition {
+            id: format!("{PLAINS}:mana"),
+            kind: AbilityKind::Mana {
+                output: ManaColor::White,
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+        }],
+        static_modifiers: Vec::new(),
+        source,
+    };
+    let mut ineligible = plains.clone();
+    ineligible.id = INELIGIBLE.into();
+    ineligible.name = "Ineligible test land".into();
+    ineligible.abilities[0].id = format!("{INELIGIBLE}:mana");
+    ineligible.source.commander_legal = false;
+    let other_catalog = fixture_catalog(vec![commander.clone(), plains.clone()]).unwrap();
+    let catalog = fixture_catalog(vec![commander, plains, ineligible]).unwrap();
+    let setup = DeckSetup {
+        game_id: "configured-native-setup".into(),
+        players: ["a", "b"]
+            .map(|label| PlayerSetup {
+                label: label.into(),
+                library: vec![PLAINS.into(); 99],
+                commanders: vec![COMMANDER.into()],
+            })
+            .to_vec(),
+        seed: 543,
+        first_player: SeatId(1),
+        config: GameConfig {
+            starting_life: 30,
+            ..GameConfig::default()
+        },
+    };
+    let mut invalid = setup.clone();
+    invalid.players[0].library[40] = INELIGIBLE.into();
+    assert!(matches!(
+        State::new(&catalog, invalid),
+        Err(StateError::Deck(_))
+    ));
+    let mut invalid = setup.clone();
+    invalid.players[0].library.pop();
+    assert!(matches!(
+        State::new(&catalog, invalid),
+        Err(StateError::Deck(_))
+    ));
+
+    let state = State::new(&catalog, setup).unwrap();
+    assert_eq!(state.starting_player(), SeatId(1));
+    assert_eq!(state.objects_in(SeatId(1), Zone::Library).len(), 99);
+    assert_eq!(state.player(SeatId(0)).unwrap().life, 30);
+    let snapshot = state.snapshot(catalog.fingerprint());
+    assert!(matches!(
+        snapshot.clone().restore(&other_catalog),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    let mut forged = snapshot.clone();
+    forged
+        .state
+        .cards
+        .get_mut(&super::ObjectId(1))
+        .unwrap()
+        .face_down = true;
+    assert!(matches!(
+        forged.restore(&catalog),
+        Err(StateError::Unsupported(_))
+    ));
+    let mut forged = snapshot.clone();
+    let stolen = forged.state.cards.get_mut(&super::ObjectId(1)).unwrap();
+    stolen.controller = SeatId(1);
+    assert!(matches!(
+        forged.restore(&catalog),
+        Err(StateError::InvalidSnapshot(_))
+    ));
+    let good = snapshot.restore(&catalog).unwrap();
+    assert_eq!(
+        serde_json::to_string(&state).unwrap(),
+        serde_json::to_string(&good).unwrap()
+    );
+}
+
+#[test]
+fn direct_hand_library_movement_cannot_reuse_a_declined_commander_choice() {
+    let mut state = match_state(31, 2);
+    let a = SeatId(0);
+    let original = add(&mut state, a, a, Zone::Battlefield, true);
+    let grave = state.move_object(original, Zone::Graveyard, None).unwrap();
+    state.clear_commander_zone_pending(grave).unwrap();
+    let before = state.clone();
+    for destination in [Zone::Hand, Zone::Library] {
+        assert!(matches!(
+            state.move_object(grave, destination, None),
+            Err(StateError::Unsupported(_))
+        ));
+    }
+    assert_eq!(state, before);
+    let exile = state.move_object(grave, Zone::Exile, None).unwrap();
+    let command = state.move_object(exile, Zone::Command, None).unwrap();
+    assert_eq!(state.object(command).unwrap().zone, Zone::Command);
+}
+
+#[test]
+fn unsupported_commander_draw_or_hand_return_preflights_the_whole_operation() {
+    let a = SeatId(0);
+    let mut state = match_state(32, 2);
+    // Trusted fixture represents a commander already allowed into the library.
+    let commander = add(&mut state, a, a, Zone::Library, true);
+    let ordinary = add(&mut state, a, a, Zone::Library, false);
+    let before = state.clone();
+    assert!(matches!(state.draw(a, 3), Err(StateError::Unsupported(_))));
+    assert_eq!(state, before);
+    assert!(!state.player(a).unwrap().attempted_empty_draw);
+    assert_eq!(state.top_of_library(a), Some(ordinary));
+    assert_eq!(state.draw(a, 1).unwrap()[0].id, ordinary.id);
+    assert_eq!(state.top_of_library(a), Some(commander));
+
+    let mut state = match_state(33, 2);
+    let ordinary = add(&mut state, a, a, Zone::Hand, false);
+    let commander = add(&mut state, a, a, Zone::Hand, true);
+    let before = state.clone();
+    assert!(matches!(
+        state.bottom_hand(a, &[ordinary, commander]),
+        Err(StateError::Unsupported(_))
+    ));
+    assert!(matches!(
+        state.return_hand_to_library(a),
+        Err(StateError::Unsupported(_))
+    ));
+    assert_eq!(state, before);
+    let named = state.object(commander).unwrap().commander;
+    let spell = state.move_object(commander, Zone::Stack, Some(a)).unwrap();
+    assert_eq!(state.object(spell).unwrap().commander, named);
+}
+
+#[test]
+fn a_library_shuffle_ends_positional_knowledge_even_if_the_singleton_stays_on_top() {
+    let mut state = match_state(34, 2);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let revealed = add(&mut state, a, a, Zone::Library, false);
+    let remembered = add(&mut state, b, b, Zone::Library, false);
+    {
+        let card = state.object_mut(revealed).unwrap();
+        card.known_to.insert(b);
+        card.revealed_to.insert(b);
+    }
+    state.object_mut(remembered).unwrap().known_to.insert(a);
+    let public_ref = state.object(revealed).unwrap().public_ref.clone();
+    state.shuffle_library(a).unwrap();
+    let current = state.top_of_library(a).unwrap();
+    assert_eq!(current.id, revealed.id);
+    assert!(matches!(
+        state.object(revealed),
+        Err(StateError::StaleObject(_))
+    ));
+    let card = state.object(current).unwrap();
+    assert!(card.known_to.is_empty() && card.revealed_to.is_empty());
+    assert_ne!(card.public_ref, public_ref);
+    assert!(state.object(remembered).unwrap().known_to.contains(&a));
+    state.shuffle_library(b).unwrap();
+    assert_eq!(state.top_of_library(b), Some(remembered));
+    assert!(state.object(remembered).unwrap().known_to.is_empty());
+}

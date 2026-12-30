@@ -1,0 +1,248 @@
+{
+  "commit": "403081a5a76d11e28db3ef5b862d66ecdfc4e320",
+  "status": "audit_proposal",
+  "coverage_unit": "One declared slot on one of the twelve listed Python gameplay model classes. Field presence and closed native authority are distinct. Nested and dynamic records remain separate obligations.",
+  "models": {
+    "quorune.model.GameState": {
+      "compatibility": "@suffix:_version",
+      "identity_registration": "game_id config deck_names commander_oracle_ids ref_counters",
+      "object_and_player_stores": "players cards",
+      "private_variant_setup": "_draft_colors _registered_reveals _scheme_registration planar_table",
+      "turn_schedule": "turn_order current_turn last_normal_turn_player extra_turns extra_combat_phases main_phase_extra_combats main_phase_combat_schedule inserted_main_phase_count additional_beginning_phases additional_end_steps scheduled_turn_skips next_player_untap_restrictions active_player turn_sequence phase_index phase step upkeep_completed influence_snapshot turn_reversal_count",
+      "priority_and_decision": "priority_player priority_passes priority_epoch pending_decision capabilities priority_concession_resume_from post_resolution_priority_seat",
+      "resolution_and_events": "stack delayed_triggers pending_trigger_batches events annotations action_opportunities opportunity_sequence timestamp_sequence revision event_sequence mandatory_linked_loop",
+      "modifiers_and_links": "soulbond_pairs damage_prevention_shields damage_redirections continuous_effects",
+      "history": "turn_history spell_resolution_name_ledger",
+      "designations": "monarch monarch_exiles initiative day_night",
+      "combat": "combat",
+      "lifecycle": "started game_over winner draw eliminated_players mulligan_round departed_life"
+    },
+    "quorune.model.GameConfig": {
+      "compatibility": "@suffix:_version",
+      "profile_and_rules": "format_name review_profile profile starting_life poison_to_lose commander_damage_to_lose opening_hand_size free_mulligans first_player_draws_on_turn_one strict_timing strict_mana max_players",
+      "decision_and_execution_policy": "auto_untap auto_draw priority_optimization auto_resolve_registered_semantics semantic_policy auto_pass_empty_priority manual_active_main_phase realistic_mulligan_guard",
+      "rand": "seed",
+      "presentation_policy": "hidden_information_mode trace_level",
+      "private_variant_setup": "giant_teams vanguard_modifiers archenemy_seat multiplayer giant_order"
+    },
+    "quorune.model.PlayerState": {
+      "identity_registration": "seat name commander_pairing",
+      "resources": "life poison energy counters counter_timestamps mana_pool",
+      "object_and_player_stores": "zones attachments",
+      "commander": "commander_casts commander_damage_received",
+      "turn_schedule": "turns_begun last_upkeep_timestamp land_plays_remaining max_hand_size",
+      "lifecycle": "in_game mulligans_taken mulligan_penalty mulligan_status kept_hand attempted_empty_draw",
+      "history": "draw_history",
+      "player_private_review": "decision_notes rules_seen",
+      "open_gameplay_slots": "stats",
+      "priority_and_decision": "yield_policy",
+      "designations": "dungeon_journey"
+    },
+    "quorune.entity_models.CardInstance": {
+      "identity_registration": "object_id ref oracle_id printed_name printing is_token object_kind initial_identity is_commander commander_designation_id",
+      "zone_identity": "owner controller zone zone_change_counter zone_timestamp world_supertype_timestamp has_left_battlefield commander_zone_choice_logical_id",
+      "copiable_and_status": "tapped face_down active_face shared_type_doors transform_count phased_out phasing_record",
+      "control_history": "source_continuity acquired_control_turn_count acquired_control_timestamp entered_battlefield_turn_sequence",
+      "resources": "counters keyword_counter_timestamps marked_damage deathtouch_damage regeneration_shields",
+      "designations": "temporary_keywords goaded_by suspected_at monstrous_value renowned harnessed class_level unearthed",
+      "open_gameplay_slots": "annotations",
+      "modifiers_and_links": "attached_to attachments permanent_composition",
+      "visibility": "revealed_to known_to",
+      "combat": "attacking blocking battle_protector"
+    },
+    "quorune.model.CombatState": {
+      "declaration_and_block_order": "attackers_declared blockers_declared had_attacking_creature declared_player_attacks attackers attack_target_context defending_players blocker_cursor blockers detached_blocker_ids last_attacks",
+      "damage": "damage_assignments damage_sequence_id damage_step_index damage_step_initialized first_strike_step ordinary_second_damage_combatants no_combat_damage_attackers",
+      "constraints": "blocking_requirements attack_bands attack_requirements required_attackers required_attacker_identities"
+    },
+    "quorune.entity_models.StackItem": {
+      "identity_and_source": "stack_id ref kind controller card_object_id source_object_id semantic_key",
+      "presentation_and_visibility": "label notes visibility",
+      "instruction": "targets modes x_value y_value chosen_face default_destination referred_object_ids",
+      "open_gameplay_slots": "context",
+      "mana_receipt": "mana_colors_spent mana_spent_counts"
+    },
+    "quorune.entity_models.DelayedTrigger": {
+      "identity_and_source": "trigger_id ref controller source_object_id source_logical_object_id referred_object_ids",
+      "presentation_and_visibility": "label",
+      "instruction": "event_kind",
+      "open_gameplay_slots": "condition stack_template",
+      "duration": "once created_turn_sequence expires_turn_sequence active"
+    },
+    "quorune.model.DecisionGroup": {
+      "identity_and_scope": "decision_id kind role actors allowed_actions created_revision",
+      "order": "simultaneous",
+      "open_gameplay_slots": "payload_by_actor responses continuation"
+    },
+    "quorune.model.Capability": {
+      "transport_bearer": "token",
+      "decision_authority": "decision_id principal role actor allowed_actions created_revision consumed"
+    },
+    "quorune.entity_models.Event": {
+      "identity_and_scope": "event_id revision turn_sequence active_player phase step actor code",
+      "presentation_and_visibility": "summary visibility importance",
+      "open_event_payload": "details",
+      "changes": "changed_objects changed_players"
+    },
+    "quorune.model.YieldPolicy": {
+      "policy": "mode expires_turn_sequence expires_on_stack_change expires_on_hand_change expires_on_battlefield_change stop_phase stop_step note",
+      "boundary": "created_revision created_event_sequence created_stack_change_epoch created_public_change_epoch created_draw_epoch created_action_change_epoch created_turn_sequence created_priority_epoch created_active_player created_phase created_step created_land_plays_remaining action_signature stack_signature"
+    },
+    "quorune.model.TurnEntry": {
+      "turn_schedule": "turn_id player extra source created_sequence skip_steps"
+    }
+  },
+  "supplemental_state_roots": [
+    {
+      "root": "quorune.schemes.SchemeEngine.schemes",
+      "type": "quorune.schemes.SchemeState",
+      "anchor": "quorune/schemes.py:173",
+      "contract": "Private variant supplement with ordered deck/member state, exposed incarnation and retained trigger source set. Restore under the same transaction as the live object store. Keep owner/text catalog under immutable setup. Ordinary Game Record intentionally rejects this supplement."
+    },
+    {
+      "root": "quorune.engine.CommanderEngine.main_action_setup",
+      "type": "quorune.turn_counter_coordination.MainActionSetup",
+      "anchor": "quorune/variant_setup.py:260",
+      "contract": "Private variant binding and main-action content used by attraction/variant paths. Migrate live changed setup with the transaction; pin immutable registered data by artifact identity."
+    },
+    {
+      "root": "quorune.model.GameState.planar_table",
+      "type": "quorune.planar.PlanarTable",
+      "anchor": "quorune/planar.py:310",
+      "contract": "Private queues, active planes, die/turn/walk history, grant and source identities, variant projections and staged rollback. Ordinary Game Record rejects this setup."
+    },
+    {
+      "root": "quorune.session.CommanderSession._draft_registration/_draft_manifest/_draft_checkpoint/_draft_note_sources",
+      "type": "quorune.draft.DraftRegistration",
+      "anchor": "quorune/session.py:603",
+      "contract": "Trusted private setup and dedicated sealed progress/recovery codec; owner-visible draft data follows separate disclosure. Carry live chosen color and registration identity as typed setup data; preserve existing refusal from ordinary Game Record."
+    },
+    {
+      "root": "quorune.session.CommanderSession._subgame_active/_clash_active",
+      "type": "quorune.game_frame.GameFrame",
+      "anchor": "quorune/session.py:465",
+      "contract": "Private stack of game frames and active clash/library transaction state. Replace synchronous trusted host callbacks with native state and sealed program/resume arms wherever supported. Preserve the parent transaction, binding and suspension exclusion."
+    },
+    {
+      "root": "quorune.session.CommanderSession.plans",
+      "type": "dict[str, list[dict[str, Any]]]",
+      "anchor": "quorune/session_plans.py:178",
+      "contract": "Strategic queued inputs and their lifecycle remain adapter data when native independently validates and dispatches every consumed choice. Preserve order, binding, authentication and reconnect path."
+    },
+    {
+      "root": "quorune.service.GameService/GameActor sidecars",
+      "type": "application authority/cursor/idempotency",
+      "anchor": "quorune/runtime.py:65",
+      "contract": "Transport admission, idempotency and durability wrapper; preserve single command owner and commit before receipt. Keep projection cursors and review telemetry outside gameplay state."
+    },
+    {
+      "root": "quorune.loop_shortcut._RollbackBoundary",
+      "type": "quorune.loop_shortcut._RollbackBoundary",
+      "anchor": "quorune/loop_shortcut.py:1322",
+      "contract": "Observed-repeat rollback combines the game snapshot with command and decision journal watermarks, queued responses and lifecycle. Native shortcut state must remain queryable by ordered proof boundaries, with transport proposal/ticket lifecycle in the adapter."
+    }
+  ],
+  "open_carrier_contracts": [
+    {
+      "field": "quorune.model.GameState.annotations",
+      "native_family": "Typed private/global rules journals with stable discriminator and ordered emission",
+      "witnesses": [
+        "quorune/rules/engine_exile_piles.py:58",
+        "quorune/zone_transitions.py:299"
+      ],
+      "examples": [
+        "exile pile RNG and receipts",
+        "conditional exile bindings",
+        "temporary rule and occurrence receipts"
+      ]
+    },
+    {
+      "field": "quorune.entity_models.CardInstance.annotations",
+      "native_family": "Object-local per-incarnation component table with explicit zone-change transfer policy",
+      "witnesses": [
+        "quorune/zone_object_state.py:810",
+        "quorune/linked_ability_exile_state.py:150"
+      ],
+      "examples": [
+        "face-down identity",
+        "linked ability exile",
+        "cast/entry facts",
+        "continuous and copy data",
+        "stickers"
+      ]
+    },
+    {
+      "field": "quorune.model.PlayerState.stats",
+      "native_family": "Player-scoped typed resources, usage and temporary permission journals",
+      "witnesses": [
+        "quorune/zone_transitions.py:2395",
+        "quorune/mana_provenance.py:19",
+        "quorune/mana_undo.py:13",
+        "quorune/compensated_turn_control.py:6"
+      ],
+      "examples": [
+        "shuffle occurrence count",
+        "reversible mana ledger",
+        "per-turn limits",
+        "turn-control grants"
+      ]
+    },
+    {
+      "field": "quorune.entity_models.StackItem.context",
+      "native_family": "Typed resolution frame with source/target lifetime, receipts and native instruction operands",
+      "witnesses": [
+        "quorune/engine.py:1138",
+        "quorune/stack_resolution_inputs.py:11"
+      ],
+      "examples": [
+        "source incarnation/LKI",
+        "cast and replacement receipts",
+        "ability origin",
+        "currently-resolving phase"
+      ]
+    },
+    {
+      "field": "quorune.entity_models.DelayedTrigger.condition/stack_template",
+      "native_family": "Closed event matcher and data-only instruction frame",
+      "witnesses": [
+        "quorune/entity_models.py:465",
+        "quorune/trigger_processing.py:1496"
+      ],
+      "examples": [
+        "received damage watch",
+        "next cast copy",
+        "monarch attack watch",
+        "expiry and retired source"
+      ]
+    },
+    {
+      "field": "quorune.model.DecisionGroup.continuation/payload_by_actor/responses",
+      "native_family": "Versioned native continuation and typed offered form with private per-actor responses",
+      "witnesses": [
+        "quorune/permissions.py:354",
+        "quorune/decision_completion.py:12",
+        "quorune/semantic_choices/engine_coordination.py:119"
+      ],
+      "examples": [
+        "APNAP ordering",
+        "replacement progress and history",
+        "target/payment multistage choices",
+        "shared team response"
+      ]
+    },
+    {
+      "field": "quorune.entity_models.Event.details and quorune.model.GameState.action_opportunities",
+      "native_family": "Typed observer/event facts plus canonical legacy journal projection",
+      "witnesses": [
+        "quorune/record_checkpoint.py:64",
+        "quorune/model.py:1333",
+        "quorune/projection.py:841"
+      ],
+      "examples": [
+        "rules event phases and visibility",
+        "append-order and opportunity prefix",
+        "stable native and v3 hashes"
+      ]
+    }
+  ]
+}

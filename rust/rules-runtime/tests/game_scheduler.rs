@@ -1,0 +1,521 @@
+#![cfg(feature = "native-game")]
+
+use _quorune_rules_native::game::combat::{CombatEvent, declaration_slot_id};
+use _quorune_rules_native::game::events::{
+    DamageModifierEffect, DamageScope, DamageTarget, EventKind, NewDamageModifier,
+    PreventionAmount, register_damage_modifier,
+};
+use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
+use _quorune_rules_native::game::state::{
+    DeckSetup, Fixture, FixtureCard, FixturePlayer, GameConfig, PlayerSetup, SeatId, Snapshot, Zone,
+};
+use _quorune_rules_native::game::wire::{
+    Action, ChoiceInput, ChoiceValue, Decision, Selection, Target,
+};
+use _quorune_rules_native::game::{Catalog, Command, ErrorCode, Game, Transition, Viewer};
+use ring::digest::{SHA256, digest};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const PLAINS: &str = "b2c6aa39-2d2a-459c-a555-fb48ba993373";
+const MOUNTAIN: &str = "a3fb7228-e76b-4e96-a40e-20b5fed75685";
+const GRIZZLY_BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+const ISAMARU: &str = "cfb756dd-6fe1-430a-8f04-8b10cac62a86";
+const LIGHTNING_BOLT: &str = "4457ed35-7c10-48c8-9776-456485fdf070";
+
+// The four rows model these real card definitions. This self-contained suite tests
+// scheduling; the independent frozen-pack tests cover offline compiler/export evidence.
+fn catalog() -> Arc<Catalog> {
+    let pin = "1".repeat(64);
+    let mut plains = basic(PLAINS, "Plains", "white");
+    let mut mountain = basic(MOUNTAIN, "Mountain", "red");
+    let mut isamaru = json!({
+        "id": ISAMARU, "name": "Isamaru, Hound of Konda", "card_types": ["creature"],
+        "legendary": true, "basic": false, "token": false, "subtypes": ["Dog"],
+        "power": 2, "toughness": 2, "keywords": [], "color_identity": ["white"],
+        "mana_cost": { "generic": 0, "colored": [1, 0, 0, 0, 0, 0] },
+        "abilities": [{
+            "id": format!("{ISAMARU}:resolve"), "kind": { "kind": "spell" },
+            "targets": [], "instructions": []
+        }],
+        "static_modifiers": []
+    });
+    let mut bolt = json!({
+        "id": LIGHTNING_BOLT, "name": "Lightning Bolt", "card_types": ["instant"],
+        "legendary": false, "basic": false, "token": false, "subtypes": [],
+        "power": null, "toughness": null, "keywords": [], "color_identity": ["red"],
+        "mana_cost": { "generic": 0, "colored": [0, 0, 0, 1, 0, 0] },
+        "abilities": [{
+            "id": format!("{LIGHTNING_BOLT}:resolve"), "kind": { "kind": "spell" },
+            "targets": ["any_target"], "instructions": [{ "op": "damage", "amount": 3, "target": 0 }]
+        }],
+        "static_modifiers": []
+    });
+    let mut bears = json!({
+        "id": GRIZZLY_BEARS, "name": "Grizzly Bears", "card_types": ["creature"],
+        "legendary": false, "basic": false, "token": false, "subtypes": ["Bear"],
+        "power": 2, "toughness": 2, "keywords": [], "color_identity": ["green"],
+        "mana_cost": { "generic": 1, "colored": [0, 0, 0, 0, 1, 0] },
+        "abilities": [{
+            "id": format!("{GRIZZLY_BEARS}:resolve"),
+            "kind": { "kind": "spell" }, "targets": [], "instructions": []
+        }],
+        "static_modifiers": []
+    });
+    for card in [
+        &mut plains,
+        &mut mountain,
+        &mut isamaru,
+        &mut bolt,
+        &mut bears,
+    ] {
+        card["source"] = json!({
+            "oracle_source_hash": pin, "rulings_source_hash": pin,
+            "card_program_fingerprint": pin, "commander_legal": true
+        });
+    }
+    let mut pack = json!({
+        "schema_version": 1,
+        "provenance": {
+            "source_revision": "61f1bf3d3450f673b629dc68837fc374109252dc",
+            "compiler_version": "oracle-ir-v54", "card_program_schema_version": 2,
+            "profile": "commander_review", "rules_source_sha256": pin,
+            "oracle_source_sha256": pin, "rulings_source_sha256": pin,
+            "capability_registry_fingerprint": pin, "capability_evidence_fingerprint": pin
+        },
+        "cards": [plains, mountain, isamaru, bolt, bears],
+        "decks": []
+    });
+    pack["fingerprint"] = Value::String(
+        digest(&SHA256, &serde_json::to_vec(&pack).unwrap())
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    );
+    Arc::new(Catalog::from_json(&serde_json::to_vec(&pack).unwrap()).unwrap())
+}
+
+fn basic(id: &str, name: &str, color: &str) -> Value {
+    json!({
+        "id": id, "name": name, "card_types": ["land"],
+        "legendary": false, "basic": true, "token": false, "subtypes": [name],
+        "power": null, "toughness": null, "keywords": [], "color_identity": [color],
+        "mana_cost": null, "abilities": [{
+            "id": format!("{id}:mana"), "kind": { "kind": "mana", "output": color },
+            "targets": [], "instructions": []
+        }],
+        "static_modifiers": []
+    })
+}
+
+fn decision(game: &Game) -> Decision {
+    let actor = game.decision_owner().unwrap();
+    game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap()
+}
+
+fn command(game: &Game, matches: impl Fn(&Action) -> bool, choices: Vec<ChoiceInput>) -> Command {
+    let decision = decision(game);
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| matches(&offer.action))
+        .unwrap_or_else(|| panic!("missing offer in {:?}", decision.offers));
+    Command {
+        pilot: decision.actor,
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: offer.id,
+        selection: Selection { choices },
+    }
+}
+
+fn run(game: &mut Game, matches: impl Fn(&Action) -> bool) -> Transition {
+    game.submit(&command(game, matches, Vec::new())).unwrap()
+}
+
+fn step(game: &Game) -> Step {
+    game.observe(Viewer::Spectator).unwrap().turn.step
+}
+
+fn pass_round(game: &mut Game, seats: impl IntoIterator<Item = SeatId>) -> Transition {
+    seats
+        .into_iter()
+        .map(|seat| {
+            assert_eq!(game.decision_owner(), Some(seat));
+            run(game, |action| *action == Action::Pass)
+        })
+        .last()
+        .expect("a pass round visits at least one pilot")
+}
+
+#[test]
+fn initial_commander_turn_draw_uses_starting_roster() {
+    for (count, draw_step) in [(2_u16, false), (4, true)] {
+        let first = SeatId(1);
+        let roster: Vec<_> = (0..count)
+            .map(|offset| SeatId((first.0 + offset) % count))
+            .collect();
+        let mut game = Game::create(
+            catalog(),
+            DeckSetup {
+                game_id: format!("opening-{count}"),
+                players: (0..count)
+                    .map(|index| PlayerSetup {
+                        label: format!("seat-{index}"),
+                        library: vec![PLAINS.into(); 99],
+                        commanders: vec![ISAMARU.into()],
+                    })
+                    .collect(),
+                seed: 2718,
+                first_player: first,
+                config: GameConfig::default(),
+            },
+        )
+        .unwrap();
+        for seat in &roster {
+            assert_eq!(Some(*seat), game.decision_owner());
+            assert_eq!(
+                7,
+                game.observe(Viewer::Seat(*seat))
+                    .unwrap()
+                    .player(*seat)
+                    .unwrap()
+                    .hand_count
+            );
+            run(&mut game, |action| *action == Action::Keep);
+        }
+        assert_eq!(Step::Upkeep, step(&game));
+        let transition = pass_round(&mut game, roster.iter().copied());
+        assert_eq!(
+            if draw_step {
+                Step::Draw
+            } else {
+                Step::PrecombatMain
+            },
+            step(&game)
+        );
+        let draw = transition
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::CardDrawn { seat } if seat == first));
+        assert_eq!(draw_step, draw);
+        assert_eq!(
+            7 + usize::from(draw_step),
+            game.observe(Viewer::Seat(first))
+                .unwrap()
+                .player(first)
+                .unwrap()
+                .hand_count
+        );
+        assert_eq!(Some(first), game.decision_owner());
+    }
+}
+
+#[test]
+fn final_pass_on_a_spell_resumes_once_after_declining_commander_move() {
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let c = SeatId(2);
+    let d = SeatId(3);
+    let catalog = catalog();
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "scheduler-commander-remain".into(),
+            seed: 2718,
+            first_player: a,
+            config: GameConfig::default(),
+            players: ["A", "B", "C", "D"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards: [
+                (MOUNTAIN, a, Zone::Hand, false),
+                (LIGHTNING_BOLT, a, Zone::Hand, false),
+                (ISAMARU, b, Zone::Battlefield, true),
+            ]
+            .into_iter()
+            .map(|(definition, owner, zone, commander)| FixtureCard {
+                definition: definition.into(),
+                owner,
+                controller: owner,
+                zone,
+                tapped: false,
+                commander,
+            })
+            .collect(),
+        },
+    )
+    .unwrap();
+    let isamaru = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .player(b)
+        .unwrap()
+        .battlefield[0]
+        .reference;
+    run(&mut game, |action| {
+        matches!(action, Action::PlayLand { .. })
+    });
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    let cast = command(
+        &game,
+        |action| matches!(action, Action::Cast { .. }),
+        vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object: isamaru },
+            }],
+        }],
+    );
+    game.submit(&cast).unwrap();
+
+    let transition = pass_round(&mut game, [a, b, c, d]);
+    let damage = transition.events.iter().position(|event| matches!(event.kind,
+        EventKind::Damage { target: DamageTarget::Object(object), dealt: 3, .. } if object == isamaru
+    )).expect("spell actually dealt damage");
+    let resolved = transition
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event.kind,
+                EventKind::Scheduler(SchedulerEvent::StackResolved { .. })
+            )
+        })
+        .expect("spell finished resolving");
+    assert!(damage < resolved);
+    assert_eq!(Some(b), game.decision_owner());
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut altered: Value = serde_json::from_slice(&before).unwrap();
+    let pending = altered["state"]["scheduler"]["pending"]
+        .as_object_mut()
+        .unwrap();
+    let original = pending
+        .remove("issued_revision")
+        .expect("new decisions store their revision");
+    let legacy = serde_json::from_value::<Snapshot>(altered.clone()).unwrap();
+    assert_eq!(
+        decision(&game),
+        decision(&Game::restore(catalog.clone(), legacy).unwrap())
+    );
+    altered["state"]["scheduler"]["pending"]["issued_revision"] =
+        json!(original.as_u64().unwrap() + 1);
+    let invalid = serde_json::from_value::<Snapshot>(altered).unwrap();
+    assert_eq!(
+        ErrorCode::InvalidState,
+        Game::restore(catalog.clone(), invalid).err().unwrap().code
+    );
+    let mut restored = Game::restore(
+        catalog,
+        serde_json::from_slice::<Snapshot>(&before).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(decision(&game), decision(&restored));
+    let decline = command(
+        &restored,
+        |action| matches!(action, Action::CommanderZone { .. }),
+        vec![ChoiceInput {
+            slot: "commander_zone".into(),
+            values: vec![ChoiceValue::Option {
+                id: "remain".into(),
+            }],
+        }],
+    );
+    let mut foreign = decline.clone();
+    foreign.pilot = a;
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        restored.submit(&foreign).unwrap_err().code
+    );
+    assert_eq!(before, serde_json::to_vec(&restored.snapshot()).unwrap());
+    let continuation = restored.submit(&decline).unwrap();
+    assert!(
+        !continuation
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+    );
+    assert_eq!(Some(a), restored.decision_owner());
+    let view = restored.observe(Viewer::Spectator).unwrap();
+    assert!(view.stack.is_empty());
+    assert_eq!(1, view.player(b).unwrap().graveyard.len());
+    assert_eq!(1, view.player(a).unwrap().graveyard.len());
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        restored.submit(&decline).unwrap_err().code
+    );
+}
+
+#[test]
+fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let order = [b, c, d, a];
+    let catalog = catalog();
+    let game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "automatic-blockers-pod".into(),
+            seed: 127,
+            first_player: b,
+            config: GameConfig::default(),
+            players: ["A", "B", "C", "D"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards: [b, b, d]
+                .into_iter()
+                .map(|owner| FixtureCard {
+                    definition: GRIZZLY_BEARS.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+    let mut state = game.snapshot().state().clone();
+    for effect in [
+        DamageModifierEffect::Multiply { factor: 2 },
+        DamageModifierEffect::Prevent {
+            amount: PreventionAmount::Shield { remaining: 1 },
+            aftermath: None,
+        },
+    ] {
+        register_damage_modifier(
+            &mut state,
+            NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Player(c)),
+                effect,
+                label: "combat fixture private modifier label".into(),
+                expires_after_turn: Some(1),
+            },
+        )
+        .unwrap();
+    }
+    let mut game = Game::restore(catalog.clone(), state.snapshot(catalog.fingerprint())).unwrap();
+    let board = game.observe(Viewer::Spectator).unwrap();
+    let attackers = &board.player(b).unwrap().battlefield;
+    let blocker = board.player(d).unwrap().battlefield[0].reference;
+    let toward_c = attackers[0].reference;
+    let toward_d = attackers[1].reference;
+    pass_round(&mut game, order);
+    assert_eq!(Step::BeginningCombat, step(&game));
+    pass_round(&mut game, order);
+    assert_eq!(Step::DeclareAttackers, step(&game));
+    let attack = command(
+        &game,
+        |action| *action == Action::DeclareAttackers,
+        vec![
+            ChoiceInput {
+                slot: declaration_slot_id(toward_c),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: c },
+                }],
+            },
+            ChoiceInput {
+                slot: declaration_slot_id(toward_d),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Player { seat: d },
+                }],
+            },
+        ],
+    );
+    game.submit(&attack).unwrap();
+    let entered = pass_round(&mut game, order);
+    assert_eq!(Step::DeclareBlockers, step(&game));
+    assert_eq!(Some(d), game.decision_owner());
+    assert!(entered.events.iter().any(|event| matches!(event.kind,
+        EventKind::Combat(CombatEvent::BlockersDeclared { player, automatic: true, .. }) if player == c
+    )));
+    assert!(game.observe(Viewer::Seat(c)).unwrap().decision.is_none());
+    assert_eq!(
+        40,
+        game.observe(Viewer::Spectator)
+            .unwrap()
+            .player(c)
+            .unwrap()
+            .life
+    );
+    let block = command(
+        &game,
+        |action| *action == Action::DeclareBlockers,
+        vec![ChoiceInput {
+            slot: declaration_slot_id(blocker),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object: toward_d },
+            }],
+        }],
+    );
+    game.submit(&block).unwrap();
+    assert_eq!(Step::DeclareBlockers, step(&game));
+    assert_eq!(Some(b), game.decision_owner());
+    let damage_proposed = pass_round(&mut game, order);
+    assert_eq!(Step::CombatDamage, step(&game));
+    assert_eq!(Some(c), game.decision_owner());
+    assert!(
+        !damage_proposed
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Damage { .. }))
+    );
+    assert!(game.observe(Viewer::Seat(d)).unwrap().decision.is_none());
+    let undecided = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(40, undecided.player(c).unwrap().life);
+    assert!(undecided.player(d).unwrap().graveyard.is_empty());
+    let offered = decision(&game);
+    let [offer] = offered.offers.as_slice() else {
+        panic!("expected one replacement grant")
+    };
+    assert_eq!(Action::Choose, offer.action);
+    let [slot] = offer.choices.as_slice() else {
+        panic!("expected one replacement slot")
+    };
+    let key = |id: &str| ChoiceValue::Option { id: id.into() };
+    assert_eq!("replacement", slot.id);
+    assert_eq!(
+        vec![key("replacement:0"), key("replacement:1")],
+        slot.options
+    );
+    let checkpoint = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut game = Game::restore(
+        catalog,
+        serde_json::from_slice::<Snapshot>(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    let mut apply_prevention_first = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "replacement".into(),
+            values: vec![key("1")],
+        }],
+    );
+    assert_eq!(
+        ErrorCode::InvalidSelection,
+        game.submit(&apply_prevention_first).unwrap_err().code
+    );
+    assert_eq!(checkpoint, serde_json::to_vec(&game.snapshot()).unwrap());
+    apply_prevention_first.selection.choices[0].values[0] = key("replacement:1");
+    game.submit(&apply_prevention_first).unwrap();
+    let after = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(Step::CombatDamage, after.turn.step);
+    assert_eq!(Some(b), game.decision_owner());
+    // Prevention first leaves one point, which is then doubled.
+    assert_eq!(38, after.player(c).unwrap().life);
+    assert_eq!(40, after.player(d).unwrap().life);
+    assert_eq!(1, after.player(b).unwrap().graveyard.len());
+    assert_eq!(1, after.player(d).unwrap().graveyard.len());
+}

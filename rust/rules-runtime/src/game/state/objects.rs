@@ -1,0 +1,868 @@
+use std::collections::BTreeSet;
+
+use super::{
+    AttachmentTarget, Card, Catalog, CommanderDesignationId, FixtureCard, GameResult, ObjectId,
+    ObjectKind, ObjectRef, PhysicalCardId, SeatId, State, StateError, Zone,
+};
+
+/// Describe a checked physical mutation after the event owner has settled
+/// any destination replacement. This value never leaves the state owner.
+struct ZoneArrival {
+    reference: ObjectRef,
+    incarnation: u32,
+    owner: SeatId,
+    controller: SeatId,
+    origin: Zone,
+    source_seat: SeatId,
+    destination: Zone,
+}
+
+impl State {
+    pub fn cards(&self) -> impl Iterator<Item = &Card> {
+        self.cards.values()
+    }
+
+    pub fn card(&self, id: ObjectId) -> Option<&Card> {
+        self.cards.get(&id)
+    }
+
+    pub fn object(&self, reference: ObjectRef) -> Result<&Card, StateError> {
+        let card = self
+            .card(reference.id)
+            .ok_or(StateError::UnknownObject(reference.id))?;
+        if card.incarnation != reference.incarnation {
+            return Err(StateError::StaleObject(reference));
+        }
+        Ok(card)
+    }
+
+    pub(crate) fn object_mut(&mut self, reference: ObjectRef) -> Result<&mut Card, StateError> {
+        let card = self
+            .cards
+            .get_mut(&reference.id)
+            .ok_or(StateError::UnknownObject(reference.id))?;
+        if card.incarnation != reference.incarnation {
+            return Err(StateError::StaleObject(reference));
+        }
+        Ok(card)
+    }
+
+    pub fn objects_in(&self, seat: SeatId, zone: Zone) -> &[ObjectId] {
+        self.player(seat)
+            .ok()
+            .and_then(|player| player.zones.get(&zone))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn battlefield(&self) -> impl Iterator<Item = &Card> + '_ {
+        self.players.iter().flat_map(|player| {
+            self.objects_in(player.id, Zone::Battlefield)
+                .iter()
+                .filter_map(|id| self.card(*id))
+        })
+    }
+
+    pub fn top_of_library(&self, seat: SeatId) -> Option<ObjectRef> {
+        self.objects_in(seat, Zone::Library)
+            .last()
+            .and_then(|id| self.card(*id))
+            .map(Card::reference)
+    }
+
+    pub(super) fn insert_card(
+        &mut self,
+        input: FixtureCard,
+        kind: ObjectKind,
+    ) -> Result<ObjectRef, StateError> {
+        self.player(input.owner)?;
+        self.player(input.controller)?;
+        if input.definition.is_empty() || input.definition.trim() != input.definition {
+            return Err(StateError::InvalidSetup(
+                "expected a nonempty catalog identity",
+            ));
+        }
+        if !matches!(input.zone, Zone::Battlefield | Zone::Stack) && input.owner != input.controller
+        {
+            return Err(StateError::InvalidSetup(
+                "a private or nonbattlefield zone is owned by its seat",
+            ));
+        }
+        if input.tapped && input.zone != Zone::Battlefield {
+            return Err(StateError::InvalidSetup(
+                "only a battlefield object may be tapped",
+            ));
+        }
+        let id = self
+            .next_object
+            .checked_add(1)
+            .ok_or(StateError::Limit("object identity"))?;
+        let physical = if kind == ObjectKind::Card {
+            Some(
+                self.next_physical
+                    .checked_add(1)
+                    .ok_or(StateError::Limit("physical card identity"))?,
+            )
+        } else {
+            None
+        };
+        if input.commander
+            && (physical.is_none()
+                || self
+                    .cards
+                    .values()
+                    .any(|card| card.owner == input.owner && card.commander.is_some()))
+        {
+            return Err(StateError::Unsupported(
+                "unsupported physical commander designation",
+            ));
+        }
+        let timestamp = self.next_timestamp()?;
+        self.next_object = id;
+        if let Some(value) = physical {
+            self.next_physical = value;
+        }
+        let physical = physical.map(PhysicalCardId);
+        let commander = physical
+            .filter(|_| input.commander)
+            .map(CommanderDesignationId);
+        let (known_to, revealed_to) = self.visibility(input.zone, input.owner);
+        let card = Card {
+            id: ObjectId(id),
+            incarnation: 0,
+            physical,
+            definition: input.definition,
+            kind,
+            public_ref: self.rng.reference_alias(&self.game_id, timestamp),
+            commander,
+            commander_zone_pending: commander.is_some()
+                && matches!(input.zone, Zone::Graveyard | Zone::Exile),
+            owner: input.owner,
+            controller: input.controller,
+            zone: input.zone,
+            timestamp,
+            control_since: self.turn_sequence(),
+            control_timestamp: timestamp,
+            entered_on: self.turn_sequence(),
+            tapped: input.tapped,
+            marked_damage: 0,
+            deathtouch_damage: false,
+            counters: Default::default(),
+            face_down: false,
+            phased_out: false,
+            known_to,
+            revealed_to,
+            attached_to: None,
+            attachments: Default::default(),
+            has_left_battlefield: false,
+        };
+        let reference = card.reference();
+        self.index_insert(&card);
+        self.cards.insert(card.id, card);
+        Ok(reference)
+    }
+
+    pub(crate) fn create_token(
+        &mut self,
+        definition: super::CardId,
+        controller: SeatId,
+    ) -> Result<ObjectRef, StateError> {
+        self.insert_card(
+            FixtureCard {
+                definition,
+                owner: controller,
+                controller,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            },
+            ObjectKind::Token,
+        )
+    }
+
+    fn index_insert(&mut self, card: &Card) {
+        if card.zone.is_indexed() {
+            self.players[usize::from(card.index_seat().0)]
+                .zones
+                .entry(card.zone)
+                .or_default()
+                .push(card.id);
+        }
+    }
+
+    fn index_remove(&mut self, seat: SeatId, zone: Zone, id: ObjectId) {
+        if let Some(members) = self.players[usize::from(seat.0)].zones.get_mut(&zone) {
+            members.retain(|member| *member != id);
+        }
+    }
+
+    fn visibility(&self, zone: Zone, owner: SeatId) -> (BTreeSet<SeatId>, BTreeSet<SeatId>) {
+        if zone.is_public() {
+            let known: BTreeSet<_> = self.players.iter().map(|player| player.id).collect();
+            return (known.clone(), known);
+        }
+        let known = if zone == Zone::Hand {
+            BTreeSet::from([owner])
+        } else {
+            BTreeSet::new()
+        };
+        (known, BTreeSet::new())
+    }
+
+    pub(crate) fn move_object(
+        &mut self,
+        reference: ObjectRef,
+        destination: Zone,
+        controller: Option<SeatId>,
+    ) -> Result<ObjectRef, StateError> {
+        let plan = self.plan_zone_move(reference, destination, controller, false)?;
+        self.check_zone_timestamps(usize::from(plan.is_some()))?;
+        Ok(plan.map_or(reference, |plan| self.apply_zone_move(plan)))
+    }
+
+    pub(crate) fn commit_resolved_zone_moves(
+        &mut self,
+        resolved: &super::super::events::ResolvedZoneMoves,
+    ) -> Result<Vec<ObjectRef>, StateError> {
+        let mut plans = Vec::with_capacity(resolved.movements().len());
+        for movement in resolved.movements() {
+            let reference = movement.reference();
+            let card = self.object(reference)?;
+            if card.zone != movement.origin()
+                || card.owner != movement.owner()
+                || card.commander != movement.commander()
+            {
+                return Err(StateError::InvalidMutation(
+                    "resolved zone event no longer matches the live object",
+                ));
+            }
+            plans.push((
+                reference,
+                self.plan_zone_move(
+                    reference,
+                    movement.destination(),
+                    movement.controller(),
+                    true,
+                )?,
+            ));
+        }
+        self.commit_zone_plans(plans)
+    }
+
+    fn plan_zone_move(
+        &self,
+        reference: ObjectRef,
+        destination: Zone,
+        controller: Option<SeatId>,
+        commander_replacement_resolved: bool,
+    ) -> Result<Option<ZoneArrival>, StateError> {
+        let card = self.object(reference)?;
+        let origin = card.zone;
+        let owner = card.owner;
+        let old_controller = card.controller;
+        let source_seat = card.index_seat();
+        let controller = if matches!(destination, Zone::Battlefield | Zone::Stack) {
+            controller.unwrap_or(if origin == Zone::Stack {
+                old_controller
+            } else {
+                owner
+            })
+        } else {
+            if controller.is_some_and(|seat| seat != owner) {
+                return Err(StateError::InvalidMutation(
+                    "a nonbattlefield zone is indexed by owner",
+                ));
+            }
+            owner
+        };
+        self.player(controller)?;
+        if origin == Zone::Outside {
+            return Err(StateError::WrongZone(origin));
+        }
+        if destination == Zone::Stack && controller != owner {
+            return Err(StateError::Unsupported(
+                "casting an object owned by another player",
+            ));
+        }
+        if card.kind == ObjectKind::Token
+            && card.has_left_battlefield
+            && destination != Zone::Outside
+        {
+            return Err(StateError::InvalidMutation(
+                "a departed token cannot move again",
+            ));
+        }
+        if origin == destination && !matches!(origin, Zone::Exile | Zone::Command) {
+            if origin == Zone::Battlefield && controller != old_controller {
+                return Err(StateError::InvalidMutation(
+                    "use the control transfer operation",
+                ));
+            }
+            return Ok(None);
+        }
+        if card.commander.is_some()
+            && matches!(destination, Zone::Hand | Zone::Library)
+            && !commander_replacement_resolved
+        {
+            return Err(StateError::Unsupported(
+                "moving a commander to hand or library requires its owner's zone replacement decision",
+            ));
+        }
+        if origin.is_indexed() && !self.objects_in(source_seat, origin).contains(&reference.id) {
+            return Err(StateError::InvalidSnapshot(
+                "zone departure has no current membership",
+            ));
+        }
+        let incarnation = card
+            .incarnation
+            .checked_add(1)
+            .ok_or(StateError::Limit("object incarnation"))?;
+        Ok(Some(ZoneArrival {
+            reference,
+            incarnation,
+            owner,
+            controller,
+            origin,
+            source_seat,
+            destination,
+        }))
+    }
+
+    pub(super) fn check_zone_timestamps(&self, count: usize) -> Result<(), StateError> {
+        self.timestamp
+            .checked_add(count as u64)
+            .ok_or(StateError::Limit("timestamp"))?;
+        Ok(())
+    }
+
+    fn commit_zone_plans(
+        &mut self,
+        plans: Vec<(ObjectRef, Option<ZoneArrival>)>,
+    ) -> Result<Vec<ObjectRef>, StateError> {
+        let mut seen = BTreeSet::new();
+        if plans
+            .iter()
+            .any(|(reference, _)| !seen.insert(reference.id))
+        {
+            return Err(StateError::InvalidMutation("zone batch repeats an object"));
+        }
+        self.check_zone_timestamps(plans.iter().filter(|(_, plan)| plan.is_some()).count())?;
+        Ok(plans
+            .into_iter()
+            .map(|(reference, plan)| plan.map_or(reference, |plan| self.apply_zone_move(plan)))
+            .collect())
+    }
+
+    fn apply_zone_move(&mut self, plan: ZoneArrival) -> ObjectRef {
+        let ZoneArrival {
+            reference,
+            incarnation,
+            owner,
+            controller,
+            origin,
+            source_seat,
+            destination,
+        } = plan;
+        let entered_on = self.turn_sequence();
+        let timestamp = self
+            .next_timestamp()
+            .expect("timestamp reserved for checked zone movement");
+        let alias = self.rng.reference_alias(&self.game_id, timestamp);
+        let (known_to, revealed_to) = self.visibility(destination, owner);
+        self.detach_for_departure(reference);
+        self.index_remove(source_seat, origin, reference.id);
+        let card = self
+            .cards
+            .get_mut(&reference.id)
+            .expect("validated card disappeared");
+        card.incarnation = incarnation;
+        card.controller = controller;
+        card.zone = destination;
+        card.timestamp = timestamp;
+        card.public_ref = alias;
+        card.tapped = false;
+        card.marked_damage = 0;
+        card.deathtouch_damage = false;
+        card.counters.clear();
+        card.face_down = false;
+        card.phased_out = false;
+        card.known_to = known_to;
+        card.revealed_to = revealed_to;
+        card.commander_zone_pending =
+            card.commander.is_some() && matches!(destination, Zone::Graveyard | Zone::Exile);
+        if destination == Zone::Battlefield {
+            card.control_since = entered_on;
+            card.control_timestamp = timestamp;
+            card.entered_on = entered_on;
+        } else {
+            card.control_since = 0;
+            card.control_timestamp = 0;
+            card.entered_on = 0;
+            if card.kind == ObjectKind::Token && origin == Zone::Battlefield {
+                card.has_left_battlefield = true;
+            }
+        }
+        let result = card.reference();
+        if destination.is_indexed() {
+            self.players[usize::from(card.index_seat().0)]
+                .zones
+                .entry(destination)
+                .or_default()
+                .push(card.id);
+        }
+        result
+    }
+
+    pub(crate) fn change_control(
+        &mut self,
+        reference: ObjectRef,
+        controller: SeatId,
+    ) -> Result<(), StateError> {
+        if !self.player(controller)?.in_game {
+            return Err(StateError::InvalidMutation(
+                "controller is no longer in the game",
+            ));
+        }
+        let card = self.object(reference)?;
+        if card.zone != Zone::Battlefield {
+            return Err(StateError::WrongZone(card.zone));
+        }
+        let previous = card.controller;
+        if previous != controller {
+            let sequence = self.turn_sequence();
+            let control_timestamp = self.next_timestamp()?;
+            self.index_remove(previous, Zone::Battlefield, reference.id);
+            let card = self.object_mut(reference)?;
+            card.controller = controller;
+            card.control_since = sequence;
+            card.control_timestamp = control_timestamp;
+            self.players[usize::from(controller.0)]
+                .zones
+                .entry(Zone::Battlefield)
+                .or_default()
+                .push(reference.id);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear_commander_zone_pending(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(reference)?;
+        if !card.commander_zone_pending {
+            return Err(StateError::InvalidMutation(
+                "no pending command-zone choice for incarnation",
+            ));
+        }
+        card.commander_zone_pending = false;
+        Ok(())
+    }
+
+    pub(crate) fn set_tapped(
+        &mut self,
+        reference: ObjectRef,
+        tapped: bool,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(StateError::InvalidMutation(
+                "only a phased-in battlefield object can tap or untap",
+            ));
+        }
+        card.tapped = tapped;
+        Ok(())
+    }
+
+    pub(crate) fn mark_damage(
+        &mut self,
+        reference: ObjectRef,
+        amount: u32,
+        deathtouch: bool,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(StateError::InvalidMutation(
+                "damage requires a phased-in battlefield object",
+            ));
+        }
+        card.marked_damage = card
+            .marked_damage
+            .checked_add(amount)
+            .ok_or(StateError::Limit("marked damage"))?;
+        card.deathtouch_damage |= deathtouch && amount != 0;
+        Ok(())
+    }
+
+    pub(crate) fn clear_deathtouch_damage(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield {
+            return Err(StateError::WrongZone(card.zone));
+        }
+        card.deathtouch_damage = false;
+        Ok(())
+    }
+
+    pub(crate) fn clear_damage(&mut self) {
+        let members = self
+            .players
+            .iter()
+            .filter_map(|player| player.zones.get(&Zone::Battlefield))
+            .flatten();
+        for id in members {
+            let card = self
+                .cards
+                .get_mut(id)
+                .expect("battlefield membership has no object");
+            card.marked_damage = 0;
+            card.deathtouch_damage = false;
+        }
+    }
+
+    pub(crate) fn add_counters(
+        &mut self,
+        reference: ObjectRef,
+        name: &str,
+        amount: u32,
+    ) -> Result<u32, StateError> {
+        let name = name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if name != "+1/+1" {
+            return Err(StateError::Unsupported(
+                "this counter has no native placement owner",
+            ));
+        }
+        let card = self.object_mut(reference)?;
+        if card.zone != Zone::Battlefield {
+            return Err(StateError::WrongZone(card.zone));
+        }
+        let previous = card.counters.get(&name).copied().unwrap_or(0);
+        let next = previous
+            .checked_add(amount)
+            .ok_or(StateError::Limit("counters"))?;
+        if next != 0 {
+            card.counters.insert(name, next);
+        }
+        Ok(next)
+    }
+
+    fn detach_for_departure(&mut self, reference: ObjectRef) {
+        let card = self
+            .cards
+            .get_mut(&reference.id)
+            .expect("validated card disappeared");
+        let target = card.attached_to.take();
+        let attachments = std::mem::take(&mut card.attachments);
+        match target {
+            Some(AttachmentTarget::Object(target)) => {
+                if let Ok(target) = self.object_mut(target) {
+                    target.attachments.remove(&reference);
+                }
+            }
+            Some(AttachmentTarget::Player(seat)) => {
+                if let Ok(player) = self.player_mut(seat) {
+                    player.attachments.remove(&reference);
+                }
+            }
+            None => {}
+        }
+        for child in attachments {
+            if let Ok(child) = self.object_mut(child) {
+                child.attached_to = None;
+            }
+        }
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        seat: SeatId,
+        count: usize,
+    ) -> Result<Vec<ObjectRef>, StateError> {
+        self.player(seat)?;
+        let library = self.objects_in(seat, Zone::Library);
+        let available = library.len();
+        let mut plans = Vec::with_capacity(count.min(available));
+        for id in library.iter().rev().take(count) {
+            let card = self.card(*id).ok_or(StateError::UnknownObject(*id))?;
+            if card.owner != seat || card.zone != Zone::Library {
+                return Err(StateError::InvalidSnapshot(
+                    "draw requires current owner library membership",
+                ));
+            }
+            let reference = card.reference();
+            plans.push((
+                reference,
+                self.plan_zone_move(reference, Zone::Hand, None, false)?,
+            ));
+        }
+        let cards = self.commit_zone_plans(plans)?;
+        if count > available {
+            self.player_mut(seat)?.attempted_empty_draw = true;
+        }
+        Ok(cards)
+    }
+
+    pub(crate) fn bottom_hand(
+        &mut self,
+        seat: SeatId,
+        objects: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        let plans = self.plan_hand_to_library(seat, objects.iter().copied())?;
+        self.commit_zone_plans(plans)?;
+        if !objects.is_empty() {
+            let library = self
+                .player_mut(seat)?
+                .zones
+                .get_mut(&Zone::Library)
+                .expect("just inserted library cards");
+            library.rotate_right(objects.len());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn return_hand_to_library(&mut self, seat: SeatId) -> Result<(), StateError> {
+        let references = self
+            .objects_in(seat, Zone::Hand)
+            .iter()
+            .map(|id| {
+                self.card(*id)
+                    .map(Card::reference)
+                    .ok_or(StateError::UnknownObject(*id))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let plans = self.plan_hand_to_library(seat, references)?;
+        self.commit_zone_plans(plans)?;
+        Ok(())
+    }
+
+    fn plan_hand_to_library(
+        &self,
+        seat: SeatId,
+        objects: impl IntoIterator<Item = ObjectRef>,
+    ) -> Result<Vec<(ObjectRef, Option<ZoneArrival>)>, StateError> {
+        self.player(seat)?;
+        objects
+            .into_iter()
+            .map(|reference| {
+                let card = self.object(reference)?;
+                if card.owner != seat || card.zone != Zone::Hand {
+                    return Err(StateError::InvalidMutation(
+                        "a hand return requires cards in the acting hand",
+                    ));
+                }
+                let plan = self.plan_zone_move(reference, Zone::Library, None, false)?;
+                Ok((reference, plan))
+            })
+            .collect()
+    }
+
+    pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
+        self.config.check()?;
+        self.rng.validate()?;
+        if self.game_id.trim().is_empty() || !(2..=6).contains(&self.players.len()) {
+            return Err(StateError::InvalidSnapshot("invalid game id or seat count"));
+        }
+        self.player(self.first_player)?;
+        self.events
+            .validate()
+            .and_then(|()| self.events.validate_catalog(catalog))
+            .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
+        super::super::layers::validate_journal(self)
+            .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
+        let mut labels = BTreeSet::new();
+        let mut indexed = BTreeSet::new();
+        for (index, player) in self.players.iter().enumerate() {
+            if usize::from(player.id.0) != index
+                || player.label.trim().is_empty()
+                || !labels.insert(&player.label)
+            {
+                return Err(StateError::InvalidSnapshot("invalid player order or label"));
+            }
+            if player.last_turn_started_at > self.timestamp
+                || (player.last_turn_started_at == 0) != (player.turns_begun == 0)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid player turn-start clock",
+                ));
+            }
+            for (zone, members) in &player.zones {
+                if !zone.is_indexed() {
+                    return Err(StateError::InvalidSnapshot("invalid indexed zone"));
+                }
+                for id in members {
+                    let card = self.card(*id).ok_or(StateError::UnknownObject(*id))?;
+                    if !indexed.insert(*id) || card.zone != *zone || card.index_seat() != player.id
+                    {
+                        return Err(StateError::InvalidSnapshot("inconsistent zone membership"));
+                    }
+                }
+            }
+            for reference in &player.attachments {
+                if self.object(*reference)?.attached_to != Some(AttachmentTarget::Player(player.id))
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "inconsistent player attachment",
+                    ));
+                }
+            }
+        }
+        let mut stack_cards = BTreeSet::new();
+        for entry in super::super::scheduler::stack(self) {
+            if entry.object.kind != super::super::scheduler::StackKind::Spell {
+                continue;
+            }
+            let source = entry.object.source.ok_or(StateError::InvalidSnapshot(
+                "stack spell has no card incarnation",
+            ))?;
+            let card = self.object(source)?;
+            if card.zone != Zone::Stack || !stack_cards.insert(card.id) {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid or repeated stack-card membership",
+                ));
+            }
+        }
+        let mut physicals = BTreeSet::new();
+        let mut aliases = BTreeSet::new();
+        let mut designations = BTreeSet::new();
+        let mut designated_owners = BTreeSet::new();
+        for (id, card) in &self.cards {
+            self.player(card.owner)?;
+            self.player(card.controller)?;
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
+            if definition.token != (card.kind == ObjectKind::Token) {
+                return Err(StateError::InvalidSnapshot(
+                    "token definition and object kind disagree",
+                ));
+            }
+            if (card.zone == Zone::Stack) != stack_cards.contains(id)
+                || *id != card.id
+                || id.0 == 0
+                || id.0 > self.next_object
+                || card.zone.is_indexed() != indexed.contains(id)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid object identity or membership",
+                ));
+            }
+            if card.timestamp == 0
+                || card.timestamp > self.timestamp
+                || !aliases.insert(&card.public_ref)
+                || self.rng.reference_alias(&self.game_id, card.timestamp) != card.public_ref
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid object timestamp or reference alias",
+                ));
+            }
+            match (card.kind, card.physical) {
+                (ObjectKind::Card, Some(id))
+                    if id.0 > 0 && id.0 <= self.next_physical && physicals.insert(id) => {}
+                (ObjectKind::Token, None) => {}
+                _ => {
+                    return Err(StateError::InvalidSnapshot(
+                        "invalid physical card identity",
+                    ));
+                }
+            }
+            if let Some(commander) = card.commander {
+                if card.physical != Some(commander.0)
+                    || !definition.legendary
+                    || !definition.source.commander_legal
+                    || !definition.has_type(super::CardType::Creature)
+                    || !designations.insert(commander)
+                    || !designated_owners.insert(card.owner)
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "invalid physical commander designation",
+                    ));
+                }
+            }
+            if card.commander_zone_pending
+                && (card.commander.is_none() || !matches!(card.zone, Zone::Graveyard | Zone::Exile))
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid command-zone decision scope",
+                ));
+            }
+            if !matches!(card.zone, Zone::Battlefield | Zone::Stack)
+                && card.controller != card.owner
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid private zone controller",
+                ));
+            }
+            if card.face_down
+                || card.phased_out
+                || card.attached_to.is_some()
+                || !card.attachments.is_empty()
+            {
+                return Err(StateError::Unsupported(
+                    "face-down, phasing and attached state require a native rules owner",
+                ));
+            }
+            if card
+                .counters
+                .iter()
+                .any(|(name, value)| name != "+1/+1" || *value == 0)
+            {
+                return Err(StateError::Unsupported(
+                    "this counter has no native state owner",
+                ));
+            }
+            if card.control_timestamp > self.timestamp
+                || card.control_since > self.turn_sequence()
+                || card.entered_on > self.turn_sequence()
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid control or battlefield arrival clock",
+                ));
+            }
+            if card.zone != Zone::Battlefield
+                && (card.tapped
+                    || card.marked_damage != 0
+                    || card.deathtouch_damage
+                    || !card.counters.is_empty())
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "permanent state outside battlefield",
+                ));
+            }
+            if self.visibility(card.zone, card.owner)
+                != (card.known_to.clone(), card.revealed_to.clone())
+            {
+                return Err(StateError::Unsupported(
+                    "explicit hidden-information grants require a native rules owner",
+                ));
+            }
+        }
+        for player in &self.players {
+            if player
+                .commander_damage
+                .keys()
+                .any(|designation| !designations.contains(designation))
+                || player
+                    .commander_casts
+                    .keys()
+                    .any(|designation| !designations.contains(designation))
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "unknown commander designation in player history",
+                ));
+            }
+        }
+        if let Some(GameResult::Winner(seat)) = self.result {
+            if !self.player(seat)?.in_game {
+                return Err(StateError::InvalidSnapshot(
+                    "the winner is no longer in the game",
+                ));
+            }
+        }
+        Ok(())
+    }
+}

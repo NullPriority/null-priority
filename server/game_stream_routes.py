@@ -79,8 +79,8 @@ async def scoped_game_packet(runtime: ServerRuntime, game_id: str, guest_id: str
         return runtime.spectator_delay.state(game_id)
     principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
     cursor_key = f"{cursor}:{principal}"
-    if game_id in runtime.resident_commands:
-        capture = await runtime.observe_resident_game(
+    if runtime.projection_owner(game_id) is not None:
+        capture = await runtime.observe_external_game(
             game_id, token, guest_id, membership, cursor_key, full=full,
         )
     else:
@@ -114,7 +114,7 @@ async def _send_live_projection(
     principal: str,
     cursor_key: str,
     actor: GameActor | None,
-    resident: bool,
+    external_owner: bool,
     tab_id: str | None,
     display_text: bool,
     full: bool = False,
@@ -123,8 +123,8 @@ async def _send_live_projection(
     started_at_ns = perf_counter_ns()
     access.require_current_membership()
     observation_started_at_ns = perf_counter_ns()
-    if resident:
-        capture = await runtime.observe_resident_game(
+    if external_owner:
+        capture = await runtime.observe_external_game(
             game_id, access.token, access.guest_id, membership, cursor_key, full=full,
         )
     else:
@@ -165,7 +165,7 @@ async def _serve_live_game_stream(
     access: _StreamAccess,
     *,
     actor: GameActor | None,
-    resident: bool,
+    external_owner: bool,
     tab_id: str | None,
     selected_protocol: str | None,
     accepted: bool,
@@ -185,7 +185,7 @@ async def _serve_live_game_stream(
         return await _send_live_projection(
             websocket, runtime, access, reconnect,
             principal=principal, cursor_key=cursor_key, actor=actor,
-            resident=resident, tab_id=tab_id, display_text=display_text, full=full,
+            external_owner=external_owner, tab_id=tab_id, display_text=display_text, full=full,
         )
 
     receive_task = None
@@ -230,8 +230,8 @@ async def _serve_live_game_stream(
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         try:
-            if resident:
-                await runtime.resident_commands.drop_cursor(game_id, cursor_key)
+            if (owner := runtime.projection_owner(game_id)) is not None:
+                await owner.drop_cursor(game_id, cursor_key)
             elif actor is not None:
                 await actor.drop_projection_cursor(cursor_key)
         except (GameActorUnavailable, GameActorClosed):
@@ -255,18 +255,18 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
             await websocket.close(code=1008, reason="Origin not allowed")
             return
         token, tab_id, selected_protocol, display_text = _stream_credentials(websocket)
-        resident = game_id in runtime.resident_commands
+        external_owner = runtime.projection_owner(game_id) is not None
         accepted = False
         try:
             guest = runtime.store.authenticate(token)
             guest_id = guest["guest_id"]
             membership = runtime.store.game_membership(game_id, guest_id)
             delayed = runtime.spectator_delay.requires_delayed_delivery(game_id, guest_id, membership)
-            if not delayed and not resident and (runtime.rewinds.public_state(game_id) or {}).get("status") == "applying":
+            if not delayed and not external_owner and (runtime.rewinds.public_state(game_id) or {}).get("status") == "applying":
                 await websocket.accept(subprotocol=selected_protocol)
                 accepted = True
                 await websocket.send_json({"type": "rewind_waiting"})
-            actor = None if delayed or resident else await runtime.actor(game_id)
+            actor = None if delayed or external_owner else await runtime.actor(game_id)
         except WebSocketDisconnect:
             return
         except GameRulesBuildRequired as exc:
@@ -294,6 +294,6 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
             )
             return
         await _serve_live_game_stream(
-            websocket, runtime, access, actor=actor, resident=resident,
+            websocket, runtime, access, actor=actor, external_owner=external_owner,
             tab_id=tab_id, selected_protocol=selected_protocol, accepted=accepted, display_text=display_text,
         )

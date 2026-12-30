@@ -1,0 +1,208 @@
+use super::artifacts::{AbilityId, Catalog, ManaColor};
+use super::scheduler::SchedulerEvent;
+use super::state::{ObjectRef, SeatId, State, StateError, Zone};
+use super::wire::Target;
+use serde::{Deserialize, Serialize};
+use std::fmt::{self, Display, Formatter};
+
+mod damage;
+mod triggers;
+mod zone;
+
+pub use damage::{
+    DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
+    DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
+    NewDamageModifier, PreventionAftermath, PreventionAmount, ReplacementChoice, ReplacementOption,
+    ReplacementSelection, commit_damage, expire_damage_modifiers, prepare_damage,
+    register_damage_modifier, resume_damage, validate_damage_continuation,
+};
+pub use triggers::{
+    DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
+    advance_delays, next_triggers, order_triggers, schedule_trigger, validate_trigger_order,
+};
+
+pub(crate) use zone::ResolvedZoneMoves;
+pub use zone::{
+    ZoneArrival, ZoneChoice, ZoneContinuation, ZoneDeparture, ZoneDraft, ZoneProgress,
+    ZoneProposal, ZoneSelection, commit_zone_change, move_zone, move_zones, prepare_zone_change,
+    publish_token_entry, publish_zone_change, resume_zone_change, validate_zone_continuation,
+};
+
+#[derive(Debug)]
+pub enum EventError {
+    Invalid(&'static str),
+    Unsupported(&'static str),
+    State(StateError),
+}
+
+impl Display for EventError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(message) => write!(formatter, "invalid event transaction: {message}"),
+            Self::Unsupported(message) => {
+                write!(formatter, "unsupported event capability: {message}")
+            }
+            Self::State(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for EventError {}
+
+impl From<StateError> for EventError {
+    fn from(error: StateError) -> Self {
+        Self::State(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EventId(pub u64);
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Event {
+    pub id: EventId,
+    pub cause: Option<EventId>,
+    pub kind: EventKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum EventKind {
+    Scheduler(SchedulerEvent),
+    Combat(super::combat::CombatEvent),
+    LandPlayed {
+        seat: SeatId,
+        land: ObjectRef,
+    },
+    ManaAdded {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        color: ManaColor,
+        amount: u32,
+    },
+    SpellCast {
+        seat: SeatId,
+        source: ObjectRef,
+        origin: Zone,
+        ability: AbilityId,
+        targets: Vec<Target>,
+        spent: [u32; 6],
+    },
+    ZoneChanged {
+        from: Option<ObjectRef>,
+        origin: Zone,
+        to: Option<ObjectRef>,
+        destination: Zone,
+    },
+    CardDrawn {
+        seat: SeatId,
+    },
+    LifeChanged {
+        seat: SeatId,
+        delta: i32,
+    },
+    CounterPlaced {
+        subject: ObjectRef,
+        counter: String,
+        amount: u32,
+    },
+    Damage {
+        source: DamageSource,
+        target: DamageTarget,
+        attempted: u32,
+        dealt: u32,
+        combat: bool,
+    },
+    DamageReplaced {
+        modifier: ModifierId,
+        target: DamageTarget,
+        previous_amount: u32,
+        resulting_amount: u32,
+    },
+    DamagePrevented {
+        modifier: ModifierId,
+        target: DamageTarget,
+        amount: u32,
+    },
+    DelayedTriggerFired {
+        trigger: DelayedTriggerId,
+        controller: SeatId,
+        clock: DelayClock,
+    },
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventState {
+    journal: Vec<Event>,
+    damage: damage::ModifierState,
+    triggers: triggers::TriggerState,
+}
+
+impl EventState {
+    /// Validate base receipts before admitting a restored native checkpoint.
+    pub fn validate(&self) -> Result<(), EventError> {
+        for (index, event) in self.journal.iter().enumerate() {
+            if event.id.0 != index as u64 + 1
+                || event
+                    .cause
+                    .is_some_and(|cause| cause.0 == 0 || cause >= event.id)
+            {
+                return Err(EventError::Invalid("journal is missing a causal event"));
+            }
+        }
+        self.damage.validate()?;
+        self.triggers.validate(self.last_event())
+    }
+
+    pub fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
+        self.triggers.validate_catalog(catalog)
+    }
+
+    fn last_event(&self) -> EventId {
+        self.journal.last().map_or(EventId(0), |event| event.id)
+    }
+
+    fn append(&mut self, cause: Option<EventId>, kind: EventKind) -> Result<EventId, EventError> {
+        let previous = self.last_event();
+        if cause.is_some_and(|cause| cause.0 == 0 || cause > previous) {
+            return Err(EventError::Invalid("event cause is absent"));
+        }
+        let id = EventId(
+            previous
+                .0
+                .checked_add(1)
+                .ok_or(EventError::Invalid("event ID exhausted"))?,
+        );
+        self.journal.push(Event { id, cause, kind });
+        Ok(id)
+    }
+}
+
+pub fn journal(state: &State) -> &[Event] {
+    &state.events.journal
+}
+
+pub fn tail(state: &State) -> EventId {
+    state.events.last_event()
+}
+
+pub fn events_after(state: &State, cursor: EventId) -> &[Event] {
+    let events = journal(state);
+    &events[events.partition_point(|event| event.id <= cursor)..]
+}
+
+pub fn emit(state: &mut State, kind: EventKind) -> Result<EventId, EventError> {
+    state.events.append(None, kind)
+}
+
+pub fn emit_caused(
+    state: &mut State,
+    cause: EventId,
+    kind: EventKind,
+) -> Result<EventId, EventError> {
+    state.events.append(Some(cause), kind)
+}

@@ -12,6 +12,15 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["python"]
 python = ["dep:pyo3"]
+native-game = ["dep:ring", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 pyo3 = { version = "=0.27.2", features = ["extension-module"], optional = true }
+ring = { version = "=0.17.14", optional = true }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", features = ["arbitrary_precision", "raw_value"], optional = true }
+
+[[bin]]
+name = "np_native"
+path = "src/bin/np_native.rs"
+required-features = ["native-game"]

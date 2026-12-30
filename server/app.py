@@ -121,6 +121,7 @@ from .oidc_auth import OIDCSettings
 from .replay_clip_routes import register_replay_clip_routes
 from .replay_playlist_routes import register_replay_playlist_routes
 from .replay_playlists import initialize_replay_playlists
+from .native_game import NativeGames
 from .resident_commands import ResidentCommands
 from .request_body_limit import RequestBodyLimit
 from .request_auth import (
@@ -202,6 +203,7 @@ class ServerSettings:
     admin_guest_id: str | None = field(default=None, repr=False)
     resident_command_games: tuple[str, ...] = ()
     resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+    native_game_pack: Path | None = None
     precon_cache: Path | None = None
     google_oidc: OIDCSettings | None = field(default=None, repr=False)
     apple_oidc: OIDCSettings | None = field(default=None, repr=False)
@@ -279,6 +281,8 @@ class ServerSettings:
                 game_id.strip() for game_id in os.environ.get("MTG_RESIDENT_COMMAND_GAMES", "").split(",")
                 if game_id.strip()
             ),
+            native_game_pack=_local_file_setting(os.environ, "MTG_NATIVE_GAME_PACK")
+            if os.environ.get("MTG_NATIVE_GAME_PACK") else None,
             artwork_batch_request_limit=int(os.environ.get("QUORUNE_ARTWORK_BATCH_REQUEST_LIMIT", str(DEFAULT_BATCH_REQUEST_LIMIT))),
             artwork_reviewed_portraits=_local_file_setting(os.environ, "QUORUNE_REVIEWED_PORTRAIT_PROOFS")
             if os.environ.get("QUORUNE_REVIEWED_PORTRAIT_PROOFS") else None,
@@ -506,6 +510,9 @@ class ServerRuntime:
             settings.resident_command_games, self.records.root, settings.database, self.store, self.hub.notify,
             settings.resident_priority_preparations,
         )
+        self.native_games = NativeGames(
+            settings.native_game_pack, self.records, self.card_db, self.store, self.hub.notify,
+        )
         self.turn_clocks = TurnClockRegistry()
         self.spectator_delay = SpectatorDelay(self.store, self.hub, extras=self._delayed_readouts)
         self.game_reconnects = GameReconnectPresence(self._reconnect_changed)
@@ -676,6 +683,7 @@ class ServerRuntime:
 
     def game_control_access(
         self, game_id: str, guest_id: str, token: str, permission: str, *, actor: GameActor | None = None,
+        active_seats: list[str] | None = None,
     ) -> bool:
         with self.store._connection() as connection:
             try:
@@ -689,8 +697,9 @@ class ServerRuntime:
             if permission in keys:
                 return True
             member = self.store.game_summary(game_id, guest_id)
-            if (permission == "match.pause" and actor is not None and not member["owner"]
-                    and member["seat"] not in actor.service.session.state.active_seats()):
+            live = actor.service.session.state.active_seats() if actor is not None else active_seats
+            if (permission == "match.pause" and live is not None and not member["owner"]
+                    and member["seat"] not in live):
                 raise StoreForbidden("Only the host or players still in the match can stop it")
             controls = player_controls(connection, self.store, guest_id, game_id, member, permissions=keys)
             if {"match.pause": "player.pause", "match.resume": "player.resume"}.get(permission) not in controls:
@@ -704,8 +713,8 @@ class ServerRuntime:
             return None
 
     def _acquire_game_writer(self, game_id: str) -> BinaryIO:
-        if game_id in self.resident_commands:
-            raise GameActorUnavailable("The match is assigned to the resident command owner")
+        if self.projection_owner(game_id) is not None:
+            raise GameActorUnavailable("The match is assigned to a native owner")
         try:
             return self.records.acquire_writer(game_id)
         except GameWriterBusy as exc:
@@ -752,8 +761,8 @@ class ServerRuntime:
     async def actor(
         self, game_id: str, *, before_restore: Callable[[GameActor], Awaitable[None]] | None = None,
     ) -> GameActor:
-        if game_id in self.resident_commands:
-            raise GameActorUnavailable("The match is assigned to the resident command owner")
+        if self.projection_owner(game_id) is not None:
+            raise GameActorUnavailable("The match is assigned to a native owner")
         actor = self._game_actor(game_id)
         if actor is not None and not actor.requires_recovery:
             return actor
@@ -942,6 +951,9 @@ class ServerRuntime:
     async def abandon_game(
         self, game_id: str, reason: str, *, admit: Callable[[], object], missing_catalog_restart: bool = False,
     ) -> None:
+        if game_id in self.native_games:
+            await self.native_games.change_lifecycle(game_id, "aborted", reason, lambda _: admit())
+            return
         try:
             actor = await self.actor(game_id)
         except (GameRulesBuildRequired, CardSnapshotUnavailable) as exc:
@@ -1038,9 +1050,9 @@ class ServerRuntime:
         if self.delayed_delivery(game_id, guest_id, member):
             self.warm_delayed_game(game_id)
             return self.spectator_delay.state(game_id)["game"]
-        if game_id in self.resident_commands and token is not None:
+        if self.projection_owner(game_id) is not None and token is not None:
             summary_cursor = f"network:summary:{member['seat'] or 'spectator'}"
-            capture = await self.observe_resident_game(
+            capture = await self.observe_external_game(
                 game_id, token, guest_id, member, summary_cursor, full=True,
             )
             lifecycle = capture["lifecycle"]
@@ -1052,13 +1064,21 @@ class ServerRuntime:
             raise StoreForbidden("Game membership changed during the observation")
         return result
 
-    async def observe_resident_game(
+    def projection_owner(self, game_id: str) -> NativeGames | ResidentCommands | None:
+        if game_id in self.native_games:
+            return self.native_games
+        return self.resident_commands if game_id in self.resident_commands else None
+
+    async def observe_external_game(
         self, game_id: str, token: str, guest_id: str, member: Mapping[str, Any], cursor_key: str,
         *, full: bool,
     ) -> dict[str, Any]:
         if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
             raise GameActorUnavailable("The spectator projection is waiting for its release window")
-        capture = await self.resident_commands.observe(
+        owner = self.projection_owner(game_id)
+        if owner is None:
+            raise GameActorUnavailable("The match projection owner is unavailable")
+        capture = await owner.observe(
             game_id, token, guest_id, member["seat"], cursor_key, full=full,
         )
         if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
@@ -1073,7 +1093,7 @@ class ServerRuntime:
 
     def warm_delayed_game(self, game_id: str) -> None:
         """Hydrate without making an observer response wait for current game data."""
-        if game_id in self._warming_spectator_games or game_id in self.resident_commands:
+        if game_id in self._warming_spectator_games or self.projection_owner(game_id) is not None:
             return
         self._warming_spectator_games.add(game_id)
         self.spawn(self._hydrate_delayed_game(game_id), name=f"warm-spectator-delay:{game_id}")
@@ -1101,12 +1121,13 @@ class ServerRuntime:
 
     def describe_game(self, game_id: str, guest_id: str, lifecycle: Mapping[str, Any]) -> dict[str, Any]:
         control = self.store.game_summary(game_id, guest_id)
-        resident = game_id in self.resident_commands
+        resident = self.projection_owner(game_id) is self.resident_commands
+        native = game_id in self.native_games
         speeds = self.codex_lobby.speed_controls(game_id) if control["owner"] and lifecycle["status"] in {"active", "paused"} else []
         reconnecting = self.game_reconnects.seats_for_game(self.store, game_id) if lifecycle["status"] in {"active", "paused"} else []
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
-        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not resident else None
+        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not (resident or native) else None
         controls = set()
         if not resident and lifecycle["status"] in {"active", "paused"}:
             with self.store._connection() as connection:
@@ -1114,6 +1135,7 @@ class ServerRuntime:
         return {
             **control,
             **lifecycle,
+            **({"runtime": "native"} if native else {}),
             "timeline_id": rewind.get("timeline_id") if rewind else None,
             **({"campaign": True} if practice and practice.get("campaign") else
                {"practice": practice} if practice is not None else {}),
@@ -1126,7 +1148,7 @@ class ServerRuntime:
                 and (control["owner"] or control["seat"] in lifecycle.get("active_seats", ()))
             ),
             "can_rewind": (
-                "player.rewind" in controls and control["seat"] in lifecycle.get("active_seats", ())
+                not native and "player.rewind" in controls and control["seat"] in lifecycle.get("active_seats", ())
                 and (lifecycle["status"] == "active"
                      or (lifecycle.get("pause_reason") or {}).get("kind") == "administrative_stop")
             ),
@@ -1142,7 +1164,7 @@ class ServerRuntime:
     def can_restart(self) -> bool:
         # Running matches have durable checkpoints. Only a room still
         # constructing its first checkpoint needs to finish before draining.
-        return not self._starting_games
+        return not self._starting_games and not self.native_games.starting
 
     async def close(self) -> None:
         self.game_reconnects.close()
@@ -1160,6 +1182,7 @@ class ServerRuntime:
         await self.spectator_delay.close()
         await self.manager.close()
         await self.resident_commands.close()
+        await self.native_games.close()
         await self.game_response_times.close()
         await self.game_performance.close()
         await self.profile_metrics.close()
@@ -1208,7 +1231,7 @@ def _register_game_loop_route(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        if game_id in runtime.resident_commands:
+        if runtime.projection_owner(game_id) is not None:
             try:
                 runtime.store.game_access(game_id, guest["guest_id"])
             except (StoreForbidden, StoreNotFound) as exc:
