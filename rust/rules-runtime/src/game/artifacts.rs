@@ -35,25 +35,44 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
-pub use action_targets::{CastCostModifier, TargetGroup, TargetRequirement};
+pub use action_targets::{
+    CastCostModifier, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
+    TargetRequirement,
+};
 pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
 pub use activation_requirements::ActivationRequirements;
 pub use attachment::AuraEnchant;
-pub use cast_permissions::{CastMethod, CastPermission};
-pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
+pub use cast_permissions::{
+    CastMethod, CastPermission, ExileCastTiming, FaceDownMethod, FlashCondition,
+    TopOfLibraryFilter,
+};
+pub use continuous::{
+    ContinuousModifier, GrantedAbility, HexproofQuality, LevelerBand, LevelerBands,
+    QualifiedContinuousModifier, RecipientBinding, RecipientQuantityKind,
+    RecipientQuantityModifier,
+};
 pub use cost::{CostSpec, ModeId};
-pub use damage_rules::{DamageRule, PreventionProhibition};
-pub use entry::EntryRule;
+pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
+pub use entry::{
+    CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
+    EntryCounterTargetKind, EntryRule, LandCountMetric,
+};
 pub use instruction::{CounterKind, Operation, RecipientRef};
 pub use instruction_path::InstructionPath;
 pub use library::LibraryInstruction;
 pub use mana_rider::ImmediateManaRider;
-pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
+pub use object_predicate::{
+    ControllerRelation, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+    ObjectStatePredicate, PowerBound, SeatRelation,
+};
 pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
-pub use quantity::{DefinedStat, EffectiveStat, QueryQuantity};
+pub use quantity::{
+    AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, QueryQuantity,
+    RoundingMode, TurnMetric, ZoneScope,
+};
 pub use registration::{
     CardPrinting, CommanderPairingKind, CommanderPermission, OriginalCardIdentity, PrintingMarks,
     RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope, RulesSetupProfile,
@@ -63,6 +82,9 @@ mod token_modes;
 pub use token_modes::{TokenCopyMode, TokenNameMode, TokenRuleModes};
 pub use trigger::TriggerEvent;
 pub mod variant_setup;
+
+// Internal `token` specs (`PredefinedTokenKind`/`PredefinedTokenSpec`/`PREDEFINED_TOKENS`)
+// remain `pub(crate)` in `artifacts::token`.
 
 pub const PACK_SCHEMA_VERSION: u16 = 6;
 pub type CardId = String;
@@ -86,7 +108,7 @@ impl CapabilityProfile {
         }
     }
 
-    fn from_name(name: &str) -> Result<Self, ArtifactError> {
+    pub fn from_name(name: &str) -> Result<Self, ArtifactError> {
         match name {
             "traditional" => Ok(Self::Traditional),
             "commander_duel" => Ok(Self::CommanderDuel),
@@ -109,6 +131,13 @@ pub enum CardType {
     Sorcery,
     Planeswalker,
     Battle,
+    Kindred,
+}
+
+impl CardType {
+    pub const fn requires_v6(self) -> bool {
+        matches!(self, Self::Planeswalker | Self::Battle | Self::Kindred)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -156,11 +185,68 @@ pub enum Keyword {
     Indestructible,
     Phasing,
     Banding,
+    Annihilator,
+    BattleCry,
+    Cascade,
+    Changeling,
+    Convoke,
+    Decayed,
+    Delve,
+    Dethrone,
+    Devoid,
+    Exalted,
+    Extort,
+    Fear,
+    Flanking,
+    Flash,
+    Forestwalk,
+    Horsemanship,
+    Infect,
+    Intimidate,
+    Islandwalk,
+    Melee,
+    Modular,
+    Mountainwalk,
+    Myriad,
+    Persist,
+    Plainswalk,
+    Protection,
+    Prowess,
+    Rebound,
+    Riot,
+    Shadow,
+    Skulk,
+    SplitSecond,
+    Storm,
+    Sunburst,
+    Swampwalk,
+    Toxic,
+    Training,
+    Undying,
+    Ward,
+    Wither,
 }
 
 impl Keyword {
     pub const fn requires_v6(self) -> bool {
-        matches!(self, Self::Phasing | Self::Banding)
+        // Pre-v6 evergreen/legacy keywords; Phasing, Banding, and all S01 keywords require schema-v6.
+        !matches!(
+            self,
+            Self::Flying
+                | Self::Reach
+                | Self::Vigilance
+                | Self::Haste
+                | Self::Defender
+                | Self::FirstStrike
+                | Self::DoubleStrike
+                | Self::Trample
+                | Self::Deathtouch
+                | Self::Lifelink
+                | Self::Menace
+                | Self::Hexproof
+                | Self::Shroud
+                | Self::Indestructible
+        )
     }
 
     pub const fn label(self) -> &'static str {
@@ -181,6 +267,46 @@ impl Keyword {
             Self::Indestructible => "Indestructible",
             Self::Phasing => "Phasing",
             Self::Banding => "Banding",
+            Self::Annihilator => "Annihilator",
+            Self::BattleCry => "Battle cry",
+            Self::Cascade => "Cascade",
+            Self::Changeling => "Changeling",
+            Self::Convoke => "Convoke",
+            Self::Decayed => "Decayed",
+            Self::Delve => "Delve",
+            Self::Dethrone => "Dethrone",
+            Self::Devoid => "Devoid",
+            Self::Exalted => "Exalted",
+            Self::Extort => "Extort",
+            Self::Fear => "Fear",
+            Self::Flanking => "Flanking",
+            Self::Flash => "Flash",
+            Self::Forestwalk => "Forestwalk",
+            Self::Horsemanship => "Horsemanship",
+            Self::Infect => "Infect",
+            Self::Intimidate => "Intimidate",
+            Self::Islandwalk => "Islandwalk",
+            Self::Melee => "Melee",
+            Self::Modular => "Modular",
+            Self::Mountainwalk => "Mountainwalk",
+            Self::Myriad => "Myriad",
+            Self::Persist => "Persist",
+            Self::Plainswalk => "Plainswalk",
+            Self::Protection => "Protection",
+            Self::Prowess => "Prowess",
+            Self::Rebound => "Rebound",
+            Self::Riot => "Riot",
+            Self::Shadow => "Shadow",
+            Self::Skulk => "Skulk",
+            Self::SplitSecond => "Split second",
+            Self::Storm => "Storm",
+            Self::Sunburst => "Sunburst",
+            Self::Swampwalk => "Swampwalk",
+            Self::Toxic => "Toxic",
+            Self::Training => "Training",
+            Self::Undying => "Undying",
+            Self::Ward => "Ward",
+            Self::Wither => "Wither",
         }
     }
 }
@@ -526,38 +652,8 @@ impl Catalog {
             ));
         }
         pack.cards.extend(token_rows);
-        let mut card_index = BTreeMap::new();
-        let mut ability_index = BTreeMap::new();
-        for (card_index_value, card) in pack.cards.iter().enumerate() {
-            if card_index
-                .insert(card.id.clone(), card_index_value)
-                .is_some()
-            {
-                return Err(ArtifactError::new(format!(
-                    "Duplicate card definition {}",
-                    card.id
-                )));
-            }
-            for (ability_index_value, ability) in card.abilities.iter().enumerate() {
-                let previous = ability_index
-                    .insert(ability.id.clone(), (card_index_value, ability_index_value));
-                if previous.is_some() {
-                    return Err(ArtifactError::new(format!(
-                        "Duplicate ability definition {}",
-                        ability.id
-                    )));
-                }
-            }
-        }
-        let tracks_upkeep_boundaries = pack.schema_version >= 5
-            && pack.cards.iter().any(|card| {
-                card.abilities.iter().any(|ability| {
-                    ability
-                        .instructions
-                        .iter()
-                        .any(|instruction| matches!(instruction, Operation::Echo { .. }))
-                })
-            });
+        let (card_index, ability_index, tracks_upkeep_boundaries) =
+            index_pack_cards(&pack.cards, pack.schema_version)?;
         Ok(Self {
             schema_version: pack.schema_version,
             profile,
@@ -759,6 +855,17 @@ fn verify_fingerprint(value: &impl Serialize, expected: &str) -> Result<(), Arti
 }
 
 #[cfg(test)]
+pub(crate) fn fixture_card_provenance() -> CardProvenance {
+    let pin = "0".repeat(64);
+    CardProvenance {
+        oracle_source_hash: pin.clone(),
+        rulings_source_hash: pin.clone(),
+        card_program_fingerprint: pin,
+        commander_legal: true,
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn fixture_ability(
     id: impl Into<AbilityId>,
     kind: AbilityKind,
@@ -792,41 +899,19 @@ pub(super) fn fixture_catalog_with_tokens(
     cards: Vec<CardDefinition>,
     mut token_definitions: Vec<TokenDefinition>,
 ) -> Result<Catalog, ArtifactError> {
-    for definition in &mut token_definitions {
-        if definition.definition_sha256.is_empty() {
-            definition.definition_sha256 = fingerprint(definition, "definition_sha256")?;
-        }
-    }
+    stamp_token_digests(&mut token_definitions)?;
+    let provenance =
+        synthetic_provenance(&cards, CapabilityProfile::CommanderReview, "oracle-ir-v0-test-fixture")?;
     let mut pack = Pack {
         schema_version: 3,
         fingerprint: String::new(),
-        provenance: PackProvenance {
-            source_revision: "0".repeat(40),
-            compiler_version: "oracle-ir-v0-test-fixture".into(),
-            card_program_schema_version: 2,
-            profile: "commander_review".into(),
-            rules_source_sha256: "0".repeat(64),
-            oracle_source_sha256: "0".repeat(64),
-            rulings_source_sha256: "0".repeat(64),
-            capability_registry_fingerprint: "0".repeat(64),
-            capability_evidence_fingerprint: "0".repeat(64),
-            authoring_inputs_sha256: Some("0".repeat(64)),
-            producer_extension_sha256: Some("0".repeat(64)),
-            profile_receipt: None,
-        },
+        provenance,
         cards,
         decks: Vec::new(),
         token_definitions,
         source_slots: None,
         registered_decks: Vec::new(),
     };
-    pack.provenance.profile_receipt = Some(ProfileReceipt {
-        profile: CapabilityProfile::CommanderReview,
-        card_programs_sha256: validation::profile_program_fingerprint(
-            &pack.cards,
-            CapabilityProfile::CommanderReview,
-        )?,
-    });
     pack.fingerprint = fingerprint(&pack, "fingerprint")?;
     let bytes = serde_json::to_vec(&pack)
         .map_err(|error| ArtifactError::new(format!("Cannot serialize native fixture: {error}")))?;
@@ -863,27 +948,25 @@ pub(super) fn fixture_catalog_v6_with_tokens(
     )
 }
 
-fn build_synthetic_catalog(
-    mut cards: Vec<CardDefinition>,
-    mut token_definitions: Vec<TokenDefinition>,
-    schema_version: u16,
-    profile: CapabilityProfile,
-) -> Result<Catalog, ArtifactError> {
-    for definition in &mut token_definitions {
+fn stamp_token_digests(token_definitions: &mut [TokenDefinition]) -> Result<(), ArtifactError> {
+    for definition in token_definitions {
         if definition.definition_sha256.is_empty() {
             definition.definition_sha256 = fingerprint(definition, "definition_sha256")?;
         }
     }
-    let profile_name = match profile {
-        CapabilityProfile::Traditional => "traditional",
-        CapabilityProfile::CommanderDuel => "commander_duel",
-        CapabilityProfile::CommanderReview => "commander_review",
-    };
-    let provenance = PackProvenance {
+    Ok(())
+}
+
+fn synthetic_provenance(
+    cards: &[CardDefinition],
+    profile: CapabilityProfile,
+    compiler_version: &str,
+) -> Result<PackProvenance, ArtifactError> {
+    Ok(PackProvenance {
         source_revision: "0".repeat(40),
-        compiler_version: "oracle-ir-v0-synthetic".into(),
+        compiler_version: compiler_version.into(),
         card_program_schema_version: 2,
-        profile: profile_name.into(),
+        profile: profile.name().into(),
         rules_source_sha256: "0".repeat(64),
         oracle_source_sha256: "0".repeat(64),
         rulings_source_sha256: "0".repeat(64),
@@ -893,16 +976,22 @@ fn build_synthetic_catalog(
         producer_extension_sha256: Some("0".repeat(64)),
         profile_receipt: Some(ProfileReceipt {
             profile,
-            card_programs_sha256: validation::profile_program_fingerprint(&cards, profile)?,
+            card_programs_sha256: validation::profile_program_fingerprint(cards, profile)?,
         }),
-    };
-    let token_rows = validation::materialize_tokens(&cards, &token_definitions, schema_version)?;
-    if cards.iter().any(|card| card.token) {
-        return Err(ArtifactError::new(
-            "Token definitions must use the derivative inventory",
-        ));
-    }
-    cards.extend(token_rows);
+    })
+}
+
+fn index_pack_cards(
+    cards: &[CardDefinition],
+    schema_version: u16,
+) -> Result<
+    (
+        BTreeMap<CardId, usize>,
+        BTreeMap<AbilityId, (usize, usize)>,
+        bool,
+    ),
+    ArtifactError,
+> {
     let mut card_index = BTreeMap::new();
     let mut ability_index = BTreeMap::new();
     for (card_index_value, card) in cards.iter().enumerate() {
@@ -927,14 +1016,35 @@ fn build_synthetic_catalog(
             }
         }
     }
-    let tracks_upkeep_boundaries = cards.iter().any(|card| {
-        card.abilities.iter().any(|ability| {
-            ability
-                .instructions
-                .iter()
-                .any(|instruction| matches!(instruction, Operation::Echo { .. }))
-        })
-    });
+    let tracks_upkeep_boundaries = schema_version >= 5
+        && cards.iter().any(|card| {
+            card.abilities.iter().any(|ability| {
+                ability
+                    .instructions
+                    .iter()
+                    .any(|instruction| matches!(instruction, Operation::Echo { .. }))
+            })
+        });
+    Ok((card_index, ability_index, tracks_upkeep_boundaries))
+}
+
+fn build_synthetic_catalog(
+    mut cards: Vec<CardDefinition>,
+    mut token_definitions: Vec<TokenDefinition>,
+    schema_version: u16,
+    profile: CapabilityProfile,
+) -> Result<Catalog, ArtifactError> {
+    stamp_token_digests(&mut token_definitions)?;
+    let provenance = synthetic_provenance(&cards, profile, "oracle-ir-v0-synthetic")?;
+    let token_rows = validation::materialize_tokens(&cards, &token_definitions, schema_version)?;
+    if cards.iter().any(|card| card.token) {
+        return Err(ArtifactError::new(
+            "Token definitions must use the derivative inventory",
+        ));
+    }
+    cards.extend(token_rows);
+    let (card_index, ability_index, tracks_upkeep_boundaries) =
+        index_pack_cards(&cards, schema_version)?;
     let mut catalog = Catalog {
         schema_version,
         profile,

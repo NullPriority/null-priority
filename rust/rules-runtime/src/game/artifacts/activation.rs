@@ -5,12 +5,55 @@ use serde::{Deserialize, Serialize};
 use super::activation_requirements::ActivationRequirements;
 use super::cost::CostSpec;
 use super::quantity::QueryQuantity;
-use super::{ManaColor, ManaCost};
+use super::{ManaColor, ManaCost, ObjectPredicate};
+use crate::game::state::Zone;
 
 pub type ManaBundle = [u32; 6];
 
 fn is_zero(value: &u32) -> bool {
     *value == 0
+}
+
+fn default_one() -> u32 {
+    1
+}
+
+fn is_normalized_subtype(value: &str) -> bool {
+    !value.is_empty()
+        && value.is_ascii()
+        && value.trim() == value
+        && value.to_ascii_lowercase() == value
+}
+
+/// Checked total across all six mana slots in a `ManaBundle`.
+pub fn checked_mana_bundle_sum(bundle: ManaBundle) -> Result<u64, &'static str> {
+    bundle.into_iter().try_fold(0u64, |acc, amount| {
+        acc.checked_add(u64::from(amount))
+            .ok_or("mana bundle total overflow")
+    })
+}
+
+/// Element-wise checked addition of two `ManaBundle` values.
+pub fn checked_add_mana_bundles(lhs: ManaBundle, rhs: ManaBundle) -> Result<ManaBundle, &'static str> {
+    let mut out = [0u32; 6];
+    for (slot, (a, b)) in out.iter_mut().zip(lhs.into_iter().zip(rhs)) {
+        *slot = a.checked_add(b).ok_or("mana bundle addition overflow")?;
+    }
+    Ok(out)
+}
+
+/// Checked multiplication producing a single-color (or colorless) `ManaBundle`.
+pub fn checked_scaled_mana_bundle(
+    color: ManaColor,
+    count: u32,
+    per_unit: u32,
+) -> Result<ManaBundle, &'static str> {
+    let total = count
+        .checked_mul(per_unit)
+        .ok_or("scaled mana bundle overflow")?;
+    let mut bundle = [0u32; 6];
+    bundle[color.index()] = total;
+    Ok(bundle)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -99,7 +142,30 @@ pub enum ManaOutput {
     FixedBundle(ManaBundle),
     OneFrom(ManaColorDomain),
     ChosenColor,
-    Quantity { quantity: QueryQuantity },
+    Quantity {
+        quantity: QueryQuantity,
+    },
+    ControlledLandSubtypePair {
+        subtypes: [String; 2],
+        output: ManaBundle,
+    },
+    ControlledCreatureThreshold {
+        minimum_count: u32,
+        output: ManaBundle,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    PublicBoard {
+        quantity: QueryQuantity,
+        color: ManaColor,
+        #[serde(default = "default_one")]
+        per_unit: u32,
+    },
+    OpponentsAttackedThisTurn {
+        color: ManaColor,
+        #[serde(default = "default_one")]
+        per_opponent: u32,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -112,6 +178,96 @@ pub enum ManaOutput {
 pub enum ManaColorDomain {
     FixedColors(Vec<ManaColor>),
     CommanderIdentity,
+}
+
+/// Color-domain and per-unit scaling binding for evaluating `ManaOutput::Quantity`.
+///
+/// Kept separate from `ManaOutput::Quantity` to preserve compatibility with existing
+/// `ManaOutput::Quantity { quantity }` constructors and patterns across lowering,
+/// validation, and tests until downstream callers adopt the binding together.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuantityManaBinding {
+    pub domain: ManaColorDomain,
+    #[serde(default = "default_one")]
+    pub per_unit: u32,
+}
+
+impl ManaColorDomain {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::FixedColors(colors)
+                if !colors.is_empty() && colors.windows(2).all(|pair| pair[0] < pair[1]) =>
+            {
+                Ok(())
+            }
+            Self::CommanderIdentity => Ok(()),
+            Self::FixedColors(_) => {
+                Err("fixed mana color domain must be non-empty and strictly sorted")
+            }
+        }
+    }
+
+    pub fn resolve_colors(
+        &self,
+        commander_colors: &[ManaColor],
+    ) -> Result<Vec<ManaColor>, &'static str> {
+        self.validate()?;
+        Ok(match self {
+            Self::FixedColors(colors) => colors.clone(),
+            Self::CommanderIdentity => ManaColor::ALL
+                .into_iter()
+                .filter(|color| commander_colors.contains(color))
+                .collect(),
+        })
+    }
+}
+
+impl QuantityManaBinding {
+    pub fn single_color(color: ManaColor, per_unit: u32) -> Self {
+        Self {
+            domain: ManaColorDomain::FixedColors(vec![color]),
+            per_unit,
+        }
+    }
+
+    pub fn fixed_colors(colors: Vec<ManaColor>, per_unit: u32) -> Self {
+        Self {
+            domain: ManaColorDomain::FixedColors(colors),
+            per_unit,
+        }
+    }
+
+    pub const fn commander_identity(per_unit: u32) -> Self {
+        Self {
+            domain: ManaColorDomain::CommanderIdentity,
+            per_unit,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.per_unit == 0 {
+            return Err("quantity mana multiplier must be positive");
+        }
+        self.domain.validate()
+    }
+
+    pub fn resolve_bundles(
+        &self,
+        count: u32,
+        commander_colors: &[ManaColor],
+    ) -> Result<Vec<(ManaColor, ManaBundle)>, &'static str> {
+        self.validate()?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let colors = self.domain.resolve_colors(commander_colors)?;
+        let mut modes = Vec::with_capacity(colors.len());
+        for color in colors {
+            modes.push((color, checked_scaled_mana_bundle(color, count, self.per_unit)?));
+        }
+        Ok(modes)
+    }
 }
 
 impl ActivationCost {
@@ -130,9 +286,32 @@ impl ActivationCost {
     pub const fn requires_v6(self) -> bool {
         self.has_non_mana_payment()
     }
+
+    pub fn validate(self) -> Result<(), &'static str> {
+        if self.crew_power == Some(0) {
+            return Err("crew power requirement must be positive");
+        }
+        let mut colored_sum = 0u32;
+        for amount in self.mana.colored {
+            colored_sum = colored_sum
+                .checked_add(u32::from(amount))
+                .ok_or("activation mana cost overflow")?;
+        }
+        let _total = colored_sum
+            .checked_add(u32::from(self.mana.generic))
+            .ok_or("activation mana cost overflow")?;
+        Ok(())
+    }
 }
 
 impl ActivationSpec {
+    pub fn requires_v6(&self) -> bool {
+        self.access.is_owner_zone_v6()
+            || self.cost.requires_v6()
+            || self.requirements.requires_v6()
+            || matches!(&self.result, ActivationResult::Mana(output) if output.requires_v6())
+    }
+
     pub(crate) fn from_v1(output: ManaColor) -> Self {
         let mut bundle = [0; 6];
         bundle[output.index()] = 1;
@@ -156,13 +335,86 @@ impl ActivationSpec {
         }
     }
 
+    pub fn validate_zone_access(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        let valid_price = if self.access.is_owner_zone_v6() {
+            self.cost.costs_mana() || self.cost.life_payment > 0
+        } else {
+            self.timing == ActivationTiming::Priority
+                && self.cost.costs_mana()
+                && !self.cost.has_non_mana_payment()
+        };
+        if valid_price
+            && self.result == ActivationResult::Stack
+            && !self.cost.reserves_source()
+            && self.cost.loyalty_delta.is_none()
+            && self.cost.crew_power.is_none()
+            && self.spend_restriction.is_none()
+            && self.requirements.is_empty()
+            && supplemental.is_none()
+        {
+            Ok(())
+        } else {
+            Err("Other-zone activation requires its exact fixed stack-ability price")
+        }
+    }
+
+    pub fn validate_stack_result(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        if self.cost.costs_mana()
+            || self.cost.reserves_source()
+            || self.cost.has_non_mana_payment()
+            || supplemental.is_some()
+            || self.requirements.source_counter.is_some()
+            || !self.requirements.price_options.is_empty()
+        {
+            Ok(())
+        } else if self.timing == ActivationTiming::Sorcery {
+            // The whole-card validator binds this to exact ordinary Equip.
+            Ok(())
+        } else {
+            Err("unsupported activation with no payable cost")
+        }
+    }
+
+    pub fn validate_mana_result(&self, output: &ManaOutput) -> Result<(), &'static str> {
+        if self.requirements.mana_self_damage.is_some() && !self.is_mana_self_damage() {
+            return Err(
+                "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
+            );
+        }
+        if self.is_tap_sacrifice_mana()
+            || (self.timing == ActivationTiming::Priority
+                && self.cost.tap_source
+                && !self.cost.sacrifice_source
+                && !self.cost.costs_mana())
+        {
+            output.validate()
+        } else if self.timing == ActivationTiming::Priority {
+            super::cost::validate_priced_mana_input(self.cost, output)
+                .map_err(|_| "unsupported mana activation cost")?;
+            output.validate()
+        } else {
+            Err("unsupported mana activation cost")
+        }
+    }
+
+    /// True when this activation matches the closed v6 tap-only mana self-damage shape.
+    pub fn is_mana_self_damage(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldController
+            && self.timing == ActivationTiming::Priority
+            && self.cost.tap_source
+            && !self.cost.sacrifice_source
+            && !self.cost.costs_mana()
+            && !self.cost.has_non_mana_payment()
+            && self.spend_restriction.is_none()
+            && matches!(&self.result, ActivationResult::Mana(_))
+            && self.requirements.has_only_mana_self_damage()
+    }
+
     pub fn validate(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
         self.requirements
             .validate()
             .map_err(|_| "invalid activation requirements")?;
-        if self.cost.crew_power == Some(0) {
-            return Err("crew power requirement must be positive");
-        }
+        self.cost.validate()?;
         if self.cost.loyalty_delta.is_some()
             && (self.access != ActivationAccess::BattlefieldController
                 || self.timing != ActivationTiming::Sorcery
@@ -180,34 +432,22 @@ impl ActivationSpec {
             return Err("crew activation requires a battlefield stack ability without tap, sacrifice or mana cost");
         }
         if self.access != ActivationAccess::BattlefieldController {
-            let valid_price = if self.access.is_owner_zone_v6() {
-                self.cost.costs_mana() || self.cost.life_payment > 0
-            } else {
-                self.timing == ActivationTiming::Priority
-                    && self.cost.costs_mana()
-                    && !self.cost.has_non_mana_payment()
-            };
-            return if valid_price
-                && self.result == ActivationResult::Stack
-                && !self.cost.reserves_source()
-                && self.cost.loyalty_delta.is_none()
-                && self.cost.crew_power.is_none()
-                && self.spend_restriction.is_none()
-                && self.requirements.is_empty()
-                && supplemental.is_none()
-            {
-                Ok(())
-            } else {
-                Err("Other-zone activation requires its exact fixed stack-ability price")
-            };
+            return self.validate_zone_access(supplemental);
         }
         if supplemental.is_some_and(|cost| {
             cost.objects.is_empty() || cost.x_units != 0 || cost.kicker.is_some()
         }) || !matches!(self.result, ActivationResult::Stack)
-            && (supplemental.is_some() || !self.requirements.is_empty())
+            && (supplemental.is_some()
+                || (!self.requirements.is_empty()
+                    && !self.requirements.has_only_mana_self_damage()))
         {
             return Err(
                 "Supplemental activation prices require an ordinary authored stack ability",
+            );
+        }
+        if self.requirements.mana_self_damage.is_some() && !self.is_mana_self_damage() {
+            return Err(
+                "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
         if self.spend_restriction.is_some()
@@ -224,41 +464,14 @@ impl ActivationSpec {
             );
         }
         match &self.result {
-            ActivationResult::Stack
-                if self.cost.costs_mana()
-                    || self.cost.reserves_source()
-                    || self.cost.has_non_mana_payment()
-                    || supplemental.is_some()
-                    || self.requirements.source_counter.is_some()
-                    || !self.requirements.price_options.is_empty() =>
-            {
-                Ok(())
-            }
-            // The whole-card validator binds this to exact ordinary Equip.
-            ActivationResult::Stack if self.timing == ActivationTiming::Sorcery => Ok(()),
-            ActivationResult::Stack => Err("unsupported activation with no payable cost"),
-            ActivationResult::Mana(output) if self.is_tap_sacrifice_mana() => output.validate(),
-            ActivationResult::Mana(output)
-                if self.timing == ActivationTiming::Priority
-                    && self.cost.tap_source
-                    && !self.cost.sacrifice_source
-                    && !self.cost.costs_mana() =>
-            {
-                output.validate()
-            }
-            ActivationResult::Mana(output) if self.timing == ActivationTiming::Priority => {
-                super::cost::validate_priced_mana_input(self.cost, output)
-                    .map_err(|_| "unsupported mana activation cost")?;
-                output.validate()
-            }
-            ActivationResult::Mana(_) => Err("unsupported mana activation cost"),
+            ActivationResult::Stack => self.validate_stack_result(supplemental),
+            ActivationResult::Mana(output) => self.validate_mana_result(output),
         }
     }
 
     pub fn is_tap_sacrifice_mana(&self) -> bool {
         self.access == ActivationAccess::BattlefieldController
             && self.timing == ActivationTiming::Priority
-            && self.cost.tap_source
             && self.cost.sacrifice_source
             && !self.cost.costs_mana()
             && self.spend_restriction.is_none()
@@ -270,37 +483,214 @@ impl ActivationSpec {
 
 impl ManaOutput {
     pub const fn requires_v6(&self) -> bool {
+        !matches!(
+            self,
+            Self::FixedBundle(_) | Self::OneFrom(_) | Self::ChosenColor
+        )
+    }
+
+    pub const fn is_dynamic(&self) -> bool {
+        !matches!(
+            self,
+            Self::FixedBundle(_) | Self::OneFrom(_) | Self::ChosenColor
+        )
+    }
+
+    pub const fn requires_color_domain_binding(&self) -> bool {
         matches!(self, Self::Quantity { .. })
     }
 
-    fn validate(&self) -> Result<(), &'static str> {
+    pub fn quantity(&self) -> Option<&QueryQuantity> {
         match self {
-            Self::FixedBundle(bundle) if bundle.iter().any(|&amount| amount > 0) => Ok(()),
-            Self::OneFrom(ManaColorDomain::FixedColors(colors))
-                if colors.len() >= 2 && colors.windows(2).all(|pair| pair[0] < pair[1]) =>
-            {
+            Self::Quantity { quantity } | Self::PublicBoard { quantity, .. } => Some(quantity),
+            Self::FixedBundle(_)
+            | Self::OneFrom(_)
+            | Self::ChosenColor
+            | Self::ControlledLandSubtypePair { .. }
+            | Self::ControlledCreatureThreshold { .. }
+            | Self::OpponentsAttackedThisTurn { .. } => None,
+        }
+    }
+
+    pub fn bound_color_domain(&self) -> Option<ManaColorDomain> {
+        match self {
+            Self::OneFrom(domain) => Some(domain.clone()),
+            Self::PublicBoard { color, .. } | Self::OpponentsAttackedThisTurn { color, .. } => {
+                Some(ManaColorDomain::FixedColors(vec![*color]))
+            }
+            Self::FixedBundle(_)
+            | Self::ChosenColor
+            | Self::Quantity { .. }
+            | Self::ControlledLandSubtypePair { .. }
+            | Self::ControlledCreatureThreshold { .. } => None,
+        }
+    }
+
+    pub const fn per_unit(&self) -> Option<u32> {
+        match self {
+            Self::PublicBoard { per_unit, .. } => Some(*per_unit),
+            Self::OpponentsAttackedThisTurn { per_opponent, .. } => Some(*per_opponent),
+            Self::FixedBundle(_)
+            | Self::OneFrom(_)
+            | Self::ChosenColor
+            | Self::Quantity { .. }
+            | Self::ControlledLandSubtypePair { .. }
+            | Self::ControlledCreatureThreshold { .. } => None,
+        }
+    }
+
+    pub fn evaluate_land_subtype_pair_bundle(
+        &self,
+        has_both: bool,
+    ) -> Result<Option<ManaBundle>, &'static str> {
+        let Self::ControlledLandSubtypePair { output, .. } = self else {
+            return Ok(None);
+        };
+        if checked_mana_bundle_sum(*output)? == 0 {
+            return Err("land subtype pair mana output must be positive");
+        }
+        Ok(Some(if has_both { *output } else { [0; 6] }))
+    }
+
+    pub fn evaluate_threshold_bundle(
+        &self,
+        count: u32,
+    ) -> Result<Option<ManaBundle>, &'static str> {
+        let Self::ControlledCreatureThreshold {
+            minimum_count,
+            output,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        if *minimum_count == 0 {
+            return Err("creature threshold minimum must be positive");
+        }
+        if checked_mana_bundle_sum(*output)? == 0 {
+            return Err("creature threshold mana output must be positive");
+        }
+        Ok(Some(if count >= *minimum_count {
+            *output
+        } else {
+            [0; 6]
+        }))
+    }
+
+    pub fn evaluate_scaled_bundle(&self, count: u32) -> Result<Option<ManaBundle>, &'static str> {
+        let (color, multiplier) = match self {
+            Self::PublicBoard {
+                color, per_unit, ..
+            } => (*color, *per_unit),
+            Self::OpponentsAttackedThisTurn {
+                color,
+                per_opponent,
+            } => (*color, *per_opponent),
+            _ => return Ok(None),
+        };
+        if multiplier == 0 {
+            return Err("dynamic mana multiplier must be positive");
+        }
+        Ok(Some(checked_scaled_mana_bundle(color, count, multiplier)?))
+    }
+
+    pub fn resolve_quantity_with_binding(
+        &self,
+        binding: &QuantityManaBinding,
+        count: u32,
+        commander_colors: &[ManaColor],
+    ) -> Result<Vec<(ManaColor, ManaBundle)>, &'static str> {
+        if !self.requires_color_domain_binding() {
+            return Err("quantity mana binding applies only to ManaOutput::Quantity");
+        }
+        self.validate()?;
+        binding.resolve_bundles(count, commander_colors)
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::FixedBundle(bundle) if checked_mana_bundle_sum(*bundle)? > 0 => Ok(()),
+            Self::OneFrom(domain) => {
+                domain.validate()?;
+                if matches!(domain, ManaColorDomain::FixedColors(colors) if colors.len() < 2) {
+                    return Err("invalid fixed mana output or color domain");
+                }
                 Ok(())
             }
-            Self::OneFrom(ManaColorDomain::CommanderIdentity) => Ok(()),
             Self::ChosenColor => Ok(()),
             Self::Quantity { quantity } => quantity
                 .validate()
                 .map_err(|_| "invalid dynamic mana quantity"),
+            Self::ControlledLandSubtypePair { subtypes, output } => {
+                if !is_normalized_subtype(&subtypes[0])
+                    || !is_normalized_subtype(&subtypes[1])
+                    || subtypes[0] == subtypes[1]
+                {
+                    return Err("land subtype pair requires two distinct normalized subtypes");
+                }
+                if checked_mana_bundle_sum(*output)? == 0 {
+                    return Err("land subtype pair mana output must be positive");
+                }
+                Ok(())
+            }
+            Self::ControlledCreatureThreshold {
+                minimum_count,
+                output,
+                predicate,
+            } => {
+                if *minimum_count == 0 {
+                    return Err("creature threshold minimum must be positive");
+                }
+                if checked_mana_bundle_sum(*output)? == 0 {
+                    return Err("creature threshold mana output must be positive");
+                }
+                if let Some(pred) = predicate {
+                    pred.validate()
+                        .map_err(|_| "invalid creature threshold predicate")?;
+                    if pred.zones.as_slice() != [Zone::Battlefield] {
+                        return Err("creature threshold predicate must target the battlefield");
+                    }
+                }
+                Ok(())
+            }
+            Self::PublicBoard {
+                quantity,
+                color: _,
+                per_unit,
+            } => {
+                if *per_unit == 0 {
+                    return Err("public board mana multiplier must be positive");
+                }
+                quantity
+                    .validate()
+                    .map_err(|_| "invalid public board mana quantity")?;
+                if quantity.domain.expected_zone() != Some(Zone::Battlefield) {
+                    return Err("public board mana output requires a battlefield query domain");
+                }
+                Ok(())
+            }
+            Self::OpponentsAttackedThisTurn {
+                color: _,
+                per_opponent,
+            } => {
+                if *per_opponent == 0 {
+                    return Err("opponents-attacked mana multiplier must be positive");
+                }
+                Ok(())
+            }
             _ => Err("invalid fixed mana output or color domain"),
         }
     }
 
     pub(crate) fn unit_alternatives(&self) -> bool {
         match self {
-            Self::FixedBundle(bundle) => {
-                bundle
-                    .iter()
-                    .map(|&quantity| u64::from(quantity))
-                    .sum::<u64>()
-                    == 1
-            }
+            Self::FixedBundle(bundle) => checked_mana_bundle_sum(*bundle) == Ok(1),
             Self::OneFrom(_) | Self::ChosenColor => true,
-            Self::Quantity { .. } => false,
+            Self::Quantity { .. }
+            | Self::ControlledLandSubtypePair { .. }
+            | Self::ControlledCreatureThreshold { .. }
+            | Self::PublicBoard { .. }
+            | Self::OpponentsAttackedThisTurn { .. } => false,
         }
     }
 }
@@ -308,9 +698,7 @@ impl ManaOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::ObjectPredicate;
     use crate::game::artifacts::quantity::{QueryDomain, QueryReduction};
-    use crate::game::state::Zone;
 
     fn zero_mana() -> ManaCost {
         ManaCost {
@@ -435,5 +823,273 @@ mod tests {
         assert!(dyn_mana.requires_v6());
         assert!(dyn_mana.validate().is_ok());
         assert!(!dyn_mana.unit_alternatives());
+    }
+
+    #[test]
+    fn dynamic_mana_variants_validate_and_round_trip() {
+        let pair = ManaOutput::ControlledLandSubtypePair {
+            subtypes: ["forest".into(), "mountain".into()],
+            output: [0, 0, 0, 1, 1, 0],
+        };
+        assert!(pair.validate().is_ok());
+        assert!(pair.requires_v6());
+        assert!(pair.is_dynamic());
+        assert!(!pair.unit_alternatives());
+
+        let bad_pair = ManaOutput::ControlledLandSubtypePair {
+            subtypes: ["forest".into(), "forest".into()],
+            output: [0, 0, 0, 0, 1, 0],
+        };
+        assert!(bad_pair.validate().is_err());
+
+        let threshold = ManaOutput::ControlledCreatureThreshold {
+            minimum_count: 3,
+            output: [0, 0, 0, 0, 2, 0],
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(threshold.validate().is_ok());
+        assert!(threshold.requires_v6());
+
+        let bad_threshold = ManaOutput::ControlledCreatureThreshold {
+            minimum_count: 0,
+            output: [0, 0, 0, 0, 1, 0],
+            predicate: None,
+        };
+        assert!(bad_threshold.validate().is_err());
+
+        let board = ManaOutput::PublicBoard {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            color: ManaColor::Green,
+            per_unit: 1,
+        };
+        assert!(board.validate().is_ok());
+        assert!(board.requires_v6());
+
+        let attacked = ManaOutput::OpponentsAttackedThisTurn {
+            color: ManaColor::Red,
+            per_opponent: 2,
+        };
+        assert!(attacked.validate().is_ok());
+        assert!(attacked.requires_v6());
+
+        let bad_attacked = ManaOutput::OpponentsAttackedThisTurn {
+            color: ManaColor::Colorless,
+            per_opponent: 0,
+        };
+        assert!(bad_attacked.validate().is_err());
+
+        for sample in [pair, threshold, board, attacked] {
+            let encoded = serde_json::to_string(&sample).expect("serialize ManaOutput");
+            let decoded: ManaOutput =
+                serde_json::from_str(&encoded).expect("deserialize ManaOutput");
+            assert_eq!(decoded, sample);
+        }
+
+        // Backwards-compatible default for `per_opponent` and `predicate`.
+        let legacy_attacked: ManaOutput = serde_json::from_str(
+            r#"{"kind":"opponents_attacked_this_turn","value":{"color":"colorless"}}"#,
+        )
+        .expect("deserialize legacy opponents_attacked_this_turn");
+        assert_eq!(
+            legacy_attacked,
+            ManaOutput::OpponentsAttackedThisTurn {
+                color: ManaColor::Colorless,
+                per_opponent: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn mana_bundle_checked_arithmetic_prevents_overflow() {
+        assert_eq!(
+            checked_add_mana_bundles([1, 2, 0, 0, 0, 1], [0, 1, 0, 3, 0, 2]),
+            Ok([1, 3, 0, 3, 0, 3])
+        );
+        assert!(checked_add_mana_bundles([u32::MAX, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]).is_err());
+        assert_eq!(
+            checked_scaled_mana_bundle(ManaColor::Green, 3, 2),
+            Ok([0, 0, 0, 0, 6, 0])
+        );
+        assert!(checked_scaled_mana_bundle(ManaColor::Green, u32::MAX, 2).is_err());
+        assert_eq!(checked_mana_bundle_sum([u32::MAX; 6]), Ok(u64::from(u32::MAX) * 6));
+    }
+
+    #[test]
+    fn mana_self_damage_carve_out_admits_valid_and_rejects_invalid_shapes() {
+        let valid = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
+            spend_restriction: None,
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                ..ActivationRequirements::default()
+            },
+        };
+        assert!(valid.requires_v6());
+        assert!(valid.is_mana_self_damage());
+        assert!(valid.validate(None).is_ok());
+
+        let zero_damage = ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(0),
+                ..ActivationRequirements::default()
+            },
+            ..valid.clone()
+        };
+        assert!(zero_damage.validate(None).is_err());
+
+        let stack_damage = ActivationSpec {
+            result: ActivationResult::Stack,
+            ..valid.clone()
+        };
+        assert!(!stack_damage.is_mana_self_damage());
+        assert!(stack_damage.validate(None).is_err());
+
+        let sac_damage = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                sacrifice_source: true,
+                ..base_cost()
+            },
+            ..valid.clone()
+        };
+        assert!(sac_damage.validate(None).is_err());
+
+        let priced_damage = ActivationSpec {
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                tap_source: true,
+                ..base_cost()
+            },
+            ..valid.clone()
+        };
+        assert!(priced_damage.validate(None).is_err());
+
+        let life_damage = ActivationSpec {
+            cost: ActivationCost {
+                tap_source: true,
+                life_payment: 1,
+                ..base_cost()
+            },
+            ..valid.clone()
+        };
+        assert!(life_damage.validate(None).is_err());
+
+        let with_limit = ActivationSpec {
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                limit: Some(crate::game::artifacts::activation_requirements::ActivationUseLimit::OncePerTurn),
+                ..ActivationRequirements::default()
+            },
+            ..valid.clone()
+        };
+        assert!(with_limit.validate(None).is_err());
+
+        let restricted = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                ManaColor::ALL[..5].to_vec(),
+            ))),
+            ..valid
+        };
+        assert!(restricted.validate(None).is_err());
+    }
+
+    #[test]
+    fn quantity_mana_binding_and_runtime_helpers_behave_strictly() {
+        let dyn_mana = ManaOutput::Quantity {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+        };
+        assert!(dyn_mana.requires_color_domain_binding());
+        assert!(dyn_mana.bound_color_domain().is_none());
+        assert!(dyn_mana.quantity().is_some());
+
+        let single = QuantityManaBinding::single_color(ManaColor::Green, 2);
+        assert!(single.validate().is_ok());
+        assert_eq!(
+            dyn_mana.resolve_quantity_with_binding(&single, 3, &[]),
+            Ok(vec![(ManaColor::Green, [0, 0, 0, 0, 6, 0])])
+        );
+        assert_eq!(
+            dyn_mana.resolve_quantity_with_binding(&single, 0, &[]),
+            Ok(vec![])
+        );
+        assert!(
+            dyn_mana
+                .resolve_quantity_with_binding(&single, u32::MAX, &[])
+                .is_err()
+        );
+
+        let commander = QuantityManaBinding::commander_identity(1);
+        assert_eq!(
+            dyn_mana.resolve_quantity_with_binding(
+                &commander,
+                2,
+                &[ManaColor::Green, ManaColor::Blue, ManaColor::Blue]
+            ),
+            Ok(vec![
+                (ManaColor::Blue, [0, 2, 0, 0, 0, 0]),
+                (ManaColor::Green, [0, 0, 0, 0, 2, 0]),
+            ])
+        );
+
+        assert!(QuantityManaBinding::fixed_colors(vec![], 1).validate().is_err());
+        assert!(
+            QuantityManaBinding::fixed_colors(vec![ManaColor::Green, ManaColor::Blue], 1)
+                .validate()
+                .is_err()
+        );
+        assert!(QuantityManaBinding::single_color(ManaColor::Red, 0).validate().is_err());
+
+        let pair = ManaOutput::ControlledLandSubtypePair {
+            subtypes: ["forest".into(), "mountain".into()],
+            output: [0, 0, 0, 1, 1, 0],
+        };
+        assert_eq!(pair.evaluate_land_subtype_pair_bundle(true), Ok(Some([0, 0, 0, 1, 1, 0])));
+        assert_eq!(pair.evaluate_land_subtype_pair_bundle(false), Ok(Some([0; 6])));
+
+        let threshold = ManaOutput::ControlledCreatureThreshold {
+            minimum_count: 3,
+            output: [0, 0, 0, 0, 2, 0],
+            predicate: None,
+        };
+        assert_eq!(threshold.evaluate_threshold_bundle(2), Ok(Some([0; 6])));
+        assert_eq!(threshold.evaluate_threshold_bundle(3), Ok(Some([0, 0, 0, 0, 2, 0])));
+
+        let attacked = ManaOutput::OpponentsAttackedThisTurn {
+            color: ManaColor::Red,
+            per_opponent: 2,
+        };
+        assert_eq!(
+            attacked.bound_color_domain(),
+            Some(ManaColorDomain::FixedColors(vec![ManaColor::Red]))
+        );
+        assert_eq!(attacked.per_unit(), Some(2));
+        assert_eq!(attacked.evaluate_scaled_bundle(3), Ok(Some([0, 0, 0, 6, 0, 0])));
     }
 }

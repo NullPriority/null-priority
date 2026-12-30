@@ -1,27 +1,295 @@
 use super::{CardType, ControllerRelation, ManaColor, ObjectPredicate};
 use crate::game::state::{SeatId, Zone};
+use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DamageRule {
+    /// Additive damage replacement (e.g. Torbran, Ojer Axonil, City/Solphim-style
+    /// flat bonuses across any color, type, controller, recipient, or combat scope).
     AddAmount {
         source: ObjectPredicate,
         recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
         amount: u32,
     },
+    /// Multiplicative damage replacement (e.g. Furnace of Rath `2x`,
+    /// Fiery Emancipation `3x`, City on Fire `3x`).
+    Multiply {
+        factor: u32,
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+    },
+    /// Fixed-amount static damage prevention (e.g. "prevent 1 of that damage",
+    /// colored source prevention, untapped creature combat prevention).
+    PreventAmount {
+        amount: u32,
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        #[serde(default)]
+        source_untapped: bool,
+    },
+    /// Prevent all matching damage (e.g. static all-combat prevention or
+    /// scoped all-damage prevention).
+    PreventAll {
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        #[serde(default)]
+        source_controller_turn_only: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        application_group: Option<String>,
+    },
+    /// Closed battlefield-controller-creatures prevention prohibition (CR 615.12,
+    /// Questing Beast). Kept verbatim for existing `events/damage.rs` and
+    /// `events/modifiers.rs` callers.
     ProhibitPrevention(PreventionProhibition),
+    /// Widened static prevention prohibition supporting `global`, `all_combat`,
+    /// `self`, `controller_creatures`, and general predicate scopes.
+    ProhibitPreventionScoped {
+        scope: PreventionProhibitionScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<ObjectPredicate>,
+        #[serde(default)]
+        combat_only: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DamageRecipientPredicate {
+    Any,
+    AnyPlayer,
+    AnyPermanent,
+    AnyPermanentOfType { card_type: CardType },
+    Opponent,
+    OpponentPermanent,
     OpponentOrOpponentPermanent,
+    Controller,
+    ControllerPermanent,
+    ControllerPermanentOfType { card_type: CardType },
+    ControllerOrControllerPermanent,
+}
+
+impl DamageRecipientPredicate {
+    pub const fn is_narrow_opponent_scope(self) -> bool {
+        matches!(self, Self::OpponentOrOpponentPermanent)
+    }
+
+    pub fn matches_recipient(
+        self,
+        rule_controller: SeatId,
+        target_controller: SeatId,
+        target_is_player: bool,
+        target_types: &[CardType],
+    ) -> bool {
+        let is_controller = target_controller == rule_controller;
+        let is_opponent = !is_controller;
+        match self {
+            Self::Any => true,
+            Self::AnyPlayer => target_is_player,
+            Self::AnyPermanent => !target_is_player,
+            Self::AnyPermanentOfType { card_type } => {
+                !target_is_player && target_types.contains(&card_type)
+            }
+            Self::Opponent => target_is_player && is_opponent,
+            Self::OpponentPermanent => !target_is_player && is_opponent,
+            Self::OpponentOrOpponentPermanent => is_opponent,
+            Self::Controller => target_is_player && is_controller,
+            Self::ControllerPermanent => !target_is_player && is_controller,
+            Self::ControllerPermanentOfType { card_type } => {
+                !target_is_player && is_controller && target_types.contains(&card_type)
+            }
+            Self::ControllerOrControllerPermanent => is_controller,
+        }
+    }
+}
+
+/// Caller-evaluated event facts used by `DamageRule::applies_to` and `eval_*`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DamageRuleContext<'a> {
+    pub rule_controller: SeatId,
+    pub target_controller: SeatId,
+    pub target_is_player: bool,
+    pub target_types: &'a [CardType],
+    pub is_combat: bool,
+    pub source_matches_predicate: bool,
+    pub source_is_self: bool,
+    pub source_untapped: bool,
+    pub is_rule_controller_turn: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreventionProhibitionScope {
+    /// Battlefield creatures controlled by the rule's controller.
+    ControllerCreatures,
+    /// All damage from any source (e.g. "Damage can't be prevented").
+    Global,
+    /// Only combat damage from any source (e.g. "Combat damage can't be prevented").
+    AllCombat,
+    /// Damage from the rule's own source object.
+    SelfSource,
+    /// General damage-source predicate scope.
+    Predicate,
+}
+
+fn is_closed_controller_creatures(source: &ObjectPredicate) -> bool {
+    let represented = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    source == &represented
+}
+
+/// Validate a damage-source predicate, permitting an empty `zones` list to mean
+/// "any zone" (as used by existing `AddAmount` rules).
+fn validate_damage_source_predicate(predicate: &ObjectPredicate) -> Result<(), Error> {
+    if predicate.zones.is_empty() {
+        if predicate.counter_absence.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "counter absence in damage source predicate requires explicit battlefield zone",
+            ));
+        }
+        let mut with_zone = predicate.clone();
+        with_zone.zones.push(Zone::Battlefield);
+        return with_zone.validate();
+    }
+    predicate.validate()
+}
+
+fn invalid_rule(message: &str) -> Error {
+    Error::new(ErrorCode::InvalidArtifact, message)
 }
 
 impl DamageRule {
-    pub const fn requires_v6(&self) -> bool {
-        matches!(self, Self::ProhibitPrevention(_))
+    pub fn requires_v6(&self) -> bool {
+        match self {
+            Self::AddAmount { .. } => self.closed_addition().is_none(),
+            Self::Multiply { .. }
+            | Self::PreventAmount { .. }
+            | Self::PreventAll { .. }
+            | Self::ProhibitPrevention(_)
+            | Self::ProhibitPreventionScoped { .. } => true,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::AddAmount {
+                source, amount, ..
+            } => {
+                if *amount == 0 {
+                    return Err(invalid_rule("additive damage amount must be positive"));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::Multiply { factor, source, .. } => {
+                if *factor < 2 {
+                    return Err(invalid_rule(
+                        "damage multiplier factor must be at least 2",
+                    ));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::PreventAmount { amount, source, .. } => {
+                if *amount == 0 {
+                    return Err(invalid_rule(
+                        "fixed damage prevention amount must be positive",
+                    ));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::PreventAll {
+                source,
+                application_group,
+                ..
+            } => {
+                if application_group
+                    .as_deref()
+                    .is_some_and(|group| group.trim().is_empty())
+                {
+                    return Err(invalid_rule(
+                        "damage prevention application group must be non-empty",
+                    ));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::ProhibitPrevention(prohibition) => {
+                if !prohibition.is_valid() {
+                    return Err(invalid_rule("unsupported damage prevention prohibition"));
+                }
+                Ok(())
+            }
+            Self::ProhibitPreventionScoped {
+                scope,
+                source,
+                combat_only,
+            } => match scope {
+                PreventionProhibitionScope::Global => {
+                    if source.is_some() || *combat_only {
+                        return Err(invalid_rule(
+                            "global prevention prohibition cannot restrict source or combat",
+                        ));
+                    }
+                    Ok(())
+                }
+                PreventionProhibitionScope::AllCombat => {
+                    if source.is_some() || !*combat_only {
+                        return Err(invalid_rule(
+                            "all_combat prevention prohibition requires combat_only without source predicate",
+                        ));
+                    }
+                    Ok(())
+                }
+                PreventionProhibitionScope::SelfSource => {
+                    if source.is_some() || *combat_only {
+                        return Err(invalid_rule(
+                            "self prevention prohibition cannot carry a separate source predicate",
+                        ));
+                    }
+                    Ok(())
+                }
+                PreventionProhibitionScope::ControllerCreatures => {
+                    let Some(pred) = source else {
+                        return Err(invalid_rule(
+                            "controller_creatures prevention prohibition requires source predicate",
+                        ));
+                    };
+                    if pred.validate().is_err() || !is_closed_controller_creatures(pred) {
+                        return Err(invalid_rule(
+                            "controller_creatures prevention prohibition must use closed creature predicate",
+                        ));
+                    }
+                    Ok(())
+                }
+                PreventionProhibitionScope::Predicate => {
+                    let Some(pred) = source else {
+                        return Err(invalid_rule(
+                            "predicate prevention prohibition requires source predicate",
+                        ));
+                    };
+                    validate_damage_source_predicate(pred)
+                }
+            },
+        }
+    }
+
+    pub fn validate_for_version(&self, schema_version: u16) -> Result<(), Error> {
+        if schema_version < 6 && self.requires_v6() {
+            return Err(invalid_rule("damage rule requires schema-v6"));
+        }
+        self.validate()
     }
 
     /// The current static carrier reads only color and relative controller
@@ -30,6 +298,7 @@ impl DamageRule {
         let Self::AddAmount {
             source,
             recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+            combat: None,
             amount,
         } = self
         else {
@@ -50,8 +319,132 @@ impl DamageRule {
     pub fn prevention_prohibition(&self) -> Option<&PreventionProhibition> {
         match self {
             Self::ProhibitPrevention(rule) => Some(rule),
-            Self::AddAmount { .. } => None,
+            Self::AddAmount { .. }
+            | Self::Multiply { .. }
+            | Self::PreventAmount { .. }
+            | Self::PreventAll { .. }
+            | Self::ProhibitPreventionScoped { .. } => None,
         }
+    }
+
+    pub fn scoped_prevention_prohibition(
+        &self,
+    ) -> Option<(PreventionProhibitionScope, Option<&ObjectPredicate>, bool)> {
+        match self {
+            Self::ProhibitPreventionScoped {
+                scope,
+                source,
+                combat_only,
+            } => Some((*scope, source.as_ref(), *combat_only)),
+            _ => None,
+        }
+    }
+
+    pub fn source_predicate(&self) -> Option<&ObjectPredicate> {
+        match self {
+            Self::AddAmount { source, .. }
+            | Self::Multiply { source, .. }
+            | Self::PreventAmount { source, .. }
+            | Self::PreventAll { source, .. } => Some(source),
+            Self::ProhibitPrevention(rule) => Some(&rule.source),
+            Self::ProhibitPreventionScoped { source, .. } => source.as_ref(),
+        }
+    }
+
+    pub fn recipient_predicate(&self) -> Option<DamageRecipientPredicate> {
+        match self {
+            Self::AddAmount { recipient, .. }
+            | Self::Multiply { recipient, .. }
+            | Self::PreventAmount { recipient, .. }
+            | Self::PreventAll { recipient, .. } => Some(*recipient),
+            Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
+        }
+    }
+
+    pub fn applies_to(&self, ctx: DamageRuleContext<'_>) -> bool {
+        let recipient_matches = |recipient: DamageRecipientPredicate| {
+            recipient.matches_recipient(
+                ctx.rule_controller,
+                ctx.target_controller,
+                ctx.target_is_player,
+                ctx.target_types,
+            )
+        };
+        let combat_matches =
+            |combat: Option<bool>| combat.is_none_or(|expected| expected == ctx.is_combat);
+        match self {
+            Self::AddAmount {
+                recipient, combat, ..
+            }
+            | Self::Multiply {
+                recipient, combat, ..
+            } => {
+                combat_matches(*combat)
+                    && ctx.source_matches_predicate
+                    && recipient_matches(*recipient)
+            }
+            Self::PreventAmount {
+                recipient,
+                combat,
+                source_untapped,
+                ..
+            } => {
+                combat_matches(*combat)
+                    && ctx.source_matches_predicate
+                    && (!*source_untapped || ctx.source_untapped)
+                    && recipient_matches(*recipient)
+            }
+            Self::PreventAll {
+                recipient,
+                combat,
+                source_controller_turn_only,
+                ..
+            } => {
+                combat_matches(*combat)
+                    && ctx.source_matches_predicate
+                    && (!*source_controller_turn_only || ctx.is_rule_controller_turn)
+                    && recipient_matches(*recipient)
+            }
+            Self::ProhibitPrevention(rule) => {
+                (!rule.combat_only || ctx.is_combat) && ctx.source_matches_predicate
+            }
+            Self::ProhibitPreventionScoped {
+                scope, combat_only, ..
+            } => {
+                (!*combat_only || ctx.is_combat)
+                    && match scope {
+                        PreventionProhibitionScope::Global
+                        | PreventionProhibitionScope::AllCombat => true,
+                        PreventionProhibitionScope::SelfSource => ctx.source_is_self,
+                        PreventionProhibitionScope::ControllerCreatures
+                        | PreventionProhibitionScope::Predicate => ctx.source_matches_predicate,
+                    }
+            }
+        }
+    }
+
+    /// Apply this rule's replacement/prevention delta to `amount` when `applies_to(ctx)`.
+    pub fn eval_amount(&self, amount: u32, ctx: DamageRuleContext<'_>) -> u32 {
+        if amount == 0 || !self.applies_to(ctx) {
+            return amount;
+        }
+        match self {
+            Self::AddAmount { amount: bonus, .. } => amount.saturating_add(*bonus),
+            Self::Multiply { factor, .. } => amount.saturating_mul(*factor),
+            Self::PreventAmount {
+                amount: prevented, ..
+            } => amount.saturating_sub(*prevented),
+            Self::PreventAll { .. } => 0,
+            Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => amount,
+        }
+    }
+
+    /// Return true when this rule prohibits preventing the damage described by `ctx`.
+    pub fn eval_prevention_prohibition(&self, ctx: DamageRuleContext<'_>) -> bool {
+        matches!(
+            self,
+            Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. }
+        ) && self.applies_to(ctx)
     }
 }
 
@@ -69,13 +462,7 @@ impl PreventionProhibition {
     /// True when `source` is strictly the closed battlefield predicate for
     /// creatures controlled by the rule's controller.
     pub fn closed_controller_creatures(&self) -> bool {
-        let represented = ObjectPredicate {
-            zones: vec![Zone::Battlefield],
-            controller: ControllerRelation::ContextController,
-            types_all: vec![CardType::Creature],
-            ..ObjectPredicate::default()
-        };
-        self.source == represented
+        is_closed_controller_creatures(&self.source)
     }
 
     pub fn is_valid(&self) -> bool {
@@ -146,10 +533,344 @@ mod tests {
         };
         let rule = DamageRule::ProhibitPrevention(prohibition.clone());
         assert!(rule.requires_v6());
+        assert!(rule.validate_for_version(5).is_err());
+        assert!(rule.validate_for_version(6).is_ok());
         assert_eq!(rule.closed_addition(), None);
         assert_eq!(rule.prevention_prohibition(), Some(&prohibition));
+        assert_eq!(rule.scoped_prevention_prohibition(), None);
         let json = serde_json::to_value(&rule).unwrap();
         assert_eq!(json["kind"], "prohibit_prevention");
         assert_eq!(serde_json::from_value::<DamageRule>(json).unwrap(), rule);
+    }
+
+    #[test]
+    fn add_amount_narrow_vs_widened_version_and_serde() {
+        let narrow = DamageRule::AddAmount {
+            source: ObjectPredicate {
+                controller: ControllerRelation::ContextController,
+                colors_all: vec![ManaColor::Red],
+                ..ObjectPredicate::default()
+            },
+            recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+            combat: None,
+            amount: 2,
+        };
+        assert!(!narrow.requires_v6());
+        assert_eq!(narrow.closed_addition(), Some((ManaColor::Red, 2)));
+        assert!(narrow.validate_for_version(4).is_ok());
+        let narrow_json = serde_json::to_value(&narrow).unwrap();
+        assert!(narrow_json.get("combat").is_none());
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(narrow_json).unwrap(),
+            narrow
+        );
+
+        let widened = DamageRule::AddAmount {
+            source: ObjectPredicate {
+                controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Instant, CardType::Sorcery],
+                ..ObjectPredicate::default()
+            },
+            recipient: DamageRecipientPredicate::Opponent,
+            combat: Some(false),
+            amount: 2,
+        };
+        assert!(widened.requires_v6());
+        assert_eq!(widened.closed_addition(), None);
+        assert!(widened.validate_for_version(5).is_err());
+        assert!(widened.validate_for_version(6).is_ok());
+        let widened_json = serde_json::to_value(&widened).unwrap();
+        assert_eq!(widened_json["combat"], false);
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(widened_json).unwrap(),
+            widened
+        );
+
+        let zero = DamageRule::AddAmount {
+            source: ObjectPredicate {
+                controller: ControllerRelation::ContextController,
+                colors_all: vec![ManaColor::Red],
+                ..ObjectPredicate::default()
+            },
+            recipient: DamageRecipientPredicate::OpponentOrOpponentPermanent,
+            combat: None,
+            amount: 0,
+        };
+        assert!(zero.validate().is_err());
+    }
+
+    #[test]
+    fn multiply_prevent_amount_and_prevent_all_validate_and_round_trip() {
+        let furnace = DamageRule::Multiply {
+            factor: 2,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        };
+        assert!(furnace.requires_v6());
+        assert!(furnace.validate_for_version(6).is_ok());
+        let furnace_json = serde_json::to_value(&furnace).unwrap();
+        assert_eq!(furnace_json["kind"], "multiply");
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(furnace_json).unwrap(),
+            furnace
+        );
+
+        let bad_factor = DamageRule::Multiply {
+            factor: 1,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        };
+        assert!(bad_factor.validate().is_err());
+
+        let prevent_fixed = DamageRule::PreventAmount {
+            amount: 1,
+            source: ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            recipient: DamageRecipientPredicate::Controller,
+            combat: Some(true),
+            source_untapped: true,
+        };
+        assert!(prevent_fixed.requires_v6());
+        assert!(prevent_fixed.validate_for_version(6).is_ok());
+        let fixed_json = serde_json::to_value(&prevent_fixed).unwrap();
+        assert_eq!(fixed_json["kind"], "prevent_amount");
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(fixed_json).unwrap(),
+            prevent_fixed
+        );
+        assert!(
+            DamageRule::PreventAmount {
+                amount: 0,
+                source: ObjectPredicate {
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                recipient: DamageRecipientPredicate::Controller,
+                combat: Some(true),
+                source_untapped: true,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let prevent_all = DamageRule::PreventAll {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ControllerOrControllerPermanent,
+            combat: Some(true),
+            source_controller_turn_only: true,
+            application_group: Some("fog-static".into()),
+        };
+        assert!(prevent_all.requires_v6());
+        assert!(prevent_all.validate_for_version(6).is_ok());
+        let all_json = serde_json::to_value(&prevent_all).unwrap();
+        assert_eq!(all_json["kind"], "prevent_all");
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(all_json).unwrap(),
+            prevent_all
+        );
+        assert!(
+            DamageRule::PreventAll {
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::ControllerOrControllerPermanent,
+                combat: Some(true),
+                source_controller_turn_only: true,
+                application_group: Some("  ".into()),
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn scoped_prevention_prohibition_validates_all_scopes() {
+        let global = DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::Global,
+            source: None,
+            combat_only: false,
+        };
+        assert!(global.validate_for_version(6).is_ok());
+        assert_eq!(
+            global.scoped_prevention_prohibition(),
+            Some((PreventionProhibitionScope::Global, None, false))
+        );
+        let json = serde_json::to_value(&global).unwrap();
+        assert_eq!(serde_json::from_value::<DamageRule>(json).unwrap(), global);
+
+        let all_combat = DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::AllCombat,
+            source: None,
+            combat_only: true,
+        };
+        assert!(all_combat.validate().is_ok());
+        assert!(
+            DamageRule::ProhibitPreventionScoped {
+                scope: PreventionProhibitionScope::AllCombat,
+                source: None,
+                combat_only: false,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let self_rule = DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::SelfSource,
+            source: None,
+            combat_only: false,
+        };
+        assert!(self_rule.validate().is_ok());
+
+        let pred_rule = DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::Predicate,
+            source: Some(ObjectPredicate {
+                colors_all: vec![ManaColor::Red],
+                ..ObjectPredicate::default()
+            }),
+            combat_only: false,
+        };
+        assert!(pred_rule.validate().is_ok());
+
+        assert!(
+            DamageRule::ProhibitPreventionScoped {
+                scope: PreventionProhibitionScope::ControllerCreatures,
+                source: Some(controller_creatures()),
+                combat_only: true,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            DamageRule::ProhibitPreventionScoped {
+                scope: PreventionProhibitionScope::ControllerCreatures,
+                source: None,
+                combat_only: true,
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn damage_recipient_predicate_matching_and_serde() {
+        let p0 = SeatId(0);
+        let p1 = SeatId(1);
+        assert!(DamageRecipientPredicate::Any.matches_recipient(p0, p1, true, &[]));
+        assert!(DamageRecipientPredicate::AnyPlayer.matches_recipient(p0, p1, true, &[]));
+        assert!(!DamageRecipientPredicate::AnyPlayer.matches_recipient(
+            p0,
+            p1,
+            false,
+            &[CardType::Creature]
+        ));
+        assert!(DamageRecipientPredicate::AnyPermanentOfType {
+            card_type: CardType::Creature
+        }
+        .matches_recipient(p0, p1, false, &[CardType::Creature]));
+        assert!(DamageRecipientPredicate::Opponent.matches_recipient(p0, p1, true, &[]));
+        assert!(!DamageRecipientPredicate::Opponent.matches_recipient(p0, p0, true, &[]));
+        assert!(
+            DamageRecipientPredicate::ControllerPermanentOfType {
+                card_type: CardType::Planeswalker
+            }
+            .matches_recipient(p0, p0, false, &[CardType::Planeswalker])
+        );
+        assert!(DamageRecipientPredicate::OpponentOrOpponentPermanent.is_narrow_opponent_scope());
+        assert!(!DamageRecipientPredicate::Opponent.is_narrow_opponent_scope());
+
+        let typed = DamageRecipientPredicate::AnyPermanentOfType {
+            card_type: CardType::Creature,
+        };
+        let json = serde_json::to_value(typed).unwrap();
+        assert_eq!(
+            serde_json::from_value::<DamageRecipientPredicate>(json).unwrap(),
+            typed
+        );
+    }
+
+    #[test]
+    fn damage_source_predicate_rejects_counter_absence_without_zone() {
+        let invalid = DamageRule::Multiply {
+            factor: 2,
+            source: ObjectPredicate {
+                counter_absence: Some("shield".into()),
+                ..ObjectPredicate::default()
+            },
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        };
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn damage_rule_applies_to_and_eval_helpers() {
+        let base_ctx = DamageRuleContext {
+            rule_controller: SeatId(0),
+            target_controller: SeatId(1),
+            target_is_player: true,
+            target_types: &[],
+            is_combat: true,
+            source_matches_predicate: true,
+            source_is_self: false,
+            source_untapped: true,
+            is_rule_controller_turn: true,
+        };
+        let add = DamageRule::AddAmount {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Opponent,
+            combat: Some(true),
+            amount: 2,
+        };
+        assert_eq!(add.eval_amount(3, base_ctx), 5);
+        assert_eq!(add.eval_amount(0, base_ctx), 0);
+
+        let mult = DamageRule::Multiply {
+            factor: 3,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Any,
+            combat: None,
+        };
+        assert_eq!(mult.eval_amount(4, base_ctx), 12);
+
+        let prevent = DamageRule::PreventAmount {
+            amount: 2,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Opponent,
+            combat: Some(true),
+            source_untapped: true,
+        };
+        assert_eq!(prevent.eval_amount(5, base_ctx), 3);
+        let tapped_ctx = DamageRuleContext {
+            source_untapped: false,
+            ..base_ctx
+        };
+        assert_eq!(prevent.eval_amount(5, tapped_ctx), 5);
+
+        let prevent_all = DamageRule::PreventAll {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Opponent,
+            combat: Some(true),
+            source_controller_turn_only: true,
+            application_group: None,
+        };
+        assert_eq!(prevent_all.eval_amount(5, base_ctx), 0);
+        let opp_turn_ctx = DamageRuleContext {
+            is_rule_controller_turn: false,
+            ..base_ctx
+        };
+        assert_eq!(prevent_all.eval_amount(5, opp_turn_ctx), 5);
+
+        let prohibit_self = DamageRule::ProhibitPreventionScoped {
+            scope: PreventionProhibitionScope::SelfSource,
+            source: None,
+            combat_only: false,
+        };
+        assert!(!prohibit_self.eval_prevention_prohibition(base_ctx));
+        assert!(prohibit_self.eval_prevention_prohibition(DamageRuleContext {
+            source_is_self: true,
+            ..base_ctx
+        }));
     }
 }

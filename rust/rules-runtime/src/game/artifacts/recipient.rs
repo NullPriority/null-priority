@@ -1,8 +1,14 @@
 //! Closed recipient and result contracts for ordered effect instructions.
+//!
+//! Note: continuous-effect `RecipientBinding` lives in `artifacts::continuous`.
+//! This module extends `RecipientRef` with multi-player, hand-inspection, and
+//! shared-target-set bindings while reusing `action_targets` validation helpers.
 
 use super::ObjectPredicate;
+use super::action_targets::validate_predicate_in_zone;
 use super::instruction::Operation;
 use super::quantity::AmountExpr;
+use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 /// Replaces the initial instruction-local recipient enum. Its original unit
@@ -16,6 +22,12 @@ pub enum RecipientRef {
     TargetOwner { slot: u8 },
     DeclaredAttack,
     Opponents,
+    AllPlayers,
+    AnnouncedPlayerSet { group: u16 },
+    OpponentGroup { group: u16 },
+    TargetControllers { group: u16 },
+    HandOfTarget { slot: u8 },
+    SharedTargetSet { group: u16 },
     Battlefield { predicate: ObjectPredicate },
 }
 
@@ -24,7 +36,18 @@ impl RecipientRef {
         match self {
             Self::AnnouncedTarget { slot }
             | Self::TargetController { slot }
-            | Self::TargetOwner { slot } => Some(usize::from(*slot)),
+            | Self::TargetOwner { slot }
+            | Self::HandOfTarget { slot } => Some(usize::from(*slot)),
+            _ => None,
+        }
+    }
+
+    pub fn group_id(&self) -> Option<u16> {
+        match self {
+            Self::AnnouncedPlayerSet { group }
+            | Self::OpponentGroup { group }
+            | Self::TargetControllers { group }
+            | Self::SharedTargetSet { group } => Some(*group),
             _ => None,
         }
     }
@@ -51,13 +74,45 @@ impl RecipientRef {
         matches!(self, Self::Opponents)
     }
 
+    pub fn is_multi_player(&self) -> bool {
+        matches!(
+            self,
+            Self::Opponents
+                | Self::AllPlayers
+                | Self::AnnouncedPlayerSet { .. }
+                | Self::OpponentGroup { .. }
+                | Self::TargetControllers { .. }
+        )
+    }
+
+    pub fn is_hand_inspection(&self) -> bool {
+        matches!(self, Self::HandOfTarget { .. })
+    }
+
+    pub fn is_shared_target_set(&self) -> bool {
+        matches!(self, Self::SharedTargetSet { .. })
+    }
+
     pub fn requires_v4(&self) -> bool {
         self.predicate().is_some_and(ObjectPredicate::requires_v4)
     }
 
-    pub fn validate(&self) -> Result<(), crate::game::wire::Error> {
+    pub fn requires_v6(&self) -> bool {
+        matches!(
+            self,
+            Self::AllPlayers
+                | Self::AnnouncedPlayerSet { .. }
+                | Self::OpponentGroup { .. }
+                | Self::TargetControllers { .. }
+                | Self::HandOfTarget { .. }
+                | Self::SharedTargetSet { .. }
+        )
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
         if let Some(predicate) = self.predicate() {
-            predicate.validate()?;
+            validate_predicate_in_zone(predicate, None)
+                .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
         }
         Ok(())
     }
@@ -203,6 +258,7 @@ impl OptionalControlled {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::state::Zone;
 
     #[test]
     fn life_batch_has_closed_recipients_covers_v6_losers() {
@@ -234,5 +290,44 @@ mod tests {
             },
         };
         assert!(!bad_gain.has_closed_recipients());
+    }
+
+    #[test]
+    fn expanded_recipient_refs_classify_and_round_trip() {
+        let cases = [
+            RecipientRef::AllPlayers,
+            RecipientRef::AnnouncedPlayerSet { group: 0 },
+            RecipientRef::OpponentGroup { group: 1 },
+            RecipientRef::TargetControllers { group: 2 },
+            RecipientRef::HandOfTarget { slot: 0 },
+            RecipientRef::SharedTargetSet { group: 3 },
+        ];
+        for recipient in &cases {
+            assert!(recipient.requires_v6());
+            assert!(recipient.validate().is_ok());
+            let encoded = serde_json::to_string(recipient).expect("serialize recipient");
+            let decoded: RecipientRef =
+                serde_json::from_str(&encoded).expect("deserialize recipient");
+            assert_eq!(&decoded, recipient);
+        }
+
+        assert!(RecipientRef::AllPlayers.is_multi_player());
+        assert!(RecipientRef::AnnouncedPlayerSet { group: 0 }.is_multi_player());
+        assert!(RecipientRef::OpponentGroup { group: 1 }.is_multi_player());
+        assert!(RecipientRef::TargetControllers { group: 2 }.is_multi_player());
+        assert!(!RecipientRef::OpponentGroup { group: 1 }.is_opponent_group());
+
+        assert!(RecipientRef::HandOfTarget { slot: 1 }.is_hand_inspection());
+        assert_eq!(RecipientRef::HandOfTarget { slot: 1 }.announced_slot(), Some(1));
+        assert!(RecipientRef::SharedTargetSet { group: 3 }.is_shared_target_set());
+        assert_eq!(RecipientRef::SharedTargetSet { group: 3 }.group_id(), Some(3));
+
+        let invalid = RecipientRef::Battlefield {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield, Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(invalid.validate().is_err());
     }
 }

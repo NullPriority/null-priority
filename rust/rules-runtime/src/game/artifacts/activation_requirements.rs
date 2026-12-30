@@ -17,6 +17,8 @@ pub struct ActivationRequirements {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<ActivationUseLimit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_limits: Vec<ActivationUseLimit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub price_options: Vec<ActivationPriceOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<AttachmentActivation>,
@@ -28,6 +30,88 @@ pub struct ActivationRequirements {
 #[serde(rename_all = "snake_case")]
 pub enum ActivationUseLimit {
     OncePerTurn,
+    TwicePerTurn,
+    YourTurnOnly,
+    CombatOnly,
+    SorceryTiming,
+}
+
+/// Maximum damage admitted for `mana_self_damage`, matching runtime i32 bounds.
+const MAX_MANA_SELF_DAMAGE: u32 = i32::MAX as u32;
+
+/// Canonical alias matching activation-limit naming in runtime and lowering code.
+pub type ActivationLimit = ActivationUseLimit;
+
+impl ActivationUseLimit {
+    pub const ALL: [Self; 5] = [
+        Self::OncePerTurn,
+        Self::TwicePerTurn,
+        Self::YourTurnOnly,
+        Self::CombatOnly,
+        Self::SorceryTiming,
+    ];
+
+    pub const fn max_per_turn(self) -> Option<u32> {
+        match self {
+            Self::OncePerTurn => Some(1),
+            Self::TwicePerTurn => Some(2),
+            Self::YourTurnOnly | Self::CombatOnly | Self::SorceryTiming => None,
+        }
+    }
+
+    pub const fn is_usage_cap(self) -> bool {
+        matches!(self, Self::OncePerTurn | Self::TwicePerTurn)
+    }
+
+    pub const fn restricts_timing(self) -> bool {
+        matches!(
+            self,
+            Self::YourTurnOnly | Self::CombatOnly | Self::SorceryTiming
+        )
+    }
+
+    pub const fn is_compatible_with(self, other: Self) -> bool {
+        if self as u8 == other as u8 {
+            return false;
+        }
+        if self.is_usage_cap() && other.is_usage_cap() {
+            return false;
+        }
+        !matches!(
+            (self, other),
+            (Self::CombatOnly, Self::SorceryTiming) | (Self::SorceryTiming, Self::CombatOnly)
+        )
+    }
+
+    pub const fn permits(
+        self,
+        uses_this_turn: u32,
+        your_turn: bool,
+        in_combat: bool,
+        sorcery_timing: bool,
+    ) -> bool {
+        match self {
+            Self::OncePerTurn => uses_this_turn == 0,
+            Self::TwicePerTurn => uses_this_turn < 2,
+            Self::YourTurnOnly => your_turn,
+            Self::CombatOnly => in_combat,
+            Self::SorceryTiming => sorcery_timing,
+        }
+    }
+
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OncePerTurn => "once_per_turn",
+            Self::TwicePerTurn => "twice_per_turn",
+            Self::YourTurnOnly => "your_turn_only",
+            Self::CombatOnly => "combat_only",
+            Self::SorceryTiming => "sorcery_timing",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,6 +166,7 @@ impl ActivationRequirements {
 
     pub fn requires_v6(&self) -> bool {
         self.limit.is_some()
+            || !self.extra_limits.is_empty()
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
@@ -91,17 +176,115 @@ impl ActivationRequirements {
                 .is_some_and(PublicCondition::requires_v6)
     }
 
-    pub fn validate(&self) -> Result<(), Error> {
-        if let Some(condition) = &self.condition {
-            condition.validate()?;
+    /// Iterate over all declared activation limits (`limit` followed by `extra_limits`).
+    pub fn all_limits(&self) -> impl Iterator<Item = ActivationUseLimit> + '_ {
+        self.limit.iter().chain(self.extra_limits.iter()).copied()
+    }
+
+    pub fn has_limits(&self) -> bool {
+        self.limit.is_some() || !self.extra_limits.is_empty()
+    }
+
+    pub fn usage_cap(&self) -> Option<u32> {
+        self.all_limits().find_map(ActivationUseLimit::max_per_turn)
+    }
+
+    pub fn requires_your_turn(&self) -> bool {
+        self.all_limits()
+            .any(|limit| limit == ActivationUseLimit::YourTurnOnly)
+    }
+
+    pub fn requires_combat(&self) -> bool {
+        self.all_limits()
+            .any(|limit| limit == ActivationUseLimit::CombatOnly)
+    }
+
+    pub fn requires_sorcery_timing(&self) -> bool {
+        self.all_limits()
+            .any(|limit| limit == ActivationUseLimit::SorceryTiming)
+    }
+
+    pub fn limits_permit(
+        &self,
+        uses_this_turn: u32,
+        your_turn: bool,
+        in_combat: bool,
+        sorcery_timing: bool,
+    ) -> bool {
+        self.all_limits()
+            .all(|limit| limit.permits(uses_this_turn, your_turn, in_combat, sorcery_timing))
+    }
+
+    /// True when the sole requirement is a positive `mana_self_damage` amount.
+    pub fn has_only_mana_self_damage(&self) -> bool {
+        self.mana_self_damage
+            .is_some_and(|amount| amount > 0 && amount <= MAX_MANA_SELF_DAMAGE)
+            && self.condition.is_none()
+            && self.source_counter.is_none()
+            && !self.has_limits()
+            && self.price_options.is_empty()
+            && self.attachment.is_none()
+    }
+
+    pub fn validate_source_counter(&self) -> Result<(), Error> {
+        if self.source_counter.is_some_and(|cost| cost.amount == 0) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Source counter cost amount must be positive",
+            ));
         }
-        if self.source_counter.is_some_and(|cost| cost.amount == 0)
-            || self.mana_self_damage == Some(0)
-            || self
-                .price_options
+        Ok(())
+    }
+
+    pub fn validate_mana_self_damage(&self) -> Result<(), Error> {
+        if let Some(amount) = self.mana_self_damage {
+            if amount == 0 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Invalid source counter, mana result or alternate price ordinal",
+                ));
+            }
+            if amount > MAX_MANA_SELF_DAMAGE {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Mana self-damage amount exceeds i32 range",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate_limits(&self) -> Result<(), Error> {
+        let mut seen: Vec<ActivationUseLimit> = Vec::new();
+        for limit in self.all_limits() {
+            if seen.contains(&limit) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Duplicate activation limit",
+                ));
+            }
+            if let Some(&prior) = seen
                 .iter()
-                .enumerate()
-                .any(|(ordinal, option)| ordinal != usize::from(option.id.0))
+                .find(|&&prev| !prev.is_compatible_with(limit))
+            {
+                let message = if prior.is_usage_cap() && limit.is_usage_cap() {
+                    "Contradictory activation usage caps"
+                } else {
+                    "Contradictory activation timing limits"
+                };
+                return Err(Error::new(ErrorCode::InvalidArtifact, message));
+            }
+            seen.push(limit);
+        }
+        Ok(())
+    }
+
+    pub fn validate_price_options(&self) -> Result<(), Error> {
+        if self
+            .price_options
+            .iter()
+            .enumerate()
+            .any(|(ordinal, option)| ordinal != usize::from(option.id.0))
             || self.price_options.iter().any(|option| {
                 option.mana.colored == [0; 6]
                     && option.mana.generic == 0
@@ -124,6 +307,10 @@ impl ActivationRequirements {
                 ));
             }
         }
+        Ok(())
+    }
+
+    pub fn validate_attachment(&self) -> Result<(), Error> {
         if self.attachment.is_some() && self.mana_self_damage.is_some() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -140,8 +327,201 @@ impl ActivationRequirements {
                 "Reconfigure activation does not accept alternate prices or source counter costs",
             ));
         }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if let Some(condition) = &self.condition {
+            condition.validate()?;
+        }
+        self.validate_source_counter()?;
+        self.validate_mana_self_damage()?;
+        self.validate_limits()?;
+        self.validate_price_options()?;
+        self.validate_attachment()?;
         // Catalog also validates the shared PublicCondition ingredients and
         // admits only the observed condition or source-cost profiles.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zero_mana() -> ManaCost {
+        ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        }
+    }
+
+    #[test]
+    fn activation_limits_validate_combine_and_round_trip() {
+        for (limit, expected_cap, expected_timing, label) in [
+            (ActivationUseLimit::OncePerTurn, Some(1), false, "once_per_turn"),
+            (ActivationUseLimit::TwicePerTurn, Some(2), false, "twice_per_turn"),
+            (ActivationUseLimit::YourTurnOnly, None, true, "your_turn_only"),
+            (ActivationUseLimit::CombatOnly, None, true, "combat_only"),
+            (ActivationUseLimit::SorceryTiming, None, true, "sorcery_timing"),
+        ] {
+            assert_eq!(limit.max_per_turn(), expected_cap);
+            assert_eq!(limit.restricts_timing(), expected_timing);
+            assert_eq!(limit.as_str(), label);
+            assert!(limit.requires_v6());
+            let encoded = serde_json::to_string(&limit).expect("serialize limit");
+            let decoded: ActivationLimit =
+                serde_json::from_str(&encoded).expect("deserialize limit");
+            assert_eq!(decoded, limit);
+        }
+
+        let combined = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            extra_limits: vec![
+                ActivationUseLimit::YourTurnOnly,
+                ActivationUseLimit::CombatOnly,
+            ],
+            ..ActivationRequirements::default()
+        };
+        assert!(combined.validate().is_ok());
+        assert!(combined.requires_v6());
+        assert!(!combined.is_empty());
+        assert!(combined.has_limits());
+        assert_eq!(combined.usage_cap(), Some(1));
+        assert!(combined.requires_your_turn());
+        assert!(combined.requires_combat());
+        assert!(!combined.requires_sorcery_timing());
+        assert!(combined.limits_permit(0, true, true, false));
+        assert!(!combined.limits_permit(1, true, true, false));
+        assert!(!combined.limits_permit(0, false, true, false));
+        assert!(!combined.limits_permit(0, true, false, false));
+        assert_eq!(combined.all_limits().count(), 3);
+
+        let duplicate = ActivationRequirements {
+            limit: Some(ActivationUseLimit::YourTurnOnly),
+            extra_limits: vec![ActivationUseLimit::YourTurnOnly],
+            ..ActivationRequirements::default()
+        };
+        assert!(duplicate.validate().is_err());
+
+        let contradictory = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            extra_limits: vec![ActivationUseLimit::TwicePerTurn],
+            ..ActivationRequirements::default()
+        };
+        assert!(contradictory.validate().is_err());
+
+        let timing_conflict = ActivationRequirements {
+            limit: Some(ActivationUseLimit::CombatOnly),
+            extra_limits: vec![ActivationUseLimit::SorceryTiming],
+            ..ActivationRequirements::default()
+        };
+        assert!(timing_conflict.validate().is_err());
+
+        let self_damage_only = ActivationRequirements {
+            mana_self_damage: Some(1),
+            ..ActivationRequirements::default()
+        };
+        assert!(self_damage_only.has_only_mana_self_damage());
+        assert!(self_damage_only.validate().is_ok());
+
+        let self_damage_with_limit = ActivationRequirements {
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            mana_self_damage: Some(1),
+            ..ActivationRequirements::default()
+        };
+        assert!(!self_damage_with_limit.has_only_mana_self_damage());
+
+        let overflow_damage = ActivationRequirements {
+            mana_self_damage: Some((i32::MAX as u32) + 1),
+            ..ActivationRequirements::default()
+        };
+        assert!(overflow_damage.validate().is_err());
+        assert!(!overflow_damage.has_only_mana_self_damage());
+
+        // Legacy JSON missing `extra_limits` still deserializes cleanly.
+        let legacy: ActivationRequirements =
+            serde_json::from_str(r#"{"limit":"once_per_turn"}"#).expect("legacy deserialize");
+        assert_eq!(legacy.limit, Some(ActivationUseLimit::OncePerTurn));
+        assert!(legacy.extra_limits.is_empty());
+        assert!(legacy.validate().is_ok());
+    }
+
+    #[test]
+    fn consolidated_requirement_validators_reject_invalid_shapes() {
+        let bad_counter = ActivationRequirements {
+            source_counter: Some(SourceCounterCost {
+                counter: CounterKind::Charge,
+                amount: 0,
+            }),
+            ..ActivationRequirements::default()
+        };
+        assert!(bad_counter.validate().is_err());
+
+        let bad_damage = ActivationRequirements {
+            mana_self_damage: Some(0),
+            ..ActivationRequirements::default()
+        };
+        assert!(bad_damage.validate().is_err());
+
+        let bad_ordinal = ActivationRequirements {
+            price_options: vec![ActivationPriceOption {
+                id: PriceOptionId(1),
+                mana: zero_mana(),
+                life: 1,
+                snow: 0,
+            }],
+            ..ActivationRequirements::default()
+        };
+        assert!(bad_ordinal.validate().is_err());
+
+        let empty_option = ActivationRequirements {
+            price_options: vec![ActivationPriceOption {
+                id: PriceOptionId(0),
+                mana: zero_mana(),
+                life: 0,
+                snow: 0,
+            }],
+            ..ActivationRequirements::default()
+        };
+        assert!(empty_option.validate().is_err());
+
+        let dup_option = ActivationRequirements {
+            price_options: vec![
+                ActivationPriceOption {
+                    id: PriceOptionId(0),
+                    mana: zero_mana(),
+                    life: 2,
+                    snow: 0,
+                },
+                ActivationPriceOption {
+                    id: PriceOptionId(1),
+                    mana: zero_mana(),
+                    life: 2,
+                    snow: 0,
+                },
+            ],
+            ..ActivationRequirements::default()
+        };
+        assert!(dup_option.validate().is_err());
+
+        let attach_damage = ActivationRequirements {
+            attachment: Some(AttachmentActivation::Equip),
+            mana_self_damage: Some(1),
+            ..ActivationRequirements::default()
+        };
+        assert!(attach_damage.validate().is_err());
+
+        let reconf_price = ActivationRequirements {
+            attachment: Some(AttachmentActivation::ReconfigureAttach),
+            price_options: vec![ActivationPriceOption {
+                id: PriceOptionId(0),
+                mana: zero_mana(),
+                life: 1,
+                snow: 0,
+            }],
+            ..ActivationRequirements::default()
+        };
+        assert!(reconf_price.validate().is_err());
     }
 }

@@ -69,7 +69,10 @@ pub enum CanonicalEffect {
 pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
     let invalid = |message| Error::new(ErrorCode::InvalidArtifact, message);
     Ok(match operation {
-        Operation::AllocatedDamage { allocation } => CanonicalEffect::AllocatedDamage(allocation),
+        Operation::AllocatedDamage { allocation } => {
+            allocation.validate()?;
+            CanonicalEffect::AllocatedDamage(allocation)
+        }
         Operation::Damage { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Fixed(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
@@ -152,6 +155,123 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
             }
             CanonicalEffect::Destruction(batch)
         }
+        Operation::UnattachSource
+        | Operation::CreateTokenCopy { .. }
+        | Operation::ChooseCardsApnap { .. }
+        | Operation::OfferOptionalManaPayment { .. }
+        | Operation::ReanimateTargets { .. }
+        | Operation::ReturnLinkedExiled { .. }
+        | Operation::Transform { .. }
+        | Operation::MadnessCastChoice { .. } => {
+            operation.validate()?;
+            CanonicalEffect::Other
+        }
         _ => CanonicalEffect::Other,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::ManaCost;
+    use crate::game::artifacts::action_targets::TargetGroupId;
+    use crate::game::artifacts::allocated_damage::AllocatedDamage;
+    use crate::game::artifacts::instruction::LinkedReturnDestination;
+    use crate::game::state::ExileLinkLifetime;
+
+    #[test]
+    fn normalize_validates_allocated_damage_and_preserves_other_ops() {
+        let split_amount = AllocatedDamage::SplitAmount {
+            group: TargetGroupId(0),
+            total: AmountExpr::Fixed(5),
+        };
+        assert_eq!(
+            normalize(Operation::AllocatedDamage {
+                allocation: split_amount.clone(),
+            })
+            .unwrap(),
+            CanonicalEffect::AllocatedDamage(split_amount)
+        );
+
+        let each_target = AllocatedDamage::EachTarget {
+            group: TargetGroupId(1),
+            amount: AmountExpr::Fixed(2),
+        };
+        assert_eq!(
+            normalize(Operation::AllocatedDamage {
+                allocation: each_target.clone(),
+            })
+            .unwrap(),
+            CanonicalEffect::AllocatedDamage(each_target)
+        );
+
+        assert!(normalize(Operation::AllocatedDamage {
+            allocation: AllocatedDamage::Split {
+                group: TargetGroupId(0),
+                total: 0,
+            },
+        })
+        .is_err());
+
+        assert!(normalize(Operation::AllocatedDamage {
+            allocation: AllocatedDamage::EachTarget {
+                group: TargetGroupId(0),
+                amount: AmountExpr::Fixed(0),
+            },
+        })
+        .is_err());
+
+        for op in [
+            Operation::UnattachSource,
+            Operation::Transform { target: None },
+            Operation::MadnessCastChoice {
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+            },
+            Operation::ReturnLinkedExiled {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                destination: LinkedReturnDestination::BattlefieldOwner,
+                tapped: false,
+            },
+            Operation::ReanimateTargets {
+                targets: vec![0, 1],
+                tapped: false,
+                entry_counter: None,
+            },
+            Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                },
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            },
+            Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            },
+        ] {
+            assert_eq!(normalize(op).unwrap(), CanonicalEffect::Other);
+        }
+
+        assert!(normalize(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::Hand,
+            tapped: true,
+        })
+        .is_err());
+        assert!(normalize(Operation::ReanimateTargets {
+            targets: Vec::new(),
+            tapped: false,
+            entry_counter: None,
+        })
+        .is_err());
+    }
 }

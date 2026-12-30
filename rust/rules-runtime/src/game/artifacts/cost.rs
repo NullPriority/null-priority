@@ -8,8 +8,8 @@ use super::activation_requirements::{PaidActivationPrice, PaidCounterCost};
 use super::cast_permissions::CastMethod;
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{
-    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaCost, ManaOutput,
-    ObjectPredicate,
+    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaColor, ManaCost,
+    ManaOutput, ObjectPredicate,
 };
 use crate::game::events::{DamageSource, EventId};
 use crate::game::state::{
@@ -45,6 +45,467 @@ pub struct CostSpec {
     pub kicker: Option<ManaCost>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RepeatableAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub payment_modifiers: Vec<CostPaymentModifier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended_mana: Option<ExtendedManaCost>,
+}
+
+/// Casting-payment keyword or cost-reduction mechanism attached to a `CostSpec`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CostPaymentModifier {
+    Convoke,
+    Delve,
+    Improvise,
+    Affinity {
+        quality: String,
+        predicate: ObjectPredicate,
+    },
+}
+
+impl CostPaymentModifier {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub const fn reduces_generic_only(&self) -> bool {
+        matches!(self, Self::Delve | Self::Improvise | Self::Affinity { .. })
+    }
+
+    pub const fn can_pay_colored(&self) -> bool {
+        matches!(self, Self::Convoke)
+    }
+
+    /// True only when this modifier can pay one pip of `color` (CR 702.51a:
+    /// Convoke pays colored mana only for W/U/B/R/G, never colorless).
+    pub const fn can_pay_color(&self, color: ManaColor) -> bool {
+        matches!(self, Self::Convoke) && !matches!(color, ManaColor::Colorless)
+    }
+
+    pub const fn is_convoke(&self) -> bool {
+        matches!(self, Self::Convoke)
+    }
+
+    pub const fn is_delve(&self) -> bool {
+        matches!(self, Self::Delve)
+    }
+
+    pub const fn is_improvise(&self) -> bool {
+        matches!(self, Self::Improvise)
+    }
+
+    pub fn affinity_predicate(&self) -> Option<(&str, &ObjectPredicate)> {
+        match self {
+            Self::Affinity { quality, predicate } => Some((quality.as_str(), predicate)),
+            _ => None,
+        }
+    }
+
+    /// Validate this modifier and apply `units` of generic mana reduction (CR 118.7a).
+    pub fn apply_generic_reduction(&self, cost: ManaCost, units: u16) -> Result<ManaCost, Error> {
+        self.validate()?;
+        Ok(saturating_mana_cost_sub_generic(cost, units))
+    }
+
+    fn dedup_key(&self) -> (&'static str, &str) {
+        match self {
+            Self::Convoke => ("convoke", ""),
+            Self::Delve => ("delve", ""),
+            Self::Improvise => ("improvise", ""),
+            Self::Affinity { quality, .. } => ("affinity", quality.as_str()),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Convoke | Self::Delve | Self::Improvise => Ok(()),
+            Self::Affinity { quality, predicate } => {
+                if quality.is_empty()
+                    || quality.trim() != quality
+                    || quality.to_ascii_lowercase() != *quality
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Affinity quality must be a nonempty normalized lowercase string",
+                    ));
+                }
+                predicate.validate()?;
+                if predicate.zones.as_slice() != [Zone::Battlefield]
+                    || predicate.controller != ControllerRelation::ContextController
+                    || predicate.exclude_source
+                    || predicate.power.is_some()
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Affinity requires a controller-scoped battlefield characteristic predicate",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Non-ordinary CR 107.4 mana symbol kinds that `ManaCost { generic, colored }`
+/// cannot represent directly without losing alternative payment semantics.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpecialManaSymbol {
+    /// Two-color hybrid symbol such as `{W/U}` or colorless hybrid `{C/G}`.
+    Hybrid { left: ManaColor, right: ManaColor },
+    /// Monocolor/generic 2-brid symbol such as `{2/R}` (CR 107.4e).
+    Twobrid { generic: u16, color: ManaColor },
+    /// Phyrexian mana symbol such as `{U/P}` (CR 107.4f).
+    Phyrexian { color: ManaColor, life_cost: u32 },
+    /// Hybrid Phyrexian mana symbol such as `{W/U/P}` (CR 107.4f).
+    HybridPhyrexian {
+        left: ManaColor,
+        right: ManaColor,
+        life_cost: u32,
+    },
+    /// Snow mana symbol `{S}` (CR 107.4h).
+    Snow { amount: u16 },
+}
+
+impl SpecialManaSymbol {
+    pub const fn mana_value(self) -> u32 {
+        match self {
+            Self::Hybrid { .. } | Self::Phyrexian { .. } | Self::HybridPhyrexian { .. } => 1,
+            Self::Twobrid { generic, .. } => generic as u32,
+            Self::Snow { amount } => amount as u32,
+        }
+    }
+
+    /// Return the generic mana alternative for a twobrid symbol (CR 107.4e).
+    pub const fn twobrid_generic_alternative(self) -> Option<u16> {
+        match self {
+            Self::Twobrid { generic, .. } => Some(generic),
+            _ => None,
+        }
+    }
+
+    /// True when this symbol requires mana from a snow source (CR 107.4h).
+    pub const fn requires_snow_source(self) -> bool {
+        matches!(self, Self::Snow { .. })
+    }
+
+    /// Return the exact life payment alternative for a Phyrexian symbol (CR 107.4f).
+    pub const fn phyrexian_life_cost(self) -> Option<u32> {
+        match self {
+            Self::Phyrexian { life_cost, .. } | Self::HybridPhyrexian { life_cost, .. } => {
+                Some(life_cost)
+            }
+            _ => None,
+        }
+    }
+
+    /// True when paying a single mana of `color` (with `snow_mana` flag for `{S}`)
+    /// can satisfy this symbol (or one unit of `{S}`).
+    pub fn can_satisfy_mana(self, color: ManaColor, snow_mana: bool) -> bool {
+        match self {
+            Self::Hybrid { left, right } | Self::HybridPhyrexian { left, right, .. } => {
+                color == left || color == right
+            }
+            Self::Twobrid { color: target, .. } | Self::Phyrexian { color: target, .. } => {
+                color == target
+            }
+            Self::Snow { .. } => snow_mana,
+        }
+    }
+
+    /// True when paying `life_paid` life alone satisfies this symbol.
+    pub fn can_satisfy_with_life(self, life_paid: u32) -> bool {
+        self.phyrexian_life_cost() == Some(life_paid)
+    }
+
+    pub fn validate(self) -> Result<(), Error> {
+        let valid = match self {
+            Self::Hybrid { left, right } => left != right,
+            Self::Twobrid { generic, color } => generic > 0 && color != ManaColor::Colorless,
+            Self::Phyrexian { color, life_cost } => {
+                color != ManaColor::Colorless && life_cost > 0 && life_cost <= i32::MAX as u32
+            }
+            Self::HybridPhyrexian {
+                left,
+                right,
+                life_cost,
+            } => {
+                left != right
+                    && left != ManaColor::Colorless
+                    && right != ManaColor::Colorless
+                    && life_cost > 0
+                    && life_cost <= i32::MAX as u32
+            }
+            Self::Snow { amount } => amount > 0,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Invalid special mana symbol",
+            ))
+        }
+    }
+}
+
+/// Additional CR 107.4 mana requirements paired with a base `ManaCost`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExtendedManaCost {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<SpecialManaSymbol>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub x_count: u16,
+}
+
+impl ExtendedManaCost {
+    pub fn is_empty(&self) -> bool {
+        self.symbols.is_empty() && self.x_count == 0
+    }
+
+    pub fn requires_v6(&self) -> bool {
+        !self.is_empty()
+    }
+
+    pub fn checked_total_x_mana(&self, announced_x: u32) -> Result<u32, Error> {
+        u32::from(self.x_count)
+            .checked_mul(announced_x)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Extended mana cost X total overflow",
+                )
+            })
+    }
+
+    pub fn checked_mana_value_with_x(&self, announced_x: u32) -> Result<u32, Error> {
+        self.checked_mana_value()?
+            .checked_add(self.checked_total_x_mana(announced_x)?)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Extended mana cost total value with X overflow",
+                )
+            })
+    }
+
+    pub fn validate_announced_x(&self, announced_x: Option<u32>) -> Result<(), Error> {
+        if (self.x_count > 0) != announced_x.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Extended mana cost X declaration disagrees with authored x_count",
+            ));
+        }
+        if let Some(x) = announced_x {
+            let _ = self.checked_total_x_mana(x)?;
+        }
+        Ok(())
+    }
+
+    pub fn has_hybrid(&self) -> bool {
+        self.symbols.iter().any(|sym| {
+            matches!(
+                sym,
+                SpecialManaSymbol::Hybrid { .. } | SpecialManaSymbol::HybridPhyrexian { .. }
+            )
+        })
+    }
+
+    pub fn has_twobrid(&self) -> bool {
+        self.symbols
+            .iter()
+            .any(|sym| matches!(sym, SpecialManaSymbol::Twobrid { .. }))
+    }
+
+    pub fn has_phyrexian(&self) -> bool {
+        self.symbols.iter().any(|sym| {
+            matches!(
+                sym,
+                SpecialManaSymbol::Phyrexian { .. } | SpecialManaSymbol::HybridPhyrexian { .. }
+            )
+        })
+    }
+
+    pub fn has_snow(&self) -> bool {
+        self.symbols
+            .iter()
+            .any(|sym| matches!(sym, SpecialManaSymbol::Snow { .. }))
+    }
+
+    pub fn checked_mana_value(&self) -> Result<u32, Error> {
+        self.symbols.iter().try_fold(0u32, |acc, &sym| {
+            acc.checked_add(sym.mana_value()).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Extended mana cost value overflow",
+                )
+            })
+        })
+    }
+
+    pub fn checked_snow_total(&self) -> Result<u32, Error> {
+        self.symbols.iter().try_fold(0u32, |acc, &sym| match sym {
+            SpecialManaSymbol::Snow { amount } => {
+                acc.checked_add(u32::from(amount)).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Extended mana cost snow total overflow",
+                    )
+                })
+            }
+            _ => Ok(acc),
+        })
+    }
+
+    pub fn checked_max_phyrexian_life(&self) -> Result<u32, Error> {
+        self.symbols.iter().try_fold(0u32, |acc, &sym| match sym {
+            SpecialManaSymbol::Phyrexian { life_cost, .. }
+            | SpecialManaSymbol::HybridPhyrexian { life_cost, .. } => {
+                acc.checked_add(life_cost).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Extended mana cost Phyrexian life total overflow",
+                    )
+                })
+            }
+            _ => Ok(acc),
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        for &symbol in &self.symbols {
+            symbol.validate()?;
+        }
+        let _ = self.checked_mana_value()?;
+        let _ = self.checked_snow_total()?;
+        let _ = self.checked_max_phyrexian_life()?;
+        Ok(())
+    }
+}
+
+fn parse_mana_color_token(token: &str) -> Option<ManaColor> {
+    match token {
+        "W" => Some(ManaColor::White),
+        "U" => Some(ManaColor::Blue),
+        "B" => Some(ManaColor::Black),
+        "R" => Some(ManaColor::Red),
+        "G" => Some(ManaColor::Green),
+        "C" => Some(ManaColor::Colorless),
+        _ => None,
+    }
+}
+
+/// Parse one hybrid, 2-brid, Phyrexian, hybrid Phyrexian, or snow symbol token
+/// (with or without matching outer braces `{...}`).
+pub fn parse_special_mana_symbol(raw: &str) -> Result<SpecialManaSymbol, Error> {
+    let invalid = || Error::new(ErrorCode::InvalidArtifact, "Invalid special mana symbol token");
+    if raw.is_empty() || !raw.is_ascii() {
+        return Err(invalid());
+    }
+    let inner = if let Some(rest) = raw.strip_prefix('{') {
+        rest.strip_suffix('}').ok_or_else(invalid)?
+    } else if raw.contains('}') {
+        return Err(invalid());
+    } else {
+        raw
+    };
+    if inner.is_empty() || inner.contains('{') || inner.contains('}') {
+        return Err(invalid());
+    }
+    let upper = inner.to_ascii_uppercase();
+    let symbol = if upper == "S" {
+        SpecialManaSymbol::Snow { amount: 1 }
+    } else {
+        let parts: Vec<&str> = upper.split('/').collect();
+        match parts.as_slice() {
+            [color_tok, "P"] => SpecialManaSymbol::Phyrexian {
+                color: parse_mana_color_token(color_tok).ok_or_else(invalid)?,
+                life_cost: 2,
+            },
+            [left_tok, right_tok, "P"] => SpecialManaSymbol::HybridPhyrexian {
+                left: parse_mana_color_token(left_tok).ok_or_else(invalid)?,
+                right: parse_mana_color_token(right_tok).ok_or_else(invalid)?,
+                life_cost: 2,
+            },
+            [left_tok, right_tok] => {
+                if let Ok(generic) = left_tok.parse::<u16>() {
+                    SpecialManaSymbol::Twobrid {
+                        generic,
+                        color: parse_mana_color_token(right_tok).ok_or_else(invalid)?,
+                    }
+                } else {
+                    SpecialManaSymbol::Hybrid {
+                        left: parse_mana_color_token(left_tok).ok_or_else(invalid)?,
+                        right: parse_mana_color_token(right_tok).ok_or_else(invalid)?,
+                    }
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    };
+    symbol.validate()?;
+    Ok(symbol)
+}
+
+/// Checked addition of two `ManaCost` values (never overflows `u16`).
+pub fn checked_mana_cost_add(lhs: ManaCost, rhs: ManaCost) -> Result<ManaCost, Error> {
+    let overflow = || Error::new(ErrorCode::InvalidState, "Mana cost addition overflow");
+    let generic = lhs.generic.checked_add(rhs.generic).ok_or_else(overflow)?;
+    let mut colored = [0u16; 6];
+    for (slot, (a, b)) in colored
+        .iter_mut()
+        .zip(lhs.colored.into_iter().zip(rhs.colored))
+    {
+        *slot = a.checked_add(b).ok_or_else(overflow)?;
+    }
+    Ok(ManaCost { generic, colored })
+}
+
+/// Reduce only the generic portion of a `ManaCost`, saturating at 0 (CR 118.7a).
+pub const fn saturating_mana_cost_sub_generic(cost: ManaCost, reduction: u16) -> ManaCost {
+    ManaCost {
+        generic: cost.generic.saturating_sub(reduction),
+        colored: cost.colored,
+    }
+}
+
+/// Checked multiplication of a `ManaCost` by a `u16` repetition count.
+pub fn checked_mana_cost_mul(cost: ManaCost, factor: u16) -> Result<ManaCost, Error> {
+    let overflow = || Error::new(ErrorCode::InvalidState, "Mana cost multiplication overflow");
+    let generic = cost.generic.checked_mul(factor).ok_or_else(overflow)?;
+    let mut colored = [0u16; 6];
+    for (slot, amount) in colored.iter_mut().zip(cost.colored) {
+        *slot = amount.checked_mul(factor).ok_or_else(overflow)?;
+    }
+    Ok(ManaCost { generic, colored })
+}
+
+/// Checked mana value of a base `ManaCost`.
+pub fn checked_mana_cost_value(cost: ManaCost) -> Result<u32, Error> {
+    let colored = cost.colored.into_iter().try_fold(0u32, |acc, amount| {
+        acc.checked_add(u32::from(amount))
+            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Mana value overflow"))
+    })?;
+    colored
+        .checked_add(u32::from(cost.generic))
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Mana value overflow"))
+}
+
+/// Checked total mana value combining a base `ManaCost` and optional `ExtendedManaCost`.
+pub fn checked_mana_cost_total_value(
+    base: ManaCost,
+    extended: Option<&ExtendedManaCost>,
+) -> Result<u32, Error> {
+    let base_mv = checked_mana_cost_value(base)?;
+    let extra_mv = match extended {
+        Some(ext) => ext.checked_mana_value()?,
+        None => 0,
+    };
+    base_mv
+        .checked_add(extra_mv)
+        .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Total mana value overflow"))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -80,13 +541,190 @@ pub enum ObjectCost {
     Selected {
         term: SelectedCost,
     },
+    /// Tap another live battlefield object controlled by the payer.
+    TapOther {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// Tap multiple live battlefield objects controlled by the payer.
+    TapMultiple {
+        count: u16,
+        #[serde(default)]
+        source_relation: SourceRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// Exile one or more cards from the payer's own graveyard.
+    ExileFromGraveyard {
+        count: u16,
+        #[serde(default)]
+        source_relation: SourceRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// Discard multiple cards from the payer's hand.
+    DiscardMultiple {
+        count: u16,
+        #[serde(default)]
+        source_relation: SourceRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// Pay a fixed positive amount of life (non-object cost).
+    LifePayment {
+        amount: u32,
+    },
 }
 
 impl ObjectCost {
     pub fn count(&self) -> u16 {
         match self {
             Self::Selected { term } => term.count,
-            Self::Sacrifice { .. } | Self::Discard => 1,
+            Self::TapMultiple { count, .. }
+            | Self::ExileFromGraveyard { count, .. }
+            | Self::DiscardMultiple { count, .. } => *count,
+            Self::Sacrifice { .. } | Self::Discard | Self::TapOther { .. } => 1,
+            Self::LifePayment { .. } => 0,
+        }
+    }
+
+    pub const fn requires_v6(&self) -> bool {
+        !matches!(self, Self::Sacrifice { .. } | Self::Discard)
+    }
+
+    pub const fn is_life_payment(&self) -> bool {
+        matches!(self, Self::LifePayment { .. })
+    }
+
+    pub const fn life_payment_amount(&self) -> Option<u32> {
+        match self {
+            Self::LifePayment { amount } => Some(*amount),
+            _ => None,
+        }
+    }
+
+    pub const fn requires_object_departure(&self) -> bool {
+        !matches!(self, Self::LifePayment { .. } | Self::TapOther { .. } | Self::TapMultiple { .. })
+    }
+
+    pub const fn is_tap_payment(&self) -> bool {
+        matches!(self, Self::TapOther { .. } | Self::TapMultiple { .. })
+            || matches!(
+                self,
+                Self::Selected {
+                    term: SelectedCost {
+                        operation: SelectedOperation::Tap,
+                        ..
+                    }
+                }
+            )
+    }
+
+    pub fn to_selected_cost(&self) -> Option<SelectedCost> {
+        match self {
+            Self::Selected { term } => Some(term.clone()),
+            Self::TapOther { predicate } => Some(SelectedCost::tap_other(predicate.clone())),
+            Self::TapMultiple {
+                count,
+                source_relation,
+                predicate,
+            } => Some(SelectedCost::tap_multiple(
+                *count,
+                *source_relation,
+                predicate.clone(),
+            )),
+            Self::ExileFromGraveyard {
+                count,
+                source_relation,
+                predicate,
+            } => Some(SelectedCost::exile_from_graveyard(
+                *count,
+                *source_relation,
+                predicate.clone(),
+            )),
+            Self::DiscardMultiple {
+                count,
+                source_relation,
+                predicate,
+            } => Some(SelectedCost::discard_multiple(
+                *count,
+                *source_relation,
+                predicate.clone(),
+            )),
+            Self::Sacrifice { .. } | Self::Discard | Self::LifePayment { .. } => None,
+        }
+    }
+
+    pub fn validate(&self, activation: bool) -> Result<(), Error> {
+        match self {
+            Self::Sacrifice { predicate } => {
+                predicate.validate()?;
+                let expected = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                };
+                let goblin = ObjectPredicate {
+                    types_any: Vec::new(),
+                    subtypes_any: vec!["goblin".into()],
+                    ..expected.clone()
+                };
+                if predicate != &expected && (!activation || predicate != &goblin) {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "Sacrifice price requires an admitted payer-controlled battlefield role",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Discard => Ok(()),
+            Self::Selected { term } => term.validate(),
+            Self::TapOther { predicate } => {
+                SelectedCost::tap_other(predicate.clone()).validate()
+            }
+            Self::TapMultiple {
+                count,
+                source_relation,
+                predicate,
+            } => {
+                if *count < 2 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "TapMultiple cost requires a count of at least 2",
+                    ));
+                }
+                SelectedCost::tap_multiple(*count, *source_relation, predicate.clone()).validate()
+            }
+            Self::ExileFromGraveyard {
+                count,
+                source_relation,
+                predicate,
+            } => SelectedCost::exile_from_graveyard(*count, *source_relation, predicate.clone())
+                .validate(),
+            Self::DiscardMultiple {
+                count,
+                source_relation,
+                predicate,
+            } => {
+                if *count < 2 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "DiscardMultiple cost requires a count of at least 2",
+                    ));
+                }
+                SelectedCost::discard_multiple(*count, *source_relation, predicate.clone())
+                    .validate()
+            }
+            Self::LifePayment { amount } => {
+                if *amount == 0 || *amount > i32::MAX as u32 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "LifePayment cost requires a positive bounded life amount",
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -196,14 +834,97 @@ impl CostSpec {
         self.validate_shape(true)
     }
 
+    pub fn checked_life_payment_total(&self) -> Result<u32, Error> {
+        self.objects.iter().try_fold(0u32, |acc, term| match term {
+            ObjectCost::LifePayment { amount } => acc.checked_add(*amount).ok_or_else(|| {
+                Error::new(ErrorCode::InvalidArtifact, "Cost life payment total overflow")
+            }),
+            _ => Ok(acc),
+        })
+    }
+
+    pub fn has_life_payment(&self) -> bool {
+        self.objects.iter().any(ObjectCost::is_life_payment)
+    }
+
+    pub fn has_payment_modifier(&self) -> bool {
+        !self.payment_modifiers.is_empty()
+    }
+
+    pub fn has_extended_mana(&self) -> bool {
+        self.extended_mana
+            .as_ref()
+            .is_some_and(|extended| !extended.is_empty())
+    }
+
+    pub fn has_convoke(&self) -> bool {
+        self.payment_modifiers
+            .iter()
+            .any(CostPaymentModifier::is_convoke)
+    }
+
+    pub fn has_delve(&self) -> bool {
+        self.payment_modifiers
+            .iter()
+            .any(CostPaymentModifier::is_delve)
+    }
+
+    pub fn has_improvise(&self) -> bool {
+        self.payment_modifiers
+            .iter()
+            .any(CostPaymentModifier::is_improvise)
+    }
+
+    pub fn affinity_modifiers(&self) -> impl Iterator<Item = (&str, &ObjectPredicate)> {
+        self.payment_modifiers
+            .iter()
+            .filter_map(CostPaymentModifier::affinity_predicate)
+    }
+
+    pub fn total_object_count(&self) -> Result<u32, Error> {
+        self.objects.iter().try_fold(0u32, |acc, term| {
+            acc.checked_add(u32::from(term.count())).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "CostSpec total object count overflow",
+                )
+            })
+        })
+    }
+
+    pub fn object_slots(&self) -> impl Iterator<Item = (CostSlotId, &ObjectCost)> {
+        self.objects
+            .iter()
+            .enumerate()
+            .filter_map(|(index, term)| u16::try_from(index).ok().map(|slot| (CostSlotId(slot), term)))
+    }
+
+    pub fn life_payment_slots(&self) -> impl Iterator<Item = (CostSlotId, u32)> + '_ {
+        self.object_slots()
+            .filter_map(|(slot, term)| term.life_payment_amount().map(|amount| (slot, amount)))
+    }
+
     fn validate_shape(&self, activation: bool) -> Result<(), Error> {
-        if self.objects.len() > 1
-            || self.objects.is_empty()
-                && self.x_units == 0
-                && self.kicker.is_none()
-                && self.addons.is_empty()
+        let has_extended_mana = self
+            .extended_mana
+            .as_ref()
+            .is_some_and(|extended| !extended.is_empty());
+        let is_empty = self.objects.is_empty()
+            && self.x_units == 0
+            && self.kicker.is_none()
+            && self.addons.is_empty()
+            && self.payment_modifiers.is_empty()
+            && !has_extended_mana;
+        let legacy_object_count = self
+            .objects
+            .iter()
+            .filter(|term| matches!(term, ObjectCost::Sacrifice { .. } | ObjectCost::Discard))
+            .count();
+        if (self.objects.len() > 1 && legacy_object_count > 1)
+            || is_empty
             || self.x_units > 0 && self.kicker.is_some()
             || !self.addons.is_empty() && (activation || self.kicker.is_some())
+            || !self.payment_modifiers.is_empty() && activation
             || self.addons.len() > 1
             || self
                 .addons
@@ -217,38 +938,41 @@ impl CostSpec {
                 "This combination of object, X or optional mana prices is not admitted",
             ));
         }
-        if let [ObjectCost::Sacrifice { predicate }] = self.objects.as_slice() {
-            predicate.validate()?;
-            let expected = ObjectPredicate {
-                zones: vec![Zone::Battlefield],
-                controller: ControllerRelation::ContextController,
-                types_any: vec![CardType::Creature],
-                ..ObjectPredicate::default()
-            };
-            let goblin = ObjectPredicate {
-                types_any: Vec::new(),
-                subtypes_any: vec!["goblin".into()],
-                ..expected.clone()
-            };
-            if predicate != &expected && (!activation || predicate != &goblin) {
+        for term in &self.objects {
+            term.validate(activation)?;
+        }
+        let mut seen_modifiers = BTreeSet::new();
+        for modifier in &self.payment_modifiers {
+            modifier.validate()?;
+            if !seen_modifiers.insert(modifier.dedup_key()) {
                 return Err(Error::new(
-                    ErrorCode::UnsupportedCapability,
-                    "Sacrifice price requires an admitted payer-controlled battlefield role",
+                    ErrorCode::InvalidArtifact,
+                    "Duplicate payment modifier on CostSpec",
                 ));
             }
         }
-        if let [ObjectCost::Selected { term }] = self.objects.as_slice() {
-            term.validate()?;
+        if let Some(extended) = &self.extended_mana {
+            extended.validate()?;
+        }
+        let _ = self.total_object_count()?;
+        let life_total = self.checked_life_payment_total()?;
+        if life_total > i32::MAX as u32 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Cost life payment total exceeds i32 range",
+            ));
         }
         Ok(())
     }
 
     pub fn requires_v6(&self) -> bool {
         !self.addons.is_empty()
+            || !self.payment_modifiers.is_empty()
             || self
-                .objects
-                .iter()
-                .any(|term| matches!(term, ObjectCost::Selected { .. }))
+                .extended_mana
+                .as_ref()
+                .is_some_and(|extended| !extended.is_empty())
+            || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
     pub fn object(&self, slot: CostSlotId) -> Option<&ObjectCost> {
@@ -555,10 +1279,24 @@ impl PaidCostReceipt {
                     let spec_object = cost.and_then(|spec| spec.object(selected.slot));
                     let expects_tap = matches!(
                         spec_object,
+                        Some(ObjectCost::TapOther { .. } | ObjectCost::TapMultiple { .. })
+                    ) || matches!(
+                        spec_object,
                         Some(ObjectCost::Selected { term })
                             if term.operation == SelectedOperation::Tap
                     );
                     let forbids_source = matches!(
+                        spec_object,
+                        Some(ObjectCost::TapOther { .. })
+                            | Some(ObjectCost::TapMultiple {
+                                source_relation: SourceRelation::Another,
+                                ..
+                            })
+                            | Some(ObjectCost::ExileFromGraveyard {
+                                source_relation: SourceRelation::Another,
+                                ..
+                            })
+                    ) || matches!(
                         spec_object,
                         Some(ObjectCost::Selected { term })
                             if term.access == PayerAccess::OwnGraveyard
@@ -580,6 +1318,29 @@ impl PaidCostReceipt {
             ));
         }
         Ok(())
+    }
+
+    /// Verify that any authored `ObjectCost::LifePayment` total on `cost` is
+    /// backed by a nonzero committed life-payment event on this receipt.
+    pub fn validate_life_payment_receipt(&self, cost: Option<&CostSpec>) -> Result<u32, Error> {
+        let required = match cost {
+            Some(spec) => spec.checked_life_payment_total()?,
+            None => 0,
+        };
+        if required == 0 {
+            return Ok(0);
+        }
+        let has_event = self
+            .activation_price
+            .and_then(|price| price.life_payment)
+            .is_some_and(|event| event.0 != 0);
+        if !has_event {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Paid cost receipt lacks a committed life-payment event for LifePayment cost",
+            ));
+        }
+        Ok(required)
     }
 
     /// Return the committed repetition count for an exact repeatable addon slot,
@@ -754,5 +1515,207 @@ mod tests {
             ..escape_decl(vec![])
         };
         assert!(with_perm.validate_for(None).is_err());
+    }
+
+    #[test]
+    fn widened_object_costs_and_payment_modifiers_validate_and_round_trip() {
+        let spec = CostSpec {
+            objects: vec![
+                ObjectCost::TapOther { predicate: None },
+                ObjectCost::TapMultiple {
+                    count: 2,
+                    source_relation: SourceRelation::Eligible,
+                    predicate: None,
+                },
+                ObjectCost::ExileFromGraveyard {
+                    count: 3,
+                    source_relation: SourceRelation::Another,
+                    predicate: None,
+                },
+                ObjectCost::DiscardMultiple {
+                    count: 2,
+                    source_relation: SourceRelation::Eligible,
+                    predicate: None,
+                },
+                ObjectCost::LifePayment { amount: 2 },
+            ],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: vec![
+                CostPaymentModifier::Convoke,
+                CostPaymentModifier::Delve,
+                CostPaymentModifier::Improvise,
+                CostPaymentModifier::Affinity {
+                    quality: "artifacts".into(),
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Artifact],
+                        ..ObjectPredicate::default()
+                    },
+                },
+            ],
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![
+                    parse_special_mana_symbol("{W/U}").unwrap(),
+                    parse_special_mana_symbol("{2/R}").unwrap(),
+                    parse_special_mana_symbol("{U/P}").unwrap(),
+                    parse_special_mana_symbol("{W/U/P}").unwrap(),
+                    parse_special_mana_symbol("{S}").unwrap(),
+                ],
+                x_count: 1,
+            }),
+        };
+        assert!(spec.validate().is_ok());
+        assert!(spec.validate_for_activation().is_err());
+        assert!(spec.requires_v6());
+        assert_eq!(spec.checked_life_payment_total().unwrap(), 2);
+
+        let encoded = serde_json::to_string(&spec).expect("serialize CostSpec");
+        let decoded: CostSpec = serde_json::from_str(&encoded).expect("deserialize CostSpec");
+        assert_eq!(decoded, spec);
+
+        // Legacy JSON missing new defaulted fields deserializes seamlessly.
+        let legacy: CostSpec = serde_json::from_str(r#"{"objects":[{"kind":"discard"}]}"#)
+            .expect("legacy CostSpec deserialize");
+        assert!(legacy.payment_modifiers.is_empty());
+        assert!(legacy.extended_mana.is_none());
+        assert!(legacy.validate().is_ok());
+
+        // Reject invalid counts and life payments.
+        assert!(
+            ObjectCost::TapMultiple {
+                count: 1,
+                source_relation: SourceRelation::Eligible,
+                predicate: None,
+            }
+            .validate(false)
+            .is_err()
+        );
+        assert!(
+            ObjectCost::DiscardMultiple {
+                count: 1,
+                source_relation: SourceRelation::Eligible,
+                predicate: None,
+            }
+            .validate(false)
+            .is_err()
+        );
+        assert!(ObjectCost::LifePayment { amount: 0 }.validate(false).is_err());
+        assert!(
+            CostPaymentModifier::Affinity {
+                quality: "Artifacts".into(),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        let dup_mod = CostSpec {
+            objects: Vec::new(),
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: vec![CostPaymentModifier::Convoke, CostPaymentModifier::Convoke],
+            extended_mana: None,
+        };
+        assert!(dup_mod.validate().is_err());
+        assert!(spec.has_life_payment());
+        assert!(spec.has_convoke());
+        assert!(spec.has_delve());
+        assert!(spec.has_improvise());
+        assert!(spec.has_extended_mana());
+        assert_eq!(spec.total_object_count().unwrap(), 8);
+        assert!(CostPaymentModifier::Convoke.can_pay_color(ManaColor::Green));
+        assert!(!CostPaymentModifier::Convoke.can_pay_color(ManaColor::Colorless));
+        assert!(!CostPaymentModifier::Delve.can_pay_color(ManaColor::Black));
+        assert!(parse_special_mana_symbol("{W/U}").unwrap().can_satisfy_mana(ManaColor::Blue, false));
+        assert!(!parse_special_mana_symbol("{W/U}").unwrap().can_satisfy_mana(ManaColor::Red, false));
+        assert!(parse_special_mana_symbol("{U/P}").unwrap().can_satisfy_with_life(2));
+        assert!(!parse_special_mana_symbol("{U/P}").unwrap().can_satisfy_with_life(1));
+        assert_eq!(parse_special_mana_symbol("{2/R}").unwrap().twobrid_generic_alternative(), Some(2));
+        assert!(parse_special_mana_symbol("{S}").unwrap().requires_snow_source());
+        assert!(parse_special_mana_symbol("{S}").unwrap().can_satisfy_mana(ManaColor::Colorless, true));
+        assert!(!parse_special_mana_symbol("{S}").unwrap().can_satisfy_mana(ManaColor::Colorless, false));
+    }
+
+    #[test]
+    fn special_mana_symbols_and_checked_arithmetic_prevent_overflow() {
+        let ext = ExtendedManaCost {
+            symbols: vec![
+                parse_special_mana_symbol("{C/G}").unwrap(),
+                parse_special_mana_symbol("{2/B}").unwrap(),
+                parse_special_mana_symbol("{G/P}").unwrap(),
+                parse_special_mana_symbol("{B/R/P}").unwrap(),
+                parse_special_mana_symbol("{S}").unwrap(),
+            ],
+            x_count: 0,
+        };
+        assert!(ext.validate().is_ok());
+        assert!(ext.has_hybrid());
+        assert!(ext.has_twobrid());
+        assert!(ext.has_phyrexian());
+        assert!(ext.has_snow());
+        assert_eq!(ext.checked_mana_value().unwrap(), 6);
+        assert_eq!(ext.checked_snow_total().unwrap(), 1);
+        assert_eq!(ext.checked_max_phyrexian_life().unwrap(), 4);
+
+        assert!(parse_special_mana_symbol("{W/W}").is_err());
+        assert!(parse_special_mana_symbol("{2/C}").is_err());
+        assert!(parse_special_mana_symbol("{C/P}").is_err());
+        assert!(parse_special_mana_symbol("{W/U").is_err());
+        assert!(parse_special_mana_symbol("").is_err());
+
+        let base = ManaCost {
+            generic: 2,
+            colored: [1, 0, 0, 0, 1, 0],
+        };
+        let extra = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let sum = checked_mana_cost_add(base, extra).unwrap();
+        assert_eq!(
+            sum,
+            ManaCost {
+                generic: 3,
+                colored: [1, 1, 0, 0, 1, 0],
+            }
+        );
+        assert_eq!(
+            saturating_mana_cost_sub_generic(sum, 5),
+            ManaCost {
+                generic: 0,
+                colored: [1, 1, 0, 0, 1, 0],
+            }
+        );
+        assert_eq!(checked_mana_cost_total_value(base, Some(&ext)).unwrap(), 10);
+        assert!(
+            checked_mana_cost_add(
+                ManaCost {
+                    generic: u16::MAX,
+                    colored: [0; 6],
+                },
+                ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            checked_mana_cost_mul(
+                ManaCost {
+                    generic: 1000,
+                    colored: [0; 6],
+                },
+                100,
+            )
+            .is_err()
+        );
     }
 }

@@ -2,12 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ManaCost;
+use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use super::{CardType, ManaCost};
 use crate::game::state::Zone;
 
 /// Public eligibility predicate for fixed-mana alternative spell costs.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AlternativeCastCondition {
     #[default]
@@ -18,11 +19,61 @@ pub enum AlternativeCastCondition {
     YourTurn,
 }
 
+/// Public condition authorizing instant-speed casting (conditional Flash).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlashCondition {
+    YourTurn,
+    NotYourTurn,
+    OpponentTurn,
+    CastAnotherSpellThisTurn,
+    LifeLostThisTurn,
+    OpponentControlsCreature,
+}
+
+/// Closed face-down casting / turn-up method family.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FaceDownMethod {
+    Morph,
+    Megamorph,
+    Disguise,
+    Cloak,
+}
+
+/// Filter describing which cards may be played/cast from the top of the library.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum TopOfLibraryFilter {
+    Any,
+    Lands,
+    Nonland,
+    Spell,
+    CardType { card_type: CardType },
+}
+
+/// Timing window for a printed cast-from-exile permission.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExileCastTiming {
+    Normal,
+    UntilEndOfTurn,
+    NextTurn,
+    WhileExiled,
+    MayPlayLand,
+}
+
 /// Registered as a typed sibling of the normal authored spell body.
+///
+/// Note: `CastPermission` intentionally omits `Ord`/`PartialOrd` because
+/// `ManaCost` does not implement `Ord`/`PartialOrd`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CastPermission {
     PrintedFlash,
+    FlashWithCondition {
+        condition: FlashCondition,
+    },
     CannotBeCountered,
     Flashback {
         mana: ManaCost,
@@ -52,8 +103,67 @@ pub enum CastPermission {
     Warp {
         mana: ManaCost,
     },
+    Suspend {
+        mana: ManaCost,
+        time_counters: u16,
+    },
+    Buyback {
+        mana: ManaCost,
+    },
+    Dash {
+        mana: ManaCost,
+    },
+    Blitz {
+        mana: ManaCost,
+    },
+    Retrace,
+    JumpStart,
+    Rebound,
+    Aftermath,
+    Mayhem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mana: Option<ManaCost>,
+    },
+    Convoke,
+    Delve,
+    Improvise,
+    Assist,
+    Affinity {
+        quality: String,
+        predicate: ObjectPredicate,
+    },
+    Emerge {
+        mana: ManaCost,
+        sacrifice_type: CardType,
+    },
+    Morph {
+        mana: ManaCost,
+    },
+    Megamorph {
+        mana: ManaCost,
+    },
+    Disguise {
+        mana: ManaCost,
+    },
+    Cloak {
+        mana: ManaCost,
+    },
+    PlayFromTopOfLibrary {
+        filter: TopOfLibraryFilter,
+    },
+    CastFromExile {
+        timing: ExileCastTiming,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mana: Option<ManaCost>,
+    },
     AlternativeFixedMana {
         mana: ManaCost,
+        #[serde(default)]
+        condition: AlternativeCastCondition,
+    },
+    AlternateCostWithObjectCost {
+        mana: ManaCost,
+        object_cost: SelectedCost,
         #[serde(default)]
         condition: AlternativeCastCondition,
     },
@@ -66,7 +176,7 @@ pub enum CastPermission {
 }
 
 /// A printed prohibition constrains, but does not grant, ordinary timing.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CastRestriction {
     DeclareAttackers { require_attacked: bool },
@@ -76,9 +186,28 @@ pub enum CastRestriction {
 }
 
 impl CastPermission {
-    /// True when this permission grants instant-speed cast timing (Flash).
+    /// True when this permission unconditionally grants instant-speed cast timing (Flash).
     pub fn grants_flash_timing(&self) -> bool {
         matches!(self, Self::PrintedFlash)
+    }
+
+    /// Return the conditional Flash predicate, if any.
+    pub fn flash_condition(&self) -> Option<FlashCondition> {
+        match self {
+            Self::FlashWithCondition { condition } => Some(*condition),
+            _ => None,
+        }
+    }
+
+    /// Return the face-down casting/turn-up method, if this is a face-down permission.
+    pub fn face_down_method(&self) -> Option<FaceDownMethod> {
+        match self {
+            Self::Morph { .. } => Some(FaceDownMethod::Morph),
+            Self::Megamorph { .. } => Some(FaceDownMethod::Megamorph),
+            Self::Disguise { .. } => Some(FaceDownMethod::Disguise),
+            Self::Cloak { .. } => Some(FaceDownMethod::Cloak),
+            _ => None,
+        }
     }
 
     /// Return the fixed alternate mana cost carried by this permission, if any.
@@ -93,15 +222,48 @@ impl CastPermission {
             | Self::Foretell { mana }
             | Self::Plot { mana }
             | Self::Warp { mana }
-            | Self::AlternativeFixedMana { mana, .. } => Some(*mana),
+            | Self::Suspend { mana, .. }
+            | Self::Dash { mana }
+            | Self::Blitz { mana }
+            | Self::Emerge { mana, .. }
+            | Self::Morph { mana }
+            | Self::Megamorph { mana }
+            | Self::Disguise { mana }
+            | Self::Cloak { mana }
+            | Self::AlternativeFixedMana { mana, .. }
+            | Self::AlternateCostWithObjectCost { mana, .. } => Some(*mana),
+            Self::Mayhem { mana } | Self::CastFromExile { mana, .. } => *mana,
             Self::PrintedFlash
+            | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
+            | Self::Buyback { .. }
+            | Self::Retrace
+            | Self::JumpStart
+            | Self::Rebound
+            | Self::Aftermath
+            | Self::Convoke
+            | Self::Delve
+            | Self::Improvise
+            | Self::Assist
+            | Self::Affinity { .. }
+            | Self::PlayFromTopOfLibrary { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
         }
     }
 
+    /// Return the optional additional mana cost carried by this permission (e.g. Buyback).
+    pub fn additional_mana_cost(&self) -> Option<ManaCost> {
+        match self {
+            Self::Buyback { mana } => Some(*mana),
+            _ => None,
+        }
+    }
+
     /// Return the matching `CastMethod` for an alternate-cost permission.
+    ///
+    /// Newer v6 lifecycle/payment/face-down permissions return `None` until
+    /// action commit paths wire their dedicated `CastMethod` variants.
     pub fn cast_method(&self) -> Option<CastMethod> {
         match self {
             Self::Flashback { .. } => Some(CastMethod::Flashback),
@@ -115,7 +277,30 @@ impl CastPermission {
             Self::Warp { .. } => Some(CastMethod::Warp),
             Self::AlternativeFixedMana { .. } => Some(CastMethod::AlternativeFixedMana),
             Self::PrintedFlash
+            | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
+            | Self::Suspend { .. }
+            | Self::Buyback { .. }
+            | Self::Dash { .. }
+            | Self::Blitz { .. }
+            | Self::Retrace
+            | Self::JumpStart
+            | Self::Rebound
+            | Self::Aftermath
+            | Self::Mayhem { .. }
+            | Self::Convoke
+            | Self::Delve
+            | Self::Improvise
+            | Self::Assist
+            | Self::Affinity { .. }
+            | Self::Emerge { .. }
+            | Self::Morph { .. }
+            | Self::Megamorph { .. }
+            | Self::Disguise { .. }
+            | Self::Cloak { .. }
+            | Self::PlayFromTopOfLibrary { .. }
+            | Self::CastFromExile { .. }
+            | Self::AlternateCostWithObjectCost { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
         }
@@ -123,20 +308,275 @@ impl CastPermission {
 
     /// True when this permission authorizes casting from the owner's graveyard.
     pub fn is_graveyard_permission(&self) -> bool {
-        matches!(self, Self::Flashback { .. } | Self::Escape { .. })
+        matches!(
+            self,
+            Self::Flashback { .. }
+                | Self::Escape { .. }
+                | Self::Retrace
+                | Self::JumpStart
+                | Self::Aftermath
+                | Self::Mayhem { .. }
+        )
     }
 
     /// True when this permission belongs to an exile-origin cast lifecycle.
     pub fn is_exile_permission(&self) -> bool {
         matches!(
             self,
-            Self::Madness { .. } | Self::Foretell { .. } | Self::Plot { .. }
+            Self::Madness { .. }
+                | Self::Foretell { .. }
+                | Self::Plot { .. }
+                | Self::Suspend { .. }
+                | Self::Rebound
+                | Self::CastFromExile { .. }
         )
+    }
+
+    /// True when this permission is a casting-payment keyword or Affinity reduction.
+    pub fn is_payment_keyword(&self) -> bool {
+        matches!(
+            self,
+            Self::Convoke | Self::Delve | Self::Improvise | Self::Assist | Self::Affinity { .. }
+        )
+    }
+
+    /// True when this permission defines a face-down cast/turn-up route.
+    pub fn is_face_down_permission(&self) -> bool {
+        self.face_down_method().is_some()
     }
 
     /// True when this permission strictly enforces a non-reducible colored-mana floor.
     pub fn requires_colored_floor(&self) -> bool {
         self.alternate_mana_cost().is_some()
+    }
+
+    /// True when the permission's alternate or additional mana cost carries any
+    /// colored mana pip (W/U/B/R/G/C) that generic cost reductions cannot pay.
+    pub fn has_colored_mana_floor(&self) -> bool {
+        self.alternate_mana_cost()
+            .into_iter()
+            .chain(self.additional_mana_cost())
+            .any(|mana| mana.colored != [0; 6])
+    }
+
+    /// True when this permission defines a hand-origin alternate route or
+    /// alternate-cost modifier (Evoke, Bestow, Warp, Dash, Blitz, Spectacle,
+    /// Emerge, fixed alternate mana).
+    pub const fn is_hand_alternate_route(&self) -> bool {
+        matches!(
+            self,
+            Self::Evoke { .. }
+                | Self::Bestow { .. }
+                | Self::Warp { .. }
+                | Self::Dash { .. }
+                | Self::Blitz { .. }
+                | Self::Spectacle { .. }
+                | Self::Emerge { .. }
+                | Self::AlternativeFixedMana { .. }
+                | Self::AlternateCostWithObjectCost { .. }
+        )
+    }
+
+    /// True when this permission adds an optional or required extra payment on
+    /// top of casting the spell (`Buyback`, `Retrace`, `JumpStart`).
+    pub const fn is_additional_cost_modifier(&self) -> bool {
+        matches!(self, Self::Buyback { .. } | Self::Retrace | Self::JumpStart)
+    }
+
+    /// True when casting via this permission redirects the spell or permanent
+    /// to exile as part of its printed keyword lifecycle.
+    pub const fn is_exile_on_resolution_or_leave(&self) -> bool {
+        matches!(
+            self,
+            Self::Flashback { .. }
+                | Self::JumpStart
+                | Self::Aftermath
+                | Self::Rebound
+                | Self::Warp { .. }
+        )
+    }
+
+    /// For payment/reduction keywords, return `Some(true)` if only generic mana
+    /// may be reduced, `Some(false)` if colored mana may also be paid (`Convoke`),
+    /// or `None` for non-payment permissions.
+    pub const fn payment_keyword_reduces_generic_only(&self) -> Option<bool> {
+        match self {
+            Self::Convoke => Some(false),
+            Self::Delve | Self::Improvise | Self::Assist | Self::Affinity { .. } => Some(true),
+            _ => None,
+        }
+    }
+
+    /// Return the public eligibility condition for conditional alternate-cost
+    /// permissions (`Spectacle`, `AlternativeFixedMana`, `AlternateCostWithObjectCost`).
+    pub const fn alternative_cast_condition(&self) -> Option<AlternativeCastCondition> {
+        match self {
+            Self::Spectacle { .. } => Some(AlternativeCastCondition::OpponentLostLife),
+            Self::AlternativeFixedMana { condition, .. }
+            | Self::AlternateCostWithObjectCost { condition, .. } => Some(*condition),
+            _ => None,
+        }
+    }
+
+    /// Return the printed public source zones for `PrintedPublicZones`.
+    pub fn printed_public_zones(&self) -> Option<&[Zone]> {
+        match self {
+            Self::PrintedPublicZones { zones } => Some(zones.as_slice()),
+            _ => None,
+        }
+    }
+
+    /// Return the normalized quality label and battlefield predicate for `Affinity`.
+    pub fn affinity_predicate(&self) -> Option<(&str, &ObjectPredicate)> {
+        match self {
+            Self::Affinity { quality, predicate } => Some((quality.as_str(), predicate)),
+            _ => None,
+        }
+    }
+
+    /// Return the sacrifice permanent card type for `Emerge`.
+    pub const fn emerge_sacrifice_type(&self) -> Option<CardType> {
+        match self {
+            Self::Emerge { sacrifice_type, .. } => Some(*sacrifice_type),
+            _ => None,
+        }
+    }
+
+    /// Return the initial time counter count for `Suspend`.
+    pub const fn suspend_time_counters(&self) -> Option<u16> {
+        match self {
+            Self::Suspend { time_counters, .. } => Some(*time_counters),
+            _ => None,
+        }
+    }
+
+    /// Return the canonical lowercase keyword label matching lowering, if any.
+    pub const fn keyword_name(&self) -> Option<&'static str> {
+        match self {
+            Self::PrintedFlash => Some("flash"),
+            Self::Flashback { .. } => Some("flashback"),
+            Self::Escape { .. } => Some("escape"),
+            Self::Evoke { .. } => Some("evoke"),
+            Self::Bestow { .. } => Some("bestow"),
+            Self::Madness { .. } => Some("madness"),
+            Self::Spectacle { .. } => Some("spectacle"),
+            Self::Foretell { .. } => Some("foretell"),
+            Self::Plot { .. } => Some("plot"),
+            Self::Warp { .. } => Some("warp"),
+            Self::Suspend { .. } => Some("suspend"),
+            Self::Buyback { .. } => Some("buyback"),
+            Self::Dash { .. } => Some("dash"),
+            Self::Blitz { .. } => Some("blitz"),
+            Self::Retrace => Some("retrace"),
+            Self::JumpStart => Some("jump-start"),
+            Self::Rebound => Some("rebound"),
+            Self::Aftermath => Some("aftermath"),
+            Self::Mayhem { .. } => Some("mayhem"),
+            Self::Convoke => Some("convoke"),
+            Self::Delve => Some("delve"),
+            Self::Improvise => Some("improvise"),
+            Self::Assist => Some("assist"),
+            Self::Affinity { .. } => Some("affinity"),
+            Self::Emerge { .. } => Some("emerge"),
+            Self::Morph { .. } => Some("morph"),
+            Self::Megamorph { .. } => Some("megamorph"),
+            Self::Disguise { .. } => Some("disguise"),
+            Self::Cloak { .. } => Some("cloak"),
+            Self::FlashWithCondition { .. }
+            | Self::CannotBeCountered
+            | Self::PlayFromTopOfLibrary { .. }
+            | Self::CastFromExile { .. }
+            | Self::AlternativeFixedMana { .. }
+            | Self::AlternateCostWithObjectCost { .. }
+            | Self::PrintedPublicZones { .. }
+            | Self::RestrictedWindow { .. } => None,
+        }
+    }
+
+    /// True when this permission can authorize or modify casting from `zone`.
+    pub fn can_cast_from_zone(&self, zone: Zone) -> bool {
+        match self {
+            Self::PrintedPublicZones { zones } => zones.contains(&zone),
+            Self::PlayFromTopOfLibrary { .. } => zone == Zone::Library,
+            Self::Flashback { .. }
+            | Self::Escape { .. }
+            | Self::Retrace
+            | Self::JumpStart
+            | Self::Aftermath
+            | Self::Mayhem { .. } => zone == Zone::Graveyard,
+            Self::Madness { .. }
+            | Self::Foretell { .. }
+            | Self::Plot { .. }
+            | Self::Suspend { .. }
+            | Self::CastFromExile { .. } => zone == Zone::Exile,
+            Self::Rebound => matches!(zone, Zone::Hand | Zone::Exile),
+            Self::PrintedFlash
+            | Self::FlashWithCondition { .. }
+            | Self::CannotBeCountered
+            | Self::Evoke { .. }
+            | Self::Bestow { .. }
+            | Self::Spectacle { .. }
+            | Self::Warp { .. }
+            | Self::Buyback { .. }
+            | Self::Dash { .. }
+            | Self::Blitz { .. }
+            | Self::Convoke
+            | Self::Delve
+            | Self::Improvise
+            | Self::Assist
+            | Self::Affinity { .. }
+            | Self::Emerge { .. }
+            | Self::Morph { .. }
+            | Self::Megamorph { .. }
+            | Self::Disguise { .. }
+            | Self::Cloak { .. }
+            | Self::AlternativeFixedMana { .. }
+            | Self::AlternateCostWithObjectCost { .. }
+            | Self::RestrictedWindow { .. } => zone == Zone::Hand,
+        }
+    }
+
+    /// True when this permission requires pack schema v6 or newer.
+    pub const fn requires_v6(&self) -> bool {
+        match self {
+            Self::PrintedFlash
+            | Self::Flashback { .. }
+            | Self::Escape { .. }
+            | Self::PrintedPublicZones { .. } => false,
+            Self::FlashWithCondition { .. }
+            | Self::CannotBeCountered
+            | Self::Evoke { .. }
+            | Self::Bestow { .. }
+            | Self::Madness { .. }
+            | Self::Spectacle { .. }
+            | Self::Foretell { .. }
+            | Self::Plot { .. }
+            | Self::Warp { .. }
+            | Self::Suspend { .. }
+            | Self::Buyback { .. }
+            | Self::Dash { .. }
+            | Self::Blitz { .. }
+            | Self::Retrace
+            | Self::JumpStart
+            | Self::Rebound
+            | Self::Aftermath
+            | Self::Mayhem { .. }
+            | Self::Convoke
+            | Self::Delve
+            | Self::Improvise
+            | Self::Assist
+            | Self::Affinity { .. }
+            | Self::Emerge { .. }
+            | Self::Morph { .. }
+            | Self::Megamorph { .. }
+            | Self::Disguise { .. }
+            | Self::Cloak { .. }
+            | Self::PlayFromTopOfLibrary { .. }
+            | Self::CastFromExile { .. }
+            | Self::AlternativeFixedMana { .. }
+            | Self::AlternateCostWithObjectCost { .. }
+            | Self::RestrictedWindow { .. } => true,
+        }
     }
 
     /// Construct and verify the exact Escape graveyard-exile operand (CR 702.138a)
@@ -162,6 +602,44 @@ impl CastPermission {
                 .map_err(|_| {
                     "Escape requires a positive count of other own graveyard cards to exile"
                 }),
+            Self::Suspend {
+                time_counters: 0, ..
+            } => Err("Suspend requires a positive time counter count"),
+            Self::Affinity { quality, predicate } => {
+                if quality.is_empty()
+                    || quality.trim() != quality
+                    || quality.to_ascii_lowercase() != *quality
+                {
+                    return Err("Affinity quality must be a nonempty normalized lowercase string");
+                }
+                predicate
+                    .validate()
+                    .map_err(|_| "Affinity predicate is invalid")?;
+                if predicate.zones.as_slice() != [Zone::Battlefield]
+                    || predicate.controller != ControllerRelation::ContextController
+                    || predicate.exclude_source
+                    || predicate.power.is_some()
+                {
+                    return Err(
+                        "Affinity requires a controller-scoped battlefield characteristic predicate",
+                    );
+                }
+                Ok(())
+            }
+            Self::Emerge { sacrifice_type, .. } => {
+                if !matches!(sacrifice_type, CardType::Creature | CardType::Artifact) {
+                    return Err("Emerge sacrifice type must be creature or artifact");
+                }
+                Ok(())
+            }
+            Self::AlternateCostWithObjectCost { object_cost, .. } => object_cost
+                .validate()
+                .map_err(|_| "Alternate cost object operand is invalid"),
+            Self::CastFromExile { timing, mana }
+                if *timing == ExileCastTiming::MayPlayLand && mana.is_some() =>
+            {
+                Err("MayPlayLand exile permission cannot carry a mana cost")
+            }
             Self::PrintedPublicZones { zones }
                 if !matches!(
                     zones.as_slice(),
@@ -170,7 +648,39 @@ impl CastPermission {
             {
                 Err("Printed public casting needs exact unique public source zones")
             }
-            _ => Ok(()),
+            Self::PrintedFlash
+            | Self::FlashWithCondition { .. }
+            | Self::CannotBeCountered
+            | Self::Flashback { .. }
+            | Self::Evoke { .. }
+            | Self::Bestow { .. }
+            | Self::Madness { .. }
+            | Self::Spectacle { .. }
+            | Self::Foretell { .. }
+            | Self::Plot { .. }
+            | Self::Warp { .. }
+            | Self::Suspend { .. }
+            | Self::Buyback { .. }
+            | Self::Dash { .. }
+            | Self::Blitz { .. }
+            | Self::Retrace
+            | Self::JumpStart
+            | Self::Rebound
+            | Self::Aftermath
+            | Self::Mayhem { .. }
+            | Self::Convoke
+            | Self::Delve
+            | Self::Improvise
+            | Self::Assist
+            | Self::Morph { .. }
+            | Self::Megamorph { .. }
+            | Self::Disguise { .. }
+            | Self::Cloak { .. }
+            | Self::PlayFromTopOfLibrary { .. }
+            | Self::CastFromExile { .. }
+            | Self::AlternativeFixedMana { .. }
+            | Self::PrintedPublicZones { .. }
+            | Self::RestrictedWindow { .. } => Ok(()),
         }
     }
 }
@@ -187,7 +697,7 @@ fn escape_selected_cost(exile_other_count: u16) -> SelectedCost {
 
 /// Sealed in the committed CostDeclaration by Actions. It is never read from a
 /// client reply or a successor object's annotation.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CastMethod {
     #[default]
@@ -233,5 +743,210 @@ impl CastMethod {
                 | Self::Warp
                 | Self::AlternativeFixedMana
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mana(generic: u16, colored: [u16; 6]) -> ManaCost {
+        ManaCost { generic, colored }
+    }
+
+    #[test]
+    fn v5_and_v6_version_gates_match_contract() {
+        assert!(!CastPermission::PrintedFlash.requires_v6());
+        assert!(!CastPermission::Flashback { mana: mana(1, [0; 6]) }.requires_v6());
+        assert!(
+            !CastPermission::Escape {
+                mana: mana(2, [0, 0, 1, 0, 0, 0]),
+                exile_other_count: 3,
+            }
+            .requires_v6()
+        );
+        assert!(
+            !CastPermission::PrintedPublicZones {
+                zones: vec![Zone::Graveyard],
+            }
+            .requires_v6()
+        );
+
+        for perm in [
+            CastPermission::Convoke,
+            CastPermission::Delve,
+            CastPermission::Improvise,
+            CastPermission::Assist,
+            CastPermission::Suspend {
+                mana: mana(0, [1, 0, 0, 0, 0, 0]),
+                time_counters: 4,
+            },
+            CastPermission::Morph { mana: mana(2, [0; 6]) },
+            CastPermission::Disguise { mana: mana(1, [0, 1, 0, 0, 0, 0]) },
+            CastPermission::Cloak { mana: mana(3, [0; 6]) },
+            CastPermission::FlashWithCondition {
+                condition: FlashCondition::OpponentTurn,
+            },
+            CastPermission::PlayFromTopOfLibrary {
+                filter: TopOfLibraryFilter::Lands,
+            },
+            CastPermission::CastFromExile {
+                timing: ExileCastTiming::UntilEndOfTurn,
+                mana: None,
+            },
+            CastPermission::Buyback { mana: mana(3, [0; 6]) },
+            CastPermission::Dash { mana: mana(1, [0, 0, 0, 1, 0, 0]) },
+            CastPermission::Blitz { mana: mana(2, [0, 0, 0, 1, 0, 0]) },
+            CastPermission::Retrace,
+            CastPermission::JumpStart,
+            CastPermission::Rebound,
+            CastPermission::Aftermath,
+            CastPermission::Mayhem { mana: None },
+            CastPermission::Emerge {
+                mana: mana(5, [0, 1, 0, 0, 0, 0]),
+                sacrifice_type: CardType::Creature,
+            },
+        ] {
+            assert!(perm.requires_v6(), "{perm:?} must require v6");
+            assert!(perm.validate().is_ok(), "{perm:?} must validate");
+        }
+    }
+
+    #[test]
+    fn validation_and_classification_helpers_enforce_bounds() {
+        assert!(
+            CastPermission::Suspend {
+                mana: mana(0, [0, 1, 0, 0, 0, 0]),
+                time_counters: 0,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CastPermission::Emerge {
+                mana: mana(4, [0; 6]),
+                sacrifice_type: CardType::Enchantment,
+            }
+            .validate()
+            .is_err()
+        );
+        let affinity_bad_zone = CastPermission::Affinity {
+            quality: "artifacts".into(),
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(affinity_bad_zone.validate().is_err());
+
+        let affinity_ok = CastPermission::Affinity {
+            quality: "artifacts".into(),
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(affinity_ok.validate().is_ok());
+        assert!(affinity_ok.is_payment_keyword());
+
+        let buyback = CastPermission::Buyback { mana: mana(3, [0; 6]) };
+        assert_eq!(buyback.additional_mana_cost(), Some(mana(3, [0; 6])));
+        assert_eq!(buyback.alternate_mana_cost(), None);
+
+        let cond_flash = CastPermission::FlashWithCondition {
+            condition: FlashCondition::YourTurn,
+        };
+        assert!(!cond_flash.grants_flash_timing());
+        assert_eq!(cond_flash.flash_condition(), Some(FlashCondition::YourTurn));
+
+        assert!(CastPermission::Retrace.is_graveyard_permission());
+        assert!(CastPermission::JumpStart.is_graveyard_permission());
+        assert!(CastPermission::Aftermath.is_graveyard_permission());
+        assert!(CastPermission::Mayhem { mana: None }.is_graveyard_permission());
+        assert!(CastPermission::Rebound.is_exile_permission());
+        assert!(
+            CastPermission::Suspend {
+                mana: mana(1, [0; 6]),
+                time_counters: 2,
+            }
+            .is_exile_permission()
+        );
+        assert!(CastPermission::Disguise { mana: mana(2, [0; 6]) }.is_face_down_permission());
+        assert_eq!(CastPermission::Convoke.payment_keyword_reduces_generic_only(), Some(false));
+        assert_eq!(CastPermission::Delve.payment_keyword_reduces_generic_only(), Some(true));
+        assert_eq!(CastPermission::Improvise.payment_keyword_reduces_generic_only(), Some(true));
+        assert_eq!(affinity_ok.payment_keyword_reduces_generic_only(), Some(true));
+        assert!(CastPermission::Evoke { mana: mana(1, [0; 6]) }.is_hand_alternate_route());
+        assert!(CastPermission::Bestow { mana: mana(3, [1, 0, 0, 0, 0, 0]) }.is_hand_alternate_route());
+        assert!(CastPermission::Warp { mana: mana(1, [0, 1, 0, 0, 0, 0]) }.is_exile_on_resolution_or_leave());
+        assert!(CastPermission::Rebound.can_cast_from_zone(Zone::Hand));
+        assert!(CastPermission::Rebound.can_cast_from_zone(Zone::Exile));
+        assert!(!CastPermission::Rebound.can_cast_from_zone(Zone::Graveyard));
+        assert!(CastPermission::Foretell { mana: mana(1, [0; 6]) }.can_cast_from_zone(Zone::Exile));
+        assert!(CastPermission::Plot { mana: mana(2, [0; 6]) }.can_cast_from_zone(Zone::Exile));
+        assert!(CastPermission::Madness { mana: mana(0, [0, 0, 0, 1, 0, 0]) }.can_cast_from_zone(Zone::Exile));
+        assert!(
+            CastPermission::CastFromExile {
+                timing: ExileCastTiming::MayPlayLand,
+                mana: Some(mana(1, [0; 6])),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(buyback.is_additional_cost_modifier());
+        assert!(!buyback.has_colored_mana_floor());
+        assert!(CastPermission::Buyback { mana: mana(1, [0, 1, 0, 0, 0, 0]) }.has_colored_mana_floor());
+        assert_eq!(CastPermission::JumpStart.keyword_name(), Some("jump-start"));
+        assert_eq!(CastPermission::Megamorph { mana: mana(3, [0; 6]) }.keyword_name(), Some("megamorph"));
+    }
+
+    #[test]
+    fn serde_round_trips_new_variants() {
+        let samples = [
+            CastPermission::Convoke,
+            CastPermission::Delve,
+            CastPermission::Improvise,
+            CastPermission::Assist,
+            CastPermission::Suspend {
+                mana: mana(0, [0, 0, 0, 1, 0, 0]),
+                time_counters: 3,
+            },
+            CastPermission::Morph { mana: mana(1, [0, 0, 0, 0, 1, 0]) },
+            CastPermission::Disguise { mana: mana(2, [1, 0, 0, 0, 0, 0]) },
+            CastPermission::Cloak { mana: mana(2, [0; 6]) },
+            CastPermission::FlashWithCondition {
+                condition: FlashCondition::CastAnotherSpellThisTurn,
+            },
+            CastPermission::PlayFromTopOfLibrary {
+                filter: TopOfLibraryFilter::CardType {
+                    card_type: CardType::Creature,
+                },
+            },
+            CastPermission::CastFromExile {
+                timing: ExileCastTiming::NextTurn,
+                mana: Some(mana(2, [0; 6])),
+            },
+            CastPermission::AlternateCostWithObjectCost {
+                mana: mana(0, [0; 6]),
+                object_cost: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 3,
+                    predicate: None,
+                },
+                condition: AlternativeCastCondition::Always,
+            },
+        ];
+        for sample in samples {
+            let encoded = serde_json::to_string(&sample).expect("serialize CastPermission");
+            let decoded: CastPermission =
+                serde_json::from_str(&encoded).expect("deserialize CastPermission");
+            assert_eq!(decoded, sample);
+        }
     }
 }

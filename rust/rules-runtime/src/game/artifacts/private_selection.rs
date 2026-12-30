@@ -1,6 +1,26 @@
 //! Closed private selections used by authored native effect instructions.
 
+use super::ObjectPredicate;
+use super::action_targets::{is_false, validate_positive_u16, validate_predicate_in_zone};
+use super::instruction::{invalid_artifact, is_player_recipient};
+use super::recipient::RecipientRef;
+use crate::game::state::{ObjectRef, Zone};
+use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryRestDestination {
+    #[default]
+    Bottom,
+    Graveyard,
+}
+
+impl LibraryRestDestination {
+    pub(super) fn is_default(&self) -> bool {
+        matches!(self, Self::Bottom)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -12,6 +32,14 @@ pub enum LibrarySelection {
     /// Choose one of the current top two into hand, then put the rest on bottom.
     TopToHand {
         look: u16,
+    },
+    /// Choose `take` cards from the top `look` into hand, then put the rest
+    /// into the declared destination.
+    TopToHandAndRest {
+        look: u16,
+        take: u16,
+        #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
+        rest: LibraryRestDestination,
     },
     SearchLand {
         search: LandSearch,
@@ -31,6 +59,10 @@ pub enum LandSelector {
     Basic,
     Forest,
     Plains,
+    Island,
+    Swamp,
+    Mountain,
+    AnyLand,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -38,9 +70,27 @@ pub enum LandSelector {
 pub enum LandPlacement {
     Battlefield,
     BattlefieldTapped,
+    HandRevealed,
     /// The ordered first result enters tapped, the second goes to hand.
     /// Both chosen results are revealed. Either count may fail to find.
     FirstTappedSecondToHand,
+}
+
+impl LandPlacement {
+    pub(crate) const fn reveals_selection(self) -> bool {
+        matches!(self, Self::HandRevealed | Self::FirstTappedSecondToHand)
+    }
+
+    /// Map a chosen search result ordinal to `(destination_zone, enters_tapped, reveal)`.
+    pub(crate) const fn destination_for_ordinal(self, ordinal: usize) -> (Zone, bool, bool) {
+        match (self, ordinal) {
+            (Self::Battlefield, _) => (Zone::Battlefield, false, false),
+            (Self::BattlefieldTapped, _) => (Zone::Battlefield, true, false),
+            (Self::HandRevealed, _) => (Zone::Hand, false, true),
+            (Self::FirstTappedSecondToHand, 0) => (Zone::Battlefield, true, true),
+            (Self::FirstTappedSecondToHand, _) => (Zone::Hand, false, true),
+        }
+    }
 }
 
 impl LandSearch {
@@ -55,6 +105,21 @@ impl LandSearch {
                 LandPlacement::Battlefield
             )
         )
+    }
+
+    pub(crate) fn requires_v6(self) -> bool {
+        !self.is_closed()
+    }
+
+    pub fn validate(self) -> Result<(), Error> {
+        if self.placement == LandPlacement::FirstTappedSecondToHand
+            && self.selector != LandSelector::Basic
+        {
+            return Err(invalid_artifact(
+                "split tapped-and-hand land search requires a basic selector",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn maximum(self) -> usize {
@@ -73,7 +138,58 @@ impl LibrarySelection {
             // reduces the domain, never the authored operand.
             Self::OrderTop { count } => count == 3,
             Self::TopToHand { look } => matches!(look, 2 | 3),
+            Self::TopToHandAndRest { .. } => false,
             Self::SearchLand { search } => search.is_closed(),
+        }
+    }
+
+    pub(crate) fn requires_v6(self) -> bool {
+        match self {
+            Self::OrderTop { count } => count != 3,
+            Self::TopToHand { look } => look != 2,
+            Self::TopToHandAndRest { .. } => true,
+            Self::SearchLand { search } => search.requires_v6(),
+        }
+    }
+
+    pub(crate) fn selection_bounds(self, eligible: usize) -> (usize, usize, bool) {
+        match self {
+            Self::OrderTop { .. } | Self::TopToHand { look: 3 } => (eligible, eligible, true),
+            Self::TopToHand { .. } => {
+                let exact = eligible.min(1);
+                (exact, exact, false)
+            }
+            Self::TopToHandAndRest { take, .. } => {
+                let exact = eligible.min(usize::from(take));
+                (exact, exact, false)
+            }
+            Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
+        }
+    }
+
+    pub fn validate(self) -> Result<(), Error> {
+        match self {
+            Self::OrderTop { count } => {
+                validate_positive_u16(count, "library reorder count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::TopToHand { look } => {
+                validate_positive_u16(look, "library look count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::TopToHandAndRest { look, take, .. } => {
+                validate_positive_u16(look, "library look count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_positive_u16(take, "library take count must be positive")
+                    .map_err(invalid_artifact)?;
+                if take > look {
+                    return Err(invalid_artifact(
+                        "library selection take count exceeds look count",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SearchLand { search } => search.validate(),
         }
     }
 }
@@ -82,8 +198,10 @@ impl LibrarySelection {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HandSelection {
     Discard { count: u16 },
+    DiscardAll,
     PutLand,
     PutLandTapped,
+    PutCardToLibraryTop { count: u16 },
 }
 
 impl HandSelection {
@@ -91,6 +209,442 @@ impl HandSelection {
         match self {
             Self::Discard { count } => matches!(count, 1 | 2),
             Self::PutLand | Self::PutLandTapped => true,
+            Self::DiscardAll | Self::PutCardToLibraryTop { .. } => false,
         }
+    }
+
+    pub(crate) fn requires_v6(self) -> bool {
+        matches!(
+            self,
+            Self::PutLandTapped | Self::DiscardAll | Self::PutCardToLibraryTop { .. }
+        )
+    }
+
+    pub(crate) fn selection_bounds(self, eligible: usize) -> (usize, usize, bool) {
+        match self {
+            Self::Discard { count } => {
+                let exact = eligible.min(usize::from(count));
+                (exact, exact, false)
+            }
+            Self::DiscardAll => (eligible, eligible, false),
+            Self::PutLand | Self::PutLandTapped => (0, eligible.min(1), false),
+            Self::PutCardToLibraryTop { count } => {
+                let exact = eligible.min(usize::from(count));
+                (exact, exact, exact > 1)
+            }
+        }
+    }
+
+    pub fn validate(self) -> Result<(), Error> {
+        match self {
+            Self::Discard { count } => {
+                validate_positive_u16(count, "hand discard count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::PutCardToLibraryTop { count } => {
+                validate_positive_u16(count, "hand-to-library-top count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::DiscardAll | Self::PutLand | Self::PutLandTapped => Ok(()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApnapZone {
+    Hand,
+    Battlefield,
+    Graveyard,
+    Exile,
+}
+
+impl ApnapZone {
+    pub const fn as_zone(self) -> Zone {
+        match self {
+            Self::Hand => Zone::Hand,
+            Self::Battlefield => Zone::Battlefield,
+            Self::Graveyard => Zone::Graveyard,
+            Self::Exile => Zone::Exile,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApnapAction {
+    Discard,
+    Sacrifice,
+    Exile,
+    ReturnToHand,
+}
+
+/// Simultaneous or APNAP per-player card selection (`choose_cards_apnap`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApnapSelection {
+    pub players: RecipientRef,
+    pub zone: ApnapZone,
+    pub predicate: ObjectPredicate,
+    pub count: u16,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    pub action: ApnapAction,
+}
+
+impl ApnapSelection {
+    pub(crate) fn requires_v6(&self) -> bool {
+        self.players != RecipientRef::Controller
+            || self.players.requires_v6()
+            || self.zone != ApnapZone::Hand
+            || self.action != ApnapAction::Discard
+            || !self.hidden
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.players.validate()?;
+        if !is_player_recipient(&self.players) {
+            return Err(invalid_artifact(
+                "APNAP selection requires a player recipient",
+            ));
+        }
+        validate_positive_u16(self.count, "APNAP selection count must be positive")
+            .map_err(invalid_artifact)?;
+        validate_predicate_in_zone(&self.predicate, Some(self.zone.as_zone()))
+            .map_err(invalid_artifact)?;
+        if self.hidden && self.zone != ApnapZone::Hand {
+            return Err(invalid_artifact(
+                "hidden APNAP selection is restricted to hand zones",
+            ));
+        }
+        match (self.zone, self.action) {
+            (ApnapZone::Hand, ApnapAction::Discard)
+            | (ApnapZone::Battlefield, ApnapAction::Sacrifice) => Ok(()),
+            (_, ApnapAction::Discard) => {
+                Err(invalid_artifact("APNAP discard requires the hand zone"))
+            }
+            (_, ApnapAction::Sacrifice) => Err(invalid_artifact(
+                "APNAP sacrifice requires the battlefield zone",
+            )),
+            (ApnapZone::Hand, ApnapAction::ReturnToHand) => Err(invalid_artifact(
+                "APNAP return to hand cannot select from hand",
+            )),
+            (_, ApnapAction::Exile | ApnapAction::ReturnToHand) => Ok(()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct TopToHandPlan {
+    pub to_hand: Vec<ObjectRef>,
+    pub rest: Vec<ObjectRef>,
+    pub rest_destination: LibraryRestDestination,
+}
+
+fn validate_subset_selection(
+    available: &[ObjectRef],
+    selected: &[ObjectRef],
+    expected: usize,
+    detail: &'static str,
+) -> Result<(), Error> {
+    if selected.len() != expected {
+        return Err(Error::new(ErrorCode::InvalidSelection, detail));
+    }
+    for (index, object) in selected.iter().enumerate() {
+        if !available.contains(object) || selected[..index].contains(object) {
+            return Err(Error::new(ErrorCode::InvalidSelection, detail));
+        }
+    }
+    Ok(())
+}
+
+/// Partition an inspected top-of-library slice into cards kept for hand and the
+/// remaining cards destined for `rest_destination` (preserving library order).
+pub(crate) fn plan_top_to_hand_and_rest(
+    subjects: &[ObjectRef],
+    selected: &[ObjectRef],
+    take: u16,
+    rest_destination: LibraryRestDestination,
+) -> Result<TopToHandPlan, Error> {
+    let expected = subjects.len().min(usize::from(take));
+    validate_subset_selection(
+        subjects,
+        selected,
+        expected,
+        "selected library cards do not match take count or inspected domain",
+    )?;
+    let rest = subjects
+        .iter()
+        .copied()
+        .filter(|object| !selected.contains(object))
+        .collect();
+    Ok(TopToHandPlan {
+        to_hand: selected.to_vec(),
+        rest,
+        rest_destination,
+    })
+}
+
+/// Validate a `DiscardAll` selection against the controller's live hand.
+pub(crate) fn plan_discard_all(
+    hand: &[ObjectRef],
+    selected: &[ObjectRef],
+) -> Result<Vec<ObjectRef>, Error> {
+    validate_subset_selection(
+        hand,
+        selected,
+        hand.len(),
+        "discard-all selection must contain every card in hand once",
+    )?;
+    Ok(selected.to_vec())
+}
+
+/// Validate a `PutCardToLibraryTop` selection while preserving chosen order.
+pub(crate) fn plan_put_to_library_top(
+    hand: &[ObjectRef],
+    selected: &[ObjectRef],
+    count: u16,
+) -> Result<Vec<ObjectRef>, Error> {
+    validate_positive_u16(count, "hand-to-library-top count must be positive")
+        .map_err(invalid_artifact)?;
+    let expected = hand.len().min(usize::from(count));
+    validate_subset_selection(
+        hand,
+        selected,
+        expected,
+        "hand-to-library-top selection does not match required count or hand",
+    )?;
+    Ok(selected.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_and_hand_selections_round_trip_and_validate() {
+        let top_rest = LibrarySelection::TopToHandAndRest {
+            look: 4,
+            take: 2,
+            rest: LibraryRestDestination::Graveyard,
+        };
+        assert!(!top_rest.is_closed());
+        assert!(top_rest.requires_v6());
+        assert!(top_rest.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(serde_json::to_value(top_rest).unwrap())
+                .unwrap(),
+            top_rest
+        );
+
+        let default_rest: LibrarySelection = serde_json::from_value(serde_json::json!({
+            "kind": "top_to_hand_and_rest",
+            "look": 3,
+            "take": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            default_rest,
+            LibrarySelection::TopToHandAndRest {
+                look: 3,
+                take: 1,
+                rest: LibraryRestDestination::Bottom,
+            }
+        );
+
+        assert!(LibrarySelection::TopToHandAndRest {
+            look: 2,
+            take: 3,
+            rest: LibraryRestDestination::Bottom,
+        }
+        .validate()
+        .is_err());
+
+        for selector in [
+            LandSelector::Island,
+            LandSelector::Swamp,
+            LandSelector::Mountain,
+            LandSelector::AnyLand,
+        ] {
+            let search = LandSearch {
+                selector,
+                placement: LandPlacement::HandRevealed,
+            };
+            assert!(!search.is_closed());
+            assert!(search.requires_v6());
+            assert!(search.validate().is_ok());
+        }
+        assert!(LandSearch {
+            selector: LandSelector::AnyLand,
+            placement: LandPlacement::FirstTappedSecondToHand,
+        }
+        .validate()
+        .is_err());
+
+        let discard_all = HandSelection::DiscardAll;
+        assert!(!discard_all.is_closed());
+        assert!(discard_all.requires_v6());
+        assert!(discard_all.validate().is_ok());
+        assert!(HandSelection::PutCardToLibraryTop { count: 0 }
+            .validate()
+            .is_err());
+    }
+
+    #[test]
+    fn apnap_selection_round_trip_and_validation() {
+        let valid = ApnapSelection {
+            players: RecipientRef::AllPlayers,
+            zone: ApnapZone::Hand,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            count: 2,
+            hidden: true,
+            action: ApnapAction::Discard,
+        };
+        assert!(valid.requires_v6());
+        assert!(valid.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<ApnapSelection>(serde_json::to_value(&valid).unwrap())
+                .unwrap(),
+            valid
+        );
+
+        // Wrong recipient kind.
+        let mut bad = valid.clone();
+        bad.players = RecipientRef::DeclaredAttack;
+        assert!(bad.validate().is_err());
+
+        // Hidden selection on battlefield.
+        let mut bad_hidden = valid.clone();
+        bad_hidden.zone = ApnapZone::Battlefield;
+        bad_hidden.predicate.zones = vec![Zone::Battlefield];
+        bad_hidden.action = ApnapAction::Sacrifice;
+        assert!(bad_hidden.validate().is_err());
+
+        // Discard from battlefield.
+        let mut bad_action = bad_hidden;
+        bad_action.hidden = false;
+        bad_action.action = ApnapAction::Discard;
+        assert!(bad_action.validate().is_err());
+
+        // Return to hand from hand.
+        let mut bad_return = valid.clone();
+        bad_return.action = ApnapAction::ReturnToHand;
+        assert!(bad_return.validate().is_err());
+
+        // Zone mismatch in predicate.
+        let mut bad_zone = valid.clone();
+        bad_zone.predicate.zones = vec![Zone::Graveyard];
+        assert!(bad_zone.validate().is_err());
+
+        // TargetController and TargetOwner are valid player recipients.
+        let mut tc = valid;
+        tc.players = RecipientRef::TargetController { slot: 0 };
+        assert!(tc.validate().is_ok());
+        tc.players = RecipientRef::TargetOwner { slot: 0 };
+        assert!(tc.validate().is_ok());
+
+        // Non-basic selector rejected for FirstTappedSecondToHand.
+        assert!(LandSearch {
+            selector: LandSelector::Forest,
+            placement: LandPlacement::FirstTappedSecondToHand,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn selection_execution_helpers_and_hand_revealed_mapping() {
+        use crate::game::state::ObjectId;
+        let obj = |id: u64| ObjectRef {
+            id: ObjectId(id),
+            incarnation: 0,
+        };
+        let top = [obj(1), obj(2), obj(3), obj(4)];
+
+        let plan = plan_top_to_hand_and_rest(
+            &top,
+            &[obj(4), obj(2)],
+            2,
+            LibraryRestDestination::Graveyard,
+        )
+        .unwrap();
+        assert_eq!(plan.to_hand, vec![obj(4), obj(2)]);
+        assert_eq!(plan.rest, vec![obj(1), obj(3)]);
+        assert_eq!(plan.rest_destination, LibraryRestDestination::Graveyard);
+
+        // Short library clamps expected take count.
+        let short = plan_top_to_hand_and_rest(
+            &[obj(1)],
+            &[obj(1)],
+            3,
+            LibraryRestDestination::Bottom,
+        )
+        .unwrap();
+        assert_eq!(short.to_hand, vec![obj(1)]);
+        assert!(short.rest.is_empty());
+
+        // Duplicate or foreign selection rejected.
+        assert!(plan_top_to_hand_and_rest(
+            &top,
+            &[obj(2), obj(2)],
+            2,
+            LibraryRestDestination::Bottom,
+        )
+        .is_err());
+        assert!(plan_top_to_hand_and_rest(
+            &top,
+            &[obj(99), obj(2)],
+            2,
+            LibraryRestDestination::Bottom,
+        )
+        .is_err());
+
+        // DiscardAll plans empty and exact hands and rejects partial selections.
+        assert_eq!(plan_discard_all(&[], &[]).unwrap(), Vec::<ObjectRef>::new());
+        assert_eq!(
+            plan_discard_all(&[obj(1), obj(2)], &[obj(2), obj(1)]).unwrap(),
+            vec![obj(2), obj(1)]
+        );
+        assert!(plan_discard_all(&[obj(1), obj(2)], &[obj(1)]).is_err());
+
+        // PutCardToLibraryTop preserves chosen order and clamps to hand size.
+        assert_eq!(
+            plan_put_to_library_top(&[obj(1), obj(2), obj(3)], &[obj(3), obj(1)], 2).unwrap(),
+            vec![obj(3), obj(1)]
+        );
+        assert!(plan_put_to_library_top(&[obj(1)], &[obj(1)], 0).is_err());
+        assert!(plan_put_to_library_top(&[obj(1), obj(2)], &[obj(1)], 2).is_err());
+
+        // HandRevealed and split land placement mapping.
+        assert!(LandPlacement::HandRevealed.reveals_selection());
+        assert_eq!(
+            LandPlacement::HandRevealed.destination_for_ordinal(0),
+            (Zone::Hand, false, true)
+        );
+        assert_eq!(
+            LandPlacement::FirstTappedSecondToHand.destination_for_ordinal(0),
+            (Zone::Battlefield, true, true)
+        );
+        assert_eq!(
+            LandPlacement::FirstTappedSecondToHand.destination_for_ordinal(1),
+            (Zone::Hand, false, true)
+        );
+        assert!(!LandPlacement::BattlefieldTapped.reveals_selection());
+        assert_eq!(
+            LibrarySelection::TopToHandAndRest {
+                look: 4,
+                take: 2,
+                rest: LibraryRestDestination::Bottom,
+            }
+            .selection_bounds(3),
+            (2, 2, false)
+        );
+        assert_eq!(
+            HandSelection::PutCardToLibraryTop { count: 2 }.selection_bounds(2),
+            (2, 2, true)
+        );
     }
 }

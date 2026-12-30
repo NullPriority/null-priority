@@ -129,6 +129,57 @@ enum V1Target {
     Player,
 }
 
+fn convert_instruction(
+    instruction: V1Instruction,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<Operation, ArtifactError> {
+    match instruction {
+        V1Instruction::Common(operation) if v1_operation(&operation) => Ok(operation),
+        V1Instruction::Common(_) => Err(invalid("unknown schema-v1 operation")),
+        V1Instruction::TargetedModifier(modifier) => Ok(Operation::ModifyTarget {
+            target: modifier.target,
+            condition: None,
+            modifier: Modifier {
+                power: modifier.power,
+                toughness: modifier.toughness,
+                keywords: modifier.keywords,
+            },
+        }),
+    }
+}
+
+fn convert_target(requirement: V1Target) -> TargetRequirement {
+    match requirement {
+        V1Target::AnyTarget => TargetRequirement::AnyTarget,
+        V1Target::Creature => TargetRequirement::Creature,
+        V1Target::Player => TargetRequirement::Player,
+    }
+}
+
+fn convert_ability_kind(
+    kind: V1Kind,
+    statics: &mut impl Iterator<Item = StaticModifier>,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<AbilityKind, ArtifactError> {
+    match kind {
+        V1Kind::Spell => Ok(AbilityKind::Spell),
+        V1Kind::Mana { output } => Ok(AbilityKind::Activated {
+            activation: ActivationSpec::from_v1(output),
+        }),
+        V1Kind::Triggered {
+            event: V1TriggerEvent::SelfEnteredBattlefield,
+        } => Ok(AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        }),
+        V1Kind::Static => Ok(AbilityKind::Continuous {
+            modifier: statics
+                .next()
+                .ok_or_else(|| invalid("missing historical static modifier"))?
+                .into(),
+        }),
+    }
+}
+
 fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
     let invalid = |reason: &str| {
         ArtifactError::new(format!("Legacy card {} ({}): {reason}", card.name, card.id))
@@ -151,52 +202,13 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         if matches!(ability.kind, V1Kind::Triggered { .. }) && !ability.targets.is_empty() {
             return Err(invalid("schema-v1 does not admit targeted triggers"));
         }
-        let mut instructions = Vec::with_capacity(ability.instructions.len());
-        for instruction in ability.instructions {
-            match instruction {
-                V1Instruction::Common(operation) if v1_operation(&operation) => {
-                    instructions.push(operation)
-                }
-                V1Instruction::Common(_) => return Err(invalid("unknown schema-v1 operation")),
-                V1Instruction::TargetedModifier(modifier) => {
-                    instructions.push(Operation::ModifyTarget {
-                        target: modifier.target,
-                        condition: None,
-                        modifier: Modifier {
-                            power: modifier.power,
-                            toughness: modifier.toughness,
-                            keywords: modifier.keywords,
-                        },
-                    })
-                }
-            }
-        }
-        let kind = match ability.kind {
-            V1Kind::Spell => AbilityKind::Spell,
-            V1Kind::Mana { output } => AbilityKind::Activated {
-                activation: ActivationSpec::from_v1(output),
-            },
-            V1Kind::Triggered {
-                event: V1TriggerEvent::SelfEnteredBattlefield,
-            } => AbilityKind::Triggered {
-                event: TriggerEvent::SelfEnteredBattlefield,
-            },
-            V1Kind::Static => AbilityKind::Continuous {
-                modifier: statics
-                    .next()
-                    .ok_or_else(|| invalid("missing historical static modifier"))?
-                    .into(),
-            },
-        };
-        let targets = ability
-            .targets
+        let instructions = ability
+            .instructions
             .into_iter()
-            .map(|requirement| match requirement {
-                V1Target::AnyTarget => TargetRequirement::AnyTarget,
-                V1Target::Creature => TargetRequirement::Creature,
-                V1Target::Player => TargetRequirement::Player,
-            })
-            .collect();
+            .map(|instruction| convert_instruction(instruction, &invalid))
+            .collect::<Result<Vec<_>, _>>()?;
+        let kind = convert_ability_kind(ability.kind, &mut statics, &invalid)?;
+        let targets = ability.targets.into_iter().map(convert_target).collect();
         abilities.push(AbilityDefinition {
             id: ability.id,
             kind,
@@ -267,4 +279,128 @@ pub(super) fn load_v1(bytes: &[u8]) -> Result<Pack, ArtifactError> {
         source_slots: None,
         registered_decks: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::fingerprint;
+    use crate::game::layers::RecipientSelector;
+
+    fn sample_provenance() -> V1Provenance {
+        V1Provenance {
+            source_revision: "a".repeat(40),
+            compiler_version: "oracle-ir-v1".into(),
+            card_program_schema_version: 2,
+            profile: "commander_review".into(),
+            rules_source_sha256: "0".repeat(64),
+            oracle_source_sha256: "0".repeat(64),
+            rulings_source_sha256: "0".repeat(64),
+            capability_registry_fingerprint: "0".repeat(64),
+            capability_evidence_fingerprint: "0".repeat(64),
+        }
+    }
+
+    fn sample_card(token: bool, abilities: Vec<V1Ability>, static_modifiers: Vec<StaticModifier>) -> V1Card {
+        V1Card {
+            id: "card-1".into(),
+            name: "Legacy Test".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token,
+            subtypes: vec!["human".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            abilities,
+            static_modifiers,
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+        }
+    }
+
+    #[test]
+    fn load_v1_converts_targeted_modifier_and_defaults_new_fields() {
+        let mut pack = V1Pack {
+            schema_version: 1,
+            fingerprint: String::new(),
+            provenance: sample_provenance(),
+            cards: vec![sample_card(
+                false,
+                vec![V1Ability {
+                    id: "card-1:spell".into(),
+                    kind: V1Kind::Spell,
+                    targets: vec![V1Target::Creature],
+                    instructions: vec![V1Instruction::TargetedModifier(V1TargetModifier {
+                        op: V1ModifierOperation::TargetedTemporaryModifier,
+                        target: 0,
+                        power: 2,
+                        toughness: 2,
+                        keywords: vec![Keyword::Flying],
+                    })],
+                }],
+                Vec::new(),
+            )],
+            decks: Vec::new(),
+        };
+        pack.fingerprint = fingerprint(&pack, "fingerprint").unwrap();
+        let bytes = serde_json::to_vec(&pack).unwrap();
+        let loaded = load_v1(&bytes).unwrap();
+        assert_eq!(loaded.schema_version, 1);
+        assert!(loaded.token_definitions.is_empty());
+        assert!(loaded.source_slots.is_none());
+        assert!(loaded.registered_decks.is_empty());
+        let card = &loaded.cards[0];
+        assert!(!card.snow && !card.world && !card.token && card.aura_enchant.is_none());
+        assert!(card.colors.is_empty());
+        assert_eq!(card.abilities[0].targets, vec![TargetRequirement::Creature]);
+        assert!(matches!(
+            &card.abilities[0].instructions[0],
+            Operation::ModifyTarget { target: 0, condition: None, modifier }
+                if modifier.power == 2 && modifier.toughness == 2 && modifier.keywords == [Keyword::Flying]
+        ));
+    }
+
+    #[test]
+    fn convert_card_rejects_tokens_targeted_triggers_and_static_mismatch() {
+        assert!(convert_card(sample_card(true, Vec::new(), Vec::new())).is_err());
+
+        let targeted_trigger = sample_card(
+            false,
+            vec![V1Ability {
+                id: "card-1:etb".into(),
+                kind: V1Kind::Triggered {
+                    event: V1TriggerEvent::SelfEnteredBattlefield,
+                },
+                targets: vec![V1Target::Player],
+                instructions: Vec::new(),
+            }],
+            Vec::new(),
+        );
+        assert!(convert_card(targeted_trigger).is_err());
+
+        let extra_static = sample_card(
+            false,
+            Vec::new(),
+            vec![StaticModifier {
+                selector: RecipientSelector::AllCreatures,
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    keywords: Vec::new(),
+                },
+            }],
+        );
+        assert!(convert_card(extra_static).is_err());
+    }
 }

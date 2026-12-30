@@ -16,7 +16,7 @@ use super::mana_rider::ImmediateManaRider;
 use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
 use crate::game::combat::BandQuality;
-use crate::game::combat::restrictions::BlockerRestriction;
+use crate::game::combat::restrictions::{AttackTaxScope, BlockerRestriction};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -77,6 +77,77 @@ pub enum AbilityKind {
     BlockerRestriction {
         restriction: BlockerRestriction,
     },
+    AttackTax {
+        scope: AttackTaxScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        generic_per_attacker: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        enchantment_count: bool,
+    },
+}
+
+impl AbilityKind {
+    /// Canonical snake_case wire tag matching `#[serde(rename_all = "snake_case")]`.
+    pub const fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Spell => "spell",
+            Self::OverloadedSpell { .. } => "overloaded_spell",
+            Self::CastPermission { .. } => "cast_permission",
+            Self::UnlimitedHandSize => "unlimited_hand_size",
+            Self::Activated { .. } => "activated",
+            Self::Triggered { .. } => "triggered",
+            Self::Continuous { .. } => "continuous",
+            Self::CastCost { .. } => "cast_cost",
+            Self::DamageRule { .. } => "damage_rule",
+            Self::Entry { .. } => "entry",
+            Self::StatDefinition { .. } => "stat_definition",
+            Self::QualifiedContinuous { .. } => "qualified_continuous",
+            Self::QualifiedContinuousGroup { .. } => "qualified_continuous_group",
+            Self::EquipGrant { .. } => "equip_grant",
+            Self::GrantedEquip { .. } => "granted_equip",
+            Self::CommanderPermission { .. } => "commander_permission",
+            Self::BandsWithOther { .. } => "bands_with_other",
+            Self::UmbraArmor => "umbra_armor",
+            Self::ImmediateManaRider { .. } => "immediate_mana_rider",
+            Self::BlockerRestriction { .. } => "blocker_restriction",
+            Self::AttackTax { .. } => "attack_tax",
+        }
+    }
+
+    pub const fn requires_v6(&self) -> bool {
+        matches!(
+            self,
+            Self::QualifiedContinuousGroup { .. }
+                | Self::EquipGrant { .. }
+                | Self::GrantedEquip { .. }
+                | Self::CommanderPermission { .. }
+                | Self::BandsWithOther { .. }
+                | Self::UmbraArmor
+                | Self::AttackTax { .. }
+        )
+    }
+
+    pub const fn is_spell(&self) -> bool {
+        matches!(self, Self::Spell | Self::OverloadedSpell { .. })
+    }
+
+    pub const fn is_continuous(&self) -> bool {
+        matches!(
+            self,
+            Self::Continuous { .. }
+                | Self::QualifiedContinuous { .. }
+                | Self::QualifiedContinuousGroup { .. }
+        )
+    }
+
+    pub const fn is_combat_ability(&self) -> bool {
+        matches!(
+            self,
+            Self::BandsWithOther { .. }
+                | Self::BlockerRestriction { .. }
+                | Self::AttackTax { .. }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -115,6 +186,14 @@ pub struct AbilityDefinition {
 impl AbilityDefinition {
     pub fn has_mode_shape(&self) -> bool {
         !self.modes.is_empty() || self.mode_count.is_some()
+    }
+
+    /// Effective inclusive `(min, max)` mode count implied by `mode_count` and `modes`.
+    pub fn effective_mode_bounds(&self) -> Option<(u16, u16)> {
+        if let Some(count) = self.mode_count {
+            return Some((count, count));
+        }
+        (!self.modes.is_empty()).then_some((1, 1))
     }
 
     pub fn has_static_shell(&self) -> bool {

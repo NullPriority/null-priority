@@ -1,14 +1,114 @@
 //! Immutable, closed mana producers observing a committed paid tap.
 
-use super::ManaBundle;
+use super::{CardType, ManaBundle, ManaColor, ObjectPredicate};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+const MAX_MANA_AMOUNT: u32 = i32::MAX as u32;
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ManaRiderSubject {
+    #[default]
     Land,
+    Plains,
+    Island,
+    Swamp,
+    Mountain,
     Forest,
+    SnowLand,
+}
+
+impl ManaRiderSubject {
+    pub const ALL: [Self; 7] = [
+        Self::Land,
+        Self::Plains,
+        Self::Island,
+        Self::Swamp,
+        Self::Mountain,
+        Self::Forest,
+        Self::SnowLand,
+    ];
+
+    pub const fn is_land(&self) -> bool {
+        matches!(self, Self::Land)
+    }
+
+    pub const fn basic_land_subtype(self) -> Option<&'static str> {
+        match self {
+            Self::Plains => Some("plains"),
+            Self::Island => Some("island"),
+            Self::Swamp => Some("swamp"),
+            Self::Mountain => Some("mountain"),
+            Self::Forest => Some("forest"),
+            Self::Land | Self::SnowLand => None,
+        }
+    }
+
+    pub const fn is_basic_land_type(self) -> bool {
+        self.basic_land_subtype().is_some()
+    }
+
+    pub const fn requires_snow(self) -> bool {
+        matches!(self, Self::SnowLand)
+    }
+
+    pub const fn requires_v6(self) -> bool {
+        !matches!(self, Self::Land)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Land => "land",
+            Self::Plains => "plains",
+            Self::Island => "island",
+            Self::Swamp => "swamp",
+            Self::Mountain => "mountain",
+            Self::Forest => "forest",
+            Self::SnowLand => "snow_land",
+        }
+    }
+
+    pub fn matches_permanent(
+        self,
+        types: &[CardType],
+        subtypes: &[String],
+        snow: bool,
+        basic: bool,
+        basic_only: bool,
+    ) -> bool {
+        if !types.contains(&CardType::Land) {
+            return false;
+        }
+        if basic_only && !basic {
+            return false;
+        }
+        match self {
+            Self::Land => true,
+            Self::SnowLand => snow,
+            Self::Plains | Self::Island | Self::Swamp | Self::Mountain | Self::Forest => self
+                .basic_land_subtype()
+                .is_some_and(|target| subtypes.iter().any(|s| s.eq_ignore_ascii_case(target))),
+        }
+    }
+
+    pub fn matches_subject_predicate(self, predicate: &ObjectPredicate) -> bool {
+        predicate.types_all == [CardType::Land]
+            && match self {
+                Self::Land => predicate.subtypes_any.is_empty(),
+                Self::Plains | Self::Island | Self::Swamp | Self::Mountain | Self::Forest => self
+                    .basic_land_subtype()
+                    .is_some_and(|subtype| predicate.subtypes_any.as_slice() == [subtype]),
+                Self::SnowLand => {
+                    predicate.subtypes_any.is_empty()
+                        && predicate.supertypes_all.iter().any(|s| s == "snow")
+                }
+            }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -16,21 +116,203 @@ pub enum ManaRiderSubject {
 pub enum ImmediateManaRider {
     AttachedLand {
         fixed_bundle: ManaBundle,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        snow_amount: u32,
+        #[serde(default, skip_serializing_if = "ManaRiderSubject::is_land")]
+        subject: ManaRiderSubject,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        basic_only: bool,
     },
     AttachedChosenColor {
         subject: ManaRiderSubject,
         amount: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_colorless: bool,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        snow_amount: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        basic_only: bool,
     },
 }
 
 impl ImmediateManaRider {
-    pub fn validate(&self) -> Result<(), Error> {
+    pub const fn attached_land(fixed_bundle: ManaBundle) -> Self {
+        Self::AttachedLand {
+            fixed_bundle,
+            snow_amount: 0,
+            subject: ManaRiderSubject::Land,
+            basic_only: false,
+        }
+    }
+
+    pub const fn attached_chosen_color(subject: ManaRiderSubject, amount: u32) -> Self {
+        Self::AttachedChosenColor {
+            subject,
+            amount,
+            include_colorless: false,
+            snow_amount: 0,
+            basic_only: false,
+        }
+    }
+
+    pub const fn subject(&self) -> ManaRiderSubject {
         match self {
-            Self::AttachedLand { fixed_bundle }
-                if fixed_bundle.iter().any(|&amount| amount > 0) =>
-            {
-                Ok(())
+            Self::AttachedLand { subject, .. } | Self::AttachedChosenColor { subject, .. } => {
+                *subject
             }
+        }
+    }
+
+    pub const fn snow_amount(&self) -> u32 {
+        match self {
+            Self::AttachedLand { snow_amount, .. }
+            | Self::AttachedChosenColor { snow_amount, .. } => *snow_amount,
+        }
+    }
+
+    pub const fn basic_only(&self) -> bool {
+        match self {
+            Self::AttachedLand { basic_only, .. }
+            | Self::AttachedChosenColor { basic_only, .. } => *basic_only,
+        }
+    }
+
+    pub const fn produces_colorless(&self) -> bool {
+        match self {
+            Self::AttachedLand { fixed_bundle, .. } => {
+                fixed_bundle[ManaColor::Colorless.index()] > 0
+            }
+            Self::AttachedChosenColor {
+                include_colorless, ..
+            } => *include_colorless,
+        }
+    }
+
+    pub const fn produces_snow(&self) -> bool {
+        self.snow_amount() > 0
+    }
+
+    pub const fn snow_bundle(&self) -> Option<ManaBundle> {
+        let snow = self.snow_amount();
+        if snow > 0 {
+            Some([0, 0, 0, 0, 0, snow])
+        } else {
+            None
+        }
+    }
+
+    pub fn resolve_base_bundle(&self, chosen_color: Option<ManaColor>) -> Option<ManaBundle> {
+        match self {
+            Self::AttachedLand { fixed_bundle, .. } => {
+                fixed_bundle.iter().any(|&amt| amt > 0).then_some(*fixed_bundle)
+            }
+            Self::AttachedChosenColor {
+                amount,
+                include_colorless,
+                ..
+            } => {
+                let color = chosen_color?;
+                if *amount == 0 || (color == ManaColor::Colorless && !*include_colorless) {
+                    return None;
+                }
+                let mut bundle = [0u32; 6];
+                bundle[color.index()] = *amount;
+                Some(bundle)
+            }
+        }
+    }
+
+    /// Split emitted output into `(bundle, snow)` lots for `events/mana_production.rs`.
+    pub fn split_output_lots(
+        &self,
+        chosen_color: Option<ManaColor>,
+        provider_snow: bool,
+    ) -> Vec<(ManaBundle, bool)> {
+        let mut lots = Vec::with_capacity(2);
+        if let Some(base) = self.resolve_base_bundle(chosen_color) {
+            lots.push((base, provider_snow));
+        }
+        if let Some(snow) = self.snow_bundle() {
+            lots.push((snow, true));
+        }
+        lots
+    }
+
+    pub fn matches_subject(
+        &self,
+        types: &[CardType],
+        subtypes: &[String],
+        snow: bool,
+        basic: bool,
+    ) -> bool {
+        self.subject()
+            .matches_permanent(types, subtypes, snow, basic, self.basic_only())
+    }
+
+    pub const fn requires_v6(&self) -> bool {
+        match self {
+            Self::AttachedLand {
+                snow_amount,
+                subject,
+                basic_only,
+                ..
+            } => *snow_amount > 0 || *basic_only || subject.requires_v6(),
+            Self::AttachedChosenColor { .. } => true,
+        }
+    }
+
+    /// Checked total mana units emitted by this rider (including snow mana).
+    pub fn total_output(&self) -> Result<u32, Error> {
+        let total = match self {
+            Self::AttachedLand {
+                fixed_bundle,
+                snow_amount,
+                ..
+            } => {
+                let mut sum = 0u32;
+                for &amount in fixed_bundle {
+                    sum = sum.checked_add(amount).ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "immediate mana rider output overflow",
+                        )
+                    })?;
+                }
+                sum.checked_add(*snow_amount).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "immediate mana rider output overflow",
+                    )
+                })?
+            }
+            Self::AttachedChosenColor {
+                amount,
+                snow_amount,
+                ..
+            } => amount.checked_add(*snow_amount).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "immediate mana rider output overflow",
+                )
+            })?,
+        };
+        if total > MAX_MANA_AMOUNT {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "immediate mana rider output exceeds i32 range",
+            ));
+        }
+        Ok(total)
+    }
+
+    pub fn is_multi_mana(&self) -> bool {
+        self.total_output().is_ok_and(|total| total >= 2)
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        let total = self.total_output()?;
+        match self {
+            Self::AttachedLand { .. } if total > 0 => Ok(()),
             Self::AttachedChosenColor { amount, .. } if *amount > 0 => Ok(()),
             _ => Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -47,20 +329,131 @@ mod tests {
     #[test]
     fn chosen_color_rider_requires_positive_amount() {
         assert!(
-            ImmediateManaRider::AttachedChosenColor {
-                subject: ManaRiderSubject::Forest,
-                amount: 1,
-            }
-            .validate()
-            .is_ok()
+            ImmediateManaRider::attached_chosen_color(ManaRiderSubject::Forest, 1)
+                .validate()
+                .is_ok()
         );
         assert!(
-            ImmediateManaRider::AttachedChosenColor {
-                subject: ManaRiderSubject::Forest,
-                amount: 0,
-            }
-            .validate()
-            .is_err()
+            ImmediateManaRider::attached_chosen_color(ManaRiderSubject::Forest, 0)
+                .validate()
+                .is_err()
         );
+    }
+
+    #[test]
+    fn widened_subjects_snow_colorless_and_multi_mana_validate() {
+        for subject in [
+            ManaRiderSubject::Plains,
+            ManaRiderSubject::Island,
+            ManaRiderSubject::Swamp,
+            ManaRiderSubject::Mountain,
+            ManaRiderSubject::Forest,
+        ] {
+            assert!(subject.is_basic_land_type());
+            assert!(subject.requires_v6());
+            let rider = ImmediateManaRider::AttachedChosenColor {
+                subject,
+                amount: 1,
+                include_colorless: true,
+                snow_amount: 1,
+                basic_only: true,
+            };
+            assert!(rider.validate().is_ok());
+            assert!(rider.produces_colorless());
+            assert!(rider.produces_snow());
+            assert!(rider.basic_only());
+            assert!(rider.is_multi_mana());
+            assert_eq!(rider.total_output().unwrap(), 2);
+
+            let encoded = serde_json::to_string(&rider).expect("serialize rider");
+            let decoded: ImmediateManaRider =
+                serde_json::from_str(&encoded).expect("deserialize rider");
+            assert_eq!(decoded, rider);
+        }
+
+        let snow_only = ImmediateManaRider::AttachedLand {
+            fixed_bundle: [0; 6],
+            snow_amount: 2,
+            subject: ManaRiderSubject::SnowLand,
+            basic_only: false,
+        };
+        assert!(snow_only.validate().is_ok());
+        assert!(snow_only.requires_v6());
+        assert!(snow_only.subject().requires_snow());
+        assert!(snow_only.is_multi_mana());
+
+        let colorless_multi = ImmediateManaRider::attached_land([1, 0, 0, 0, 0, 2]);
+        assert!(colorless_multi.validate().is_ok());
+        assert!(colorless_multi.produces_colorless());
+        assert!(colorless_multi.is_multi_mana());
+        assert!(!colorless_multi.requires_v6());
+
+        let overflow = ImmediateManaRider::AttachedLand {
+            fixed_bundle: [u32::MAX, 0, 0, 0, 0, 0],
+            snow_amount: 1,
+            subject: ManaRiderSubject::Land,
+            basic_only: false,
+        };
+        assert!(overflow.validate().is_err());
+
+        // Legacy JSON missing new defaulted fields deserializes seamlessly.
+        let legacy: ImmediateManaRider =
+            serde_json::from_str(r#"{"kind":"attached_land","fixed_bundle":[0,0,0,0,1,0]}"#)
+                .expect("legacy attached_land deserialize");
+        assert_eq!(legacy, ImmediateManaRider::attached_land([0, 0, 0, 0, 1, 0]));
+    }
+
+    #[test]
+    fn subject_matching_and_snow_lot_splitting_enforce_basic_only_and_snow() {
+        let land = [CardType::Land];
+        let forest = vec!["Forest".to_string()];
+        let plains = vec!["Plains".to_string()];
+
+        assert!(ManaRiderSubject::Land.matches_permanent(&land, &plains, false, false, false));
+        assert!(!ManaRiderSubject::Land.matches_permanent(&land, &plains, false, false, true));
+        assert!(ManaRiderSubject::Land.matches_permanent(&land, &plains, false, true, true));
+        assert!(ManaRiderSubject::Forest.matches_permanent(&land, &forest, false, true, true));
+        assert!(!ManaRiderSubject::Forest.matches_permanent(&land, &plains, false, true, false));
+        assert!(!ManaRiderSubject::SnowLand.matches_permanent(&land, &forest, false, true, false));
+        assert!(ManaRiderSubject::SnowLand.matches_permanent(&land, &forest, true, true, true));
+        assert!(!ManaRiderSubject::Land.matches_permanent(&[CardType::Artifact], &forest, true, true, false));
+
+        let rider = ImmediateManaRider::AttachedChosenColor {
+            subject: ManaRiderSubject::Forest,
+            amount: 1,
+            include_colorless: false,
+            snow_amount: 1,
+            basic_only: true,
+        };
+        assert!(rider.matches_subject(&land, &forest, false, true));
+        assert!(!rider.matches_subject(&land, &forest, false, false));
+        assert_eq!(
+            rider.split_output_lots(Some(ManaColor::Green), false),
+            vec![([0, 0, 0, 0, 1, 0], false), ([0, 0, 0, 0, 0, 1], true)]
+        );
+        assert_eq!(
+            rider.split_output_lots(Some(ManaColor::Colorless), false),
+            vec![([0, 0, 0, 0, 0, 1], true)]
+        );
+
+        let snow_only = ImmediateManaRider::AttachedLand {
+            fixed_bundle: [0; 6],
+            snow_amount: 2,
+            subject: ManaRiderSubject::SnowLand,
+            basic_only: false,
+        };
+        assert_eq!(
+            snow_only.split_output_lots(None, false),
+            vec![([0, 0, 0, 0, 0, 2], true)]
+        );
+
+        let bad_chosen_zero = ImmediateManaRider::AttachedChosenColor {
+            subject: ManaRiderSubject::Land,
+            amount: 0,
+            include_colorless: false,
+            snow_amount: 1,
+            basic_only: false,
+        };
+        assert!(bad_chosen_zero.validate().is_err());
     }
 }

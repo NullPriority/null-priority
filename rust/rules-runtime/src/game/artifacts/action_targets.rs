@@ -5,16 +5,80 @@ use serde::{Deserialize, Serialize};
 use super::ObjectPredicate;
 use super::cost::CostSlotId;
 use super::quantity::{QueryDomain, QueryQuantity, QueryReduction};
-use crate::game::state::Zone;
+use crate::game::state::{SeatId, Zone};
+
+pub(super) fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+pub(super) fn default_one_u16() -> u16 {
+    1
+}
+
+pub(super) fn default_one_u32() -> u32 {
+    1
+}
+
+pub(super) fn validate_positive_u16(value: u16, message: &'static str) -> Result<(), &'static str> {
+    if value == 0 { Err(message) } else { Ok(()) }
+}
+
+pub(super) fn validate_positive_u32(value: u32, message: &'static str) -> Result<(), &'static str> {
+    if value == 0 { Err(message) } else { Ok(()) }
+}
+
+/// Shared predicate validation helper reused by `action_targets` and `recipient`.
+pub(super) fn validate_predicate_in_zone(
+    predicate: &ObjectPredicate,
+    expected_zone: Option<Zone>,
+) -> Result<(), &'static str> {
+    predicate
+        .validate()
+        .map_err(|_| "invalid zones, type, subtype, color or counter absence in object predicate")?;
+    if let Some(zone) = expected_zone {
+        if predicate.zones.as_slice() != [zone] {
+            return Err("object predicate does not match its required zone");
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_battlefield_predicate(
+    predicate: &ObjectPredicate,
+) -> Result<(), &'static str> {
+    validate_predicate_in_zone(predicate, Some(Zone::Battlefield))
+}
+
+pub(super) fn validate_stack_predicate(
+    predicate: Option<&ObjectPredicate>,
+) -> Result<(), &'static str> {
+    if let Some(predicate) = predicate {
+        validate_predicate_in_zone(predicate, Some(Zone::Stack))?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_unique_group_ids(ids: &[TargetGroupId]) -> Result<(), &'static str> {
+    for (index, id) in ids.iter().enumerate() {
+        if ids[..index].contains(id) {
+            return Err("distinct target group references must be unique");
+        }
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetRequirement {
     AnyTarget,
     PermanentOrPlayer,
-    Creature,
     Player,
     OpponentPlayer,
+    TargetController,
+    Creature,
+    Planeswalker,
+    Battle,
+    CreatureOrPlaneswalker,
     MentorAttackingCreature,
     Object {
         predicate: ObjectPredicate,
@@ -27,7 +91,21 @@ pub enum TargetRequirement {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         maximum_mana_value: Option<u32>,
     },
+    AnyGraveyard {
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum_mana_value: Option<u32>,
+    },
+    Exile {
+        predicate: ObjectPredicate,
+    },
     StackSpell {
+        exclude_self: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    StackSpellOrAbility {
+        #[serde(default)]
         exclude_self: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         predicate: Option<ObjectPredicate>,
@@ -39,11 +117,125 @@ impl TargetRequirement {
         matches!(self, Self::OpponentPlayer)
     }
 
+    pub fn is_player(&self) -> bool {
+        matches!(
+            self,
+            Self::AnyTarget
+                | Self::PermanentOrPlayer
+                | Self::Player
+                | Self::OpponentPlayer
+                | Self::TargetController
+        )
+    }
+
+    pub fn is_stack(&self) -> bool {
+        matches!(self, Self::StackSpell { .. } | Self::StackSpellOrAbility { .. })
+    }
+
+    pub fn is_battlefield_object(&self) -> bool {
+        match self {
+            Self::Creature
+            | Self::Planeswalker
+            | Self::Battle
+            | Self::CreatureOrPlaneswalker
+            | Self::MentorAttackingCreature => true,
+            Self::Object { predicate } => predicate.zones.as_slice() == [Zone::Battlefield],
+            Self::ObjectAlternatives { predicates } => {
+                !predicates.is_empty()
+                    && predicates
+                        .iter()
+                        .all(|predicate| predicate.zones.as_slice() == [Zone::Battlefield])
+            }
+            _ => false,
+        }
+    }
+
+    pub fn requires_v4(&self) -> bool {
+        match self {
+            Self::Planeswalker | Self::CreatureOrPlaneswalker => true,
+            Self::OwnGraveyard {
+                predicate,
+                maximum_mana_value,
+            }
+            | Self::AnyGraveyard {
+                predicate,
+                maximum_mana_value,
+            } => maximum_mana_value.is_some() || predicate.requires_v4(),
+            Self::Object { predicate } | Self::Exile { predicate } => predicate.requires_v4(),
+            Self::ObjectAlternatives { predicates } => {
+                predicates.iter().any(ObjectPredicate::requires_v4)
+            }
+            Self::StackSpell { predicate, .. } | Self::StackSpellOrAbility { predicate, .. } => {
+                predicate.as_ref().is_some_and(ObjectPredicate::requires_v4)
+            }
+            _ => false,
+        }
+    }
+
     pub fn requires_v6(&self) -> bool {
         matches!(
             self,
-            Self::PermanentOrPlayer | Self::OpponentPlayer | Self::ObjectAlternatives { .. }
+            Self::PermanentOrPlayer
+                | Self::OpponentPlayer
+                | Self::TargetController
+                | Self::Battle
+                | Self::ObjectAlternatives { .. }
+                | Self::StackSpellOrAbility { .. }
+                | Self::AnyGraveyard { .. }
+                | Self::Exile { .. }
         )
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Object { predicate } => validate_predicate_in_zone(predicate, None),
+            Self::ObjectAlternatives { predicates } => {
+                if predicates.len() < 2 {
+                    return Err("target alternatives require at least two predicates");
+                }
+                for predicate in predicates {
+                    validate_battlefield_predicate(predicate)?;
+                }
+                Ok(())
+            }
+            Self::OwnGraveyard { predicate, .. } | Self::AnyGraveyard { predicate, .. } => {
+                validate_predicate_in_zone(predicate, Some(Zone::Graveyard))
+            }
+            Self::Exile { predicate } => validate_predicate_in_zone(predicate, Some(Zone::Exile)),
+            Self::StackSpell { predicate, .. } | Self::StackSpellOrAbility { predicate, .. } => {
+                validate_stack_predicate(predicate.as_ref())
+            }
+            Self::AnyTarget
+            | Self::PermanentOrPlayer
+            | Self::Player
+            | Self::OpponentPlayer
+            | Self::TargetController
+            | Self::Creature
+            | Self::Planeswalker
+            | Self::Battle
+            | Self::CreatureOrPlaneswalker
+            | Self::MentorAttackingCreature => Ok(()),
+        }
+    }
+
+    pub fn matches_zone(&self, zone: Zone) -> bool {
+        match self {
+            Self::AnyTarget
+            | Self::PermanentOrPlayer
+            | Self::Creature
+            | Self::Planeswalker
+            | Self::Battle
+            | Self::CreatureOrPlaneswalker
+            | Self::MentorAttackingCreature => zone == Zone::Battlefield,
+            Self::Player | Self::OpponentPlayer | Self::TargetController => false,
+            Self::Object { predicate } => predicate.zones.contains(&zone),
+            Self::ObjectAlternatives { predicates } => predicates
+                .iter()
+                .any(|predicate| predicate.zones.contains(&zone)),
+            Self::OwnGraveyard { .. } | Self::AnyGraveyard { .. } => zone == Zone::Graveyard,
+            Self::Exile { .. } => zone == Zone::Exile,
+            Self::StackSpell { .. } | Self::StackSpellOrAbility { .. } => zone == Zone::Stack,
+        }
     }
 }
 
@@ -55,8 +247,27 @@ pub struct TargetGroupId(pub u16);
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetCount {
     Fixed(u16),
-    Range { minimum: u16, maximum: u16 },
-    PaidAddon { slot: CostSlotId, base: u16 },
+    UpTo(u16),
+    Range {
+        minimum: u16,
+        maximum: u16,
+    },
+    AnnouncedX {
+        #[serde(default)]
+        minimum: u16,
+        #[serde(default = "default_one_u16")]
+        coefficient: u16,
+        #[serde(default)]
+        up_to: bool,
+    },
+    AnyNumber {
+        #[serde(default)]
+        minimum: u16,
+    },
+    PaidAddon {
+        slot: CostSlotId,
+        base: u16,
+    },
 }
 
 impl TargetCount {
@@ -70,14 +281,57 @@ impl TargetCount {
     }
 
     pub fn is_up_to(self) -> bool {
-        matches!(self, Self::Range { minimum: 0, maximum } if maximum > 0)
+        matches!(self, Self::UpTo(maximum) if maximum > 0)
+            || matches!(self, Self::Range { minimum: 0, maximum } if maximum > 0)
+            || matches!(self, Self::AnnouncedX { up_to: true, .. })
+    }
+
+    pub fn is_dynamic(self) -> bool {
+        matches!(
+            self,
+            Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. }
+        )
+    }
+
+    pub fn minimum(self) -> u16 {
+        match self {
+            Self::Fixed(count) => count,
+            Self::UpTo(_) => 0,
+            Self::Range { minimum, .. }
+            | Self::AnnouncedX { minimum, .. }
+            | Self::AnyNumber { minimum } => minimum,
+            Self::PaidAddon { base, .. } => base,
+        }
+    }
+
+    pub fn fixed_maximum(self) -> Option<u16> {
+        match self {
+            Self::Fixed(count) | Self::UpTo(count) => Some(count),
+            Self::Range { maximum, .. } => Some(maximum),
+            Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. } => None,
+        }
     }
 
     pub fn validate(self) -> Result<(), &'static str> {
         match self {
-            Self::Fixed(0) => Err("a fixed target group must have an occurrence"),
+            Self::Fixed(count) => {
+                validate_positive_u16(count, "a fixed target group must have an occurrence")
+            }
+            Self::UpTo(maximum) => {
+                validate_positive_u16(maximum, "an up-to target group must have a positive bound")
+            }
             Self::Range { minimum, maximum } if minimum > maximum || maximum == 0 => {
                 Err("a target group must have valid authored cardinality")
+            }
+            Self::AnnouncedX { coefficient, .. } if coefficient == 0 => {
+                Err("an announced-X target group needs a positive coefficient")
+            }
+            Self::AnnouncedX {
+                up_to: true,
+                minimum,
+                ..
+            } if minimum > 0 => {
+                Err("an up-to announced-X target group cannot require a positive minimum")
             }
             Self::PaidAddon { slot, base } if base == 0 || slot == CostSlotId::SOURCE => {
                 Err("a repeatable price target group needs a valid printed base")
@@ -93,6 +347,185 @@ impl TargetCount {
             _ => Err("a division needs a positive bounded group"),
         }
     }
+
+    /// Resolve concrete `(minimum, optional_maximum)` selection bounds for this count.
+    pub fn eval_bounds(
+        self,
+        announced_x: Option<u32>,
+        addon_count: Option<u32>,
+    ) -> Result<(u16, Option<u16>), &'static str> {
+        match self {
+            Self::Fixed(count) => Ok((count, Some(count))),
+            Self::UpTo(maximum) => Ok((0, Some(maximum))),
+            Self::Range { minimum, maximum } => Ok((minimum, Some(maximum))),
+            Self::AnnouncedX {
+                minimum,
+                coefficient,
+                up_to,
+            } => {
+                let x = announced_x.ok_or("announced-X target count requires announced X value")?;
+                let scaled = x
+                    .checked_mul(u32::from(coefficient))
+                    .and_then(|value| u16::try_from(value).ok())
+                    .ok_or("announced-X target count overflow")?;
+                Ok((if up_to { 0 } else { minimum }, Some(scaled)))
+            }
+            Self::AnyNumber { minimum } => Ok((minimum, None)),
+            Self::PaidAddon { base, .. } => {
+                let addons = addon_count.ok_or("paid-addon target count requires paid addon count")?;
+                let total = u32::from(base)
+                    .checked_add(addons)
+                    .and_then(|value| u16::try_from(value).ok())
+                    .ok_or("paid-addon target count overflow")?;
+                Ok((total, Some(total)))
+            }
+        }
+    }
+
+    pub fn matches_count(
+        self,
+        selected: usize,
+        announced_x: Option<u32>,
+        addon_count: Option<u32>,
+    ) -> Result<bool, &'static str> {
+        let (minimum, maximum) = self.eval_bounds(announced_x, addon_count)?;
+        Ok(selected >= usize::from(minimum)
+            && maximum.is_none_or(|max| selected <= usize::from(max)))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetDivisionKind {
+    #[default]
+    Damage,
+    Counters,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum TargetDivisionTotal {
+    Fixed(u32),
+    AnnouncedX {
+        #[serde(default)]
+        increment: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        double_from: Option<u32>,
+    },
+}
+
+/// Allocated damage or counter distribution across a target group
+/// (`damage-announced-allocation-v1` / `v2` and divided counter effects).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetDivision {
+    #[serde(default)]
+    pub kind: TargetDivisionKind,
+    pub total: TargetDivisionTotal,
+    #[serde(default = "default_one_u32")]
+    pub min_per_target: u32,
+}
+
+impl TargetDivision {
+    pub fn fixed_damage(total: u32) -> Self {
+        Self {
+            kind: TargetDivisionKind::Damage,
+            total: TargetDivisionTotal::Fixed(total),
+            min_per_target: 1,
+        }
+    }
+
+    pub fn fixed_counters(total: u32) -> Self {
+        Self {
+            kind: TargetDivisionKind::Counters,
+            total: TargetDivisionTotal::Fixed(total),
+            min_per_target: 1,
+        }
+    }
+
+    pub fn validate(&self, count: TargetCount) -> Result<(), &'static str> {
+        validate_positive_u32(
+            self.min_per_target,
+            "a division needs a positive per-target minimum",
+        )?;
+        match &self.total {
+            TargetDivisionTotal::Fixed(total) => {
+                validate_positive_u32(*total, "a fixed division needs a positive total")?;
+                if let Some(maximum) = count.fixed_maximum() {
+                    let required = u32::from(maximum).checked_mul(self.min_per_target);
+                    if required.is_none_or(|needed| *total < needed) {
+                        return Err(
+                            "a division total must cover the per-target minimum across its group maximum",
+                        );
+                    }
+                }
+                Ok(())
+            }
+            TargetDivisionTotal::AnnouncedX {
+                increment,
+                double_from,
+            } => {
+                if let Some(threshold) = double_from {
+                    validate_positive_u32(
+                        *threshold,
+                        "a doubled announced-X division needs a positive threshold",
+                    )?;
+                    if *increment != 0 {
+                        return Err(
+                            "a doubled announced-X division cannot also apply a flat increment",
+                        );
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Resolve the total damage or counter pool to allocate across the group.
+    pub fn eval_total(&self, announced_x: Option<u32>) -> Result<u32, &'static str> {
+        match &self.total {
+            TargetDivisionTotal::Fixed(total) => Ok(*total),
+            TargetDivisionTotal::AnnouncedX {
+                increment,
+                double_from,
+            } => {
+                let x = announced_x.ok_or("announced-X division requires announced X value")?;
+                if let Some(threshold) = double_from {
+                    if x >= *threshold {
+                        x.checked_mul(2)
+                            .ok_or("doubled announced-X division overflow")
+                    } else {
+                        Ok(x)
+                    }
+                } else {
+                    x.checked_add(*increment)
+                        .ok_or("announced-X division overflow")
+                }
+            }
+        }
+    }
+
+    /// Verify that each chosen share meets `min_per_target` and sums to the resolved total.
+    pub fn matches_shares(
+        &self,
+        shares: &[u32],
+        announced_x: Option<u32>,
+    ) -> Result<bool, &'static str> {
+        let total = self.eval_total(announced_x)?;
+        if shares.is_empty() {
+            return Ok(total == 0);
+        }
+        let mut sum = 0u32;
+        for &share in shares {
+            if share < self.min_per_target {
+                return Ok(false);
+            }
+            sum = sum
+                .checked_add(share)
+                .ok_or("division share total overflow")?;
+        }
+        Ok(sum == total)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -103,29 +536,90 @@ pub struct TargetGroup {
     pub count: TargetCount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub division: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub division_spec: Option<TargetDivision>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub distinct_controllers: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub globally_distinct: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub different_from_groups: Vec<TargetGroupId>,
 }
 
 impl TargetGroup {
+    pub fn new(id: TargetGroupId, requirement: TargetRequirement, count: TargetCount) -> Self {
+        Self {
+            id,
+            requirement,
+            count,
+            division: None,
+            division_spec: None,
+            distinct_controllers: false,
+            globally_distinct: false,
+            different_from_groups: Vec::new(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
+        self.requirement.validate()?;
         self.count.validate()?;
+        if self.division.is_some() && self.division_spec.is_some() {
+            return Err("a target group cannot declare both legacy division and division_spec");
+        }
         if let Some(total) = self.division {
             let maximum = self.count.division_maximum()?;
             if total < u32::from(maximum) || self.distinct_controllers {
                 return Err("a division needs positive fixed shares and its exact target domain");
             }
         }
-        if self.distinct_controllers
-            && !matches!(
-                &self.requirement,
-                TargetRequirement::Object { predicate }
-                    if predicate.zones.as_slice() == [Zone::Battlefield]
-            )
-        {
+        if let Some(division) = &self.division_spec {
+            if self.distinct_controllers {
+                return Err("a division cannot require distinct target controllers");
+            }
+            division.validate(self.count)?;
+        }
+        if self.distinct_controllers && !self.requirement.is_battlefield_object() {
             return Err("distinct target controllers need a battlefield object domain");
         }
+        validate_unique_group_ids(&self.different_from_groups)?;
+        if self.different_from_groups.contains(&self.id) {
+            return Err("a target group cannot require distinctness from itself");
+        }
         Ok(())
+    }
+
+    pub fn validates_controllers(&self, controllers: &[SeatId]) -> bool {
+        if !self.distinct_controllers {
+            return true;
+        }
+        for (index, controller) in controllers.iter().enumerate() {
+            if controllers[..index].contains(controller) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn validates_distinctness<T: PartialEq>(
+        &self,
+        chosen: &[T],
+        excluded_from_other_groups: &[&T],
+    ) -> bool {
+        if self.globally_distinct {
+            for (index, item) in chosen.iter().enumerate() {
+                if chosen[..index].contains(item) {
+                    return false;
+                }
+            }
+        }
+        if !self.different_from_groups.is_empty()
+            && chosen
+                .iter()
+                .any(|item| excluded_from_other_groups.iter().any(|other| *other == item))
+        {
+            return false;
+        }
+        true
     }
 }
 
@@ -157,15 +651,9 @@ pub struct CastCostModifier {
     pub applies_to_self: bool,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
 impl CastCostModifier {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.generic_reduction == 0 {
-            return Err("cast cost reductions must be positive");
-        }
+        validate_positive_u16(self.generic_reduction, "cast cost reductions must be positive")?;
         if self.applies_to_self != self.quantity.is_some() {
             return Err("self cast reductions require one admitted quantity");
         }
@@ -205,13 +693,14 @@ mod tests {
         assert!(TargetCount::up_to(0).validate().is_err());
 
         let distinct = TargetGroup {
-            id: TargetGroupId(0),
-            requirement: TargetRequirement::Object {
-                predicate: battlefield_creature(),
-            },
-            count: up_to,
-            division: None,
             distinct_controllers: true,
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::Object {
+                    predicate: battlefield_creature(),
+                },
+                up_to,
+            )
         };
         assert!(distinct.validate().is_ok());
 
@@ -236,5 +725,233 @@ mod tests {
         assert!(TargetRequirement::OpponentPlayer.is_opponent_only());
         assert!(TargetRequirement::OpponentPlayer.requires_v6());
         assert!(!TargetRequirement::Player.requires_v6());
+    }
+
+    #[test]
+    fn expanded_target_requirements_validate_and_classify() {
+        let stack_pred = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            ..ObjectPredicate::default()
+        };
+        let graveyard_pred = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..ObjectPredicate::default()
+        };
+        let exile_pred = ObjectPredicate {
+            zones: vec![Zone::Exile],
+            ..ObjectPredicate::default()
+        };
+
+        assert!(TargetRequirement::TargetController.is_player());
+        assert!(TargetRequirement::TargetController.requires_v6());
+        assert!(TargetRequirement::Planeswalker.is_battlefield_object());
+        assert!(TargetRequirement::Planeswalker.requires_v4());
+        assert!(TargetRequirement::Battle.requires_v6());
+        assert!(TargetRequirement::CreatureOrPlaneswalker.requires_v4());
+        assert!(
+            TargetRequirement::StackSpellOrAbility {
+                exclude_self: true,
+                predicate: Some(stack_pred.clone()),
+            }
+            .is_stack()
+        );
+        assert!(
+            TargetRequirement::StackSpellOrAbility {
+                exclude_self: true,
+                predicate: Some(stack_pred),
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            TargetRequirement::AnyGraveyard {
+                predicate: graveyard_pred,
+                maximum_mana_value: Some(3),
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            TargetRequirement::AnyGraveyard {
+                predicate: battlefield_creature(),
+                maximum_mana_value: None,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TargetRequirement::Exile {
+                predicate: exile_pred,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            TargetRequirement::Exile {
+                predicate: battlefield_creature(),
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn target_count_variants_and_division_spec_validate() {
+        assert!(TargetCount::UpTo(3).is_up_to());
+        assert!(TargetCount::UpTo(0).validate().is_err());
+        assert!(
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 1,
+                up_to: true,
+            }
+            .is_dynamic()
+        );
+        assert!(
+            TargetCount::AnnouncedX {
+                minimum: 1,
+                coefficient: 1,
+                up_to: true,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 0,
+                up_to: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(TargetCount::AnyNumber { minimum: 0 }.validate().is_ok());
+
+        let divided = TargetGroup {
+            division_spec: Some(TargetDivision::fixed_damage(3)),
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::AnyTarget,
+                TargetCount::Range {
+                    minimum: 0,
+                    maximum: 3,
+                },
+            )
+        };
+        assert!(divided.validate().is_ok());
+
+        let underflow = TargetGroup {
+            division_spec: Some(TargetDivision::fixed_damage(2)),
+            ..divided.clone()
+        };
+        assert!(underflow.validate().is_err());
+
+        let conflict = TargetGroup {
+            division: Some(3),
+            ..divided
+        };
+        assert!(conflict.validate().is_err());
+
+        let variable = TargetDivision {
+            kind: TargetDivisionKind::Damage,
+            total: TargetDivisionTotal::AnnouncedX {
+                increment: 0,
+                double_from: Some(6),
+            },
+            min_per_target: 1,
+        };
+        assert!(variable.validate(TargetCount::AnyNumber { minimum: 0 }).is_ok());
+        assert!(
+            TargetDivision {
+                total: TargetDivisionTotal::AnnouncedX {
+                    increment: 1,
+                    double_from: Some(6),
+                },
+                ..variable
+            }
+            .validate(TargetCount::AnyNumber { minimum: 0 })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn group_distinctness_and_serde_backwards_compat() {
+        let valid = TargetGroup {
+            globally_distinct: true,
+            different_from_groups: vec![TargetGroupId(0)],
+            ..TargetGroup::new(
+                TargetGroupId(1),
+                TargetRequirement::Creature,
+                TargetCount::Fixed(1),
+            )
+        };
+        assert!(valid.validate().is_ok());
+
+        let self_ref = TargetGroup {
+            different_from_groups: vec![TargetGroupId(1)],
+            ..valid.clone()
+        };
+        assert!(self_ref.validate().is_err());
+
+        let dup_ref = TargetGroup {
+            different_from_groups: vec![TargetGroupId(0), TargetGroupId(0)],
+            ..valid.clone()
+        };
+        assert!(dup_ref.validate().is_err());
+
+        // Legacy JSON without new #[serde(default)] fields must still deserialize.
+        let legacy_json = r#"{"id":0,"requirement":"creature","count":{"fixed":1}}"#;
+        let decoded: TargetGroup = serde_json::from_str(legacy_json).expect("legacy TargetGroup");
+        assert!(!decoded.globally_distinct);
+        assert!(decoded.different_from_groups.is_empty());
+        assert!(decoded.division_spec.is_none());
+
+        assert!(valid.validates_distinctness(&[10u32], &[&20u32]));
+        assert!(!valid.validates_distinctness(&[10u32], &[&10u32]));
+        assert!(!valid.validates_distinctness(&[10u32, 10u32], &[]));
+
+        let distinct_ctrl = TargetGroup {
+            distinct_controllers: true,
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::Creature,
+                TargetCount::up_to(2),
+            )
+        };
+        assert!(distinct_ctrl.validates_controllers(&[SeatId(0), SeatId(1)]));
+        assert!(!distinct_ctrl.validates_controllers(&[SeatId(0), SeatId(0)]));
+
+        assert!(
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 2,
+                up_to: true,
+            }
+            .matches_count(3, Some(2), None)
+            .unwrap()
+        );
+        assert!(
+            !TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 2,
+                up_to: true,
+            }
+            .matches_count(5, Some(2), None)
+            .unwrap()
+        );
+        assert!(
+            TargetDivision {
+                kind: TargetDivisionKind::Damage,
+                total: TargetDivisionTotal::AnnouncedX {
+                    increment: 0,
+                    double_from: Some(6),
+                },
+                min_per_target: 1,
+            }
+            .matches_shares(&[6, 6], Some(6))
+            .unwrap()
+        );
+        assert!(TargetRequirement::Creature.matches_zone(Zone::Battlefield));
+        assert!(!TargetRequirement::Player.matches_zone(Zone::Battlefield));
     }
 }

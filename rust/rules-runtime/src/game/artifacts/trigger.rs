@@ -1,4 +1,4 @@
-use super::ObjectPredicate;
+use super::{CounterKind, ObjectPredicate};
 use serde::{Deserialize, Serialize};
 
 /// Typed timing and subject qualification from one closed CardProgram trigger.
@@ -23,15 +23,65 @@ pub enum TriggerEvent {
         recipient: PlayerRelation,
         combat: Option<bool>,
     },
+    DamageDealtToSelf {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+    },
     LifeChanged {
         recipient: PlayerRelation,
         direction: LifeDirection,
     },
+    LifeGained {
+        #[serde(default)]
+        recipient: PlayerRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minimum: Option<u32>,
+    },
+    LifeLost {
+        #[serde(default)]
+        recipient: PlayerRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minimum: Option<u32>,
+    },
+    CardDiscarded {
+        #[serde(default)]
+        player: PlayerRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    CounterPlaced {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CounterKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    AttachmentChanged {
+        #[serde(default)]
+        change: AttachmentChangeKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// CR 207.2c: Whenever this creature and at least two other creatures attack.
+    Battalion,
+    /// CR 702.108: Whenever you cast a noncreature spell.
+    Prowess,
+    /// CR 207.2c: Whenever an enchantment enters the battlefield under your control.
+    Constellation,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentChangeKind {
+    #[default]
+    Any,
+    Attached,
+    Unattached,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayerRelation {
+    #[default]
     Any,
     Controller,
     Opponent,
@@ -66,9 +116,20 @@ pub enum SoulbondRole {
 
 impl TriggerEvent {
     pub fn soulbond_role(&self) -> Option<SoulbondRole> {
-        let Self::Subscription(subscription) = self else { return None };
-        subscription.intervening.as_ref()?.soulbond_other_entry()
-            .map(|other| if other { SoulbondRole::OtherEntry } else { SoulbondRole::OwnEntry })
+        let Self::Subscription(subscription) = self else {
+            return None;
+        };
+        subscription
+            .intervening
+            .as_ref()?
+            .soulbond_other_entry()
+            .map(|other| {
+                if other {
+                    SoulbondRole::OtherEntry
+                } else {
+                    SoulbondRole::OwnEntry
+                }
+            })
     }
 
     pub fn subscriptions(&self) -> &[crate::game::events::Subscription] {
@@ -88,8 +149,22 @@ impl TriggerEvent {
     }
 
     pub fn requires_v6(&self) -> bool {
-        matches!(self, Self::SelfSpellCast)
-            || self.subscriptions().iter().any(crate::game::events::Subscription::requires_v6)
+        matches!(
+            self,
+            Self::SelfSpellCast
+                | Self::CardDiscarded { .. }
+                | Self::LifeGained { .. }
+                | Self::LifeLost { .. }
+                | Self::CounterPlaced { .. }
+                | Self::AttachmentChanged { .. }
+                | Self::Battalion
+                | Self::Prowess
+                | Self::Constellation
+                | Self::DamageDealtToSelf { .. }
+        ) || self
+            .subscriptions()
+            .iter()
+            .any(crate::game::events::Subscription::requires_v6)
     }
 
     pub fn requires_equipment(&self) -> bool {
@@ -110,12 +185,19 @@ impl TriggerEvent {
             Self::EnteredBattlefield { predicate }
             | Self::SpellCast { predicate }
             | Self::Attacked { predicate } => predicate.requires_v4(),
+            Self::CardDiscarded { predicate, .. }
+            | Self::CounterPlaced { predicate, .. }
+            | Self::AttachmentChanged { predicate, .. } => {
+                predicate.as_ref().is_some_and(ObjectPredicate::requires_v4)
+            }
             _ => false,
         }
     }
 
     pub fn is_closed(&self) -> bool {
         use crate::game::state::Zone;
+        let is_battlefield_predicate =
+            |predicate: &ObjectPredicate| predicate.zones == [Zone::Battlefield] && predicate.validate().is_ok();
         match self {
             Self::Subscription(subscription) => subscription.validate().is_ok(),
             Self::Subscriptions(subscriptions) => {
@@ -147,9 +229,214 @@ impl TriggerEvent {
                 predicate.zones == [Zone::Stack] && predicate.validate().is_ok()
             }
             Self::EnteredBattlefield { predicate } | Self::Attacked { predicate } => {
-                predicate.zones == [Zone::Battlefield] && predicate.validate().is_ok()
+                is_battlefield_predicate(predicate)
+            }
+            Self::CardDiscarded { predicate, .. } => predicate.as_ref().is_none_or(|predicate| {
+                predicate
+                    .zones
+                    .iter()
+                    .all(|zone| matches!(zone, Zone::Hand | Zone::Graveyard))
+                    && predicate.validate().is_ok()
+            }),
+            Self::CounterPlaced { predicate, .. }
+            | Self::AttachmentChanged { predicate, .. } => {
+                predicate.as_ref().is_none_or(is_battlefield_predicate)
+            }
+            Self::LifeGained { minimum, .. } | Self::LifeLost { minimum, .. } => {
+                minimum.is_none_or(|amount| amount > 0)
             }
             _ => true,
         }
+    }
+}
+
+/// Validate optional Saga `final_chapter` metadata (CR 714.2c / CR 704.5s).
+///
+/// Kept as a standalone helper so `validation.rs`, `registration.rs`, and
+/// `sba/pass.rs` share identical rules once `CardDefinition` carries
+/// `final_chapter: Option<u32>`.
+pub fn validate_saga_final_chapter(
+    is_saga: bool,
+    final_chapter: Option<u32>,
+    schema_version: u16,
+) -> Result<(), &'static str> {
+    if is_saga {
+        if schema_version < 6 {
+            return Err("Saga metadata requires schema-v6");
+        }
+        if final_chapter.is_some_and(|chapter| chapter == 0) {
+            return Err("Saga final_chapter must be at least 1");
+        }
+        Ok(())
+    } else if final_chapter.is_some() {
+        Err("non-Saga card cannot declare final_chapter")
+    } else {
+        Ok(())
+    }
+}
+
+/// Evaluate CR 704.5s: sacrifice a Saga once its lore counters reach or exceed
+/// its final chapter number and no chapter ability from it is waiting/on the stack.
+pub fn saga_should_sacrifice(
+    lore_counters: u32,
+    final_chapter: Option<u32>,
+    has_pending_chapter_trigger: bool,
+) -> bool {
+    !has_pending_chapter_trigger
+        && final_chapter.is_some_and(|chapter| chapter >= 1 && lore_counters >= chapter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::state::Zone;
+
+    #[test]
+    fn widened_trigger_events_require_v6_and_serde_default() {
+        let events = [
+            TriggerEvent::SelfSpellCast,
+            TriggerEvent::CardDiscarded {
+                player: PlayerRelation::Opponent,
+                predicate: None,
+            },
+            TriggerEvent::LifeGained {
+                recipient: PlayerRelation::Controller,
+                minimum: Some(3),
+            },
+            TriggerEvent::LifeLost {
+                recipient: PlayerRelation::Opponent,
+                minimum: None,
+            },
+            TriggerEvent::CounterPlaced {
+                kind: Some(CounterKind::PlusOnePlusOne),
+                predicate: None,
+            },
+            TriggerEvent::AttachmentChanged {
+                change: AttachmentChangeKind::Attached,
+                predicate: None,
+            },
+            TriggerEvent::Battalion,
+            TriggerEvent::Prowess,
+            TriggerEvent::Constellation,
+            TriggerEvent::DamageDealtToSelf { combat: Some(true) },
+        ];
+        for event in &events {
+            assert!(event.requires_v6(), "{event:?} must require v6");
+            assert!(event.is_closed(), "{event:?} must be closed");
+            let json = serde_json::to_string(event).unwrap();
+            let roundtrip: TriggerEvent = serde_json::from_str(&json).unwrap();
+            assert_eq!(&roundtrip, event);
+        }
+
+        // Omitted optional/defaulted fields deserialize cleanly.
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(r#"{"card_discarded":{}}"#).unwrap(),
+            TriggerEvent::CardDiscarded {
+                player: PlayerRelation::Any,
+                predicate: None,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(r#"{"life_gained":{}}"#).unwrap(),
+            TriggerEvent::LifeGained {
+                recipient: PlayerRelation::Any,
+                minimum: None,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(r#"{"attachment_changed":{}}"#).unwrap(),
+            TriggerEvent::AttachmentChanged {
+                change: AttachmentChangeKind::Any,
+                predicate: None,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(r#"{"damage_dealt_to_self":{}}"#).unwrap(),
+            TriggerEvent::DamageDealtToSelf { combat: None }
+        );
+    }
+
+    #[test]
+    fn widened_trigger_events_validate_predicates_and_minimums() {
+        assert!(
+            !TriggerEvent::LifeGained {
+                recipient: PlayerRelation::Controller,
+                minimum: Some(0),
+            }
+            .is_closed()
+        );
+        assert!(
+            !TriggerEvent::LifeLost {
+                recipient: PlayerRelation::Opponent,
+                minimum: Some(0),
+            }
+            .is_closed()
+        );
+
+        let battlefield = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let stack = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            ..ObjectPredicate::default()
+        };
+        let hand = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+
+        assert!(
+            TriggerEvent::CounterPlaced {
+                kind: None,
+                predicate: Some(battlefield.clone()),
+            }
+            .is_closed()
+        );
+        assert!(
+            !TriggerEvent::CounterPlaced {
+                kind: None,
+                predicate: Some(stack.clone()),
+            }
+            .is_closed()
+        );
+        assert!(
+            TriggerEvent::AttachmentChanged {
+                change: AttachmentChangeKind::Unattached,
+                predicate: Some(battlefield),
+            }
+            .is_closed()
+        );
+        assert!(
+            !TriggerEvent::AttachmentChanged {
+                change: AttachmentChangeKind::Unattached,
+                predicate: Some(stack),
+            }
+            .is_closed()
+        );
+        assert!(
+            TriggerEvent::CardDiscarded {
+                player: PlayerRelation::Any,
+                predicate: Some(hand),
+            }
+            .is_closed()
+        );
+    }
+
+    #[test]
+    fn saga_final_chapter_validates_and_evaluates_sba() {
+        assert!(validate_saga_final_chapter(true, Some(3), 6).is_ok());
+        assert!(validate_saga_final_chapter(true, None, 6).is_ok());
+        assert!(validate_saga_final_chapter(true, Some(0), 6).is_err());
+        assert!(validate_saga_final_chapter(true, Some(3), 5).is_err());
+        assert!(validate_saga_final_chapter(false, None, 6).is_ok());
+        assert!(validate_saga_final_chapter(false, Some(3), 6).is_err());
+
+        assert!(saga_should_sacrifice(3, Some(3), false));
+        assert!(saga_should_sacrifice(4, Some(3), false));
+        assert!(!saga_should_sacrifice(2, Some(3), false));
+        assert!(!saga_should_sacrifice(3, Some(3), true));
+        assert!(!saga_should_sacrifice(3, None, false));
+        assert!(!saga_should_sacrifice(0, Some(0), false));
     }
 }

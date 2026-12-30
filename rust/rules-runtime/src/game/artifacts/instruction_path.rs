@@ -1,6 +1,8 @@
 //! An authenticated location in an immutable ordered ability body.
 
-use super::instruction::Operation;
+use super::instruction::{Operation, invalid_artifact};
+use crate::game::state::Zone;
+use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 
 /// The first V4 controls require no deeper nested body than this. The loader
@@ -36,9 +38,37 @@ pub enum EffectCondition {
     PaidKicker,
     PriorZoneCardType {
         slot: u8,
-        origin: crate::game::state::Zone,
+        origin: Zone,
         card_type: super::CardType,
     },
+    PriorZonePermanentCard {
+        slot: u8,
+        origin: Zone,
+    },
+}
+
+impl EffectCondition {
+    pub(crate) fn requires_v6(self) -> bool {
+        matches!(self, Self::PriorZonePermanentCard { .. })
+    }
+
+    pub fn validate(self) -> Result<(), Error> {
+        match self {
+            Self::PaidKicker => Ok(()),
+            Self::PriorZoneCardType { origin, .. } | Self::PriorZonePermanentCard { origin, .. } => {
+                if matches!(
+                    origin,
+                    Zone::Battlefield | Zone::Hand | Zone::Graveyard | Zone::Exile | Zone::Library
+                ) {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact(
+                        "prior-zone condition requires a card or permanent origin zone",
+                    ))
+                }
+            }
+        }
+    }
 }
 
 impl InstructionPath {
@@ -83,8 +113,14 @@ impl InstructionBranch {
         match (self, operation) {
             (Self::Sequence, Operation::Sequence { body }) => Some(body),
             (Self::Optional, Operation::OptionalControlled { optional }) => Some(&optional.body),
-            (Self::Then, Operation::Conditional { then_body, .. }) => Some(then_body),
-            (Self::Else, Operation::Conditional { else_body, .. }) => Some(else_body),
+            (Self::Then, Operation::Conditional { then_body, .. })
+            | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. }) => {
+                Some(then_body)
+            }
+            (Self::Else, Operation::Conditional { else_body, .. })
+            | (Self::Else, Operation::OfferOptionalManaPayment { else_body, .. }) => {
+                Some(else_body)
+            }
             _ => None,
         }
     }
@@ -120,4 +156,68 @@ fn visit_instruction<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::ManaCost;
+    use crate::game::artifacts::recipient::RecipientRef;
+
+    #[test]
+    fn prior_zone_permanent_card_round_trip_and_validation() {
+        let cond = EffectCondition::PriorZonePermanentCard {
+            slot: 0,
+            origin: Zone::Graveyard,
+        };
+        assert!(cond.requires_v6());
+        assert!(cond.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<EffectCondition>(serde_json::to_value(cond).unwrap()).unwrap(),
+            cond
+        );
+        assert!(EffectCondition::PriorZonePermanentCard {
+            slot: 0,
+            origin: Zone::Stack,
+        }
+        .validate()
+        .is_err());
+        assert!(EffectCondition::PriorZonePermanentCard {
+            slot: 0,
+            origin: Zone::Outside,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn visit_instruction_paths_walks_optional_mana_payment_branches() {
+        let ops = [Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: vec![Operation::GainLife { amount: 2 }],
+        }];
+        let mut visited = Vec::new();
+        visit_instruction_paths(&ops, |path, _| visited.push(path.children().to_vec())).unwrap();
+        assert_eq!(visited.len(), 3);
+        assert_eq!(visited[0], vec![]);
+        assert_eq!(
+            visited[1],
+            vec![InstructionChild {
+                branch: InstructionBranch::Then,
+                slot: 0
+            }]
+        );
+        assert_eq!(
+            visited[2],
+            vec![InstructionChild {
+                branch: InstructionBranch::Else,
+                slot: 0
+            }]
+        );
+    }
 }

@@ -32,9 +32,10 @@ impl PayerAccess {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceRelation {
+    #[default]
     Eligible,
     Another,
 }
@@ -50,7 +51,176 @@ pub struct SelectedCost {
     pub predicate: Option<ObjectPredicate>,
 }
 
+/// Checked total selected-object count across a slice of `SelectedCost` terms.
+pub fn checked_total_selected_count(costs: &[SelectedCost]) -> Result<u32, Error> {
+    costs.iter().try_fold(0u32, |total, cost| {
+        total.checked_add(u32::from(cost.count)).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidArtifact,
+                "Selected cost total count overflow",
+            )
+        })
+    })
+}
+
 impl SelectedCost {
+    pub fn sacrifice(
+        count: u16,
+        source_relation: SourceRelation,
+        predicate: Option<ObjectPredicate>,
+    ) -> Self {
+        Self {
+            operation: SelectedOperation::Sacrifice,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation,
+            count,
+            predicate,
+        }
+    }
+
+    pub fn tap_other(predicate: Option<ObjectPredicate>) -> Self {
+        Self {
+            operation: SelectedOperation::Tap,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation: SourceRelation::Another,
+            count: 1,
+            predicate,
+        }
+    }
+
+    pub fn tap_multiple(
+        count: u16,
+        source_relation: SourceRelation,
+        predicate: Option<ObjectPredicate>,
+    ) -> Self {
+        Self {
+            operation: SelectedOperation::Tap,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation,
+            count,
+            predicate,
+        }
+    }
+
+    pub fn exile_from_graveyard(
+        count: u16,
+        source_relation: SourceRelation,
+        predicate: Option<ObjectPredicate>,
+    ) -> Self {
+        Self {
+            operation: SelectedOperation::Exile,
+            access: PayerAccess::OwnGraveyard,
+            source_relation,
+            count,
+            predicate,
+        }
+    }
+
+    pub fn discard_multiple(
+        count: u16,
+        source_relation: SourceRelation,
+        predicate: Option<ObjectPredicate>,
+    ) -> Self {
+        Self {
+            operation: SelectedOperation::Discard,
+            access: PayerAccess::OwnHand,
+            source_relation,
+            count,
+            predicate,
+        }
+    }
+
+    pub const fn is_tap_other(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Tap)
+            && matches!(self.access, PayerAccess::ControlledBattlefield)
+            && matches!(self.source_relation, SourceRelation::Another)
+            && self.count == 1
+    }
+
+    pub const fn is_tap_multiple(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Tap)
+            && matches!(self.access, PayerAccess::ControlledBattlefield)
+            && self.count >= 2
+    }
+
+    pub const fn is_exile_from_graveyard(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Exile)
+            && matches!(self.access, PayerAccess::OwnGraveyard)
+            && self.count > 0
+    }
+
+    pub const fn is_discard_multiple(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Discard)
+            && matches!(self.access, PayerAccess::OwnHand)
+            && self.count >= 2
+    }
+
+    pub const fn is_sacrifice(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Sacrifice)
+            && matches!(self.access, PayerAccess::ControlledBattlefield)
+            && self.count > 0
+    }
+
+    pub const fn is_discard(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Discard)
+            && matches!(self.access, PayerAccess::OwnHand)
+            && self.count > 0
+    }
+
+    pub const fn requires_tap(&self) -> bool {
+        matches!(self.operation, SelectedOperation::Tap)
+    }
+
+    pub const fn is_zone_departure(&self) -> bool {
+        !matches!(self.operation, SelectedOperation::Tap)
+    }
+
+    pub const fn forbids_source(&self) -> bool {
+        matches!(self.source_relation, SourceRelation::Another)
+    }
+
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn expected_zone(&self) -> Zone {
+        self.access.zone()
+    }
+
+    pub fn validate_candidate_count(&self, available: usize) -> Result<(), Error> {
+        if available < usize::from(self.count) {
+            return Err(Error::new(
+                ErrorCode::IllegalAction,
+                "Not enough eligible objects to pay selected cost",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn validate_choice_count(&self, chosen: usize) -> Result<(), Error> {
+        if chosen != usize::from(self.count) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Selected cost choice count does not match authored cardinality",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn validate_source_relation(
+        &self,
+        chosen: crate::game::state::ObjectId,
+        announced_source: crate::game::state::ObjectId,
+    ) -> Result<(), Error> {
+        if self.forbids_source() && chosen == announced_source {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Selected cost requires an object other than the source",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         let legal = matches!(
             (self.operation, self.access),
@@ -102,5 +272,75 @@ impl SelectedCost {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::CardType;
+
+    #[test]
+    fn widened_selected_cost_constructors_validate_and_classify() {
+        let tap_other = SelectedCost::tap_other(Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        }));
+        assert!(tap_other.is_tap_other());
+        assert!(!tap_other.is_tap_multiple());
+        assert!(tap_other.validate().is_ok());
+
+        let tap_multi = SelectedCost::tap_multiple(3, SourceRelation::Eligible, None);
+        assert!(tap_multi.is_tap_multiple());
+        assert!(tap_multi.validate().is_ok());
+
+        let exile_gy = SelectedCost::exile_from_graveyard(4, SourceRelation::Another, None);
+        assert!(exile_gy.is_exile_from_graveyard());
+        assert!(exile_gy.is_escape_graveyard_exile());
+        assert!(exile_gy.validate_escape_exile().is_ok());
+
+        let discard_multi = SelectedCost::discard_multiple(2, SourceRelation::Another, None);
+        assert!(discard_multi.is_discard_multiple());
+        assert!(discard_multi.validate().is_ok());
+
+        assert_eq!(
+            checked_total_selected_count(&[tap_other, tap_multi, exile_gy, discard_multi]).unwrap(),
+            10
+        );
+
+        assert!(SelectedCost::tap_multiple(0, SourceRelation::Eligible, None).validate().is_err());
+        assert!(SelectedCost::discard_multiple(0, SourceRelation::Eligible, None).validate().is_err());
+        assert!(
+            SelectedCost::exile_from_graveyard(1, SourceRelation::Eligible, None)
+                .validate_escape_exile()
+                .is_err()
+        );
+        let tap_helper = SelectedCost::tap_other(None);
+        assert!(tap_helper.requires_tap());
+        assert!(!tap_helper.is_zone_departure());
+        assert!(tap_helper.forbids_source());
+        assert!(tap_helper.requires_v6());
+        assert_eq!(tap_helper.expected_zone(), Zone::Battlefield);
+        assert!(tap_helper.validate_candidate_count(1).is_ok());
+        assert!(tap_helper.validate_candidate_count(0).is_err());
+        assert!(tap_helper.validate_choice_count(1).is_ok());
+        assert!(tap_helper.validate_choice_count(2).is_err());
+        assert!(
+            tap_helper
+                .validate_source_relation(
+                    crate::game::state::ObjectId(2),
+                    crate::game::state::ObjectId(1),
+                )
+                .is_ok()
+        );
+        assert!(
+            tap_helper
+                .validate_source_relation(
+                    crate::game::state::ObjectId(1),
+                    crate::game::state::ObjectId(1),
+                )
+                .is_err()
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Closed instructions applied to a permanent as it enters (or replaces a discard).
 
 use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain};
-use super::{CardDefinition, CardType, CounterKind, ManaCost};
+use super::{CardDefinition, CardType, CounterKind, ManaCost, ObjectPredicate};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +11,28 @@ const MAX_DYNAMIC_OFFSET: u32 = 10;
 
 fn is_bounded_positive(amount: u32) -> bool {
     (1..=MAX_ENTRY_AMOUNT).contains(&amount)
+}
+
+fn default_one_u8() -> u8 {
+    1
+}
+
+fn is_unique_slice<T: PartialEq>(items: &[T]) -> bool {
+    !items
+        .iter()
+        .enumerate()
+        .any(|(index, item)| items[..index].contains(item))
+}
+
+fn is_normalized_unique(items: &[String]) -> bool {
+    items
+        .iter()
+        .all(|item| !item.is_empty() && item.trim() == item && item.to_lowercase() == *item)
+        && is_unique_slice(items)
+}
+
+fn invalid_artifact(message: &'static str) -> Error {
+    Error::new(ErrorCode::InvalidArtifact, message)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -39,6 +61,173 @@ impl IntrinsicCounterType {
                 .iter()
                 .any(|subtype| subtype.eq_ignore_ascii_case("saga")),
         }
+    }
+}
+
+/// Closed fixed metrics mirroring `quorune/entry_state_conditions.py::FixedEntryMetric`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandCountMetric {
+    ControllerLands,
+    ControllerBasicLands,
+    ControllerPlains,
+    ControllerIslands,
+    ControllerSwamps,
+    ControllerMountains,
+    ControllerForests,
+    ControllerLegendaryCreatures,
+    ControllerLegendaryGreenCreatures,
+    ControllerMountsOrVehicles,
+    ControllerPlaneswalkers,
+    ControllerEquipment,
+    OpponentLands,
+    MinimumPlayerLife,
+    ControllerActiveTurnNumber,
+    ControllerIsActive,
+}
+
+impl LandCountMetric {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "controller_lands" => Some(Self::ControllerLands),
+            "controller_basic_lands" => Some(Self::ControllerBasicLands),
+            "controller_plains" => Some(Self::ControllerPlains),
+            "controller_islands" => Some(Self::ControllerIslands),
+            "controller_swamps" => Some(Self::ControllerSwamps),
+            "controller_mountains" => Some(Self::ControllerMountains),
+            "controller_forests" => Some(Self::ControllerForests),
+            "controller_legendary_creatures" => Some(Self::ControllerLegendaryCreatures),
+            "controller_legendary_green_creatures" => Some(Self::ControllerLegendaryGreenCreatures),
+            "controller_mounts_or_vehicles" => Some(Self::ControllerMountsOrVehicles),
+            "controller_planeswalkers" => Some(Self::ControllerPlaneswalkers),
+            "controller_equipment" => Some(Self::ControllerEquipment),
+            "opponent_lands" => Some(Self::OpponentLands),
+            "minimum_player_life" => Some(Self::MinimumPlayerLife),
+            "controller_active_turn_number" => Some(Self::ControllerActiveTurnNumber),
+            "controller_is_active" => Some(Self::ControllerIsActive),
+            _ => None,
+        }
+    }
+
+    pub fn expected_subject_type(self) -> CardType {
+        match self {
+            Self::ControllerIsActive => CardType::Creature,
+            _ => CardType::Land,
+        }
+    }
+
+    fn is_optional_positive_one(self) -> bool {
+        matches!(
+            self,
+            Self::ControllerIsActive | Self::ControllerPlaneswalkers | Self::ControllerEquipment
+        )
+    }
+}
+
+/// Effect scope filter for counter-placement quantity replacements.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryCounterEffectScope {
+    #[default]
+    Any,
+    EffectOnly,
+}
+
+/// Player relation filter for counter-placement quantity replacements.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryCounterRelation {
+    Any,
+    SourceController,
+    Opponent,
+}
+
+/// Recipient kind filter for counter-placement quantity replacements.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryCounterTargetKind {
+    Permanent,
+    Player,
+}
+
+/// Closed match condition for `EntryRule::ModifiesEntryCounters` (Hardened Scales,
+/// Doubling Season, Vorinclex, Ozolith-style counter placement replacements).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterReplacementCondition {
+    #[serde(default)]
+    pub effect_scope: EntryCounterEffectScope,
+    pub placing_player_relation: EntryCounterRelation,
+    pub target_controller_relation: EntryCounterRelation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_kinds: Vec<EntryCounterTargetKind>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counter_names: Vec<CounterKind>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_types_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_types_any: Vec<String>,
+    #[serde(default)]
+    pub exclude_source: bool,
+    #[serde(default)]
+    pub only_source: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instruction_order_version: Option<u32>,
+}
+
+impl CounterReplacementCondition {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.target_kinds.is_empty() || !is_unique_slice(&self.target_kinds) {
+            return Err(invalid_artifact(
+                "counter replacement requires nonempty unique target kinds",
+            ));
+        }
+        if !is_unique_slice(&self.counter_names) {
+            return Err(invalid_artifact(
+                "counter replacement counter kinds must be unique",
+            ));
+        }
+        if !is_normalized_unique(&self.target_types_all)
+            || !is_normalized_unique(&self.target_types_any)
+        {
+            return Err(invalid_artifact(
+                "counter replacement target type predicates must be normalized and unique",
+            ));
+        }
+        if self.exclude_source && self.only_source {
+            return Err(invalid_artifact(
+                "counter replacement cannot both exclude and include only its source",
+            ));
+        }
+        if self.instruction_order_version.is_some_and(|version| {
+            version != 1
+                || self.effect_scope != EntryCounterEffectScope::Any
+                || self.placing_player_relation != EntryCounterRelation::Any
+                || self.target_controller_relation != EntryCounterRelation::SourceController
+                || self.target_kinds.as_slice() != [EntryCounterTargetKind::Permanent]
+                || !self.counter_names.is_empty()
+                || !self.target_types_all.is_empty()
+                || !self.target_types_any.is_empty()
+        }) {
+            return Err(invalid_artifact(
+                "instruction-order counter replacement requires controlled-permanent v1 contract",
+            ));
+        }
+        if (self.exclude_source || self.only_source)
+            && (self.instruction_order_version.is_some()
+                || self.effect_scope != EntryCounterEffectScope::Any
+                || self.placing_player_relation != EntryCounterRelation::Any
+                || self.target_controller_relation != EntryCounterRelation::SourceController
+                || self.target_kinds.as_slice() != [EntryCounterTargetKind::Permanent]
+                || self.counter_names.as_slice() != [CounterKind::PlusOnePlusOne]
+                || self.target_types_all.as_slice() != ["creature"]
+                || !self.target_types_any.is_empty())
+        {
+            return Err(invalid_artifact(
+                "source-scoped counter replacement requires the fixed +1/+1 creature contract",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -82,8 +271,76 @@ pub enum EntryRule {
     TappedUnlessControlledBasicType {
         basic_land_types: [BasicLandType; 2],
     },
+    TappedUnlessControlledBasicTypes {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        basic_land_types: Vec<BasicLandType>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minimum_opponents: Option<u32>,
+    },
+    TappedUnlessRevealFromHand {
+        subtypes_any: Vec<String>,
+        #[serde(default)]
+        unless_controls_subtype: bool,
+    },
+    TappedUnlessControlledLandCount {
+        metric: LandCountMetric,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minimum: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum: Option<u32>,
+        #[serde(default)]
+        tapped_when_met: bool,
+    },
+    EntersAsCopy {
+        schema_version: u8,
+        selection: ObjectPredicate,
+        #[serde(default)]
+        optional: bool,
+        #[serde(default)]
+        tapped: bool,
+        #[serde(default)]
+        remove_legendary: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        add_supertypes: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        add_subtypes: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        add_keywords: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name_override: Option<String>,
+        #[serde(default)]
+        controlled_shield: bool,
+        #[serde(default)]
+        announced_x_counter: bool,
+        #[serde(default)]
+        type_directed_counters: bool,
+    },
     ChooseColor,
+    ChooseCreatureType {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter_per_controlled: Option<CounterKind>,
+    },
+    ChoosePlayer {
+        #[serde(default = "default_one_u8")]
+        count: u8,
+    },
+    ChooseOpponent {
+        #[serde(default)]
+        changes_entry_controller: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter_per_controlled_creature: Option<CounterKind>,
+    },
     ChooseSiegeMode,
+    ModifiesEntryCounters {
+        condition: CounterReplacementCondition,
+        multiplier: u32,
+        #[serde(default)]
+        additional: i32,
+        #[serde(default)]
+        halve_round_down: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -92,7 +349,11 @@ pub enum EntryAxis {
     Counters,
     IntrinsicCounters,
     Color,
+    CreatureType,
+    PlayerChoice,
     SiegeMode,
+    Copy,
+    CounterModifier,
     ZoneDestination,
 }
 
@@ -116,6 +377,17 @@ impl BasicLandType {
             Self::Forest => "forest",
         }
     }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "plains" => Some(Self::Plains),
+            "island" => Some(Self::Island),
+            "swamp" => Some(Self::Swamp),
+            "mountain" => Some(Self::Mountain),
+            "forest" => Some(Self::Forest),
+            _ => None,
+        }
+    }
 }
 
 impl EntryRule {
@@ -123,7 +395,10 @@ impl EntryRule {
         match self {
             Self::Tapped
             | Self::TappedUnlessLifePaid { .. }
-            | Self::TappedUnlessControlledBasicType { .. } => EntryAxis::Tapped,
+            | Self::TappedUnlessControlledBasicType { .. }
+            | Self::TappedUnlessControlledBasicTypes { .. }
+            | Self::TappedUnlessRevealFromHand { .. }
+            | Self::TappedUnlessControlledLandCount { .. } => EntryAxis::Tapped,
             Self::PlusOneCounters { .. }
             | Self::Counters { .. }
             | Self::DynamicCounters { .. }
@@ -132,8 +407,12 @@ impl EntryRule {
             Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. } => {
                 EntryAxis::ZoneDestination
             }
+            Self::EntersAsCopy { .. } => EntryAxis::Copy,
             Self::ChooseColor => EntryAxis::Color,
+            Self::ChooseCreatureType { .. } => EntryAxis::CreatureType,
+            Self::ChoosePlayer { .. } | Self::ChooseOpponent { .. } => EntryAxis::PlayerChoice,
             Self::ChooseSiegeMode => EntryAxis::SiegeMode,
+            Self::ModifiesEntryCounters { .. } => EntryAxis::CounterModifier,
         }
     }
 
@@ -150,13 +429,21 @@ impl EntryRule {
             | Self::DynamicCounters { .. }
             | Self::IfKickedCounters { .. }
             | Self::OpponentDiscardToBattlefield { .. }
-            | Self::MadnessDiscard { .. } => true,
+            | Self::MadnessDiscard { .. }
+            | Self::TappedUnlessControlledBasicTypes { .. }
+            | Self::TappedUnlessRevealFromHand { .. }
+            | Self::TappedUnlessControlledLandCount { .. }
+            | Self::EntersAsCopy { .. }
+            | Self::ChooseCreatureType { .. }
+            | Self::ChoosePlayer { .. }
+            | Self::ChooseOpponent { .. }
+            | Self::ChooseSiegeMode
+            | Self::ModifiesEntryCounters { .. } => true,
             Self::Tapped
             | Self::PlusOneCounters { .. }
             | Self::TappedUnlessLifePaid { .. }
             | Self::TappedUnlessControlledBasicType { .. }
-            | Self::ChooseColor
-            | Self::ChooseSiegeMode => false,
+            | Self::ChooseColor => false,
         }
     }
 
@@ -171,13 +458,129 @@ impl EntryRule {
         }
     }
 
+    /// True for entry rules that intentionally fail closed until their runtime
+    /// lifecycle wiring lands. Both `ChooseSiegeMode` and `MadnessDiscard` are
+    /// now wired in `events/zone.rs` and `events/entry_precommit.rs`.
+    pub const fn is_fail_closed_unimplemented(&self) -> bool {
+        false
+    }
+
+    /// True for entry rules replacing a discard zone transition.
+    pub const fn is_discard_replacement(&self) -> bool {
+        matches!(
+            self,
+            Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. }
+        )
+    }
+
+    /// True for entry rules affecting whether the permanent enters tapped.
+    pub const fn is_tap_replacement(&self) -> bool {
+        matches!(
+            self,
+            Self::Tapped
+                | Self::TappedUnlessLifePaid { .. }
+                | Self::TappedUnlessControlledBasicType { .. }
+                | Self::TappedUnlessControlledBasicTypes { .. }
+                | Self::TappedUnlessRevealFromHand { .. }
+                | Self::TappedUnlessControlledLandCount { .. }
+        )
+    }
+
+    /// True for entry rules requiring an as-it-enters designation choice.
+    pub const fn is_designation_choice(&self) -> bool {
+        matches!(
+            self,
+            Self::ChooseColor
+                | Self::ChooseCreatureType { .. }
+                | Self::ChoosePlayer { .. }
+                | Self::ChooseOpponent { .. }
+                | Self::ChooseSiegeMode
+        )
+    }
+
+    /// Return the Madness alternate mana cost carried by `MadnessDiscard`, if any.
+    pub const fn madness_mana_cost(&self) -> Option<ManaCost> {
+        match self {
+            Self::MadnessDiscard { mana } => Some(*mana),
+            _ => None,
+        }
+    }
+
+    /// Verify that a `MadnessDiscard` entry replacement mana cost matches the
+    /// sibling `CastPermission::Madness` cost (allowing zero-cost `{0}` per CR 702.35).
+    pub fn validate_madness_mana_match(
+        entry_mana: ManaCost,
+        cast_mana: ManaCost,
+    ) -> Result<(), Error> {
+        if entry_mana != cast_mana {
+            return Err(invalid_artifact(
+                "madness discard replacement mana cost disagrees with its cast permission",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate both structural invariants and card-definition compatibility
+    /// before runtime entry execution.
+    pub fn validate_for_definition(&self, definition: &CardDefinition) -> Result<(), Error> {
+        match self {
+            Self::IntrinsicCounter {
+                required_type: Some(req),
+                ..
+            } if !req.matches_definition(definition) => {
+                return Err(invalid_artifact(
+                    "intrinsic entry counter disagrees with the card's printed types or subtypes",
+                ));
+            }
+            Self::TappedUnlessLifePaid { .. }
+            | Self::TappedUnlessControlledBasicType { .. }
+            | Self::TappedUnlessControlledBasicTypes { .. }
+            | Self::TappedUnlessRevealFromHand { .. }
+                if !definition.has_type(CardType::Land) =>
+            {
+                return Err(invalid_artifact(
+                    "land entry tap rule requires a land card definition",
+                ));
+            }
+            Self::TappedUnlessControlledLandCount { metric, .. }
+                if !definition.has_type(metric.expected_subject_type()) =>
+            {
+                return Err(invalid_artifact(
+                    "fixed entry-state condition disagrees with the card's printed type",
+                ));
+            }
+            Self::ChooseSiegeMode
+                if !definition.has_type(CardType::Battle)
+                    || !definition
+                        .subtypes
+                        .iter()
+                        .any(|subtype| subtype.eq_ignore_ascii_case("siege")) =>
+            {
+                return Err(invalid_artifact(
+                    "siege entry mode choice requires a Battle Siege card definition",
+                ));
+            }
+            Self::OpponentDiscardToBattlefield { .. }
+            | Self::EntersAsCopy { .. }
+            | Self::ModifiesEntryCounters { .. }
+                if definition.has_type(CardType::Instant)
+                    || definition.has_type(CardType::Sorcery) =>
+            {
+                return Err(invalid_artifact(
+                    "permanent entry rule cannot belong to an instant or sorcery",
+                ));
+            }
+            _ => {}
+        }
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::Tapped | Self::ChooseColor => Ok(()),
             Self::PlusOneCounters { amount } | Self::Counters { amount, .. } => {
                 if !is_bounded_positive(*amount) {
-                    return Err(Error::new(
-                        ErrorCode::InvalidArtifact,
+                    return Err(invalid_artifact(
                         "entry counter amount must be positive and bounded",
                     ));
                 }
@@ -189,29 +592,25 @@ impl EntryRule {
                 required_type,
             } => {
                 if *amount > MAX_ENTRY_AMOUNT {
-                    return Err(Error::new(
-                        ErrorCode::InvalidArtifact,
+                    return Err(invalid_artifact(
                         "intrinsic entry counter amount exceeds native bounds",
                     ));
                 }
                 match required_type {
                     Some(req) => {
                         if *counter != req.expected_counter() {
-                            return Err(Error::new(
-                                ErrorCode::InvalidArtifact,
+                            return Err(invalid_artifact(
                                 "intrinsic entry counter kind disagrees with its card type",
                             ));
                         }
                         if *req == IntrinsicCounterType::Saga && *amount != 1 {
-                            return Err(Error::new(
-                                ErrorCode::InvalidArtifact,
+                            return Err(invalid_artifact(
                                 "Saga intrinsic lore entry counter must equal 1 (CR 714.3a)",
                             ));
                         }
                     }
                     None if *amount == 0 => {
-                        return Err(Error::new(
-                            ErrorCode::InvalidArtifact,
+                        return Err(invalid_artifact(
                             "untyped intrinsic entry counter amount must be positive",
                         ));
                     }
@@ -228,23 +627,31 @@ impl EntryRule {
                 if !(1..=MAX_DYNAMIC_COEFFICIENT).contains(coefficient)
                     || *offset > MAX_DYNAMIC_OFFSET
                 {
-                    return Err(Error::new(
-                        ErrorCode::InvalidArtifact,
+                    return Err(invalid_artifact(
                         "dynamic entry counter coefficient or offset is out of bounds",
                     ));
                 }
                 amount.validate()?;
                 match amount {
-                    AmountExpr::Captured(BoundAmountRef::AnnouncedX) => Ok(()),
+                    AmountExpr::Captured(
+                        BoundAmountRef::AnnouncedX | BoundAmountRef::CommittedCastManaValue,
+                    ) => Ok(()),
                     AmountExpr::PublicQuery {
                         quantity,
                         read: ObjectRead::Current,
-                    } if quantity.domain == QueryDomain::Battlefield => {
+                    } if matches!(
+                        quantity.domain,
+                        QueryDomain::Battlefield
+                            | QueryDomain::ControllerDevotion(_)
+                            | QueryDomain::ControllerHandCount
+                            | QueryDomain::AttachedToSource
+                    ) =>
+                    {
                         quantity.validate_stable()
                     }
                     _ => Err(Error::new(
                         ErrorCode::UnsupportedCapability,
-                        "dynamic entry counter requires announced X or a stable battlefield count",
+                        "dynamic entry counter requires announced X, cast mana value, or a stable public query",
                     )),
                 }
             }
@@ -253,39 +660,229 @@ impl EntryRule {
                 if matches!(entry_counters, 0 | 2) {
                     Ok(())
                 } else {
-                    Err(Error::new(
-                        ErrorCode::InvalidArtifact,
+                    Err(invalid_artifact(
                         "opponent-discard entry accepts only 0 or 2 +1/+1 counters",
                     ))
                 }
             }
-            Self::MadnessDiscard { mana } => {
-                if mana.generic == 0 && mana.colored == [0; 6] {
-                    return Err(Error::new(
-                        ErrorCode::InvalidArtifact,
-                        "madness discard replacement requires a positive mana cost",
-                    ));
-                }
-                Err(Error::new(
-                    ErrorCode::UnsupportedCapability,
-                    "madness discard exile-to-cast lifecycle requires events/zone.rs discard replacement wiring",
-                ))
-            }
+            Self::MadnessDiscard { .. } => Ok(()),
             Self::TappedUnlessLifePaid { amount } if is_bounded_positive(*amount) => Ok(()),
             Self::TappedUnlessControlledBasicType { basic_land_types }
                 if basic_land_types[0] != basic_land_types[1] =>
             {
                 Ok(())
             }
-            Self::ChooseSiegeMode => Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "named siege entry choice is not implemented in this executable source",
-            )),
+            Self::TappedUnlessControlledBasicTypes {
+                basic_land_types,
+                minimum_opponents,
+            } => {
+                let has_types = !basic_land_types.is_empty();
+                let has_opponents = minimum_opponents.is_some();
+                if has_types == has_opponents {
+                    return Err(invalid_artifact(
+                        "multi-type or opponent-count entry rule requires exactly one condition",
+                    ));
+                }
+                if has_types {
+                    if basic_land_types.len() > 5 || !is_unique_slice(basic_land_types) {
+                        return Err(invalid_artifact(
+                            "controlled basic land types must be unique and at most 5",
+                        ));
+                    }
+                } else if minimum_opponents.is_some_and(|count| !is_bounded_positive(count)) {
+                    return Err(invalid_artifact(
+                        "minimum opponent count must be positive and bounded",
+                    ));
+                }
+                Ok(())
+            }
+            Self::TappedUnlessRevealFromHand {
+                subtypes_any,
+                unless_controls_subtype,
+            } => {
+                if !(1..=2).contains(&subtypes_any.len()) || !is_normalized_unique(subtypes_any) {
+                    return Err(invalid_artifact(
+                        "reveal-from-hand entry rule requires 1 or 2 unique normalized subtypes",
+                    ));
+                }
+                if *unless_controls_subtype
+                    && (subtypes_any.len() != 1
+                        || BasicLandType::parse(&subtypes_any[0]).is_some())
+                {
+                    return Err(invalid_artifact(
+                        "control-exempt reveal-from-hand entry requires one non-land subtype",
+                    ));
+                }
+                Ok(())
+            }
+            Self::TappedUnlessControlledLandCount {
+                metric,
+                minimum,
+                maximum,
+                tapped_when_met,
+            } => {
+                if minimum.is_none() && maximum.is_none() {
+                    return Err(invalid_artifact(
+                        "fixed entry-state condition requires a minimum or maximum bound",
+                    ));
+                }
+                if minimum.is_some_and(|value| value > MAX_ENTRY_AMOUNT)
+                    || maximum.is_some_and(|value| value > MAX_ENTRY_AMOUNT)
+                {
+                    return Err(invalid_artifact(
+                        "fixed entry-state condition bound exceeds native bounds",
+                    ));
+                }
+                if let (Some(min), Some(max)) = (minimum, maximum)
+                    && min > max
+                {
+                    return Err(invalid_artifact(
+                        "fixed entry-state condition bounds are reversed",
+                    ));
+                }
+                if *metric == LandCountMetric::ControllerActiveTurnNumber
+                    && (*minimum, *maximum, *tapped_when_met) != (Some(1), Some(3), false)
+                {
+                    return Err(invalid_artifact(
+                        "controller turn condition requires exactly the first three active turns",
+                    ));
+                }
+                if metric.is_optional_positive_one()
+                    && (*minimum, *maximum, *tapped_when_met) != (Some(1), None, false)
+                {
+                    return Err(invalid_artifact(
+                        "optional entry metric requires a minimum of 1 to enter untapped",
+                    ));
+                }
+                Ok(())
+            }
+            Self::EntersAsCopy {
+                schema_version,
+                selection,
+                add_supertypes,
+                add_subtypes,
+                add_keywords,
+                name_override,
+                controlled_shield,
+                announced_x_counter,
+                type_directed_counters,
+                ..
+            } => {
+                if !matches!(schema_version, 1..=17) {
+                    return Err(invalid_artifact(
+                        "entry-copy schema_version must be in 1..=17",
+                    ));
+                }
+                selection.validate()?;
+                if !is_normalized_unique(add_supertypes)
+                    || !is_normalized_unique(add_subtypes)
+                    || !is_unique_slice(add_keywords)
+                    || add_keywords
+                        .iter()
+                        .any(|kw| kw.is_empty() || kw.trim() != kw)
+                {
+                    return Err(invalid_artifact(
+                        "entry-copy exception lists must be normalized and unique",
+                    ));
+                }
+                if name_override
+                    .as_deref()
+                    .is_some_and(|name| name.is_empty() || name.trim() != name)
+                {
+                    return Err(invalid_artifact(
+                        "entry-copy name_override must be nonempty and trimmed",
+                    ));
+                }
+                let flag_count = usize::from(*controlled_shield)
+                    + usize::from(*announced_x_counter)
+                    + usize::from(*type_directed_counters);
+                if flag_count > 1 {
+                    return Err(invalid_artifact(
+                        "entry-copy cannot combine mutually exclusive counter flags",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ChooseCreatureType {
+                options,
+                counter_per_controlled,
+            } => {
+                if !is_normalized_unique(options) {
+                    return Err(invalid_artifact(
+                        "creature-type entry options must be normalized and unique",
+                    ));
+                }
+                if !options.is_empty() && counter_per_controlled.is_some() {
+                    return Err(invalid_artifact(
+                        "creature-type entry cannot combine limited options with counter count",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ChoosePlayer { count } => {
+                if matches!(count, 1 | 2) {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact(
+                        "entry player choice supports only 1 or 2 players",
+                    ))
+                }
+            }
+            Self::ChooseOpponent {
+                changes_entry_controller,
+                counter_per_controlled_creature,
+            } => {
+                if *changes_entry_controller && counter_per_controlled_creature.is_some() {
+                    return Err(invalid_artifact(
+                        "opponent entry choice cannot both redirect controller and place counters",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ChooseSiegeMode => Ok(()),
+            Self::ModifiesEntryCounters {
+                condition,
+                multiplier,
+                additional,
+                halve_round_down,
+            } => {
+                condition.validate()?;
+                if *halve_round_down {
+                    if *multiplier != 1 || *additional != 0 {
+                        return Err(invalid_artifact(
+                            "halving counter replacement cannot also scale or add counters",
+                        ));
+                    }
+                    return Ok(());
+                }
+                if !(1..=MAX_DYNAMIC_COEFFICIENT).contains(multiplier)
+                    || *additional < -1
+                    || *additional > MAX_DYNAMIC_OFFSET as i32
+                    || (*multiplier == 1 && *additional == 0)
+                {
+                    return Err(invalid_artifact(
+                        "counter replacement modifier must stay bounded and change the amount",
+                    ));
+                }
+                if *additional < 0
+                    && (*multiplier != 1
+                        || condition.effect_scope != EntryCounterEffectScope::Any
+                        || condition.placing_player_relation != EntryCounterRelation::Any
+                        || condition.target_controller_relation
+                            != EntryCounterRelation::SourceController
+                        || condition.target_kinds.as_slice() != [EntryCounterTargetKind::Permanent]
+                        || condition.counter_names.as_slice() != [CounterKind::MinusOneMinusOne]
+                        || condition.target_types_all.as_slice() != ["creature"]
+                        || !condition.target_types_any.is_empty())
+                {
+                    return Err(invalid_artifact(
+                        "counter decrement requires the controlled creature -1/-1 counter contract",
+                    ));
+                }
+                Ok(())
+            }
             Self::TappedUnlessLifePaid { .. } | Self::TappedUnlessControlledBasicType { .. } => {
-                Err(Error::new(
-                    ErrorCode::InvalidArtifact,
-                    "invalid entry life or land-type operand",
-                ))
+                Err(invalid_artifact("invalid entry life or land-type operand"))
             }
         }
     }
@@ -335,4 +932,331 @@ pub fn kicker_entry_keyword_counter(
         KickerEntryKeyword::Trample => CounterKeyword::Trample,
     };
     CounterKind::Keyword(kw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::quantity::{QueryQuantity, QueryReduction};
+    use crate::game::artifacts::ManaColor;
+    use crate::game::state::Zone;
+
+    fn battlefield_predicate() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        }
+    }
+
+    #[test]
+    fn validates_and_roundtrips_land_entry_variants() {
+        let reveal = EntryRule::TappedUnlessRevealFromHand {
+            subtypes_any: vec!["forest".into(), "plains".into()],
+            unless_controls_subtype: false,
+        };
+        assert!(reveal.validate().is_ok());
+        assert_eq!(reveal.stacking_axis(), EntryAxis::Tapped);
+        assert!(reveal.requires_v6());
+        let wire = serde_json::to_string(&reveal).unwrap();
+        assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), reveal);
+
+        let invalid_reveal = EntryRule::TappedUnlessRevealFromHand {
+            subtypes_any: vec!["forest".into()],
+            unless_controls_subtype: true,
+        };
+        assert!(invalid_reveal.validate().is_err());
+
+        let tribal_reveal = EntryRule::TappedUnlessRevealFromHand {
+            subtypes_any: vec!["dragon".into()],
+            unless_controls_subtype: true,
+        };
+        assert!(tribal_reveal.validate().is_ok());
+
+        let fastland = EntryRule::TappedUnlessControlledLandCount {
+            metric: LandCountMetric::ControllerLands,
+            minimum: None,
+            maximum: Some(2),
+            tapped_when_met: false,
+        };
+        assert!(fastland.validate().is_ok());
+        let wire = serde_json::to_string(&fastland).unwrap();
+        assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), fastland);
+
+        let bad_turn = EntryRule::TappedUnlessControlledLandCount {
+            metric: LandCountMetric::ControllerActiveTurnNumber,
+            minimum: Some(1),
+            maximum: Some(2),
+            tapped_when_met: false,
+        };
+        assert!(bad_turn.validate().is_err());
+
+        let bondland = EntryRule::TappedUnlessControlledBasicTypes {
+            basic_land_types: Vec::new(),
+            minimum_opponents: Some(2),
+        };
+        assert!(bondland.validate().is_ok());
+
+        let triple_check = EntryRule::TappedUnlessControlledBasicTypes {
+            basic_land_types: vec![
+                BasicLandType::Plains,
+                BasicLandType::Island,
+                BasicLandType::Swamp,
+            ],
+            minimum_opponents: None,
+        };
+        assert!(triple_check.validate().is_ok());
+
+        let bad_combo = EntryRule::TappedUnlessControlledBasicTypes {
+            basic_land_types: vec![BasicLandType::Forest],
+            minimum_opponents: Some(2),
+        };
+        assert!(bad_combo.validate().is_err());
+
+        let dup_types = EntryRule::TappedUnlessControlledBasicTypes {
+            basic_land_types: vec![BasicLandType::Forest, BasicLandType::Forest],
+            minimum_opponents: None,
+        };
+        assert!(dup_types.validate().is_err());
+    }
+
+    #[test]
+    fn validates_copy_choice_and_dynamic_domains() {
+        let copy = EntryRule::EntersAsCopy {
+            schema_version: 1,
+            selection: battlefield_predicate(),
+            optional: true,
+            tapped: false,
+            remove_legendary: true,
+            add_supertypes: Vec::new(),
+            add_subtypes: Vec::new(),
+            add_keywords: Vec::new(),
+            name_override: None,
+            controlled_shield: false,
+            announced_x_counter: false,
+            type_directed_counters: false,
+        };
+        assert!(copy.validate().is_ok());
+        assert_eq!(copy.stacking_axis(), EntryAxis::Copy);
+        assert!(copy.requires_v6());
+        let wire = serde_json::to_string(&copy).unwrap();
+        assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), copy);
+
+        let creature_type = EntryRule::ChooseCreatureType {
+            options: vec!["angel".into(), "demon".into()],
+            counter_per_controlled: None,
+        };
+        assert!(creature_type.validate().is_ok());
+        assert_eq!(creature_type.stacking_axis(), EntryAxis::CreatureType);
+
+        let conflict_type = EntryRule::ChooseCreatureType {
+            options: vec!["elf".into()],
+            counter_per_controlled: Some(CounterKind::PlusOnePlusOne),
+        };
+        assert!(conflict_type.validate().is_err());
+
+        let players = EntryRule::ChoosePlayer { count: 2 };
+        assert!(players.validate().is_ok());
+        assert_eq!(players.stacking_axis(), EntryAxis::PlayerChoice);
+        assert!(EntryRule::ChoosePlayer { count: 3 }.validate().is_err());
+
+        let opponent = EntryRule::ChooseOpponent {
+            changes_entry_controller: false,
+            counter_per_controlled_creature: Some(CounterKind::MinusOneMinusOne),
+        };
+        assert!(opponent.validate().is_ok());
+        assert!(
+            EntryRule::ChooseOpponent {
+                changes_entry_controller: true,
+                counter_per_controlled_creature: Some(CounterKind::MinusOneMinusOne),
+            }
+            .validate()
+            .is_err()
+        );
+
+        let devotion = EntryRule::DynamicCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::ControllerDevotion(ManaColor::Green),
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+            coefficient: 1,
+            offset: 0,
+        };
+        assert!(devotion.validate().is_ok());
+
+        let mana_value = EntryRule::DynamicCounters {
+            counter: CounterKind::Charge,
+            amount: AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),
+            coefficient: 1,
+            offset: 0,
+        };
+        assert!(mana_value.validate().is_ok());
+    }
+
+    #[test]
+    fn validates_counter_replacement_modifiers() {
+        let hardened_scales = EntryRule::ModifiesEntryCounters {
+            condition: CounterReplacementCondition {
+                effect_scope: EntryCounterEffectScope::Any,
+                placing_player_relation: EntryCounterRelation::Any,
+                target_controller_relation: EntryCounterRelation::SourceController,
+                target_kinds: vec![EntryCounterTargetKind::Permanent],
+                counter_names: vec![CounterKind::PlusOnePlusOne],
+                target_types_all: vec!["creature".into()],
+                target_types_any: Vec::new(),
+                exclude_source: false,
+                only_source: false,
+                instruction_order_version: None,
+            },
+            multiplier: 1,
+            additional: 1,
+            halve_round_down: false,
+        };
+        assert!(hardened_scales.validate().is_ok());
+        assert_eq!(hardened_scales.stacking_axis(), EntryAxis::CounterModifier);
+        let wire = serde_json::to_string(&hardened_scales).unwrap();
+        assert_eq!(
+            serde_json::from_str::<EntryRule>(&wire).unwrap(),
+            hardened_scales
+        );
+
+        let doubling = EntryRule::ModifiesEntryCounters {
+            condition: CounterReplacementCondition {
+                effect_scope: EntryCounterEffectScope::EffectOnly,
+                placing_player_relation: EntryCounterRelation::Any,
+                target_controller_relation: EntryCounterRelation::SourceController,
+                target_kinds: vec![EntryCounterTargetKind::Permanent],
+                counter_names: Vec::new(),
+                target_types_all: Vec::new(),
+                target_types_any: Vec::new(),
+                exclude_source: false,
+                only_source: false,
+                instruction_order_version: None,
+            },
+            multiplier: 2,
+            additional: 0,
+            halve_round_down: false,
+        };
+        assert!(doubling.validate().is_ok());
+
+        let halving_condition = CounterReplacementCondition {
+            effect_scope: EntryCounterEffectScope::Any,
+            placing_player_relation: EntryCounterRelation::Opponent,
+            target_controller_relation: EntryCounterRelation::Any,
+            target_kinds: vec![
+                EntryCounterTargetKind::Permanent,
+                EntryCounterTargetKind::Player,
+            ],
+            counter_names: Vec::new(),
+            target_types_all: Vec::new(),
+            target_types_any: Vec::new(),
+            exclude_source: false,
+            only_source: false,
+            instruction_order_version: None,
+        };
+        let halving = EntryRule::ModifiesEntryCounters {
+            condition: halving_condition.clone(),
+            multiplier: 1,
+            additional: 0,
+            halve_round_down: true,
+        };
+        assert!(halving.validate().is_ok());
+
+        let bad_halving = EntryRule::ModifiesEntryCounters {
+            condition: halving_condition,
+            multiplier: 2,
+            additional: 0,
+            halve_round_down: true,
+        };
+        assert!(bad_halving.validate().is_err());
+
+        let bad_noop = EntryRule::ModifiesEntryCounters {
+            condition: CounterReplacementCondition {
+                effect_scope: EntryCounterEffectScope::Any,
+                placing_player_relation: EntryCounterRelation::Any,
+                target_controller_relation: EntryCounterRelation::SourceController,
+                target_kinds: vec![EntryCounterTargetKind::Permanent],
+                counter_names: vec![CounterKind::PlusOnePlusOne],
+                target_types_all: vec!["creature".into()],
+                target_types_any: Vec::new(),
+                exclude_source: false,
+                only_source: false,
+                instruction_order_version: None,
+            },
+            multiplier: 1,
+            additional: 0,
+            halve_round_down: false,
+        };
+        assert!(bad_noop.validate().is_err());
+    }
+
+    #[test]
+    fn validates_siege_madness_and_definition_helpers() {
+        let siege = EntryRule::ChooseSiegeMode;
+        assert!(siege.requires_v6());
+        assert!(!siege.is_fail_closed_unimplemented());
+        assert!(siege.is_designation_choice());
+        assert_eq!(siege.stacking_axis(), EntryAxis::SiegeMode);
+        assert!(siege.validate().is_ok());
+
+        let nonzero = ManaCost {
+            generic: 1,
+            colored: [0, 0, 0, 1, 0, 0],
+        };
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let madness = EntryRule::MadnessDiscard { mana: nonzero };
+        assert!(madness.requires_v6());
+        assert!(!madness.is_fail_closed_unimplemented());
+        assert!(madness.is_discard_replacement());
+        assert_eq!(madness.madness_mana_cost(), Some(nonzero));
+        assert!(madness.validate().is_ok());
+        // CR 702.35 allows zero-cost madness (e.g., Basking Rootwalla).
+        assert!(EntryRule::MadnessDiscard { mana: zero }.validate().is_ok());
+        assert!(EntryRule::validate_madness_mana_match(nonzero, nonzero).is_ok());
+        assert!(EntryRule::validate_madness_mana_match(zero, zero).is_ok());
+        assert!(EntryRule::validate_madness_mana_match(nonzero, zero).is_err());
+
+        let bad_copy_name = EntryRule::EntersAsCopy {
+            schema_version: 1,
+            selection: battlefield_predicate(),
+            optional: true,
+            tapped: false,
+            remove_legendary: false,
+            add_supertypes: Vec::new(),
+            add_subtypes: Vec::new(),
+            add_keywords: Vec::new(),
+            name_override: Some(" Clone ".into()),
+            controlled_shield: false,
+            announced_x_counter: false,
+            type_directed_counters: false,
+        };
+        assert!(bad_copy_name.validate().is_err());
+
+        let bad_copy_kw = EntryRule::EntersAsCopy {
+            schema_version: 1,
+            selection: battlefield_predicate(),
+            optional: true,
+            tapped: false,
+            remove_legendary: false,
+            add_supertypes: Vec::new(),
+            add_subtypes: Vec::new(),
+            add_keywords: vec!["Flying ".into()],
+            name_override: None,
+            controlled_shield: false,
+            announced_x_counter: false,
+            type_directed_counters: false,
+        };
+        assert!(bad_copy_kw.validate().is_err());
+    }
 }

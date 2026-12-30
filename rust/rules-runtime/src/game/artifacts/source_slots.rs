@@ -1,12 +1,14 @@
 //! Ingress proof that every stock-checked source ability has an admitted representation.
 
+use super::derivative_address::DerivativeFace;
 use super::validation::canonical_hex;
 use super::{
-    ArtifactError, CapabilityProfile, CardDefinition, CardType, Keyword, Pack, fingerprint,
+    AbilityDefinition, ArtifactError, CapabilityProfile, CardDefinition, CardType, Keyword, Pack,
+    fingerprint,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -61,9 +63,60 @@ enum SlotRepresentation {
     },
 }
 
+fn is_admitted_slot_face(face_id: &str, version: u16) -> bool {
+    match DerivativeFace::parse(face_id) {
+        Some(DerivativeFace::Front) => true,
+        Some(_) => version >= 6,
+        None => false,
+    }
+}
+
+fn is_cycling_activation(definition: &AbilityDefinition) -> bool {
+    matches!(
+        &definition.kind,
+        super::AbilityKind::Activated { activation }
+            if activation.access == super::ActivationAccess::CyclingHand
+    )
+}
+
+fn ability_has_scry(
+    definition: &AbilityDefinition,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<bool, ArtifactError> {
+    let mut matched = false;
+    let bodies = std::iter::once(&definition.instructions)
+        .chain(definition.modes.iter().map(|mode| &mode.instructions));
+    for body in bodies {
+        super::instruction_path::visit_instruction_paths(body, |_, operation| {
+            matched |= matches!(
+                operation,
+                super::Operation::Library {
+                    instruction: super::library::LibraryInstruction::Scry { count }
+                } if *count > 0
+            );
+        })
+        .map_err(invalid)?;
+    }
+    Ok(matched)
+}
+
+fn validate_slot_header<'a>(
+    prefix: &str,
+    slot: &'a SourceSlot,
+    source_keys: &mut BTreeSet<&'a str>,
+    version: u16,
+) -> bool {
+    slot.key
+        .strip_prefix(prefix)
+        .is_some_and(|key| !key.is_empty())
+        && is_admitted_slot_face(&slot.face_id, version)
+        && slot.source_line != Some(0)
+        && source_keys.insert(slot.key.as_str())
+}
+
 impl CardSlots {
     fn verify(&self, card: &CardDefinition, wire: &Value, version: u16) -> Result<(), ArtifactError> {
-        let invalid = |reason| ArtifactError::new(format!("{}: {reason}", card.id));
+        let invalid = |reason: &str| ArtifactError::new(format!("{}: {reason}", card.id));
         if self.oracle_id != card.id
             || self.card_program_fingerprint != card.source.card_program_fingerprint
             || !canonical_hex(&self.stock_preflight_program_fingerprint, 64)
@@ -89,7 +142,7 @@ impl CardSlots {
         {
             return Err(invalid("original wire and typed ability positions differ"));
         }
-        let by_id: std::collections::BTreeMap<_, _> = card
+        let by_id: BTreeMap<_, _> = card
             .abilities
             .iter()
             .zip(raw_abilities)
@@ -97,14 +150,7 @@ impl CardSlots {
             .collect();
         let prefix = format!("{}:", card.id);
         for slot in &self.slots {
-            if !slot
-                .key
-                .strip_prefix(&prefix)
-                .is_some_and(|key| !key.is_empty())
-                || !source_keys.insert(slot.key.as_str())
-                || slot.face_id != "front"
-                || slot.source_line == Some(0)
-            {
+            if !validate_slot_header(&prefix, slot, &mut source_keys, version) {
                 return Err(invalid("invalid or duplicate stock source slot"));
             }
             match &slot.representation {
@@ -124,34 +170,15 @@ impl CardSlots {
                             "native ability wire differs from its audited source slot",
                         ));
                     }
-                    if *cycling
-                        != matches!(&definition.kind, super::AbilityKind::Activated { activation }
-                        if activation.access == super::ActivationAccess::CyclingHand)
-                    {
+                    if *cycling != is_cycling_activation(definition) {
                         return Err(invalid(
                             "printed Cycling source slot differs from its admitted activation",
                         ));
                     }
-                    if *scry {
-                        let mut matched = false;
-                        let bodies = std::iter::once(&definition.instructions)
-                            .chain(definition.modes.iter().map(|mode| &mode.instructions));
-                        for body in bodies {
-                            super::instruction_path::visit_instruction_paths(
-                                body,
-                                |_, operation| {
-                                    matched |= matches!(operation, super::Operation::Library {
-                                    instruction: super::library::LibraryInstruction::Scry { count }
-                                } if *count > 0);
-                                },
-                            )
-                            .map_err(invalid)?;
-                        }
-                        if !matched {
-                            return Err(invalid(
-                                "printed Scry source slot lacks its admitted instruction",
-                            ));
-                        }
+                    if *scry && !ability_has_scry(definition, &invalid)? {
+                        return Err(invalid(
+                            "printed Scry source slot lacks its admitted instruction",
+                        ));
                     }
                     represented.insert(slot.key.as_str());
                     keywords.extend(values);
@@ -166,9 +193,7 @@ impl CardSlots {
                     if *slot_equip && std::mem::replace(&mut equip, true) {
                         return Err(invalid("duplicate printed Equip source slot"));
                     }
-                    for keyword in values {
-                        keywords.insert(keyword);
-                    }
+                    keywords.extend(values);
                 }
                 SlotRepresentation::AuraEnchant => {
                     if enchant.replace(slot.key.as_str()).is_some() {
@@ -188,11 +213,9 @@ impl CardSlots {
                 }
                 SlotRepresentation::CyclingCatalog { ability } => {
                     if !cycling_catalog.insert(ability.as_str())
-                        || !by_id.get(ability.as_str()).is_some_and(|(definition, _)| {
-                            matches!(&definition.kind,
-                            super::AbilityKind::Activated { activation }
-                                if activation.access == super::ActivationAccess::CyclingHand)
-                        })
+                        || !by_id
+                            .get(ability.as_str())
+                            .is_some_and(|(definition, _)| is_cycling_activation(definition))
                     {
                         return Err(invalid(
                             "Cycling catalog source lacks its linked hand activation",
@@ -212,8 +235,11 @@ impl CardSlots {
                         && matches!(ability.kind, super::AbilityKind::Spell)
                         && ability.instructions.is_empty()
                         && ability.costs.as_ref().is_none_or(|cost| {
-                            version >= 5 && kicker == Some(implicit_spell.as_str())
-                                && cost.objects.is_empty() && cost.x_units == 0 && cost.kicker.is_some()
+                            version >= 5
+                                && kicker == Some(implicit_spell.as_str())
+                                && cost.objects.is_empty()
+                                && cost.x_units == 0
+                                && cost.kicker.is_some()
                         })
                         && ability.modes.is_empty()
                 }))
@@ -289,4 +315,47 @@ pub(super) fn verify(
         slot.verify(card, raw, pack.schema_version)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_slot(key: &str, face_id: &str, source_line: Option<u32>) -> SourceSlot {
+        SourceSlot {
+            key: key.into(),
+            face_id: face_id.into(),
+            source_line,
+            representation: SlotRepresentation::PrintedKeywords {
+                keywords: vec![Keyword::Flying],
+                equip: false,
+            },
+        }
+    }
+
+    #[test]
+    fn slot_face_admission_gates_multiface_on_v6() {
+        assert!(is_admitted_slot_face("front", 4));
+        assert!(is_admitted_slot_face("front", 6));
+        for face in ["back", "transform", "melded", "adventure"] {
+            assert!(!is_admitted_slot_face(face, 5));
+            assert!(is_admitted_slot_face(face, 6));
+        }
+        assert!(!is_admitted_slot_face("unknown", 6));
+    }
+
+    #[test]
+    fn slot_header_rejects_duplicate_zero_line_and_bad_prefix() {
+        let mut seen = BTreeSet::new();
+        let valid = sample_slot("card:static:back:n1", "back", Some(1));
+        assert!(!validate_slot_header("card:", &valid, &mut seen, 5));
+        assert!(validate_slot_header("card:", &valid, &mut seen, 6));
+        assert!(!validate_slot_header("card:", &valid, &mut seen, 6));
+
+        let zero_line = sample_slot("card:static:front:n2", "front", Some(0));
+        assert!(!validate_slot_header("card:", &zero_line, &mut seen, 6));
+
+        let bad_prefix = sample_slot("other:static:front:n1", "front", Some(1));
+        assert!(!validate_slot_header("card:", &bad_prefix, &mut seen, 6));
+    }
 }

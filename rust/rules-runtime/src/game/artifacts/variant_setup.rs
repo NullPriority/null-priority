@@ -1,6 +1,7 @@
 //! Original variant geometry and the exact supplemental registration selected at setup.
 
-use super::ArtifactError;
+use super::registration::is_trimmed_no_control;
+use super::{ArtifactError, CommanderPairingKind};
 use crate::game::state::{GameFormat, SeatId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -63,6 +64,154 @@ pub enum SupplementSetup {
     },
 }
 
+/// Primary constructed/singleton deck variant selected at setup.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeckVariant {
+    Traditional,
+    #[default]
+    Commander,
+    Partner,
+    Oathbreaker,
+    Brawl,
+}
+
+impl DeckVariant {
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Traditional => "traditional",
+            Self::Commander => "commander",
+            Self::Partner => "partner",
+            Self::Oathbreaker => "oathbreaker",
+            Self::Brawl => "brawl",
+        }
+    }
+
+    pub const fn requires_singleton(self) -> bool {
+        !matches!(self, Self::Traditional)
+    }
+
+    pub const fn expected_starting_life(self, seat_count: usize) -> i32 {
+        match self {
+            Self::Traditional | Self::Oathbreaker => 20,
+            Self::Commander | Self::Partner => 40,
+            Self::Brawl if seat_count <= 2 => 25,
+            Self::Brawl => 30,
+        }
+    }
+}
+
+/// Optional Companion designation kept outside the main deck (CR 702.139).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanionSetup {
+    pub card_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_id: Option<String>,
+}
+
+impl CompanionSetup {
+    fn validate(&self, reserved_ids: &BTreeSet<&str>) -> Result<(), ArtifactError> {
+        require_non_empty_id(&self.card_id, "companion card_id")?;
+        if let Some(reg_id) = &self.registration_id {
+            require_non_empty_id(reg_id, "companion registration_id")?;
+        }
+        if reserved_ids.contains(self.card_id.as_str()) {
+            return Err(ArtifactError::new(
+                "companion cannot duplicate a commander or signature spell",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Authored deck/variant ruleset metadata attached to `FormatSetup`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeckVariantSetup {
+    pub variant: DeckVariant,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commanders: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<CommanderPairingKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_spell: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<CompanionSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_deck_size: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting_life: Option<i32>,
+}
+
+impl DeckVariantSetup {
+    pub fn validate(&self, base: GameFormat, seats: &[SeatId]) -> Result<(), ArtifactError> {
+        let invalid = |reason: &'static str| ArtifactError::new(reason);
+        let mut reserved = validate_unique_nonempty_ids(&self.commanders, "commander")?;
+        if let Some(spell) = &self.signature_spell {
+            require_non_empty_id(spell, "signature_spell")?;
+            if !reserved.insert(spell.as_str()) {
+                return Err(invalid("signature spell cannot duplicate a commander"));
+            }
+        }
+        if let Some(companion) = &self.companion {
+            companion.validate(&reserved)?;
+        }
+
+        let expected_life = self.variant.expected_starting_life(seats.len());
+        if self
+            .starting_life
+            .is_some_and(|life| life != expected_life)
+        {
+            return Err(invalid("starting life disagrees with selected deck variant"));
+        }
+
+        let valid = match self.variant {
+            DeckVariant::Traditional => {
+                base != GameFormat::Commander
+                    && self.commanders.is_empty()
+                    && self.pairing.is_none()
+                    && self.signature_spell.is_none()
+                    && self.main_deck_size.is_none_or(|size| size >= 60)
+            }
+            DeckVariant::Commander => {
+                base == GameFormat::Commander
+                    && self.commanders.len() == 1
+                    && self.pairing.is_none()
+                    && self.signature_spell.is_none()
+                    && self.main_deck_size.is_none_or(|size| size == 99)
+            }
+            DeckVariant::Partner => {
+                base == GameFormat::Commander
+                    && self.commanders.len() == 2
+                    && self.pairing.is_some()
+                    && self.signature_spell.is_none()
+                    && self.main_deck_size.is_none_or(|size| size == 98)
+            }
+            DeckVariant::Oathbreaker => {
+                base == GameFormat::Commander
+                    && self.commanders.len() == 1
+                    && self.pairing.is_none()
+                    && self.signature_spell.is_some()
+                    && self.main_deck_size.is_none_or(|size| size == 58)
+            }
+            DeckVariant::Brawl => {
+                base == GameFormat::Commander
+                    && self.commanders.len() == 1
+                    && self.pairing.is_none()
+                    && self.signature_spell.is_none()
+                    && self.main_deck_size.is_none_or(|size| size == 59 || size == 99)
+            }
+        };
+        if !valid {
+            return Err(invalid(
+                "deck variant commanders, pairing, signature spell, or size disagree with format",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormatSetup {
@@ -70,6 +219,8 @@ pub struct FormatSetup {
     pub multiplayer: Option<MultiplayerSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supplement: Option<SupplementSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck_variant: Option<DeckVariantSetup>,
 }
 
 impl FormatSetup {
@@ -90,15 +241,26 @@ impl FormatSetup {
                 ..
             }) => "supervillain_rumble",
             Some(SupplementSetup::Planechase { .. }) => "planechase",
-            None if base == GameFormat::Commander => "commander",
-            None => "ordinary",
+            None => self.deck_variant.as_ref().map_or_else(
+                || {
+                    if base == GameFormat::Commander {
+                        "commander"
+                    } else {
+                        "ordinary"
+                    }
+                },
+                |setup| setup.variant.wire_name(),
+            ),
         }
     }
 
     pub fn validate(&self, base: GameFormat, seats: &[SeatId]) -> Result<(), ArtifactError> {
-        let invalid = |reason| ArtifactError::new(reason);
-        if self.multiplayer.is_none() && self.supplement.is_none() {
+        let invalid = |reason: &str| ArtifactError::new(reason);
+        if self.multiplayer.is_none() && self.supplement.is_none() && self.deck_variant.is_none() {
             return Err(invalid("empty explicit format setup"));
+        }
+        if let Some(deck_variant) = &self.deck_variant {
+            deck_variant.validate(base, seats)?;
         }
         if let Some(multiplayer) = &self.multiplayer {
             multiplayer.validate(seats)?;
@@ -155,10 +317,43 @@ impl FormatSetup {
     }
 }
 
+fn require_non_empty_id(value: &str, label: &str) -> Result<(), ArtifactError> {
+    if !is_trimmed_no_control(value) {
+        return Err(ArtifactError::new(format!("invalid {label} identifier")));
+    }
+    Ok(())
+}
+
+fn validate_unique_nonempty_ids<'a>(
+    ids: &'a [String],
+    label: &str,
+) -> Result<BTreeSet<&'a str>, ArtifactError> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        require_non_empty_id(id, label)?;
+        if !seen.insert(id.as_str()) {
+            return Err(ArtifactError::new(format!("duplicate {label} identifier")));
+        }
+    }
+    Ok(seen)
+}
+
 fn same_seats(seats: impl IntoIterator<Item = SeatId>, expected: &[SeatId]) -> bool {
     let seats: Vec<_> = seats.into_iter().collect();
     seats.len() == expected.len()
         && seats.iter().copied().collect::<BTreeSet<_>>() == expected.iter().copied().collect()
+}
+
+fn count_team_members(teams: &[String], target: &str) -> usize {
+    teams.iter().filter(|team| team.as_str() == target).count()
+}
+
+fn count_team_transitions(teams: &[String]) -> usize {
+    teams
+        .iter()
+        .enumerate()
+        .filter(|(index, team)| *team != &teams[(index + teams.len() - 1) % teams.len()])
+        .count()
 }
 
 impl MultiplayerSetup {
@@ -192,10 +387,7 @@ impl MultiplayerSetup {
                 .radii
                 .as_ref()
                 .is_some_and(|radii| radii.len() != self.seats.len())
-            || self
-                .teams
-                .iter()
-                .any(|name| !super::registration::is_trimmed_no_control(name))
+            || self.teams.iter().any(|name| !is_trimmed_no_control(name))
         {
             return Err(invalid());
         }
@@ -227,15 +419,7 @@ impl MultiplayerSetup {
             MultiplayerVariant::TeamVsTeam | MultiplayerVariant::Emperor => {
                 sides.len() < 2
                     || self.teams.len() != expected.len()
-                    || self
-                        .teams
-                        .iter()
-                        .enumerate()
-                        .filter(|(index, team)| {
-                            *team != &self.teams[(index + self.teams.len() - 1) % self.teams.len()]
-                        })
-                        .count()
-                        != sides.len()
+                    || count_team_transitions(&self.teams) != sides.len()
                     || (self.variant == MultiplayerVariant::Emperor
                         && !self.is_exact_emperor(&sides))
             }
@@ -249,17 +433,13 @@ impl MultiplayerSetup {
         if self.attack != AttackDirection::Multiple || !self.deploy || self.radius.is_some() {
             return false;
         }
-        let width = self
-            .teams
-            .iter()
-            .filter(|team| **team == self.teams[0])
-            .count();
+        let width = count_team_members(&self.teams, &self.teams[0]);
         if width < 3
             || width % 2 == 0
             || self.teams.len() != sides.len() * width
             || sides
                 .iter()
-                .any(|side| self.teams.iter().filter(|team| *team == *side).count() != width)
+                .any(|side| count_team_members(&self.teams, side) != width)
         {
             return false;
         }
@@ -290,5 +470,172 @@ impl MultiplayerSetup {
                 generals.first() == Some(radius)
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seats(count: u16) -> Vec<SeatId> {
+        (0..count).map(SeatId).collect()
+    }
+
+    fn setup_with_variant(variant: DeckVariantSetup) -> FormatSetup {
+        FormatSetup {
+            multiplayer: None,
+            supplement: None,
+            deck_variant: Some(variant),
+        }
+    }
+
+    #[test]
+    fn deck_variants_validate_traditional_commander_partner_oathbreaker_brawl_and_companion() {
+        let traditional = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Traditional,
+            commanders: Vec::new(),
+            pairing: None,
+            signature_spell: None,
+            companion: Some(CompanionSetup {
+                card_id: "comp:lurrus".into(),
+                registration_id: Some("reg:1".into()),
+            }),
+            main_deck_size: Some(60),
+            starting_life: Some(20),
+        });
+        assert!(traditional.validate(GameFormat::Traditional, &seats(2)).is_ok());
+        assert_eq!(traditional.format_name(GameFormat::Traditional), "traditional");
+        assert!(traditional.validate(GameFormat::Commander, &seats(2)).is_err());
+
+        let commander = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Commander,
+            commanders: vec!["cmd:a".into()],
+            pairing: None,
+            signature_spell: None,
+            companion: None,
+            main_deck_size: Some(99),
+            starting_life: Some(40),
+        });
+        assert!(commander.validate(GameFormat::Commander, &seats(4)).is_ok());
+        assert_eq!(commander.format_name(GameFormat::Commander), "commander");
+
+        let partner = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Partner,
+            commanders: vec!["cmd:a".into(), "cmd:b".into()],
+            pairing: Some(CommanderPairingKind::Partner),
+            signature_spell: None,
+            companion: None,
+            main_deck_size: Some(98),
+            starting_life: Some(40),
+        });
+        assert!(partner.validate(GameFormat::Commander, &seats(4)).is_ok());
+        assert_eq!(partner.format_name(GameFormat::Commander), "partner");
+
+        let missing_pairing = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Partner,
+            commanders: vec!["cmd:a".into(), "cmd:b".into()],
+            pairing: None,
+            signature_spell: None,
+            companion: None,
+            main_deck_size: Some(98),
+            starting_life: Some(40),
+        });
+        assert!(missing_pairing.validate(GameFormat::Commander, &seats(4)).is_err());
+
+        let oathbreaker = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Oathbreaker,
+            commanders: vec!["pw:a".into()],
+            pairing: None,
+            signature_spell: Some("spell:sig".into()),
+            companion: Some(CompanionSetup {
+                card_id: "comp:a".into(),
+                registration_id: None,
+            }),
+            main_deck_size: Some(58),
+            starting_life: Some(20),
+        });
+        assert!(oathbreaker.validate(GameFormat::Commander, &seats(4)).is_ok());
+        assert_eq!(oathbreaker.format_name(GameFormat::Commander), "oathbreaker");
+
+        // Companion duplicating signature spell is rejected.
+        let bad_companion = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Oathbreaker,
+            commanders: vec!["pw:a".into()],
+            pairing: None,
+            signature_spell: Some("spell:sig".into()),
+            companion: Some(CompanionSetup {
+                card_id: "spell:sig".into(),
+                registration_id: None,
+            }),
+            main_deck_size: Some(58),
+            starting_life: Some(20),
+        });
+        assert!(bad_companion.validate(GameFormat::Commander, &seats(4)).is_err());
+
+        let brawl_duel = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Brawl,
+            commanders: vec!["cmd:a".into()],
+            pairing: None,
+            signature_spell: None,
+            companion: None,
+            main_deck_size: Some(59),
+            starting_life: Some(25),
+        });
+        assert!(brawl_duel.validate(GameFormat::Commander, &seats(2)).is_ok());
+        assert!(brawl_duel.validate(GameFormat::Commander, &seats(4)).is_err());
+
+        let brawl_multi = setup_with_variant(DeckVariantSetup {
+            variant: DeckVariant::Brawl,
+            commanders: vec!["cmd:a".into()],
+            pairing: None,
+            signature_spell: None,
+            companion: None,
+            main_deck_size: Some(99),
+            starting_life: Some(30),
+        });
+        assert!(brawl_multi.validate(GameFormat::Commander, &seats(4)).is_ok());
+    }
+
+    #[test]
+    fn format_setup_serde_remains_backwards_compatible() {
+        let legacy: FormatSetup = serde_json::from_str(
+            r#"{"supplement":{"kind":"two_headed_giant","order":[[0,1],[2,3]]}}"#,
+        )
+        .unwrap();
+        assert!(legacy.deck_variant.is_none());
+        assert!(legacy.validate(GameFormat::Traditional, &seats(4)).is_ok());
+        assert_eq!(legacy.format_name(GameFormat::Traditional), "two_headed_giant");
+        assert!(
+            FormatSetup {
+                multiplayer: None,
+                supplement: None,
+                deck_variant: None,
+            }
+            .validate(GameFormat::Commander, &seats(4))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn emperor_multiplayer_geometry_validates_exact_radii() {
+        let setup = MultiplayerSetup {
+            variant: MultiplayerVariant::Emperor,
+            seats: seats(6),
+            teams: vec![
+                "A".into(),
+                "A".into(),
+                "A".into(),
+                "B".into(),
+                "B".into(),
+                "B".into(),
+            ],
+            attack: AttackDirection::Multiple,
+            radius: None,
+            deploy: true,
+            radii: Some(vec![1, 2, 1, 1, 2, 1]),
+        };
+        assert!(setup.validate(&seats(6)).is_ok());
+        assert_eq!(setup.team(SeatId(1)), Some("A"));
+        assert_eq!(setup.range(SeatId(1)), Some(2));
     }
 }

@@ -5,7 +5,9 @@ use super::{
     fingerprint,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_PRINTING_FACES: usize = 4;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -172,16 +174,42 @@ fn original_display(value: &str) -> bool {
 }
 
 impl CardPrinting {
-    fn is_valid(&self) -> bool {
+    pub(super) fn validate(&self) -> Result<(), ArtifactError> {
         let fields = [
-            &self.set_code,
-            &self.collector_number,
-            &self.language,
-            &self.finish,
-            &self.provider_id,
+            ("set_code", &self.set_code),
+            ("collector_number", &self.collector_number),
+            ("language", &self.language),
+            ("finish", &self.finish),
+            ("provider_id", &self.provider_id),
         ];
-        let visible_mark = self.marks.as_ref().map(|marks| {
-            [
+        if !self
+            .scryfall_id
+            .as_deref()
+            .is_none_or(super::validation::oracle_id)
+        {
+            return Err(ArtifactError::new("invalid printing scryfall_id"));
+        }
+        for (name, field) in fields {
+            if field.as_deref().is_some_and(|value| !original_display(value)) {
+                return Err(ArtifactError::new(format!("invalid printing {name}")));
+            }
+        }
+        if self.faces.len() > MAX_PRINTING_FACES {
+            return Err(ArtifactError::new(
+                "printing declares more faces than supported",
+            ));
+        }
+        let mut seen_faces = BTreeSet::new();
+        for face in &self.faces {
+            if !original_display(face) {
+                return Err(ArtifactError::new("invalid printing face metadata"));
+            }
+            if !seen_faces.insert(face.to_ascii_lowercase()) {
+                return Err(ArtifactError::new("duplicate printing face metadata"));
+            }
+        }
+        if let Some(marks) = &self.marks {
+            let populated: Vec<_> = [
                 &marks.rarity,
                 &marks.promotion,
                 &marks.version,
@@ -190,21 +218,158 @@ impl CardPrinting {
             ]
             .into_iter()
             .flatten()
-            .collect::<Vec<_>>()
-        });
-        self.scryfall_id
-            .as_deref()
-            .is_none_or(super::validation::oracle_id)
-            && fields
-                .into_iter()
-                .filter_map(Option::as_deref)
-                .all(original_display)
-            && self.faces.iter().all(|face| original_display(face))
-            && visible_mark.is_none_or(|marks| {
-                !marks.is_empty() && marks.into_iter().all(|mark| original_display(mark))
-            })
-            && self != &Self::default()
+            .collect();
+            if populated.is_empty() || !populated.into_iter().all(|mark| original_display(mark)) {
+                return Err(ArtifactError::new("invalid printing marks metadata"));
+            }
+        }
+        if self == &Self::default() {
+            return Err(ArtifactError::new("printing metadata cannot be empty"));
+        }
+        Ok(())
     }
+
+    #[cfg(test)]
+    fn is_valid(&self) -> bool {
+        self.validate().is_ok()
+    }
+}
+
+fn is_basic_land(card: &CardDefinition) -> bool {
+    card.basic && card.has_type(CardType::Land) && card.card_types.len() == 1
+}
+
+fn is_legendary_card(card: &CardDefinition) -> bool {
+    !card.token && card.legendary
+}
+
+fn is_legendary_creature(card: &CardDefinition) -> bool {
+    is_legendary_card(card) && card.has_type(CardType::Creature)
+}
+
+fn has_saga_subtype(card: &CardDefinition) -> bool {
+    card.subtypes
+        .iter()
+        .any(|subtype| subtype.eq_ignore_ascii_case("saga"))
+}
+
+pub(super) fn validate_registered_card_metadata(
+    card: &CardDefinition,
+    schema_version: u16,
+) -> Result<(), ArtifactError> {
+    let invalid = |reason: &str| {
+        ArtifactError::new(format!("Card {} ({}): {reason}", card.name, card.id))
+    };
+    if card.token {
+        return Err(invalid("token definitions cannot be registered in a deck"));
+    }
+    if card.snow && schema_version < 5 {
+        return Err(invalid("Snow card registration requires schema-v5"));
+    }
+    if card.world && (schema_version < 6 || card.card_types != [CardType::Enchantment]) {
+        return Err(invalid(
+            "World card registration requires a schema-v6 Enchantment",
+        ));
+    }
+    if (card.has_type(CardType::Planeswalker) || card.has_type(CardType::Battle))
+        && schema_version < 6
+    {
+        return Err(invalid(
+            "Planeswalker or Battle registration requires schema-v6",
+        ));
+    }
+    if has_saga_subtype(card) && (schema_version < 6 || !card.has_type(CardType::Enchantment)) {
+        return Err(invalid(
+            "Saga registration requires a schema-v6 Enchantment",
+        ));
+    }
+    let mut seen_permissions = Vec::new();
+    for permission in commander_permissions(card) {
+        if schema_version < 6 || !permission.valid_for(card) {
+            return Err(invalid("invalid commander permission for registration"));
+        }
+        if seen_permissions.contains(&permission) {
+            return Err(invalid("duplicate commander permission"));
+        }
+        seen_permissions.push(permission);
+    }
+    Ok(())
+}
+
+fn validate_registered_entries<'a>(
+    deck: &'a RegisteredDeck,
+    catalog: &Catalog,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<([Option<&'a str>; 2], Vec<(&'a str, usize)>), ArtifactError> {
+    let mut commanders = [None, None];
+    let mut main = Vec::new();
+    for (position, entry) in deck.entries.iter().enumerate() {
+        if usize::from(entry.slot) != position || entry.quantity == 0 {
+            return Err(invalid(
+                "invalid original physical card slot, printing or definition",
+            ));
+        }
+        if let Some(printing) = &entry.printing {
+            printing
+                .validate()
+                .map_err(|error| invalid(&error.to_string()))?;
+        }
+        let card = catalog
+            .card(&entry.card)
+            .ok_or_else(|| invalid("missing catalog card definition"))?;
+        validate_registered_card_metadata(card, catalog.schema_version())?;
+        match entry.role {
+            RegistrationRole::Main => {
+                main.push((entry.card.as_str(), usize::from(entry.quantity)));
+            }
+            RegistrationRole::Commander { ordinal } => {
+                if entry.quantity != 1
+                    || usize::from(ordinal) >= commanders.len()
+                    || commanders[usize::from(ordinal)]
+                        .replace(entry.card.as_str())
+                        .is_some()
+                {
+                    return Err(invalid("invalid or repeated commander designation ordinal"));
+                }
+            }
+        }
+    }
+    Ok((commanders, main))
+}
+
+fn validate_constructed_private<'a>(
+    catalog: &Catalog,
+    commanders: [Option<&str>; 2],
+    commander_pairing: Option<CommanderPairingKind>,
+    main: Vec<(&'a str, usize)>,
+    invalid: &impl Fn(&str) -> ArtifactError,
+) -> Result<(), ArtifactError> {
+    if commanders.iter().any(Option::is_some)
+        || commander_pairing.is_some()
+        || main.iter().map(|(_, quantity)| quantity).sum::<usize>() < 60
+    {
+        return Err(invalid(
+            "private Constructed registration requires at least 60 main cards and no commander",
+        ));
+    }
+    let mut copies = BTreeMap::new();
+    for (id, quantity) in main {
+        let card = catalog
+            .card(id)
+            .expect("validated original registration card");
+        let (count, basic_only) = copies.entry(card.name.as_str()).or_insert((0_usize, true));
+        *count += quantity;
+        *basic_only &= is_basic_land(card);
+    }
+    if copies
+        .values()
+        .any(|(quantity, basic_only)| *quantity > 4 && !*basic_only)
+    {
+        return Err(invalid(
+            "private Constructed copy limit exceeded across canonical card names",
+        ));
+    }
+    Ok(())
 }
 
 impl RegisteredDeck {
@@ -217,7 +382,8 @@ impl RegisteredDeck {
     }
 
     pub(super) fn validate(&self, catalog: &Catalog) -> Result<(), ArtifactError> {
-        let invalid = |reason| ArtifactError::new(format!("Registration {}: {reason}", self.name));
+        let invalid =
+            |reason: &str| ArtifactError::new(format!("Registration {}: {reason}", self.name));
         if self.name.trim().is_empty() || self.id != format!("deck:{}", fingerprint(self, "id")?) {
             return Err(invalid("invalid exact registration identity"));
         }
@@ -226,37 +392,7 @@ impl RegisteredDeck {
                 "this registration requires distinct Commander review source approval",
             ));
         }
-        let mut commanders = [None, None];
-        let mut main = Vec::new();
-        for (position, entry) in self.entries.iter().enumerate() {
-            if usize::from(entry.slot) != position
-                || entry.quantity == 0
-                || entry
-                    .printing
-                    .as_ref()
-                    .is_some_and(|printing| !printing.is_valid())
-                || catalog.card(&entry.card).is_none_or(|card| card.token)
-            {
-                return Err(invalid(
-                    "invalid original physical card slot, printing or definition",
-                ));
-            }
-            match entry.role {
-                RegistrationRole::Main => {
-                    main.push((entry.card.as_str(), usize::from(entry.quantity)))
-                }
-                RegistrationRole::Commander { ordinal } => {
-                    if entry.quantity != 1
-                        || usize::from(ordinal) >= commanders.len()
-                        || commanders[usize::from(ordinal)]
-                            .replace(entry.card.as_str())
-                            .is_some()
-                    {
-                        return Err(invalid("invalid or repeated commander designation ordinal"));
-                    }
-                }
-            }
-        }
+        let (commanders, main) = validate_registered_entries(self, catalog, &invalid)?;
         match self.scope {
             RegistrationScope::Commander => {
                 if commanders[0].is_none()
@@ -275,33 +411,13 @@ impl RegisteredDeck {
                 )
             }
             RegistrationScope::ConstructedPrivate => {
-                if commanders.iter().any(Option::is_some)
-                    || self.commander_pairing.is_some()
-                    || main.iter().map(|(_, quantity)| quantity).sum::<usize>() < 60
-                {
-                    return Err(invalid(
-                        "private Constructed registration requires at least 60 main cards and no commander",
-                    ));
-                }
-                let mut copies = BTreeMap::new();
-                for (id, quantity) in main {
-                    let card = catalog
-                        .card(id)
-                        .expect("validated original registration card");
-                    let (count, basic_only) =
-                        copies.entry(card.name.as_str()).or_insert((0_usize, true));
-                    *count += quantity;
-                    *basic_only &= card.basic && card.has_type(CardType::Land);
-                }
-                if copies
-                    .values()
-                    .any(|(quantity, basic_only)| *quantity > 4 && !*basic_only)
-                {
-                    return Err(invalid(
-                        "private Constructed copy limit exceeded across canonical card names",
-                    ));
-                }
-                Ok(())
+                validate_constructed_private(
+                    catalog,
+                    commanders,
+                    self.commander_pairing,
+                    main,
+                    &invalid,
+                )
             }
         }
     }
@@ -309,14 +425,16 @@ impl RegisteredDeck {
 
 impl CommanderPermission {
     pub(super) fn valid_for(&self, card: &CardDefinition) -> bool {
-        card.legendary
+        is_legendary_card(card)
             && match self {
                 Self::MayBeCommander => true,
                 Self::Pairing {
                     pairing,
                     partner_name,
                 } => match (pairing, partner_name) {
-                    (CommanderPairingKind::PartnerWith, Some(name)) => original_display(name),
+                    (CommanderPairingKind::PartnerWith, Some(name)) => {
+                        original_display(name) && !name.eq_ignore_ascii_case(&card.name)
+                    }
                     (CommanderPairingKind::PartnerWith, None) | (_, Some(_)) => false,
                     (_, None) => true,
                 },
@@ -342,22 +460,29 @@ pub(super) fn validate_pair(
 ) -> Result<(), ArtifactError> {
     use CommanderPairingKind as Kind;
 
-    let legendary_creature =
-        |card: &CardDefinition| card.legendary && card.has_type(CardType::Creature);
+    if first.id == second.id {
+        return Err(ArtifactError::new(
+            "commander pair must designate two distinct cards",
+        ));
+    }
     let mut matches = Vec::new();
     for (speaker, receiver) in [(first, second), (second, first)] {
         for permission in commander_permissions(speaker) {
+            if !permission.valid_for(speaker) {
+                continue;
+            }
             let CommanderPermission::Pairing { pairing, .. } = permission else {
                 continue;
             };
             let allows = match pairing {
                 Kind::ChooseABackground => {
-                    receiver.has_type(CardType::Enchantment)
+                    is_legendary_card(receiver)
+                        && receiver.has_type(CardType::Enchantment)
                         && receiver.subtypes.iter().any(|name| name == "background")
                 }
                 Kind::DoctorsCompanion => {
-                    legendary_creature(speaker)
-                        && legendary_creature(receiver)
+                    is_legendary_creature(speaker)
+                        && is_legendary_creature(receiver)
                         && receiver.subtypes.len() == 2
                         && receiver.subtypes.iter().any(|name| name == "doctor")
                         && receiver.subtypes.iter().any(|name| name == "time lord")
@@ -370,6 +495,9 @@ pub(super) fn validate_pair(
         }
     }
     for left in commander_permissions(first) {
+        if !left.valid_for(first) {
+            continue;
+        }
         let CommanderPermission::Pairing {
             pairing,
             partner_name,
@@ -378,6 +506,9 @@ pub(super) fn validate_pair(
             continue;
         };
         for right in commander_permissions(second) {
+            if !right.valid_for(second) {
+                continue;
+            }
             let CommanderPermission::Pairing {
                 pairing: matching,
                 partner_name: reciprocal,
@@ -389,10 +520,10 @@ pub(super) fn validate_pair(
                 continue;
             }
             let allows = match pairing {
-                Kind::Partner => legendary_creature(first) && legendary_creature(second),
+                Kind::Partner => is_legendary_creature(first) && is_legendary_creature(second),
                 Kind::PartnerWith => {
-                    legendary_creature(first)
-                        && legendary_creature(second)
+                    is_legendary_creature(first)
+                        && is_legendary_creature(second)
                         && partner_name
                             .as_ref()
                             .is_some_and(|name| name.eq_ignore_ascii_case(&second.name))
@@ -403,7 +534,7 @@ pub(super) fn validate_pair(
                 Kind::CharacterSelect
                 | Kind::FatherAndSon
                 | Kind::FriendsForever
-                | Kind::Survivors => true,
+                | Kind::Survivors => is_legendary_card(first) && is_legendary_card(second),
                 _ => false,
             };
             if allows {
@@ -415,10 +546,376 @@ pub(super) fn validate_pair(
         .into_iter()
         .filter(|candidate| declared.is_none_or(|kind| kind == *candidate))
         .count();
-    if count != 1 {
-        return Err(ArtifactError::new(
-            "commander pair lacks a unique authenticated setup permission",
-        ));
+    match count {
+        1 => Ok(()),
+        0 => Err(ArtifactError::new(
+            "commander pair lacks an authenticated setup permission",
+        )),
+        _ => Err(ArtifactError::new(
+            "commander pair has ambiguous setup permissions",
+        )),
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::activation::{
+        ActivationAccess, ActivationCost, ActivationResult, ActivationTiming,
+    };
+    use crate::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationRequirements, ActivationSpec, CardProvenance,
+        CounterKind, ManaCost, ManaOutput,
+    };
+
+    const CMD_A: &str = "20000000-0000-4000-8000-000000000001";
+    const CMD_B: &str = "20000000-0000-4000-8000-000000000002";
+    const LAND_ID: &str = "20000000-0000-4000-8000-000000000003";
+
+    fn card_base(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+        }
+    }
+
+    fn permission_ability(id: &str, permission: CommanderPermission) -> AbilityDefinition {
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::CommanderPermission { permission },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rules_setup_profile_resolves_by_seat_count() {
+        assert!(RulesSetupProfile::Auto.resolve(0).is_err());
+        assert!(RulesSetupProfile::Auto.resolve(1).is_err());
+        assert_eq!(
+            RulesSetupProfile::Auto.resolve(2).unwrap(),
+            RulesSetupProfile::CommanderDuel
+        );
+        assert_eq!(
+            RulesSetupProfile::Auto.resolve(4).unwrap(),
+            RulesSetupProfile::CommanderMultiplayer
+        );
+        assert!(RulesSetupProfile::CommanderDuel.resolve(3).is_err());
+        assert!(RulesSetupProfile::CommanderMultiplayer.resolve(2).is_err());
+    }
+
+    #[test]
+    fn printing_metadata_rejects_empty_duplicate_and_oversized_faces() {
+        let valid = CardPrinting {
+            set_code: Some("tst".into()),
+            faces: vec!["Front Face".into(), "Back Face".into()],
+            ..CardPrinting::default()
+        };
+        assert!(valid.is_valid());
+
+        assert!(!CardPrinting::default().is_valid());
+
+        let dup_faces = CardPrinting {
+            faces: vec!["Front".into(), "front".into()],
+            ..CardPrinting::default()
+        };
+        assert!(!dup_faces.is_valid());
+
+        let too_many_faces = CardPrinting {
+            faces: vec![
+                "F1".into(),
+                "F2".into(),
+                "F3".into(),
+                "F4".into(),
+                "F5".into(),
+            ],
+            ..CardPrinting::default()
+        };
+        assert!(!too_many_faces.is_valid());
+
+        let control_face = CardPrinting {
+            faces: vec!["Bad\nFace".into()],
+            ..CardPrinting::default()
+        };
+        assert!(!control_face.is_valid());
+    }
+
+    #[test]
+    fn registered_card_metadata_gates_planeswalker_battle_saga_snow_world_and_permissions() {
+        let mut pw = card_base(CMD_A, "Walker", vec![CardType::Planeswalker]);
+        pw.legendary = true;
+        pw.abilities.push(permission_ability(
+            &format!("{CMD_A}:static:cmd"),
+            CommanderPermission::MayBeCommander,
+        ));
+        assert!(validate_registered_card_metadata(&pw, 6).is_ok());
+        assert!(validate_registered_card_metadata(&pw, 5).is_err());
+
+        // Duplicate commander permission fails closed.
+        pw.abilities.push(permission_ability(
+            &format!("{CMD_A}:static:cmd2"),
+            CommanderPermission::MayBeCommander,
+        ));
+        assert!(validate_registered_card_metadata(&pw, 6).is_err());
+
+        let battle = card_base(CMD_A, "Siege", vec![CardType::Battle]);
+        assert!(validate_registered_card_metadata(&battle, 6).is_ok());
+        assert!(validate_registered_card_metadata(&battle, 5).is_err());
+
+        let mut saga = card_base(CMD_A, "Saga Card", vec![CardType::Enchantment]);
+        saga.subtypes = vec!["saga".into()];
+        assert!(validate_registered_card_metadata(&saga, 6).is_ok());
+        assert!(validate_registered_card_metadata(&saga, 5).is_err());
+
+        let mut bad_saga = card_base(CMD_A, "Bad Saga", vec![CardType::Artifact]);
+        bad_saga.subtypes = vec!["saga".into()];
+        assert!(validate_registered_card_metadata(&bad_saga, 6).is_err());
+
+        let mut world = card_base(CMD_A, "World Card", vec![CardType::Enchantment]);
+        world.world = true;
+        assert!(validate_registered_card_metadata(&world, 6).is_ok());
+        assert!(validate_registered_card_metadata(&world, 5).is_err());
+
+        let mut snow = card_base(LAND_ID, "Snow Plains", vec![CardType::Land]);
+        snow.snow = true;
+        snow.basic = true;
+        snow.mana_cost = None;
+        assert!(validate_registered_card_metadata(&snow, 5).is_ok());
+        assert!(validate_registered_card_metadata(&snow, 4).is_err());
+    }
+
+    #[test]
+    fn commander_permission_and_pair_enforce_strict_reciprocity_and_no_self_partner() {
+        let mut a = card_base(CMD_A, "Alpha", vec![CardType::Creature]);
+        a.legendary = true;
+        a.power = Some(2);
+        a.toughness = Some(2);
+        a.abilities.push(permission_ability(
+            &format!("{CMD_A}:static:p"),
+            CommanderPermission::Pairing {
+                pairing: CommanderPairingKind::PartnerWith,
+                partner_name: Some("Beta".into()),
+            },
+        ));
+        let mut b = card_base(CMD_B, "Beta", vec![CardType::Creature]);
+        b.legendary = true;
+        b.power = Some(2);
+        b.toughness = Some(2);
+        b.abilities.push(permission_ability(
+            &format!("{CMD_B}:static:p"),
+            CommanderPermission::Pairing {
+                pairing: CommanderPairingKind::PartnerWith,
+                partner_name: Some("Alpha".into()),
+            },
+        ));
+        assert!(validate_pair(&a, &b, None).is_ok());
+        assert!(validate_pair(&a, &b, Some(CommanderPairingKind::PartnerWith)).is_ok());
+        assert!(validate_pair(&a, &b, Some(CommanderPairingKind::Partner)).is_err());
+        assert!(validate_pair(&a, &a, None).is_err());
+
+        let self_partner = CommanderPermission::Pairing {
+            pairing: CommanderPairingKind::PartnerWith,
+            partner_name: Some("Alpha".into()),
+        };
+        assert!(!self_partner.valid_for(&a));
+
+        // Choose a Background requires a legendary Background Enchantment.
+        let mut bg_cmd = card_base(CMD_A, "Hero", vec![CardType::Creature]);
+        bg_cmd.legendary = true;
+        bg_cmd.abilities.push(permission_ability(
+            &format!("{CMD_A}:static:bg"),
+            CommanderPermission::Pairing {
+                pairing: CommanderPairingKind::ChooseABackground,
+                partner_name: None,
+            },
+        ));
+        let mut bg = card_base(CMD_B, "Origin", vec![CardType::Enchantment]);
+        bg.legendary = true;
+        bg.subtypes = vec!["background".into()];
+        assert!(validate_pair(&bg_cmd, &bg, None).is_ok());
+        bg.legendary = false;
+        assert!(validate_pair(&bg_cmd, &bg, None).is_err());
+    }
+
+    #[test]
+    fn registered_constructed_and_commander_decks_validate_deterministically() {
+        let mut commander = card_base(CMD_A, "Test Walker", vec![CardType::Planeswalker]);
+        commander.legendary = true;
+        commander.color_identity = vec![ManaColor::White];
+        commander.mana_cost = Some(ManaCost {
+            generic: 2,
+            colored: [1, 0, 0, 0, 0, 0],
+        });
+        commander.colors = vec![ManaColor::White];
+        commander.abilities = vec![
+            AbilityDefinition {
+                id: format!("{CMD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{CMD_A}:entry:loyalty"),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::IntrinsicCounter {
+                        counter: CounterKind::Loyalty,
+                        amount: 3,
+                        required_type: Some(IntrinsicCounterType::Planeswalker),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            permission_ability(
+                &format!("{CMD_A}:static:cmd"),
+                CommanderPermission::MayBeCommander,
+            ),
+        ];
+
+        let mut plains = card_base(LAND_ID, "Snow-Covered Plains", vec![CardType::Land]);
+        plains.basic = true;
+        plains.snow = true;
+        plains.mana_cost = None;
+        plains.subtypes = vec!["plains".into()];
+        plains.color_identity = vec![ManaColor::White];
+        plains.abilities.push(AbilityDefinition {
+            id: format!("{LAND_ID}:mana:0"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0])),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+
+        let catalog = super::super::fixture_catalog_v6_with_tokens(vec![commander, plains], vec![])
+            .expect("valid v6 catalog");
+
+        let mut cmd_deck = RegisteredDeck {
+            id: String::new(),
+            name: "Walker Test".into(),
+            scope: RegistrationScope::Commander,
+            entries: vec![
+                RegisteredDeckEntry {
+                    slot: 0,
+                    card: CMD_A.into(),
+                    quantity: 1,
+                    role: RegistrationRole::Commander { ordinal: 0 },
+                    printing: Some(CardPrinting {
+                        faces: vec!["Test Walker".into()],
+                        ..CardPrinting::default()
+                    }),
+                },
+                RegisteredDeckEntry {
+                    slot: 1,
+                    card: LAND_ID.into(),
+                    quantity: 99,
+                    role: RegistrationRole::Main,
+                    printing: None,
+                },
+            ],
+            commander_pairing: None,
+        };
+        cmd_deck.id = format!("deck:{}", fingerprint(&cmd_deck, "id").unwrap());
+        assert!(cmd_deck.validate(&catalog).is_ok());
+
+        let mut constructed = RegisteredDeck {
+            id: String::new(),
+            name: "Constructed Test".into(),
+            scope: RegistrationScope::ConstructedPrivate,
+            entries: vec![RegisteredDeckEntry {
+                slot: 0,
+                card: LAND_ID.into(),
+                quantity: 60,
+                role: RegistrationRole::Main,
+                printing: None,
+            }],
+            commander_pairing: None,
+        };
+        constructed.id = format!("deck:{}", fingerprint(&constructed, "id").unwrap());
+        assert!(constructed.validate(&catalog).is_ok());
+
+        // Nonbasic copy limit rejection (5 copies of Test Walker).
+        let mut over_copies = RegisteredDeck {
+            id: String::new(),
+            name: "Over Limit".into(),
+            scope: RegistrationScope::ConstructedPrivate,
+            entries: vec![
+                RegisteredDeckEntry {
+                    slot: 0,
+                    card: CMD_A.into(),
+                    quantity: 5,
+                    role: RegistrationRole::Main,
+                    printing: None,
+                },
+                RegisteredDeckEntry {
+                    slot: 1,
+                    card: LAND_ID.into(),
+                    quantity: 55,
+                    role: RegistrationRole::Main,
+                    printing: None,
+                },
+            ],
+            commander_pairing: None,
+        };
+        over_copies.id = format!("deck:{}", fingerprint(&over_copies, "id").unwrap());
+        assert!(over_copies.validate(&catalog).is_err());
+    }
 }
