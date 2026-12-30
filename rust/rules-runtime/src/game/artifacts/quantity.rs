@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::cost::CostSlotId;
 use super::instruction::CounterKind;
-use super::{CardType, ObjectPredicate};
+use super::{CardType, ManaColor, ObjectPredicate};
 use crate::game::state::Zone;
 use crate::game::wire::{Error, ErrorCode};
 
@@ -28,6 +28,7 @@ pub enum QueryDomain {
     Battlefield,
     AttachedToSource,
     ControllerHandCount,
+    ControllerDevotion(ManaColor),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -50,6 +51,22 @@ pub struct QueryQuantity {
 impl QueryQuantity {
     pub fn validate(&self) -> Result<(), Error> {
         self.predicate.validate()?;
+        if let QueryDomain::ControllerDevotion(color) = self.domain {
+            let unfiltered = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            };
+            return if color != ManaColor::Colorless
+                && self.reduction == QueryReduction::Count
+                && self.predicate == unfiltered
+            {
+                Ok(())
+            } else {
+                Err(unsupported(
+                    "devotion requires one actual color and all controlled permanents",
+                ))
+            };
+        }
         if self.domain == QueryDomain::ControllerHandCount {
             let unfiltered = ObjectPredicate {
                 zones: vec![Zone::Hand],
@@ -96,6 +113,10 @@ impl QueryQuantity {
         self.reduction == QueryReduction::MaximumNameCount || self.predicate.requires_v5()
     }
 
+    pub fn requires_v6(&self) -> bool {
+        matches!(self.domain, QueryDomain::ControllerDevotion(_))
+    }
+
     pub fn needs_completed_stats(&self) -> bool {
         self.predicate.needs_completed_facts()
             || matches!(
@@ -133,6 +154,9 @@ pub enum BoundAmountRef {
         slot: u8,
         characteristic: EffectiveStat,
     },
+    PaidAddonCount {
+        slot: CostSlotId,
+    },
     AnnouncedX,
     CommittedCastManaValue,
 }
@@ -163,6 +187,11 @@ impl AmountExpr {
 
     pub fn requires_v5(&self) -> bool {
         matches!(self, Self::PublicQuery { quantity, .. } if quantity.requires_v5())
+    }
+
+    pub fn requires_v6(&self) -> bool {
+        matches!(self, Self::Captured(BoundAmountRef::PaidAddonCount { .. }))
+            || matches!(self, Self::PublicQuery { quantity, .. } if quantity.requires_v6())
     }
 
     /// Instruction owners additionally authorize the source or receipt in context.
@@ -207,6 +236,10 @@ pub enum PublicCondition {
 }
 
 impl PublicCondition {
+    pub fn requires_v6(&self) -> bool {
+        matches!(self, Self::QuantityAtLeast { quantity, .. } if quantity.requires_v6())
+    }
+
     pub fn requires_v4(&self) -> bool {
         match self {
             Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,

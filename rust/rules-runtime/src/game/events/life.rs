@@ -176,18 +176,34 @@ pub(super) fn apply_entry_life_payment(
     amount: u32,
     cause: Option<EventId>,
 ) -> Result<EventId, EventError> {
-    let amount_signed =
-        i32::try_from(amount).map_err(|_| EventError::Invalid("entry life amount overflow"))?;
-    let payer = state.player(seat)?;
-    if !payer.in_game || amount == 0 || payer.life < amount_signed {
-        return Err(EventError::Invalid("cannot pay the actual entry life cost"));
-    }
-    state.add_life(seat, -amount_signed)?;
+    pay_life(state,seat,amount)?;
     let kind = EventKind::EntryLifePaid { seat, amount };
     let event = match cause {
         Some(cause) => emit_caused(state, cause, kind)?,
         None => emit(state, kind)?,
     };
     discover_life(state, catalog, event, seat, LifeDirection::Loss)?;
+    Ok(event)
+}
+
+fn pay_life(state:&mut State,seat:SeatId,amount:u32)->Result<(),EventError> {
+    let signed=i32::try_from(amount).map_err(|_|EventError::Invalid("life payment amount overflow"))?;
+    let payer=state.player(seat)?;
+    if !payer.in_game || amount==0 || payer.life<signed {return Err(EventError::Invalid("cannot pay the actual life cost"));}
+    state.add_life(seat,-signed)?;
+    Ok(())
+}
+
+pub(crate) fn pay_activation_life(
+    state:&mut State,catalog:&Catalog,payer:SeatId,source:crate::game::state::ObjectRef,ability:&str,amount:u32,
+)->Result<EventId,EventError> {
+    let card=state.object(source)?;
+    if catalog.schema_version()<6 || card.controller!=payer || card.zone!=crate::game::state::Zone::Battlefield
+        || !catalog.card(&card.definition).is_some_and(|definition|definition.abilities.iter().any(|item|item.id==ability)) {
+        return Err(EventError::Invalid("activation life payment requires its actual current source"));
+    }
+    pay_life(state,payer,amount)?;
+    let event=emit(state,EventKind::ActivationLifePaid{seat:payer,source,ability:ability.to_owned(),amount})?;
+    discover_life(state,catalog,event,payer,LifeDirection::Loss)?;
     Ok(event)
 }

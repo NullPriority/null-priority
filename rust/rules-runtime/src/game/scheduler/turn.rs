@@ -1,11 +1,12 @@
+use super::departed_turns::{self, TurnDeparture};
 use super::turn_agenda::{TurnAgenda, TurnBoundary, TurnEntry, TurnEntryId, TurnGrantSource};
 use super::{Direction, SchedulerEvent, StackEntry, Step, TurnState, invalid_state, live, stack};
 use crate::game::artifacts::{Catalog, InstructionPath};
 use crate::game::effects;
-use crate::game::events::{self, EventKind};
+use crate::game::events::{self, EventId, EventKind};
 use crate::game::state::{Player, SeatId, State};
 use crate::game::wire::Error;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn turn(state: &State) -> &TurnState {
     &state.scheduler.turn
@@ -15,12 +16,98 @@ pub fn active_player(state: &State) -> SeatId {
     turn(state).active
 }
 
+/// Cursor into the ordinary turn steps. Re-entering a step reuses its
+/// position and receives a new `step_occurrence`.
+pub fn phase_index(state: &State) -> u8 {
+    match turn(state).step {
+        Step::Opening | Step::Untap => 0,
+        Step::Upkeep => 1,
+        Step::Draw => 2,
+        Step::PrecombatMain => 3,
+        Step::BeginningCombat => 4,
+        Step::DeclareAttackers => 5,
+        Step::DeclareBlockers => 6,
+        Step::CombatDamage => 7,
+        Step::EndCombat => 8,
+        Step::PostcombatMain => 9,
+        Step::End => 10,
+        Step::Cleanup => 11,
+    }
+}
+
+pub fn step_occurrence(state: &State) -> u64 {
+    state.scheduler.step_occurrence
+}
+
+pub(super) fn validate_step_clock(state: &State) -> Result<(), Error> {
+    let current = turn(state);
+    let mut last = None;
+    let mut steps = 0_u64;
+    for event in events::journal(state) {
+        if let EventKind::Scheduler(SchedulerEvent::StepBegan { active, step }) = event.kind {
+            if step == Step::Opening {
+                return Err(invalid_state("Opening was recorded as an entered turn step"));
+            }
+            steps = super::increment(steps, "Step occurrence exhausted")?;
+            last = Some((active, step));
+        }
+    }
+    if steps != step_occurrence(state)
+        || last != (current.number > 0).then_some((current.active, current.step))
+    {
+        return Err(invalid_state("Saved step clock differs from committed turn steps"));
+    }
+    Ok(())
+}
+
+/// Whether an upkeep actually ended during the ongoing physical turn.
+pub fn upkeep_completed(state: &State) -> Option<bool> {
+    state.rules_profile().scheduler_modes().tracks_upkeep_completion().then(|| {
+        let mut left_upkeep = false;
+        for event in events::journal(state).iter().rev() {
+            match &event.kind {
+                EventKind::Scheduler(SchedulerEvent::TurnBegan { .. }) => break,
+                EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::Upkeep, .. }) => {
+                    if left_upkeep {
+                        return true;
+                    }
+                }
+                EventKind::Scheduler(SchedulerEvent::StepBegan { .. }) => left_upkeep = true,
+                _ => {}
+            }
+        }
+        false
+    })
+}
+
 pub fn current_turn_entry(state: &State) -> Option<&TurnEntry> {
     state
         .scheduler
         .turn_agenda
         .as_ref()
         .map(TurnAgenda::current)
+}
+
+pub fn last_normal_turn_player(state: &State) -> Option<SeatId> {
+    state
+        .scheduler
+        .turn_agenda
+        .as_ref()
+        .map(TurnAgenda::last_normal)
+        .or_else(|| (turn(state).number > 0).then_some(turn(state).active))
+}
+
+/// Extra turns in their consumption order, newest grant first.
+pub fn extra_turns(state: &State) -> impl Iterator<Item = &TurnEntry> {
+    state.scheduler.turn_agenda.iter().flat_map(TurnAgenda::extra_turns)
+}
+
+pub fn scheduled_turn_skips(state: &State) -> impl Iterator<Item = (SeatId, u32)> + '_ {
+    state.scheduler.turn_agenda.iter().flat_map(TurnAgenda::skipped_turns)
+}
+
+pub fn turn_reversal_count(state: &State) -> u64 {
+    state.scheduler.turn_agenda.as_ref().map_or(0, TurnAgenda::reversals)
 }
 
 pub(crate) fn schedule_extra_turn(
@@ -75,7 +162,7 @@ pub(crate) fn schedule_turn_skip(
     Ok(true)
 }
 
-fn resolving_turn_source(
+pub(super) fn resolving_turn_source(
     state: &State,
     entry: &StackEntry,
     path: &InstructionPath,
@@ -93,6 +180,20 @@ fn resolving_turn_source(
         object: entry.object.source,
         instruction: path.clone(),
     })
+}
+
+pub(crate) fn reverse_turn_order(
+    _catalog: &Catalog,
+    state: &mut State,
+    entry: &StackEntry,
+    path: &InstructionPath,
+) -> Result<(), Error> {
+    resolving_turn_source(state, entry, path)?;
+    Err(Error::unsupported(
+        "turn_order.reverse.effect",
+        "scheduler",
+        "Turn reversal requires an admitted authored effect and paid departure receipt",
+    ))
 }
 
 fn active_agenda(state: &mut State) -> Result<&mut TurnAgenda, Error> {
@@ -139,6 +240,11 @@ fn next_normal(state: &State, anchor: SeatId) -> Result<SeatId, Error> {
         .ok_or_else(|| invalid_state("No live player can take the next normal turn"))
 }
 
+pub(super) fn initialize_v6_agenda(state: &mut State) -> Result<(), Error> {
+    active_agenda(state)?;
+    Ok(())
+}
+
 pub(super) fn drive_boundary(state: &mut State) -> Result<Option<TurnBoundary>, Error> {
     let Some(agenda) = &state.scheduler.turn_agenda else {
         return Ok(None);
@@ -163,7 +269,7 @@ pub(super) fn following_turn_for_holds(state: &State) -> Result<Option<SeatId>, 
     Ok(agenda.immediate_next_live(normal, |seat| live(state, seat)))
 }
 
-pub(super) fn record_turn_entry(state: &mut State, kind: SchedulerEvent) -> Result<(), Error> {
+pub(super) fn record_turn_entry(state: &mut State, kind: SchedulerEvent) -> Result<EventId, Error> {
     let normal = match &kind {
         SchedulerEvent::TurnEntryBegan { entry, .. }
         | SchedulerEvent::TurnSkipped { entry, .. }
@@ -177,7 +283,7 @@ pub(super) fn record_turn_entry(state: &mut State, kind: SchedulerEvent) -> Resu
     if let Some(entry) = normal {
         active_agenda(state)?.bind_normal_boundary(&entry, receipt)?;
     }
-    Ok(())
+    Ok(receipt)
 }
 
 pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Result<(), Error> {
@@ -196,12 +302,18 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
     let mut begun = None;
     let mut departed = BTreeSet::new();
     let mut grants = BTreeSet::new();
+    let mut departures = BTreeMap::new();
+    let mut visited_extra = BTreeSet::new();
+    let mut visited_normal = BTreeSet::new();
     for row in events::journal(state) {
         let EventKind::Scheduler(kind) = &row.kind else {
             continue;
         };
         if let SchedulerEvent::PlayerEliminated { seat } = kind {
             departed.insert(*seat);
+            if catalog.schema_version() >= 6 && replay.is_some() {
+                departures.insert(row.id, *seat);
+            }
         }
         if let SchedulerEvent::TurnAgendaInitialized {
             active,
@@ -230,6 +342,8 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                     | SchedulerEvent::TurnEntryBegan { .. }
                     | SchedulerEvent::TurnSkipped { .. }
                     | SchedulerEvent::ExtraTurnDeparted { .. }
+                    | SchedulerEvent::TurnDepartureReconciled { .. }
+                    | SchedulerEvent::DepartedTurnVisited { .. }
                     | SchedulerEvent::TurnSkipScheduled { .. }
                     | SchedulerEvent::TurnOrderReversed { .. }
             ) {
@@ -326,10 +440,72 @@ pub(super) fn validate_restored_agenda(catalog: &Catalog, state: &State) -> Resu
                     ));
                 }
             }
+            SchedulerEvent::TurnDepartureReconciled { owner, disposition } => {
+                if row.cause.and_then(|event| departures.remove(&event)) != Some(*owner) {
+                    return Err(invalid_state("Turn retirement lost its exact elimination"));
+                }
+                if let TurnDeparture::Retired { extra, skip } = disposition
+                    && agenda.retire_owner(*owner) != (extra.clone(), *skip)
+                {
+                    return Err(invalid_state("Turn retirement changed its queued grants"));
+                }
+            }
+            SchedulerEvent::DepartedTurnVisited {
+                owner,
+                turn,
+                extra,
+                next_normal,
+                skipped,
+            } => {
+                if catalog.schema_version() < 6
+                    || *turn != elapsed
+                    || !departed.contains(owner)
+                    || begun.is_some()
+                {
+                    return Err(invalid_state(
+                        "Departed turn visit changed its elapsed boundary",
+                    ));
+                }
+                match (extra, next_normal) {
+                    (Some(id), None) => {
+                        if !visited_extra.insert(*id)
+                            || !matches!(row.cause.and_then(|event| events::event_at(state, event)).map(|parent| &parent.kind),
+                                Some(EventKind::Scheduler(SchedulerEvent::ExtraTurnDeparted { entry }))
+                                    if (entry.id, entry.player) == (*id, *owner))
+                        {
+                            return Err(invalid_state("Departed visit lost its exact extra turn"));
+                        }
+                    }
+                    (None, Some(next)) => {
+                        let physical = directed_roster(
+                            state.players(),
+                            agenda.last_normal(),
+                            false,
+                            agenda.direction(),
+                            |_| true,
+                        );
+                        let missing =
+                            departed_turns::missing_before_normal(physical, *next, live_at_event)?;
+                        if agenda.has_queued_extra()
+                            || !missing.contains(owner)
+                            || row.cause.is_some()
+                            || !visited_normal.insert((agenda.normal_cursor(), *owner))
+                        {
+                            return Err(invalid_state(
+                                "Departed visit changed its normal rotation",
+                            ));
+                        }
+                    }
+                    _ => return Err(invalid_state("Departed visit has no exact turn kind")),
+                }
+                if agenda.consume_skip_for(*owner)? != *skipped {
+                    return Err(invalid_state("Departed visit changed its consumed skip"));
+                }
+            }
             _ => {}
         }
     }
-    if begun.is_some() || replay != state.scheduler.turn_agenda {
+    if begun.is_some() || !departures.is_empty() || replay != state.scheduler.turn_agenda {
         return Err(invalid_state(
             "Saved turn agenda differs from its committed boundary history",
         ));

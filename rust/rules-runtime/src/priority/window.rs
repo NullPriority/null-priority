@@ -155,6 +155,14 @@ pub struct WindowFacts<'a, S, D, O, I, A, T> {
 pub enum YieldInput<'a, S, D, A, T> {
     None,
     Current(&'a YieldConsent<S, D, A, T>),
+    /// The native game supplies a checked result from its committed event
+    /// history. The common planner still verifies the issuing authority.
+    #[cfg(feature = "native-game")]
+    CheckedNative {
+        consent: &'a YieldConsent<S, D, A, T>,
+        invalidation: Option<YieldInvalidation>,
+        stop: bool,
+    },
     /// For a verified legacy priority owner, after decoding its scoped
     /// policy and exact catalog signatures. The live Game uses Current.
     VerifiedLegacy(&'a YieldPolicy<S, A, T>),
@@ -313,16 +321,26 @@ pub fn plan_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
         .offers
         .iter()
         .any(|offer| matches!(offer.meaning, OfferMeaning::Unknown));
-    let (has_yield, yield_invalidation) = match policies.yielded {
-        YieldInput::None => (false, None),
-        YieldInput::Current(consent) => (true, consent.invalidation(position, meaningful)),
+    let (has_yield, yield_invalidation, reached_yield_stop) = match policies.yielded {
+        YieldInput::None => (false, None, false),
+        YieldInput::Current(consent) => (true, consent.invalidation(position, meaningful), false),
+        #[cfg(feature = "native-game")]
+        YieldInput::CheckedNative {
+            consent,
+            invalidation,
+            stop,
+        } => match consent.validate_restored(position) {
+            Ok(()) => (true, invalidation, stop),
+            Err(_) => (true, Some(YieldInvalidation::Authority), false),
+        },
         YieldInput::VerifiedLegacy(policy) => (
             policy.mode != super::yield_policy::YieldMode::None,
             policy.invalidation(position, meaningful),
+            false,
         ),
     };
     let can_yield = has_yield && yield_invalidation.is_none();
-    let outcome = if held {
+    let outcome = if held || reached_yield_stop {
         Disposition::Issue(IssueReason::HeldStop)
     } else if unknown {
         Disposition::Issue(IssueReason::UnknownOffer)
@@ -352,7 +370,7 @@ pub fn plan_window<S: Copy + Eq, D: Copy + Eq, O: Eq, I: Eq, A: Eq, T: Eq>(
     Ok(WindowPlan {
         outcome,
         yield_invalidation,
-        matched_hold: held,
+        matched_hold: held || reached_yield_stop,
         manual_active_main: manual,
     })
 }

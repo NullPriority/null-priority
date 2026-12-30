@@ -1,8 +1,16 @@
 //! Per-incarnation battlefield designation installed by an actual entry choice.
 
 use crate::game::artifacts::{CardDefinition, EntryRule, ManaColor};
+use serde::{Deserialize, Serialize};
 
 use super::{Card, ObjectRef, State, StateError, Zone};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiegeMode {
+    Khans,
+    Dragons,
+}
 
 impl State {
     pub fn chosen_color(&self, occurrence: ObjectRef) -> Option<ManaColor> {
@@ -11,6 +19,13 @@ impl State {
                 .then_some(card.chosen_color)
                 .flatten()
         })
+    }
+
+    pub fn chosen_siege_mode(&self, occurrence: ObjectRef) -> Option<SiegeMode> {
+        let card = self.object(occurrence).ok()?;
+        (card.zone == Zone::Battlefield && !card.face_down)
+            .then_some(card.chosen_siege_mode)
+            .flatten()
     }
 
     /// The Events owner supplies the exact fresh successor from its private
@@ -35,12 +50,34 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn install_entry_siege_mode(
+        &mut self,
+        occurrence: ObjectRef,
+        mode: SiegeMode,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(occurrence)?;
+        if card.zone != Zone::Battlefield
+            || card.incarnation == 0
+            || card.phased_out
+            || card.face_down
+            || card.chosen_siege_mode.is_some()
+        {
+            return Err(StateError::InvalidMutation(
+                "Siege mode requires a fresh exact battlefield arrival",
+            ));
+        }
+        card.chosen_siege_mode = Some(mode);
+        Ok(())
+    }
+
     pub(super) fn validate_entry_designation(
         &self,
         card: &Card,
         definition: &CardDefinition,
     ) -> Result<(), StateError> {
-        let requires = card.zone == Zone::Battlefield
+        let face_up_entry =
+            card.zone == Zone::Battlefield && !card.face_down && card.manifest_arrival.is_none();
+        let requires = face_up_entry
             && definition
                 .entry_rules()
                 .any(|rule| matches!(rule, EntryRule::ChooseColor));
@@ -49,6 +86,15 @@ impl State {
         {
             return Err(StateError::InvalidSnapshot(
                 "battlefield designation differs from the admitted entry choice",
+            ));
+        }
+        let requires_siege_mode = face_up_entry
+            && definition
+                .entry_rules()
+                .any(|rule| matches!(rule, EntryRule::ChooseSiegeMode));
+        if card.chosen_siege_mode.is_some() != requires_siege_mode {
+            return Err(StateError::InvalidSnapshot(
+                "battlefield Siege mode differs from the admitted entry choice",
             ));
         }
         Ok(())

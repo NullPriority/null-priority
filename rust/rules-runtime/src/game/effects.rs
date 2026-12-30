@@ -20,15 +20,22 @@ pub use admission::validate_ability_operations;
 mod amounts;
 mod batch;
 mod bindings;
+mod conditional_counter;
+pub(crate) mod delayed;
+pub mod designations;
 mod draws;
 mod echo;
+pub mod intrinsic;
 mod library;
 pub(crate) use library::AuthorizedLibraryPrompt;
+mod mode_body;
 mod modifiers;
 mod normalized;
 mod optional;
 mod path;
 mod private_selection;
+mod soulbond;
+pub(crate) mod spell_names;
 mod target_reveal;
 pub(crate) use private_selection::{AuthorizedPrivatePrompt, PrivateOperand};
 pub use target_reveal::EffectResultReceipt;
@@ -104,6 +111,8 @@ struct InstructionFrame {
     instruction: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<super::artifacts::cost::ModeId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declared_modes: Vec<super::artifacts::cost::ModeId>,
     targets: Vec<Target>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     occurrence: Option<TriggerReceiptId>,
@@ -146,6 +155,13 @@ enum PendingInstruction {
     Echo {
         request: actions::ResolutionManaRequest,
     },
+    CounterPayment {
+        request: actions::ResolutionManaRequest,
+    },
+    Soulbond {
+        request: soulbond::SoulbondRequest,
+    },
+    EffectMana,
 }
 
 impl PendingInstruction {
@@ -172,6 +188,7 @@ impl From<&StackEntry> for InstructionFrame {
                 .paid_cost
                 .as_ref()
                 .and_then(|receipt| receipt.declaration.mode),
+            declared_modes: declared_mode_roster(entry).to_vec(),
             targets: entry.object.targets.clone(),
             occurrence: entry.trigger_occurrence,
         }
@@ -191,6 +208,7 @@ impl InstructionFrame {
                     .paid_cost
                     .as_ref()
                     .and_then(|receipt| receipt.declaration.mode)
+            && self.declared_modes == declared_mode_roster(entry)
             && self.targets == entry.object.targets
             && self.occurrence == entry.trigger_occurrence
     }
@@ -241,9 +259,15 @@ impl EffectContinuation {
             PendingInstruction::Draw { request } => scheduler::zone_choice_slot(request.choice())?,
             PendingInstruction::Private { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::RevealedAura { choice, .. } => target_reveal::aura_slot(choice),
-            PendingInstruction::Echo { request } => {
+            PendingInstruction::Soulbond { request } => {
+                request.validate(state, catalog, entry)?;
+                request.slot()
+            }
+            PendingInstruction::Echo { request }
+            | PendingInstruction::CounterPayment { request } => {
                 return actions::resolution_mana_slots(state, catalog, request);
             }
+            PendingInstruction::EffectMana => effect_mana_slot(),
             PendingInstruction::Optional { .. } => scheduler::optional_effect_slot(),
             PendingInstruction::Library { request } => return request.slots(state, catalog, entry),
         }])
@@ -301,7 +325,8 @@ impl EffectContinuation {
 
     pub(crate) fn resolution_mana_request(&self) -> Option<&actions::ResolutionManaRequest> {
         match &self.pending {
-            PendingInstruction::Echo { request } => Some(request),
+            PendingInstruction::Echo { request }
+            | PendingInstruction::CounterPayment { request } => Some(request),
             _ => None,
         }
     }
@@ -314,7 +339,10 @@ impl EffectContinuation {
             PendingInstruction::Private { request } => request.actor(),
             PendingInstruction::PrivateMove { request } => request.choice().actor,
             PendingInstruction::Draw { request } => request.choice().actor,
-            PendingInstruction::Echo { request } => request.payer,
+            PendingInstruction::Echo { request }
+            | PendingInstruction::CounterPayment { request } => request.payer,
+            PendingInstruction::EffectMana => self.frame.controller,
+            PendingInstruction::Soulbond { request } => request.actor(),
             PendingInstruction::RevealedAura { choice, .. } => choice.controller,
             PendingInstruction::Optional { request } => request.actor(),
             PendingInstruction::Library { request } => request.actor(),
@@ -429,14 +457,66 @@ fn resolution_ability<'a>(
     Ok(Some(ability))
 }
 
+fn declared_mode_roster(entry: &StackEntry) -> &[super::artifacts::cost::ModeId] {
+    if !entry.triggered_modes.is_empty() {
+        &entry.triggered_modes
+    } else {
+        entry
+            .paid_cost
+            .as_ref()
+            .map_or(&[], |paid| &paid.declaration.declared_modes)
+    }
+}
+
+fn selected_modes(entry: &StackEntry) -> &[super::artifacts::cost::ModeId] {
+    if !entry.triggered_modes.is_empty() {
+        &entry.triggered_modes
+    } else {
+        entry
+            .paid_cost
+            .as_ref()
+            .map_or(&[], |paid| paid.declaration.modes())
+    }
+}
+
+fn checked_mode_parts<'a>(
+    ability: &'a AbilityDefinition,
+    entry: &StackEntry,
+) -> Result<Vec<actions::BoundAbilityBody<'a>>, Error> {
+    if !entry.triggered_modes.is_empty()
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| !paid.declaration.modes().is_empty())
+    {
+        return Err(invalid_state(
+            "stack carries both triggered and paid modal choices",
+        ));
+    }
+    actions::bound_mode_parts(ability, selected_modes(entry))
+}
+
 fn target_bindings<'a>(
     ability: Option<&'a AbilityDefinition>,
     entry: &StackEntry,
-) -> Result<&'a [TargetRequirement], Error> {
-    let requirements = match ability {
-        Some(ability) => actions::bound_ability_body(ability, entry.paid_cost.as_ref())?.targets,
-        None => &[],
-    };
+) -> Result<Vec<&'a TargetRequirement>, Error> {
+    let mut requirements = Vec::new();
+    if let Some(ability) = ability {
+        let parts = checked_mode_parts(ability, entry)?;
+        let declared = entry
+            .paid_cost
+            .as_ref()
+            .map_or(entry.triggered_target_groups.as_slice(), |paid| {
+                paid.declaration.target_groups.as_slice()
+            });
+        for part in parts {
+            requirements.extend(part.targets.iter());
+            for group in part.target_groups {
+                let actual = actions::bound_group(declared, &entry.object.targets, group.id)?;
+                requirements.extend(std::iter::repeat_n(&group.requirement, actual.len()));
+            }
+        }
+    }
     if entry.object.targets.len() != requirements.len() {
         return Err(invalid_state(
             "resolving entry lost its announced target slots",
@@ -477,39 +557,57 @@ pub fn validate_resolution_targets(
     if requirements.is_empty() {
         return Ok(true);
     }
-    Ok(actions::surviving_targets(
-        state,
-        catalog,
-        bindings::target_context(entry),
-        requirements,
-        &entry.object.targets,
-    )?
-    .iter()
-    .any(Option::is_some))
+    let context = bindings::target_context(entry);
+    for (requirement, target) in requirements.into_iter().zip(&entry.object.targets) {
+        if actions::target_is_legal(state, catalog, context, requirement, target)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn current_instruction<'a>(
+    catalog: &'a Catalog,
+    entry: &StackEntry,
+) -> Result<Option<mode_body::AdmittedInstruction<'a>>, Error> {
+    let Some(ability) = resolution_ability(catalog, entry)? else {
+        target_bindings(None, entry)?;
+        if entry.instruction == 0 {
+            return Ok(None);
+        }
+        return Err(invalid_state("entry has no authored instruction"));
+    };
+    if selected_modes(entry).len() <= 1 && entry.triggered_modes.is_empty() {
+        let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+        if ability.target_groups.is_empty() && body.targets.len() != entry.object.targets.len() {
+            return Err(invalid_state(
+                "resolving entry lost its announced target slots",
+            ));
+        }
+        return mode_body::at(
+            &[mode_body::AdmittedModeBody {
+                mode: body.mode,
+                instructions: body.instructions,
+            }],
+            entry.instruction,
+        );
+    }
+    let program = checked_mode_parts(ability, entry)?;
+    let bodies = program
+        .iter()
+        .map(|part| mode_body::AdmittedModeBody {
+            mode: part.mode,
+            instructions: part.instructions,
+        })
+        .collect::<Vec<_>>();
+    mode_body::at(&bodies, entry.instruction)
 }
 
 fn next_operation<'a>(
     catalog: &'a Catalog,
     entry: &StackEntry,
 ) -> Result<Option<&'a Operation>, Error> {
-    let operations = if let Some(ability) = resolution_ability(catalog, entry)? {
-        let body = actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
-        if body.targets.len() != entry.object.targets.len() {
-            return Err(invalid_state(
-                "resolving entry lost its announced target slots",
-            ));
-        }
-        body.instructions
-    } else {
-        target_bindings(None, entry)?;
-        &[]
-    };
-    if entry.instruction > operations.len() {
-        return Err(invalid_state(
-            "resolving instruction cursor is out of bounds",
-        ));
-    }
-    Ok(operations.get(entry.instruction))
+    Ok(current_instruction(catalog, entry)?.map(|current| current.operation))
 }
 
 fn object_operand(target: Option<Target>) -> Result<ObjectRef, Error> {
@@ -584,10 +682,14 @@ fn publish_draws_to(
 
 fn movement_proposals(
     state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
     operation: &Operation,
     target: Option<Target>,
 ) -> Result<Vec<ZoneProposal>, Error> {
+    if let Operation::MovePublicZoneSet { selection } = operation {
+        return zone_results::public_moves(state, catalog, entry, *selection);
+    }
     let destination = match operation {
         Operation::ReturnToHand { .. } => Zone::Hand,
         Operation::Exile { .. } => Zone::Exile,
@@ -670,7 +772,7 @@ fn start_zone_change(
     target: Option<Target>,
     path: &InstructionPath,
 ) -> Result<EffectProgress, Error> {
-    let proposals = movement_proposals(state, entry, operation, target)?;
+    let proposals = movement_proposals(state, catalog, entry, operation, target)?;
     if proposals.is_empty() {
         return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
     }
@@ -777,17 +879,13 @@ pub fn resolve_next_instruction(
     if !entry.targets_checked {
         return Err(invalid_state("resolution target preflight is required"));
     }
-    let Some(operation) = next_operation(catalog, entry)? else {
+    let Some(current) = current_instruction(catalog, entry)? else {
         return Ok(EffectProgress::Complete(InstructionOutcome::Exhausted));
     };
     if catalog.schema_version() >= 4 {
-        let path = InstructionPath::flat(entry.instruction)
-            .ok_or_else(|| invalid_state("effect instruction index exceeds its path"))?;
-        return execute_v4_path(state, catalog, entry, path);
+        return execute_v4_path(state, catalog, entry, current.path);
     }
-    let path = InstructionPath::flat(entry.instruction)
-        .ok_or_else(|| invalid_state("effect instruction has no stable root path"))?;
-    execute_instruction(state, catalog, entry, operation, &path)
+    execute_instruction(state, catalog, entry, current.operation, &current.path)
 }
 
 // The original scalar execution function stays the one mutation dispatcher.
@@ -811,7 +909,9 @@ fn execute_v4_path(
                 completed(false)
             }
             Operation::Library {
-                instruction: LibraryInstruction::Selection { .. },
+                instruction:
+                    LibraryInstruction::Selection { .. }
+                    | LibraryInstruction::SearchTargetControllerBasic { .. },
             }
             | Operation::SelectFromHand { .. } => {
                 let request = private_selection::PrivateChoice::begin(
@@ -828,6 +928,13 @@ fn execute_v4_path(
                     ));
                 }
                 completed(false)
+            }
+            Operation::Library {
+                instruction: LibraryInstruction::RevealLandOrHand,
+            } => {
+                return Err(invalid_state(
+                    "public top placement requires authoritative library disclosure",
+                ));
             }
             Operation::Library {
                 instruction: LibraryInstruction::Shuffle,
@@ -916,7 +1023,13 @@ fn execute_instruction(
         None
     };
     match operation {
-        Operation::Damage { .. }
+        Operation::AdditionalLandPlay => {
+            return Err(invalid_state(
+                "additional land play requires an authoritative permission",
+            ));
+        }
+        Operation::AllocatedDamage { .. }
+        | Operation::Damage { .. }
         | Operation::DamageTo { .. }
         | Operation::DamageAmount { .. }
         | Operation::DamageBatch { .. }
@@ -938,7 +1051,8 @@ fn execute_instruction(
         Operation::ReturnToHand { .. }
         | Operation::Exile { .. }
         | Operation::ShuffleTargetIntoOwnerLibrary { .. }
-        | Operation::Reanimate { .. } => {
+        | Operation::Reanimate { .. }
+        | Operation::MovePublicZoneSet { .. } => {
             return start_zone_change(state, catalog, entry, operation, target, path);
         }
         Operation::ReanimateSourceTapped => {
@@ -987,15 +1101,25 @@ fn execute_instruction(
             events::grant_regeneration_shield(state, catalog, entry, usize::from(*target))
                 .map_err(|error| effect_error(entry, error))?;
         }
+        Operation::CounterUnlessPaid { target, price } => {
+            return conditional_counter::begin(state, entry, usize::from(*target), price);
+        }
+        Operation::AddOneMana => return Ok(pending_effect(entry, PendingInstruction::EffectMana)),
+        Operation::SoulbondChoice => {
+            return Ok(match soulbond::SoulbondRequest::prepare(state, catalog, entry)? {
+                Some(request) => pending_effect(entry, PendingInstruction::Soulbond { request }),
+                None => completed(false),
+            });
+        }
         Operation::Echo { price } => {
             return echo::begin(state, catalog, entry, price);
         }
-        Operation::TapTarget { .. } => {
+        Operation::TapTarget { .. } | Operation::UntapTarget { .. } => {
             let changed = events::commit_ordinary_tap(
                 state,
                 catalog,
                 object_operand(target)?,
-                true,
+                matches!(operation, Operation::TapTarget { .. }),
                 events::CommittedTapCause::Effect,
             )
             .map_err(|error| effect_error(entry, error))?
@@ -1017,6 +1141,9 @@ fn execute_instruction(
             recipient,
         } => {
             return create_token_for(state, catalog, entry, token, *count, recipient.as_ref());
+        }
+        Operation::CreateTokenThenAttachSource { token } => {
+            tokens::create_then_attach(state, catalog, entry, token)?;
         }
         Operation::CreateTokenAttackThisCombat { token } => {
             tokens::create(
@@ -1046,7 +1173,10 @@ fn execute_instruction(
             ));
         }
         Operation::OptionalControlled { optional } => {
-            let request = optional::OptionalRequest::prepare(entry, optional)?;
+            let Some(actor) = batch::bound_player(state, catalog, entry, &optional.actor)? else {
+                return Ok(completed(false));
+            };
+            let request = optional::OptionalRequest::prepare(entry, optional, actor)?;
             return Ok(pending_effect(
                 entry,
                 PendingInstruction::Optional { request },
@@ -1208,7 +1338,7 @@ fn validate_continuation_binding(
         InstructionPath::flat(entry.instruction)
             .ok_or_else(|| invalid_state("effect instruction has no stable root path"))?
     };
-    validate_approved_branch(state, entry, effect, &active_path)?;
+    validate_approved_branch(state, catalog, entry, effect, &active_path)?;
     path::validate_held_conditions(state, catalog, entry, &active_path)?;
     let operation = path::operation_at(catalog, entry, &active_path)?;
     let target = if let Some(slot) = operation
@@ -1225,7 +1355,8 @@ fn validate_continuation_binding(
     match (&effect.pending, operation) {
         (
             PendingInstruction::Damage { continuation },
-            Operation::Damage { .. }
+            Operation::AllocatedDamage { .. }
+            | Operation::Damage { .. }
             | Operation::DamageTo { .. }
             | Operation::DamageAmount { .. }
             | Operation::DamageBatch { .. }
@@ -1245,7 +1376,7 @@ fn validate_continuation_binding(
             }
         }
         (PendingInstruction::Zone { continuation }, operation) => {
-            let expected = movement_proposals(state, entry, operation, target)?;
+            let expected = movement_proposals(state, catalog, entry, operation, target)?;
             let options = ordinary_zone_options(catalog, entry, operation)?;
             if expected.is_empty()
                 || continuation.proposals() != expected.as_slice()
@@ -1263,14 +1394,18 @@ fn validate_continuation_binding(
             PendingInstruction::Private { request },
             Operation::SelectFromHand { .. }
             | Operation::Library {
-                instruction: LibraryInstruction::Selection { .. },
+                instruction:
+                    LibraryInstruction::Selection { .. }
+                    | LibraryInstruction::SearchTargetControllerBasic { .. },
             },
         ) => request.validate(state, catalog, entry)?,
         (
             PendingInstruction::PrivateMove { request },
             Operation::SelectFromHand { .. }
             | Operation::Library {
-                instruction: LibraryInstruction::Selection { .. },
+                instruction:
+                    LibraryInstruction::Selection { .. }
+                    | LibraryInstruction::SearchTargetControllerBasic { .. },
             },
         ) => request.validate(state, catalog, entry)?,
         (
@@ -1292,7 +1427,10 @@ fn validate_continuation_binding(
                 continuation,
                 attachment,
             },
-            Operation::RevealLibraryTopFor { .. },
+            Operation::RevealLibraryTopFor { .. }
+            | Operation::Library {
+                instruction: LibraryInstruction::RevealLandOrHand,
+            },
         ) => {
             target_reveal::validate_revealed_entry(
                 state,
@@ -1319,6 +1457,16 @@ fn validate_continuation_binding(
         ) => {
             request.validate(state, catalog, entry, &active_path)?;
         }
+        (
+            PendingInstruction::CounterPayment { request },
+            Operation::CounterUnlessPaid { target, price },
+        ) => {
+            conditional_counter::validate(state, entry, request, usize::from(*target), price)?;
+        }
+        (PendingInstruction::EffectMana, Operation::AddOneMana) => {}
+        (PendingInstruction::Soulbond { request }, Operation::SoulbondChoice) => {
+            request.validate(state, catalog, entry)?;
+        }
         (PendingInstruction::Echo { request }, Operation::Echo { price }) => {
             echo::validate(state, catalog, entry, request, price)?
         }
@@ -1326,6 +1474,12 @@ fn validate_continuation_binding(
             if effect.branch.is_none() =>
         {
             request.validate(entry, optional)?;
+            if batch::bound_player(state, catalog, entry, &optional.actor)? != Some(request.actor())
+            {
+                return Err(invalid_state(
+                    "optional reply belongs to a different affected player",
+                ));
+            }
         }
         _ => {
             return Err(invalid_state(
@@ -1411,6 +1565,19 @@ pub(crate) fn resume_instruction(
                 state, catalog, entry, receipt, attachment, progress,
             )
         }
+        PendingInstruction::CounterPayment { request } => {
+            conditional_counter::resume(state, catalog, entry, request, selection)
+        }
+        PendingInstruction::Soulbond { request } => {
+            let paired = request.resume(state, catalog, entry, selection, grant.actor())?;
+            Ok(completed(paired))
+        }
+        PendingInstruction::EffectMana => {
+            let bundle = effect_mana_selection(selection)?;
+            events::produce_effect_mana(state, catalog, entry, bundle)
+                .map_err(|error| effect_error(entry, error))?;
+            Ok(completed(true))
+        }
         PendingInstruction::Echo { request } => {
             echo::resume(state, catalog, entry, request, selection)
         }
@@ -1427,6 +1594,11 @@ pub(crate) fn resume_instruction(
                             .ok_or_else(|| invalid_state("accepted optional body has no child"))?;
                     let mut progress = execute_v4_path(state, catalog, entry, child)?;
                     if let EffectProgress::Pending(decision) = &mut progress {
+                        if grant.actor() != request.actor() {
+                            return Err(invalid_state(
+                                "optional reply actor differs from bound offer",
+                            ));
+                        }
                         let grant = grant.seal_optional_effect(state, entry, active_path)?;
                         decision.continuation.approved = Some(ApprovedOptional {
                             parent: active_path.clone(),
@@ -1487,6 +1659,7 @@ pub(crate) fn resume_instruction(
 
 fn validate_approved_branch(
     state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
     effect: &EffectContinuation,
     active: &InstructionPath,
@@ -1508,6 +1681,20 @@ fn validate_approved_branch(
             if approval.parent.root() == active.root()
                 && approval.parent.children() == &active.children()[..index] =>
         {
+            let Operation::OptionalControlled { optional } =
+                path::operation_at(catalog, entry, &approval.parent)?
+            else {
+                return Err(invalid_state(
+                    "private acceptance no longer identifies a real may",
+                ));
+            };
+            if batch::bound_player(state, catalog, entry, &optional.actor)?
+                != Some(approval.grant.actor())
+            {
+                return Err(invalid_state(
+                    "private acceptance changed its exact chooser",
+                ));
+            }
             approval
                 .grant
                 .validate_optional_effect(state, entry, &approval.parent)
@@ -1516,4 +1703,43 @@ fn validate_approved_branch(
             "held optional child lacks its exact accepted parent grant",
         )),
     }
+}
+
+const EFFECT_MANA_COLORS: [&str; 5] = ["W", "U", "B", "R", "G"];
+
+fn effect_mana_slot() -> ChoiceSlot {
+    ChoiceSlot {
+        id: "effect_mana_color".into(),
+        min: 1,
+        max: 1,
+        options: EFFECT_MANA_COLORS
+            .iter()
+            .map(|id| super::wire::ChoiceValue::Option { id: (*id).into() })
+            .collect(),
+    }
+}
+
+fn effect_mana_selection(selection: &Selection) -> Result<[u32; 6], Error> {
+    let error = || {
+        Error::new(
+            ErrorCode::InvalidSelection,
+            "Select one offered color of mana",
+        )
+    };
+    let [choice] = selection.choices.as_slice() else {
+        return Err(error());
+    };
+    let [super::wire::ChoiceValue::Option { id }] = choice.values.as_slice() else {
+        return Err(error());
+    };
+    if choice.slot != "effect_mana_color" {
+        return Err(error());
+    }
+    let color = EFFECT_MANA_COLORS
+        .iter()
+        .position(|symbol| *symbol == id)
+        .ok_or_else(error)?;
+    let mut bundle = [0; 6];
+    bundle[color] = 1;
+    Ok(bundle)
 }

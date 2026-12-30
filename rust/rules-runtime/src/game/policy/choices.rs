@@ -23,6 +23,7 @@ pub(super) fn targets(
     slot: &ChoiceSlot,
     tactical: bool,
     extended: bool,
+    factorized: bool,
 ) -> Option<Vec<ChoiceValue>> {
     let index = target_index(&slot.id)?;
     if tactical {
@@ -38,7 +39,9 @@ pub(super) fn targets(
                     .or_else(|| {
                         extended
                             .then(|| {
-                                priority::extended_target_score(view, seat, offer, index, *target)
+                                priority::extended_target_score(
+                                    view, seat, offer, index, *target, factorized,
+                                )
                             })
                             .flatten()
                     })

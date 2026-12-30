@@ -186,7 +186,10 @@ impl State {
             &remaining,
             &parcel.keep_top,
             &parcel.put_bottom,
-        )
+        )?;
+        self.remember_chosen_library_remainder(parcel.owner, &parcel.keep_top);
+        self.remember_chosen_library_remainder(parcel.owner, &parcel.put_bottom);
+        Ok(())
     }
 }
 
@@ -259,5 +262,8 @@ mod tests {
         state.finish_library_parcel(prepared, &[arrived]).unwrap();
         assert_eq!(state.library_objects(a).unwrap(), [untouched, bottom]);
         assert_eq!(state.hand_objects(a).unwrap(), [arrived]);
+        assert!(state.library_known_to(a, bottom));
+        assert!(!state.library_known_to(SeatId(1), bottom));
+        assert!(!state.library_known_to(a, untouched));
     }
 }

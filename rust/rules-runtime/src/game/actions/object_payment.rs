@@ -4,10 +4,11 @@ use crate::game::artifacts::cost::{
     CostDeclaration, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice, PaidObjectCost,
 };
 use crate::game::artifacts::quantity::EffectiveStat;
+use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
 use crate::game::artifacts::{AbilityDefinition, CardType};
 use crate::game::events::{
     DepartureCause, DepartureDemand, PaidDepartureKind, QuantityDemand, ZoneProposal,
-    move_zone_for_cost,
+    move_zones_for_cost, pay_selected_tap,
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, matches};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -31,6 +32,7 @@ fn origin(cost: &ObjectCost) -> Zone {
     match cost {
         ObjectCost::Sacrifice { .. } => Zone::Battlefield,
         ObjectCost::Discard => Zone::Hand,
+        ObjectCost::Selected { term } => term.access.zone(),
     }
 }
 
@@ -57,6 +59,32 @@ fn available(
             }
             let facts = frame.current(chosen)?;
             Ok(facts.as_ref().is_some_and(|facts| {
+                matches(
+                    facts,
+                    predicate,
+                    MatchContext {
+                        controller: actor,
+                        source: Some(source),
+                    },
+                )
+            }))
+        }
+        ObjectCost::Selected { term } => {
+            let payer = match term.access {
+                PayerAccess::ControlledBattlefield => card.controller == actor && !card.phased_out,
+                PayerAccess::OwnHand | PayerAccess::OwnGraveyard => card.owner == actor,
+            };
+            if !payer
+                || !card.known_to.contains(&actor)
+                || term.source_relation == SourceRelation::Another && chosen.id == source.id
+                || term.operation == SelectedOperation::Tap && card.tapped
+            {
+                return Ok(false);
+            }
+            let Some(predicate) = &term.predicate else {
+                return Ok(true);
+            };
+            Ok(frame.current(chosen)?.as_ref().is_some_and(|facts| {
                 matches(
                     facts,
                     predicate,
@@ -101,13 +129,13 @@ pub(super) fn offer_slots(
                 options.push(ChoiceValue::CostObject { object });
             }
         }
-        if options.is_empty() {
+        if options.len() < usize::from(cost.count()) {
             return Ok(None);
         }
         slots.push(ChoiceSlot {
             id: slot_name(id),
-            min: 1,
-            max: 1,
+            min: cost.count(),
+            max: cost.count(),
             options,
         });
     }
@@ -125,25 +153,32 @@ pub(super) fn declare(
     let mut declaration = CostDeclaration {
         announced_x: terms.announced_x,
         kicker_paid: terms.kicker_paid,
+        addons: terms.addon.into_iter().collect(),
         ..CostDeclaration::default()
     };
     if let Some(spec) = spec {
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;
-            let [ChoiceValue::CostObject { object }] = choice_values(selection, &slot_name(slot))
-            else {
+            let values = choice_values(selection, &slot_name(slot));
+            if values.len() != usize::from(cost.count()) {
                 return Err(Error::new(
                     ErrorCode::InvalidSelection,
                     "An exact object price choice is required",
                 ));
-            };
-            if !available(frame, actor, source, cost, *object)? {
-                return Err(reject("The proposed additional object cost cannot be paid"));
             }
-            declaration.objects.push(ObjectCostChoice {
-                slot,
-                object: *object,
-            });
+            for (value, occurrence) in values.iter().zip(0..cost.count()) {
+                let ChoiceValue::CostObject { object } = value else {
+                    return Err(reject("Expected an issued price object"));
+                };
+                if !available(frame, actor, source, cost, *object)? {
+                    return Err(reject("The proposed additional object cost cannot be paid"));
+                }
+                declaration.objects.push(ObjectCostChoice {
+                    slot,
+                    occurrence,
+                    object: *object,
+                });
+            }
         }
     }
     declaration.validate_for(spec)?;
@@ -164,6 +199,8 @@ pub(super) fn commit(
         return Ok(Vec::new());
     };
     let mut objects = Vec::with_capacity(declaration.objects.len());
+    let mut proposals = Vec::new();
+    let mut moved = Vec::new();
     for selected in &declaration.objects {
         let cost = spec
             .object(selected.slot)
@@ -192,6 +229,30 @@ pub(super) fn commit(
                 PaidDepartureKind::Sacrifice
             }
             ObjectCost::Discard => PaidDepartureKind::Discard,
+            ObjectCost::Selected { term } => match term.operation {
+                SelectedOperation::Sacrifice => PaidDepartureKind::Sacrifice,
+                SelectedOperation::Discard => PaidDepartureKind::Discard,
+                SelectedOperation::Exile => PaidDepartureKind::Exile,
+                SelectedOperation::Tap => {
+                    let event = pay_selected_tap(
+                        state,
+                        catalog,
+                        selected.object,
+                        actor,
+                        &ability.id,
+                        selected.slot,
+                        selected.occurrence,
+                    )?;
+                    objects.push(PaidObjectCost {
+                        slot: selected.slot,
+                        occurrence: selected.occurrence,
+                        object: selected.object,
+                        departure_event: event,
+                        tap_paid: true,
+                    });
+                    continue;
+                }
+            },
         };
         let context = |error: crate::game::events::EventError| {
             Error::from(error).with_context(ErrorContext {
@@ -201,26 +262,52 @@ pub(super) fn commit(
                 controller: Some(actor),
             })
         };
-        let movement = ZoneProposal::for_object(state, selected.object, Zone::Graveyard, None)
-            .map_err(context)?;
-        let arrival = move_zone_for_cost(
-            state,
-            catalog,
-            movement,
+        let destination = if matches!(operation, PaidDepartureKind::Exile) {
+            Zone::Exile
+        } else {
+            Zone::Graveyard
+        };
+        let movement =
+            ZoneProposal::for_object(state, selected.object, destination, None).map_err(context)?;
+        let cause = if matches!(cost, ObjectCost::Selected { .. }) {
+            DepartureCause::SelectedPaidCost {
+                payer: actor,
+                ability: ability.id.clone(),
+                cost_slot: selected.slot,
+                occurrence: selected.occurrence,
+                operation,
+            }
+        } else {
             DepartureCause::PaidCost {
                 payer: actor,
                 ability: ability.id.clone(),
                 cost_slot: selected.slot,
                 operation,
-            },
-            demand,
-        )
-        .map_err(context)?;
-        objects.push(PaidObjectCost {
-            slot: selected.slot,
-            object: selected.object,
-            departure_event: arrival.event,
-        });
+            }
+        };
+        proposals.push((movement, cause, demand));
+        moved.push(selected);
     }
+    if !proposals.is_empty() {
+        let arrivals = move_zones_for_cost(state, catalog, proposals)?;
+        if arrivals.len() != moved.len() {
+            return Err(reject(
+                "The paid movement did not retain each exact cost occurrence",
+            ));
+        }
+        for (arrival, selected) in arrivals.into_iter().zip(moved) {
+            if arrival.previous != selected.object {
+                return Err(reject("A cost receipt names a different old incarnation"));
+            }
+            objects.push(PaidObjectCost {
+                slot: selected.slot,
+                occurrence: selected.occurrence,
+                object: selected.object,
+                departure_event: arrival.event,
+                tap_paid: false,
+            });
+        }
+    }
+    objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
     Ok(objects)
 }

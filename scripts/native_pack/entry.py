@@ -48,4 +48,15 @@ def lower(context, ability):
         }
     ):
         return {"kind": "entry", "rule": {"kind": "plus_one_counters", "amount": amount}}
+    if context.schema_version >= 6 and (
+        type(amount) is int and 0 < amount < 2**31
+        and type(handler.get("schema_version")) is int
+        and handler.get("optional") is False
+        and handler == {
+            "amount": amount, "counter_name": "shield", "event": "zone.change",
+            "handler_id": "replacement.zone.self-entry-counter.v1", "optional": False,
+            "rule_id": "614.1c", "schema_version": 1,
+        }
+    ):
+        return {"kind": "entry", "rule": {"kind": "counters", "counter": "shield", "amount": amount}}
     return entry_extensions.lower(handler) if context.schema_version >= 5 else None

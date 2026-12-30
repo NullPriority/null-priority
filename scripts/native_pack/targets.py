@@ -29,6 +29,8 @@ def lower(context, schema):
         context.schema_version >= 5 and schema == {**ONE_PLAYER, "player_relation": "any"}
     ):
         return ["player"]
+    if context is not None and context.schema_version >= 6 and schema == {**ONE_PLAYER, "player_relation": "opponent"}:
+        return ["opponent_player"]
     if schema == ONE_CREATURE:
         return ["creature"]
     if context.schema_version >= 5 and schema == ONE_DEFENDER:
@@ -48,6 +50,9 @@ def lower(context, schema):
         return [{"object": {"predicate": predicate}}]
     fields = {"categories", "count", "zones"}
     optional = {"types_any", "types_none", "controller", "controller_relation", "owner_relation", "mana_value_max"}
+    characteristic_fields = {"subtypes_any", "supertypes_any", "source_exclusion"}
+    if context.schema_version >= 6:
+        optional.update(characteristic_fields)
     owner = schema.get("owner_relation", "any")
     relation = schema.get("controller_relation", schema.get("controller", "any"))
     actual = set(schema)
@@ -59,6 +64,19 @@ def lower(context, schema):
     zones = schema["zones"]
     categories = schema["categories"]
     types = schema.get("types_any", [])
+    subtypes = schema.get("subtypes_any", [])
+    supertypes = schema.get("supertypes_any", [])
+    exclude_source = schema.get("source_exclusion", False)
+    if actual & characteristic_fields:
+        if (zones != ["battlefield"] or categories != ["permanent"]
+                or "subtypes_any" in actual and (
+                    type(subtypes) is not list or not subtypes
+                    or any(type(value) is not str or not value or value != value.strip().casefold()
+                           for value in subtypes)
+                    or len(set(subtypes)) != len(subtypes))
+                or "supertypes_any" in actual and supertypes != ["legendary"]
+                or "source_exclusion" in actual and exclude_source is not True):
+            raise PackError("Unsupported battlefield target qualifier")
     excluded = schema.get("types_none", [])
     maximum = schema.get("mana_value_max")
     available_types = CARD_TYPES | {"planeswalker"} if context.schema_version >= 4 else CARD_TYPES
@@ -78,8 +96,10 @@ def lower(context, schema):
     controller = {"any": "any", "you": "context_controller", "opponent": "opponent"}[relation]
     if zones != ["battlefield"] and controller != "any":
         raise PackError("No controller relation in this target zone")
-    predicate = lower_object_predicate(ObjectQuerySpec(types_any=tuple(types), excluded_types=tuple(excluded)).to_dict(),
-                                       zones=zones, controller=controller, schema_version=context.schema_version)
+    query = ObjectQuerySpec(types_any=tuple(types), excluded_types=tuple(excluded),
+                            subtypes_any=tuple(subtypes), supertypes_all=tuple(supertypes))
+    predicate = lower_object_predicate(query.to_dict(), zones=zones, controller=controller,
+                                       exclude_source=exclude_source, schema_version=context.schema_version)
     if owner == "you":
         if context.schema_version < 3 or zones != ["graveyard"] or controller != "any":
             raise PackError("Relative-owner targets require one own-graveyard slot")

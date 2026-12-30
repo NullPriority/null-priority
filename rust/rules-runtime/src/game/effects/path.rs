@@ -1,6 +1,6 @@
 //! Traverse the compiled child path without interpreting an effect body twice.
 
-use super::{invalid_state, next_operation};
+use super::invalid_state;
 use crate::game::artifacts::instruction_path::{
     EffectCondition, InstructionBranch, InstructionPath, MAX_CHILD_DEPTH,
 };
@@ -20,13 +20,14 @@ pub(crate) fn operation_at<'a>(
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<&'a Operation, Error> {
-    if path.root() != entry.instruction || path.children().len() > MAX_CHILD_DEPTH {
+    let current = super::current_instruction(catalog, entry)?
+        .ok_or_else(|| invalid_state("instruction path has no active root"))?;
+    if path.root() != current.path.root() || path.children().len() > MAX_CHILD_DEPTH {
         return Err(invalid_state(
             "instruction path is outside the active stack cursor",
         ));
     }
-    let mut operation = next_operation(catalog, entry)?
-        .ok_or_else(|| invalid_state("instruction path has no active root"))?;
+    let mut operation = current.operation;
     for child in path.children() {
         if let Operation::Conditional {
             condition: EffectCondition::PaidKicker,

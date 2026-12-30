@@ -172,7 +172,7 @@ pub(super) fn discover(
             let ActivationResult::Mana(output) = &spec.result else {
                 continue;
             };
-            if !activation::available(state, catalog, player, card, spec, None)? {
+            if !activation::available(state, catalog, player, card, spec, &ability.id, None)? {
                 continue;
             }
             let outputs = mana_modes(state, catalog, player.id, card.reference(), output)?;

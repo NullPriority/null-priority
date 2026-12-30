@@ -10,8 +10,20 @@ use crate::game::state::Zone;
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CastPermission {
     PrintedFlash,
+    CannotBeCountered,
     Flashback { mana: ManaCost },
     PrintedPublicZones { zones: Vec<Zone> },
+    RestrictedWindow { window: CastRestriction },
+}
+
+/// A printed prohibition constrains, but does not grant, ordinary timing.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum CastRestriction {
+    DeclareAttackers { require_attacked: bool },
+    OpponentTurn,
+    DuringOpponentUpkeep,
+    AfterOpponentUpkeep,
 }
 
 impl CastPermission {

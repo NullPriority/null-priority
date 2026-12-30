@@ -42,7 +42,7 @@ fn fixture_card(definition: &str, owner: SeatId, zone: Zone, commander: bool) ->
     }
 }
 
-fn new_fixture(catalog: Arc<Catalog>, seats: u16, commander: bool) -> Game {
+fn new_fixture(catalog: Arc<Catalog>, seats: u16, commander: bool, config: GameConfig) -> Game {
     let mut cards = vec![
         fixture_card(MOUNTAIN, A, Zone::Hand, false),
         fixture_card(BOLT, A, Zone::Hand, false),
@@ -67,7 +67,7 @@ fn new_fixture(catalog: Arc<Catalog>, seats: u16, commander: bool) -> Game {
         game_id: format!("m1-certify-{seats}-{commander}"),
         seed: 19357,
         first_player: A,
-        config: GameConfig::default(),
+        config,
         players: (0..seats)
             .map(|id| FixturePlayer {
                 label: ((b'A' + id as u8) as char).to_string(),
@@ -284,8 +284,12 @@ fn save_new(path: &Path, value: &impl serde::Serialize) {
     file.write_all(b"\n").expect("complete evidence");
 }
 
-fn play_bolt_exchange(catalog: Arc<Catalog>, seats: u16) -> Value {
-    let mut game = new_fixture(Arc::clone(&catalog), seats, false);
+fn play_bolt_exchange(
+    catalog: Arc<Catalog>,
+    seats: u16,
+    receipts: Option<&Path>,
+) -> (Value, Vec<Command>) {
+    let mut game = new_fixture(Arc::clone(&catalog), seats, false, GameConfig::default());
     let start = game.snapshot();
     assert_eq!(public(&game).turn.step, Step::PrecombatMain);
     assert_eq!(public(&game).turn.active, A);
@@ -386,8 +390,7 @@ fn play_bolt_exchange(catalog: Arc<Catalog>, seats: u16) -> Value {
         .expect("stale stack identity accepted");
     assert_eq!(error.code, ErrorCode::InvalidState);
 
-    if let Some(directory) = std::env::var_os("NP_NATIVE_CERT_RECEIPT_DIR") {
-        let directory = PathBuf::from(directory);
+    if let Some(directory) = receipts {
         save_new(
             &directory.join(format!("strict-start-{seats}.json")),
             &start,
@@ -397,21 +400,102 @@ fn play_bolt_exchange(catalog: Arc<Catalog>, seats: u16) -> Value {
             &commands,
         );
     }
-    json!({"seats": seats, "steps": rows})
+    (json!({"seats": seats, "steps": rows}), commands)
 }
 
 #[test]
 #[ignore = "requires the frozen real M1 card artifact in NP_NATIVE_CERT_PACK"]
 fn native_real_bolt_exchange_in_duel_and_pod() {
     let catalog = catalog();
+    let directory = std::env::var_os("NP_NATIVE_CERT_RECEIPT_DIR").map(PathBuf::from);
     let outcomes = [
-        play_bolt_exchange(Arc::clone(&catalog), 2),
-        play_bolt_exchange(catalog, 4),
+        play_bolt_exchange(Arc::clone(&catalog), 2, directory.as_deref()).0,
+        play_bolt_exchange(catalog, 4, directory.as_deref()).0,
     ];
-    if let Some(directory) = std::env::var_os("NP_NATIVE_CERT_RECEIPT_DIR") {
+    if let Some(directory) = directory {
+        save_new(&directory.join("native-bolt-transcript.json"), &outcomes);
+    }
+}
+
+#[test]
+#[ignore = "requires the frozen real M1 card artifact in NP_NATIVE_CERT_PACK"]
+fn registered_semantics_toggle_retains_configuration_without_changing_the_bolt_exchange() {
+    let catalog = catalog();
+    let (_, commands) = play_bolt_exchange(Arc::clone(&catalog), 2, None);
+    let mut enabled = new_fixture(Arc::clone(&catalog), 2, false, GameConfig::default());
+    let config = GameConfig {
+        auto_resolve_registered_semantics: false,
+        ..GameConfig::default()
+    };
+    let mut disabled = new_fixture(Arc::clone(&catalog), 2, false, config);
+    let option = "auto_resolve_registered_semantics";
+    let boot = serde_json::to_value(disabled.snapshot()).unwrap();
+    assert_eq!(boot["state"]["config"][option], false);
+    assert!(
+        serde_json::to_value(enabled.snapshot()).unwrap()["state"]["config"]
+            .get(option)
+            .is_none()
+    );
+    let mut restored = false;
+    let mut compared_events = 0;
+    for command in &commands {
+        assert_eq!(
+            current(&enabled, command.pilot),
+            current(&disabled, command.pilot)
+        );
+        let on = enabled
+            .submit(command)
+            .expect("default authoritative Bolt command");
+        let off = disabled
+            .submit(command)
+            .expect("explicit false authoritative Bolt command");
+        assert_eq!(on.revision, off.revision);
+        assert_eq!(on.events, off.events);
+        compared_events += off.events.len();
+        assert_eq!(
+            public_row(&enabled, "accepted"),
+            public_row(&disabled, "accepted")
+        );
+        if !restored && public(&disabled).stack.len() == 2 {
+            let held = snapshot_bytes(&disabled);
+            disabled = Game::restore(Arc::clone(&catalog), serde_json::from_slice(&held).unwrap())
+                .expect("restore real two-spell position with explicit false");
+            assert_eq!(snapshot_bytes(&disabled), held);
+            assert!(
+                !disabled
+                    .trusted_state()
+                    .config()
+                    .auto_resolve_registered_semantics
+            );
+            restored = true;
+        }
+    }
+    assert!(restored);
+    assert!(
+        !disabled
+            .trusted_state()
+            .config()
+            .auto_resolve_registered_semantics
+    );
+    let before_refusal = snapshot_bytes(&disabled);
+    let mut malformed: Value = serde_json::from_slice(&before_refusal).unwrap();
+    malformed["state"]["config"][option] = Value::Null;
+    let refusal = serde_json::from_value::<Snapshot>(malformed).unwrap_err();
+    assert!(refusal.is_data());
+    assert_eq!(snapshot_bytes(&disabled), before_refusal);
+    if let Some(directory) = std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") {
         save_new(
-            &PathBuf::from(directory).join("native-bolt-transcript.json"),
-            &outcomes,
+            &PathBuf::from(directory).join("registered-semantics-toggle-bolt.json"),
+            &json!({
+                "artifact_fingerprint": catalog.fingerprint(),
+                "requested": {"enabled": false},
+                "boot": {"enabled": boot["state"]["config"][option], "default_omits_field": true},
+                "play": {"commands": commands.len(), "equal_offers": true, "equal_events": true,
+                         "compared_events": compared_events, "outcome": public_row(&disabled, "accepted")},
+                "restored": {"enabled": disabled.trusted_state().config().auto_resolve_registered_semantics,
+                             "held_snapshot_exact": restored},
+                "refused": {"input": null, "error": refusal.to_string(), "state_unchanged": true}
+            }),
         );
     }
 }
@@ -420,7 +504,7 @@ fn native_real_bolt_exchange_in_duel_and_pod() {
 #[ignore = "requires the frozen real M1 card artifact including Isamaru"]
 fn native_lethal_damage_choice_resumes_once_after_restore() {
     let catalog = catalog();
-    let mut game = new_fixture(Arc::clone(&catalog), 4, true);
+    let mut game = new_fixture(Arc::clone(&catalog), 4, true, GameConfig::default());
     let mut accepted = Vec::new();
     play_mountain(&mut game, &mut accepted);
     add_red_mana(&mut game, &mut accepted, A);

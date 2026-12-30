@@ -1,5 +1,6 @@
 //! Deterministic headless decisions over the same seat-limited view as a client.
 
+mod announcement_choices;
 mod checkpoint;
 mod choices;
 mod continuations;
@@ -43,6 +44,8 @@ pub enum PolicyVersion {
     V4,
     #[serde(rename = "bounded-continuations-v5")]
     V5,
+    #[serde(rename = "bounded-combinations-v6")]
+    V6,
 }
 
 impl PolicyVersion {
@@ -54,17 +57,26 @@ impl PolicyVersion {
             Self::V3 => "bounded-tactics-v3",
             Self::V4 => "bounded-context-v4",
             Self::V5 => "bounded-continuations-v5",
+            Self::V6 => "bounded-combinations-v6",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::V1, Self::V1_1, Self::V2, Self::V3, Self::V4, Self::V5]
-            .into_iter()
-            .find(|version| version.id() == id)
+        [
+            Self::V1,
+            Self::V1_1,
+            Self::V2,
+            Self::V3,
+            Self::V4,
+            Self::V5,
+            Self::V6,
+        ]
+        .into_iter()
+        .find(|version| version.id() == id)
     }
 
     pub fn tracks_decision_counts(self) -> bool {
-        matches!(self, Self::V4 | Self::V5)
+        matches!(self, Self::V4 | Self::V5 | Self::V6)
     }
 }
 
@@ -187,14 +199,18 @@ impl Policy {
     pub fn needs_action_advice(&self) -> bool {
         matches!(
             self.version,
-            PolicyVersion::V2 | PolicyVersion::V3 | PolicyVersion::V4 | PolicyVersion::V5
+            PolicyVersion::V2
+                | PolicyVersion::V3
+                | PolicyVersion::V4
+                | PolicyVersion::V5
+                | PolicyVersion::V6
         )
     }
 
     pub fn needs_tactical_advice(&self) -> bool {
         matches!(
             self.version,
-            PolicyVersion::V3 | PolicyVersion::V4 | PolicyVersion::V5
+            PolicyVersion::V3 | PolicyVersion::V4 | PolicyVersion::V5 | PolicyVersion::V6
         )
     }
 
@@ -203,7 +219,11 @@ impl Policy {
     }
 
     pub fn needs_extended_continuations(&self) -> bool {
-        self.version == PolicyVersion::V5
+        matches!(self.version, PolicyVersion::V5 | PolicyVersion::V6)
+    }
+
+    pub fn needs_factorized_advice(&self) -> bool {
+        self.version == PolicyVersion::V6
     }
 
     pub fn decision_counts(&self) -> Option<DecisionCounts> {
@@ -221,7 +241,9 @@ impl Policy {
                 {
                     return Ok(None);
                 }
-                if let Some(selection) = continuations::selection(view, self.seat, offer) {
+                if let Some(selection) =
+                    continuations::selection(view, self.seat, offer, self.needs_factorized_advice())
+                {
                     return Ok(selection);
                 }
             }
@@ -255,7 +277,9 @@ impl Policy {
                         &mut quote,
                     );
                 }
-                if let Some(selection) = continuations::selection(view, self.seat, offer) {
+                if let Some(selection) =
+                    continuations::selection(view, self.seat, offer, self.needs_factorized_advice())
+                {
                     return Ok(selection);
                 }
             }
@@ -264,6 +288,7 @@ impl Policy {
             }
             if paid_intent::requires_quote(offer)
                 || self.needs_extended_continuations() && paid_intent::nonprinted_route(offer)
+                || self.needs_factorized_advice() && paid_intent::requires_factorized_quote(offer)
             {
                 return paid_intent::select(
                     view,
@@ -271,6 +296,7 @@ impl Policy {
                     decision,
                     offer,
                     self.needs_extended_continuations(),
+                    self.needs_factorized_advice(),
                     &mut budget,
                     &mut quote,
                 );
@@ -408,7 +434,12 @@ impl Policy {
             }
             Action::PlayLand { .. } => Some(90),
             Action::Cast { .. } if self.needs_extended_continuations() => {
-                priority::extended_cast_score(view, self.seat, offer)
+                priority::extended_cast_score(
+                    view,
+                    self.seat,
+                    offer,
+                    self.needs_factorized_advice(),
+                )
             }
             Action::Cast { .. } if self.needs_continuation_advice() => {
                 priority::contextual_cast_score(view, self.seat, offer)
@@ -440,7 +471,14 @@ impl Policy {
                     return None;
                 }
                 self.needs_extended_continuations()
-                    .then(|| priority::extended_grant_value(view, self.seat, offer))
+                    .then(|| {
+                        priority::extended_grant_value(
+                            view,
+                            self.seat,
+                            offer,
+                            self.needs_factorized_advice(),
+                        )
+                    })
                     .flatten()
                     .or_else(|| {
                         priority::activation_score(
@@ -484,6 +522,7 @@ impl Policy {
                         slot,
                         self.needs_tactical_advice(),
                         self.needs_extended_continuations(),
+                        self.needs_factorized_advice(),
                     )?
                 }
                 _ if self.needs_action_advice() && choices::is_mana_output(slot) => {
@@ -893,6 +932,7 @@ mod tests {
             name: name.into(),
             card_types: vec![CardType::Land],
             legendary: false,
+            world: false,
             basic: true,
             snow: false,
             token: false,
@@ -926,6 +966,8 @@ mod tests {
                 targets: vec![],
                 costs: None,
                 modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
                 instructions: vec![],
             }],
             source: CardProvenance {

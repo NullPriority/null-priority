@@ -52,6 +52,7 @@ pub(super) fn legal_damage_object(
         .ok_or_else(|| invalid_state("creature damage has no declared target domains"))?;
     let requirement = super::target_bindings(Some(ability), entry)?
         .get(slot)
+        .copied()
         .ok_or_else(|| invalid_state("creature damage has no declared target slot"))?;
     let Some(target @ Target::Object { object }) = current_bound_target(state, entry, slot)? else {
         return Ok(None);

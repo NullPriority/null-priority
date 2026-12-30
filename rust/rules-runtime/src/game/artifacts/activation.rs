@@ -172,7 +172,8 @@ impl ActivationSpec {
                 if self.cost.costs_mana()
                     || self.cost.reserves_source()
                     || supplemental.is_some()
-                    || self.requirements.source_counter.is_some() =>
+                    || self.requirements.source_counter.is_some()
+                    || !self.requirements.price_options.is_empty() =>
             {
                 Ok(())
             }

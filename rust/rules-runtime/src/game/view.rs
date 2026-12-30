@@ -15,12 +15,15 @@ use super::artifacts::continuous::RecipientBinding;
 use super::artifacts::cost::ModeId;
 use super::artifacts::object_predicate::ObjectPredicate;
 use super::artifacts::protection::ProtectionQuality;
-use super::artifacts::{CardId, CardType, Catalog, Keyword, ManaColor, Operation};
+use super::artifacts::{CardId, CardPrinting, CardType, Catalog, Keyword, ManaColor, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
 use super::events::ZoneChoiceKind;
 use super::layers::{CharacteristicRead, MatchContext, matches};
 use super::scheduler::{self, StackKind, TurnState};
-use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
+use super::state::{
+    AttachmentTarget, Card, FaceDownForm, GameResult, HiddenInformationMode, ObjectRef, SeatId,
+    StackId, State, Zone,
+};
 use super::wire::{
     Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, OfferId, Target, Viewer,
 };
@@ -30,6 +33,7 @@ pub use library::{LibraryAdvice, LibraryCandidateView};
 #[derive(Clone, Debug)]
 pub struct Observation {
     pub game_id: String,
+    pub(crate) catalog_schema: u16,
     pub viewer: Viewer,
     pub revision: u64,
     pub event: u64,
@@ -39,11 +43,16 @@ pub struct Observation {
     pub stack: Vec<StackView>,
     pub attacks: Vec<AttackAssignment>,
     pub blocks: Vec<BlockAssignment>,
+    pub(crate) attack_bands: Vec<super::combat::AttackBand>,
     pub(crate) combat_damage_step: u8,
     pub(crate) first_strike_step: bool,
     pub result: Option<GameResult>,
     pub decision: Option<Decision>,
+    pub decision_role: Option<scheduler::DecisionRole>,
+    pub(crate) opening_decision: Option<scheduler::OpeningDecisionScope>,
     pub(crate) priority_controls: bool,
+    pub(crate) priority_auto_pass_empty: bool,
+    pub(crate) active_yield: Option<scheduler::ActiveYieldView>,
     pub(crate) manual_active_main: bool,
     pub(crate) decision_owner: Option<SeatId>,
     pub(crate) equivalent_trigger_order: Option<Vec<ChoiceValue>>,
@@ -134,15 +143,19 @@ pub struct CardView {
     pub public_ref: String,
     pub definition: Option<CardId>,
     pub name: Option<String>,
+    pub(crate) printing: Option<CardPrinting>,
     pub owner: SeatId,
     pub controller: SeatId,
     pub tapped: bool,
     pub face_down: bool,
+    pub(crate) phased_out: bool,
     pub card_types: Vec<CardType>,
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
     pub(crate) attached_to: Option<ObjectRef>,
+    pub(crate) paired_with: Option<ObjectRef>,
+    pub(crate) battle_protector: Option<SeatId>,
     pub colors: Vec<ManaColor>,
     pub protection: Vec<ProtectionQuality>,
     current_characteristics: bool,
@@ -158,6 +171,7 @@ pub struct StackView {
     pub definition: Option<CardId>,
     pub name: Option<String>,
     pub source: Option<ObjectRef>,
+    pub(crate) note: Option<String>,
     #[cfg(feature = "python")]
     pub(crate) announcement: Option<super::events::EventId>,
     pub targets: Vec<Target>,
@@ -268,6 +282,25 @@ impl Observation {
     }
 }
 
+pub(super) fn scoped_viewer(state: &State, viewer: Viewer) -> Result<Viewer, Error> {
+    match (state.config().hidden_information_mode, viewer) {
+        (HiddenInformationMode::SeatProjected, Viewer::Seat(seat)) => {
+            let player = state.player(seat).map_err(|_| {
+                Error::new(
+                    ErrorCode::ForeignPilot,
+                    "The observed seat is outside this match",
+                )
+            })?;
+            Ok(if player.in_game {
+                viewer
+            } else {
+                Viewer::Spectator
+            })
+        }
+        (HiddenInformationMode::SeatProjected, Viewer::Spectator) => Ok(viewer),
+    }
+}
+
 pub fn observe(
     catalog: &Catalog,
     state: &State,
@@ -276,20 +309,22 @@ pub fn observe(
 ) -> Result<Observation, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = super::profile::scope("view.observe");
+    let viewer = scoped_viewer(state, viewer)?;
     let viewer_seat = match viewer {
-        Viewer::Seat(seat) => {
-            let player = state.player(seat).map_err(|_| {
-                Error::new(
-                    ErrorCode::ForeignPilot,
-                    "The observed seat is outside this match",
-                )
-            })?;
-            player.in_game.then_some(seat)
-        }
+        Viewer::Seat(seat) => Some(seat),
         Viewer::Spectator => None,
     };
-    let viewer = viewer_seat.map_or(Viewer::Spectator, Viewer::Seat);
     let decision = decision.filter(|decision| Some(decision.actor) == viewer_seat);
+    let decision_role = match decision.as_ref() {
+        Some(pending) => scheduler::decision_role(state, pending.actor)?,
+        None => None,
+    };
+    let opening_decision = match decision.as_ref() {
+        Some(pending) if catalog.schema_version() >= 6 => {
+            scheduler::opening_decision_scope(state, pending.actor)?
+        }
+        _ => None,
+    };
     let library_prompt = match decision.as_ref() {
         Some(decision) => scheduler::library_prompt(catalog, state, decision.actor)?,
         None => None,
@@ -329,7 +364,7 @@ pub fn observe(
         players.push(PlayerView {
             seat,
             label: player.label.clone(),
-            life: player.life,
+            life: state.departed_life(seat).unwrap_or(player.life),
             poison: player.poison,
             energy: player.energy,
             turns_begun: player.turns_begun,
@@ -353,22 +388,26 @@ pub fn observe(
     let (combat_damage_step, first_strike_step) = super::combat::public_damage_step(state);
     let mut observation = Observation {
         game_id: state.game_id().into(),
+        catalog_schema: catalog.schema_version(),
         viewer,
         revision: state.revision(),
-        event: super::events::journal(state)
-            .last()
-            .map_or(0, |event| event.id.0),
+        event: super::events::tail(state).0,
         passes: scheduler::priority_pass_count(state),
         turn: scheduler::turn(state).clone(),
         players,
         stack: Vec::new(),
         attacks: state.combat().attacks().collect(),
         blocks: state.combat().blocks().collect(),
+        attack_bands: state.combat().attack_bands().to_vec(),
         combat_damage_step,
         first_strike_step,
         result: state.result(),
         decision,
+        decision_role,
+        opening_decision,
         priority_controls: state.config().priority_controls,
+        priority_auto_pass_empty: scheduler::priority_auto_pass_empty(state),
+        active_yield: viewer_seat.and_then(|seat| scheduler::active_yield_for_seat(state, seat)),
         manual_active_main: state.config().priority_controls
             && viewer_seat.is_some_and(|seat| scheduler::manual_active_main(state, seat)),
         decision_owner: scheduler::decision_owner(state),
@@ -509,6 +548,8 @@ pub fn observe(
                 source: object
                     .source
                     .filter(|source| observation.visible_card(*source).is_some()),
+                note: viewer_seat.and_then(|author| scheduler::stack_note(state, entry, author))
+                    .map(|note| note.text.clone()),
                 #[cfg(feature = "python")]
                 announcement: public_title.and(entry.public_announcement),
                 targets: object
@@ -996,20 +1037,31 @@ fn card_view(
                 card.zone,
                 Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command
             );
+    let public_manifest = characteristics.catalog().schema_version() >= 6
+        && characteristics.state().face_down_form(card.reference()) == Some(FaceDownForm::Manifest);
     let mut view = CardView {
         reference: card.reference(),
         public_ref: card.public_ref.clone(),
         definition: None,
         name: None,
+        printing: None,
         owner: card.owner,
         controller: card.controller,
         tapped: card.tapped,
         face_down: card.face_down,
+        phased_out: card.phased_out,
         card_types: Vec::new(),
         power: None,
         toughness: None,
         keywords: Vec::new(),
         attached_to: None,
+        paired_with: None,
+        battle_protector: (visible
+            && card.zone == Zone::Battlefield
+            && !card.face_down
+            && !card.phased_out)
+            .then_some(card.battle_protector)
+            .flatten(),
         colors: Vec::new(),
         protection: Vec::new(),
         current_characteristics: false,
@@ -1037,31 +1089,63 @@ fn card_view(
         view.definition = Some(definition.id.clone());
         view.name = Some(definition.name.clone());
         view.card_types = definition.card_types.clone();
-        if card.zone == Zone::Battlefield && !card.face_down {
-            if let Some(AttachmentTarget::Object(target)) = card.attached_to
-                && characteristics
-                    .state()
-                    .object(target)
-                    .is_ok_and(|host| host.zone == Zone::Battlefield && !host.face_down)
-            {
-                view.attached_to = Some(target);
-            }
-            if let Some(facts) = characteristics.current(card.reference())? {
-                view.card_types = facts.types;
-                view.power = facts.power;
-                view.toughness = facts.toughness;
-                view.keywords = facts.keywords;
-                view.colors = facts.colors;
-                view.protection = facts.protection;
-                view.current_characteristics = true;
-            }
-        } else if card.zone != Zone::Battlefield {
+        if !card.face_down && !card.phased_out {
+            view.printing = characteristics
+                .state()
+                .registered_printing(characteristics.catalog(), card.reference())
+                .and_then(visible_printing);
+        }
+        if card.zone != Zone::Battlefield {
             view.power = definition.power;
             view.toughness = definition.toughness;
             view.keywords = definition.keywords.clone();
         }
     }
+    if visible
+        && card.zone == Zone::Battlefield
+        && !card.face_down
+        && let Some(AttachmentTarget::Object(target)) = card.attached_to
+        && characteristics.state().object(target).is_ok_and(|host| {
+            host.zone == Zone::Battlefield
+                && (!host.face_down
+                    || characteristics.catalog().schema_version() >= 6
+                        && characteristics.state().face_down_form(target)
+                            == Some(FaceDownForm::Manifest))
+        })
+    {
+        view.attached_to = Some(target);
+    }
+    if (public_manifest || visible && card.zone == Zone::Battlefield && !card.face_down)
+        && let Some(facts) = characteristics.current(card.reference())?
+    {
+        view.card_types = facts.types;
+        view.power = facts.power;
+        view.toughness = facts.toughness;
+        view.keywords = facts.keywords;
+        view.colors = facts.colors;
+        view.protection = facts.protection;
+        view.current_characteristics = true;
+    }
+    if card.zone == Zone::Battlefield
+        && !card.phased_out
+        && !characteristics.state().soulbond_pairs().is_empty()
+    {
+        view.paired_with = super::layers::live_soulbond_partner(characteristics, card.reference())?;
+    }
     Ok(view)
+}
+
+fn visible_printing(printing: &CardPrinting) -> Option<CardPrinting> {
+    let allowed = CardPrinting {
+        scryfall_id: printing.scryfall_id.clone(),
+        set_code: printing.set_code.clone(),
+        collector_number: printing.collector_number.clone(),
+        language: printing.language.clone(),
+        finish: printing.finish.clone(),
+        marks: printing.marks.clone(),
+        ..CardPrinting::default()
+    };
+    (allowed != CardPrinting::default()).then_some(allowed)
 }
 
 #[cfg(test)]
@@ -1074,6 +1158,29 @@ mod tests {
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
     #[test]
+    fn printing_view_keeps_display_metadata_without_provider_or_face_information() {
+        let printing = CardPrinting {
+            set_code: Some("tst".into()),
+            collector_number: Some("10".into()),
+            provider_id: Some("provider-fixture".into()),
+            faces: vec!["alternate-fixture".into()],
+            ..CardPrinting::default()
+        };
+        let shown = serde_json::to_value(visible_printing(&printing).unwrap()).unwrap();
+        assert_eq!(
+            shown,
+            serde_json::json!({"set_code": "tst", "collector_number": "10"})
+        );
+        assert!(
+            visible_printing(&CardPrinting {
+                provider_id: Some("provider-fixture".into()),
+                ..CardPrinting::default()
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
     fn private_library_reveal_stays_private_after_elimination_and_ends_on_shuffle() {
         let id = "60000000-0000-4000-8000-000000000001";
         let catalog = fixture_catalog(vec![CardDefinition {
@@ -1081,6 +1188,7 @@ mod tests {
             name: "Private fixture Mountain".into(),
             card_types: vec![CardType::Land],
             legendary: false,
+            world: false,
             basic: true,
             snow: false,
             token: false,
@@ -1101,6 +1209,8 @@ mod tests {
                 instructions: Vec::new(),
                 costs: None,
                 modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
             }],
             source: CardProvenance {
                 oracle_source_hash: "0".repeat(64),

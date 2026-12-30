@@ -5,18 +5,24 @@ use crate::game::state::Zone;
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
-/// A bounded Enchant fragment binds exactly one battlefield creature or land.
-/// The same predicate supplies the spell's one target and ongoing restriction.
+/// The same admitted Enchant operand supplies the spell target and ongoing restriction.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerEnchant {
+    Any,
+}
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuraEnchant {
     pub ability: AbilityId,
-    pub predicate: ObjectPredicate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate: Option<ObjectPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<PlayerEnchant>,
 }
 
 impl AuraEnchant {
     pub fn validate(&self, card_id: &str) -> Result<(), Error> {
-        self.predicate.validate()?;
         let source_node = self
             .ability
             .strip_prefix(card_id)
@@ -25,19 +31,23 @@ impl AuraEnchant {
                 line.parse::<u32>()
                     .is_ok_and(|number| number > 0 && number.to_string() == line)
             });
-        let canonical = [CardType::Creature, CardType::Land]
-            .into_iter()
-            .any(|kind| self.predicate == enchant_predicate(kind, self.predicate.controller, true));
-        if !source_node
-            || !matches!(
-                self.predicate.controller,
-                ControllerRelation::Any | ControllerRelation::ContextController
-            )
-            || !canonical
-        {
+        let canonical = match (&self.predicate, self.player) {
+            (Some(predicate), None) => {
+                predicate.validate()?;
+                matches!(
+                    predicate.controller,
+                    ControllerRelation::Any | ControllerRelation::ContextController
+                ) && [CardType::Creature, CardType::Land]
+                    .into_iter()
+                    .any(|kind| *predicate == enchant_predicate(kind, predicate.controller, true))
+            }
+            (None, Some(PlayerEnchant::Any)) => true,
+            _ => false,
+        };
+        if !source_node || !canonical {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "Aura requires a source-bound Enchant creature or land predicate",
+                "Aura requires one source-bound Enchant creature, land, or player operand",
             ));
         }
         Ok(())
@@ -46,19 +56,30 @@ impl AuraEnchant {
     /// Called after verification of the declared pack format and digest.
     pub fn validate_for_pack(&self, card_id: &str, version: u16) -> Result<(), Error> {
         self.validate(card_id)?;
-        if version < 3 || version < 4 && self.predicate.types_all == [CardType::Land] {
+        if version < 3
+            || version < 4
+                && self
+                    .predicate
+                    .as_ref()
+                    .is_some_and(|rule| rule.types_all == [CardType::Land])
+            || version < 6 && self.player.is_some()
+        {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "Enchant land requires a V4 attachment profile",
+                "Enchant restriction requires its admitted attachment profile",
             ));
         }
         Ok(())
     }
 
     pub fn target_requirement(&self) -> TargetRequirement {
-        TargetRequirement::Object {
-            predicate: self.predicate.clone(),
-        }
+        self.predicate
+            .as_ref()
+            .map_or(TargetRequirement::Player, |predicate| {
+                TargetRequirement::Object {
+                    predicate: predicate.clone(),
+                }
+            })
     }
 }
 

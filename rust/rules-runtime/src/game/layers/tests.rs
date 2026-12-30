@@ -45,6 +45,7 @@ fn card(
         id: id.into(),
         name: name.into(),
         card_types: vec![card_type],
+        world: false,
         legendary: false,
         snow: false,
         basic: false,
@@ -75,6 +76,8 @@ fn card(
             instructions: Vec::new(),
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: "a".repeat(64),
@@ -111,6 +114,8 @@ fn witness_cards() -> Vec<CardDefinition> {
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     let mut bears = card(
         BEARS,
@@ -167,6 +172,8 @@ fn witness_cards() -> Vec<CardDefinition> {
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     };
     vec![anthem, bears, drake, growth, forest]
 }
@@ -449,6 +456,8 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         applied_turn,
         modifier: growth(&catalog),
         declaration_rule: None,
+        keyword_timestamp: None,
+        keyword_loss: Vec::new(),
     });
     assert_eq!(
         validate_journal(&state, &catalog).unwrap_err().code,
@@ -465,6 +474,8 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         applied_turn: state.turn_sequence(),
         modifier: growth(&catalog),
         declaration_rule: None,
+        keyword_timestamp: None,
+        keyword_loss: Vec::new(),
     };
     let mut unsupported = serde_json::to_value(entry).unwrap();
     unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
@@ -501,6 +512,8 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
             keywords: Vec::new(),
         },
         declaration_rule: Some(DeclarationRestriction::CantBlock),
+        keyword_timestamp: None,
+        keyword_loss: Vec::new(),
     };
     state.continuous_effects.push(entry);
     assert_eq!(
@@ -566,6 +579,8 @@ fn set_fixture() -> (Catalog, State) {
             instructions: Vec::new(),
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         },
         AbilityDefinition {
             id: format!("{BONESPLITTER}:fixture:equip"),
@@ -595,6 +610,8 @@ fn set_fixture() -> (Catalog, State) {
             instructions: vec![Operation::AttachSource { target: 0 }],
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         },
     ]);
     let mut cub = card(
@@ -634,12 +651,16 @@ fn set_fixture() -> (Catalog, State) {
                 quantity: None,
                 protection: Vec::new(),
                 declaration_rules: Vec::new(),
+                form: None,
+                hexproof_from: Vec::new(),
             },
         },
         targets: Vec::new(),
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     cards.extend([courser, baloth, blade, cub]);
     let catalog = fixture_catalog(cards).unwrap();
@@ -873,6 +894,8 @@ fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     cards.push(adeline);
     let catalog = fixture_catalog(cards).unwrap();
@@ -3037,4 +3060,285 @@ fn complete_keyword_selector_observes_live_grants_and_cleanup() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn devotion_counts_only_mana_symbols_of_the_current_controllers_permanents() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let forest = permanent(&state, FOREST);
+    let green_devotion = QueryQuantity {
+        domain: QueryDomain::ControllerDevotion(ManaColor::Green),
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::Count,
+    };
+    assert!(green_devotion.requires_v6());
+    let read = |state: &State, seat| {
+        read_quantity(
+            state,
+            &catalog,
+            &green_devotion,
+            MatchContext {
+                controller: seat,
+                source: None,
+            },
+            ReadStage::StablePublic,
+        )
+        .unwrap()
+    };
+    assert_eq!((read(&state, A), read(&state, B)), (Some(1), Some(0)));
+    state.change_control(forest, B).unwrap();
+    assert_eq!((read(&state, A), read(&state, B)), (Some(1), Some(0)));
+    state.change_control(bears, B).unwrap();
+    assert_eq!((read(&state, A), read(&state, B)), (Some(0), Some(1)));
+    let mut invalid = green_devotion;
+    invalid.domain = QueryDomain::ControllerDevotion(ManaColor::Colorless);
+    assert_eq!(
+        invalid.validate().unwrap_err().code,
+        ErrorCode::UnsupportedCapability
+    );
+}
+
+#[test]
+fn alternative_permanent_forms_share_a_complete_effective_keyword_read() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let enchantment = permanent(&state, ANTHEM);
+    let alternatives = [
+        CardType::Artifact,
+        CardType::Creature,
+        CardType::Enchantment,
+    ]
+    .map(|kind| ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![kind],
+        keywords_all: if kind == CardType::Creature {
+            vec![Keyword::Flying]
+        } else {
+            Vec::new()
+        },
+        ..ObjectPredicate::default()
+    });
+    let context = MatchContext {
+        controller: A,
+        source: None,
+    };
+    let matched = |state: &State, target| {
+        matches_any(
+            &current_characteristics(state, &catalog, target)
+                .unwrap()
+                .unwrap(),
+            &alternatives,
+            context,
+        )
+    };
+    assert!(!matched(&state, bears));
+    assert!(matched(&state, drake));
+    assert!(matched(&state, enchantment));
+    add_until_end_of_turn(
+        &mut state,
+        &catalog,
+        bears,
+        Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![Keyword::Flying],
+        },
+    )
+    .unwrap();
+    assert!(matched(&state, bears));
+    expire_end_of_turn(&mut state);
+    assert!(!matched(&state, bears));
+}
+
+#[test]
+#[ignore = "requires the reviewed V6 Soulbond pack in NP_NATIVE_SOULBOND_PACK_V6"]
+fn native_real_soulbond_uses_exact_entry_and_expires_with_its_pair() {
+    use serde_json::json;
+
+    const FAMILIAR: &str = "6a5b1cd4-e597-4122-8fc7-4dce241d7c01";
+    const ISLAND: &str = "b2c6aa39-2d2a-459c-a555-fb48ba993373";
+    const UNSUMMON: &str = "837182db-1bf3-4a2c-bd01-1af9d9873561";
+
+    let pack = std::env::var_os("NP_NATIVE_SOULBOND_PACK_V6").expect("reviewed Soulbond pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(pack).unwrap()).unwrap());
+    assert_eq!(catalog.card(FAMILIAR).unwrap().name, "Druid's Familiar");
+    let make_card = |definition: &str, owner, zone| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let spell = |definition: &str| catalog.card(definition).unwrap().spell_ability().unwrap().id.clone();
+    let resolve = |game: &mut Game| {
+        submit_offer(game, Action::Pass, Selection::default());
+        submit_offer(game, Action::Pass, Selection::default());
+    };
+    let pay = |game: &mut Game, source, definition, color| {
+        submit_offer(
+            game,
+            Action::Activate { source, ability: mana_ability(&catalog, definition, color) },
+            Selection::default(),
+        );
+    };
+    let selection = |value| Selection {
+        choices: vec![ChoiceInput {
+            slot: "soulbond_partner".into(),
+            values: vec![value],
+        }],
+    };
+    let choose_object = |object| ChoiceValue::Target { target: Target::Object { object } };
+    let snapshot_book = |snapshot: &Snapshot| {
+        let encoded = serde_json::to_value(snapshot).unwrap();
+        let mut selected = serde_json::Map::new();
+        if let Some(book) = encoded["state"].get("soulbond_pairs") {
+            selected.insert("soulbond_pairs".into(), book.clone());
+        }
+        selected
+    };
+    let mut raw = serde_json::Map::new();
+
+    for own_entry in [true, false] {
+        let mut start = fixture();
+        let entrant = if own_entry { FAMILIAR } else { BEARS };
+        start.cards = vec![
+            make_card(FAMILIAR, A, if own_entry { Zone::Hand } else { Zone::Battlefield }),
+            make_card(BEARS, A, Zone::Battlefield),
+            make_card(BEARS, B, Zone::Battlefield),
+            make_card(ISLAND, A, Zone::Battlefield),
+            make_card(UNSUMMON, A, Zone::Hand),
+            make_card(FOREST, A, Zone::Library),
+            make_card(FOREST, B, Zone::Library),
+        ];
+        if !own_entry {
+            start.cards.push(make_card(BEARS, A, Zone::Hand));
+        }
+        start.cards.extend((0..4).map(|_| make_card(FOREST, A, Zone::Battlefield)));
+        start.config.auto_pass_empty_priority = Some(false);
+        let mut game = Game::from_checked_fixture(catalog.clone(), start).unwrap();
+        let initial = game.snapshot();
+        let lookup = |definition: &str, owner, zone| {
+            initial.state().cards().find(|card| {
+                card.definition == definition && card.owner == owner && card.zone == zone
+            }).unwrap().reference()
+        };
+        let entrant_in_hand = lookup(entrant, A, Zone::Hand);
+        let ready_bear = lookup(BEARS, A, Zone::Battlefield);
+        let opponent = lookup(BEARS, B, Zone::Battlefield);
+        let before = initial.state().soulbond_pairs();
+        assert!(before.is_empty());
+        assert!(!snapshot_book(&initial).contains_key("soulbond_pairs"));
+        for land in initial.state().battlefield().filter(|card| card.definition == FOREST)
+            .take(if own_entry { 4 } else { 2 })
+        {
+            pay(&mut game, land.reference(), FOREST, ManaColor::Green);
+        }
+        submit_offer(
+            &mut game,
+            Action::Cast { source: entrant_in_hand, ability: spell(entrant) },
+            Selection::default(),
+        );
+        resolve(&mut game);
+        resolve(&mut game);
+
+        let held = game.snapshot();
+        let in_play = held.state().card(entrant_in_hand.id).unwrap();
+        assert_eq!(in_play.zone, Zone::Battlefield);
+        assert_ne!(in_play.reference(), entrant_in_hand);
+        let source = if own_entry { in_play.reference() } else { lookup(FAMILIAR, A, Zone::Battlefield) };
+        let partner = if own_entry { ready_bear } else { in_play.reference() };
+        assert!(held.state().soulbond_pairs().is_empty());
+        assert_eq!(stats(held.state(), &catalog, source), (2, 2));
+        assert_eq!(stats(held.state(), &catalog, partner), (2, 2));
+        let hidden = game.observe(Viewer::Seat(B)).unwrap().decision.is_none();
+        assert!(hidden);
+        let held_bytes = serde_json::to_vec(&held).unwrap();
+        game = Game::restore(catalog.clone(), serde_json::from_slice(&held_bytes).unwrap()).unwrap();
+
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap();
+        let [slot] = offer.choices.as_slice() else { panic!("soulbond requires one choice slot") };
+        let select = choose_object(partner);
+        let decline = ChoiceValue::Option { id: "decline".into() };
+        assert_eq!((slot.id.as_str(), slot.min, slot.max), ("soulbond_partner", 1, 1));
+        assert_eq!(slot.options.len(), 2);
+        assert!(slot.options.contains(&select));
+        assert!(slot.options.contains(&decline));
+        let answer = |pilot, value| Command {
+            pilot,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: selection(value),
+        };
+        let mut declined_game = Game::restore(catalog.clone(), serde_json::from_slice(&held_bytes).unwrap()).unwrap();
+        submit_offer(&mut declined_game, Action::Choose, selection(decline));
+        assert!(declined_game.trusted_state().soulbond_pairs().is_empty());
+
+        let rejection = game.submit(&answer(A, choose_object(opponent))).unwrap_err();
+        assert_eq!(rejection.code, ErrorCode::InvalidSelection);
+        let after_rejection = game.snapshot();
+        assert_eq!(serde_json::to_vec(&after_rejection).unwrap(), held_bytes);
+        assert_eq!(game.submit(&answer(B, select.clone())).unwrap_err().code, ErrorCode::ForeignPilot);
+        assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), held_bytes);
+
+        submit_offer(&mut game, Action::Choose, selection(select));
+        let paired = game.snapshot();
+        let [pair] = paired.state().soulbond_pairs() else { panic!("one committed pair required") };
+        assert_eq!(pair.controller, A);
+        assert_eq!(pair.partner(source), Some(partner));
+        assert_eq!(pair.partner(partner), Some(source));
+        assert_eq!(stats(paired.state(), &catalog, source), (4, 4));
+        assert_eq!(stats(paired.state(), &catalog, partner), (4, 4));
+        assert_eq!(stats(paired.state(), &catalog, opponent), (2, 2));
+        if !own_entry {
+            assert_eq!(stats(paired.state(), &catalog, ready_bear), (2, 2));
+        }
+        let paired_bytes = serde_json::to_vec(&paired).unwrap();
+        game = Game::restore(catalog.clone(), serde_json::from_slice(&paired_bytes).unwrap()).unwrap();
+        let restored = game.snapshot();
+        assert_eq!(restored.state().soulbond_pairs(), [*pair]);
+        assert_eq!(stats(restored.state(), &catalog, partner), (4, 4));
+
+        let island = lookup(ISLAND, A, Zone::Battlefield);
+        let bounce = lookup(UNSUMMON, A, Zone::Hand);
+        pay(&mut game, island, ISLAND, ManaColor::Blue);
+        cast_at_object(&mut game, bounce, spell(UNSUMMON), source);
+        resolve(&mut game);
+        let departed = game.snapshot();
+        assert!(departed.state().soulbond_pairs().is_empty());
+        assert_eq!(snapshot_book(&departed).get("soulbond_pairs"), Some(&json!([])));
+        let mut invalid = serde_json::to_value(&paired).unwrap();
+        invalid["state"]["soulbond_pairs"] = serde_json::Value::Null;
+        let rejects_null = serde_json::from_value::<Snapshot>(invalid).is_err();
+        assert!(rejects_null);
+        assert_eq!(departed.state().card(source.id).unwrap().zone, Zone::Hand);
+        assert!(departed.state().object(source).is_err());
+        assert_eq!(stats(departed.state(), &catalog, partner), (2, 2));
+
+        raw.insert(
+            if own_entry { "own_entry".into() } else { "other_entry".into() },
+            json!({
+                "before": { "pairs": before, "checkpoint": snapshot_book(&initial) },
+                "pending": { "pairs": held.state().soulbond_pairs(), "hidden_from_opponent": hidden },
+                "declined": { "pairs": declined_game.trusted_state().soulbond_pairs() },
+                "refused": { "error": rejection.code, "pairs": after_rejection.state().soulbond_pairs() },
+                "paired": { "pairs": paired.state().soulbond_pairs(), "partner_stats": stats(paired.state(), &catalog, partner) },
+                "restored": { "pairs": restored.state().soulbond_pairs(), "checkpoint": snapshot_book(&restored), "partner_stats": stats(restored.state(), &catalog, partner) },
+                "departed": { "pairs": departed.state().soulbond_pairs(), "checkpoint": snapshot_book(&departed), "partner_stats": stats(departed.state(), &catalog, partner) },
+                "rejects_null": rejects_null,
+            }),
+        );
+    }
+
+    if let Some(directory) = std::env::var_os("NP_NATIVE_FIELD_RECEIPT_DIR") {
+        let receipt = std::path::PathBuf::from(directory).join("layers-soulbond.json");
+        std::fs::write(receipt, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+    }
 }

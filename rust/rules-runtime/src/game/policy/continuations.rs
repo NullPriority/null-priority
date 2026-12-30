@@ -16,6 +16,7 @@ pub(super) fn selection(
     view: &Observation,
     seat: SeatId,
     offer: &Offer,
+    factorized: bool,
 ) -> Option<Option<Selection>> {
     if offer.action != Action::Choose {
         return None;
@@ -27,10 +28,20 @@ pub(super) fn selection(
         let [slot] = offer.choices.as_slice() else {
             return Some(None);
         };
+        if !factorized
+            && matches!(
+                advice.operand,
+                PrivateOperand::Library(LibrarySelection::TopToHand { look: 3 })
+                    | PrivateOperand::Hand(HandSelection::PutLandTapped)
+            )
+        {
+            return Some(None);
+        }
         let ordered = matches!(
             advice.operand,
             PrivateOperand::Library(
                 LibrarySelection::OrderTop { .. }
+                    | LibrarySelection::TopToHand { look: 3 }
                     | LibrarySelection::SearchLand {
                         search: LandSearch {
                             placement: LandPlacement::FirstTappedSecondToHand,
@@ -65,6 +76,12 @@ pub(super) fn selection(
             _ => None,
         };
         return Some(selected.and_then(|choice| singleton(slot, choice)));
+    }
+    if factorized
+        && let [slot] = offer.choices.as_slice()
+        && slot.id == "effect_mana_color"
+    {
+        return Some(entry_color(view, seat, slot).and_then(|choice| singleton(slot, choice)));
     }
     if let [slot] = offer.choices.as_slice()
         && slot.id == "optional_effect"

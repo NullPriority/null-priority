@@ -59,11 +59,11 @@ impl TokenDefinition {
             && unique(&self.colors)
             && unique(&self.keywords)
             && ((self.card_types == [CardType::Creature]
-                || version == 5 && self.card_types == [CardType::Artifact, CardType::Creature])
+                || version >= 5 && self.card_types == [CardType::Artifact, CardType::Creature])
                 && self.power.is_some()
                 && self.toughness.is_some()
                 && self.abilities.is_empty()
-                || version == 5
+                || version >= 5
                     && self.card_types == [CardType::Artifact]
                     && self.subtypes == [String::from("treasure")]
                     && self.colors.is_empty()

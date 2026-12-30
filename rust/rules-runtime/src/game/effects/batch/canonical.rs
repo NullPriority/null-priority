@@ -50,6 +50,9 @@ pub(crate) fn prepare(
         entry,
     };
     Ok(match effect {
+        CanonicalEffect::AllocatedDamage(operand) => Some(PreparedCanonicalEffect::Damage(
+            super::allocated::prepare(state, catalog, entry, operand)?,
+        )),
         CanonicalEffect::Damage(operand) => {
             match operand.source {
                 DamageAuthority::TargetedSource => {

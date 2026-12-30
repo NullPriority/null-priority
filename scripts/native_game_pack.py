@@ -243,13 +243,8 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         metadata = _check_database(db, snapshot)
         records = _lookup_records(db, names)
         packed_decks, _ = _check_decks(db, decks, records)
-        registered = []
-        if "registrations" in config:
-            from scripts.native_pack.registration import lower
-
-            if pack_version < 5:
-                raise PackError("registered deck input requires schema-v5")
-            registered = lower(db, records, config["registrations"], version=pack_version, profile=profile)
+        if "registrations" in config and pack_version < 5:
+            raise PackError("registered deck input requires schema-v5")
         checked_programs = {} if pack_version >= 4 else None
         report = semantic_preflight(
             db, DeckDefinition("Native pack roster", [DeckEntry(name) for name in names], []),
@@ -293,6 +288,10 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
             })
         if errors:
             raise PackError("native admission failed for required card definitions:\n" + "\n".join(errors))
+        from scripts.native_pack.registration import lower as lower_registrations
+
+        registered = lower_registrations(db, records, config.get("registrations", []),
+                                         version=pack_version, profile=profile, registry=registry)
     payload = {
         "schema_version": pack_version, "cards": packed_cards, "decks": packed_decks,
         "provenance": _provenance(source_revision, snapshot, metadata, capabilities, pack_version=pack_version, profile=profile),
@@ -367,7 +366,7 @@ def main():
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
     cli.add_argument("--include-input", type=Path, action="append", default=[], help="Merge an exact additional cards/decks input (repeatable)")
-    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4, 5), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3, 4, 5, 6), default=PACK_SCHEMA_VERSION)
     cli.add_argument("--profile", choices=AUTHORING_PROFILES, default=PROFILE, help="Exact stock capability profile for compilation and binding")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")

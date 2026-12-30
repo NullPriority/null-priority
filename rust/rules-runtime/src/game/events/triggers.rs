@@ -1,6 +1,10 @@
 use super::{DamageSource, EventError, EventId, EventKind, TriggerContext, emit_caused, tail};
 use crate::game::artifacts::{AbilityId, AbilityKind, CardId, Catalog};
 use crate::game::scheduler::apnap_order;
+pub use crate::game::effects::delayed::{
+    DelayClock, DelayRepetition, DelayedRegistration, DelayedTriggerId, DelayedTriggerRef,
+};
+use crate::game::effects::delayed::{DelayBoundary, DelayedTrigger, prepare_cut};
 use crate::game::state::{ObjectRef, SeatId, State};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -8,10 +12,6 @@ use std::collections::{BTreeSet, VecDeque};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct TriggerId(pub u64);
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct DelayedTriggerId(pub u64);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,38 +50,6 @@ pub struct TriggerOrder {
 pub enum TriggerProgress {
     Ready(Vec<Trigger>),
     Awaiting(TriggerOrder),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "boundary", rename_all = "snake_case")]
-pub enum DelayClock {
-    EndStep { turn: u64 },
-    Upkeep { turn: u64, active: SeatId },
-}
-
-impl DelayClock {
-    fn is_due(self, boundary: Self) -> bool {
-        match (self, boundary) {
-            (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
-            (
-                Self::Upkeep { turn, active },
-                Self::Upkeep {
-                    turn: actual,
-                    active: actual_active,
-                },
-            ) => active == actual_active && actual >= turn,
-            _ => false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DelayedTrigger {
-    id: DelayedTriggerId,
-    clock: DelayClock,
-    spec: TriggerSpec,
-    cause: EventId,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -202,13 +170,10 @@ impl TriggerState {
         for delay in &self.delayed {
             if delay.id <= previous_delay
                 || delay.id.0 > self.last_delay
-                || delay.spec.card.is_empty()
-                || delay.spec.ability.is_empty()
-                || delay.cause.0 == 0
-                || delay.cause > last_event
             {
                 return Err(EventError::Invalid("invalid delayed trigger receipt"));
             }
+            delay.validate_receipt(last_event)?;
             previous_delay = delay.id;
         }
         Ok(())
@@ -343,60 +308,78 @@ pub fn schedule_trigger(
     spec: TriggerSpec,
     cause: EventId,
 ) -> Result<DelayedTriggerId, EventError> {
-    if cause.0 == 0
-        || cause > tail(state)
-        || spec.card.is_empty()
-        || spec.ability.is_empty()
-        || !state.player(spec.controller)?.in_game
-    {
+    let registration = super::has_event_time(state).then_some(DelayedRegistration {
+        repetition: DelayRepetition::Once,
+        expires_turn: None,
+        referred: Vec::new(),
+    });
+    schedule_delay(state, catalog, clock, spec, cause, registration)
+}
+
+pub fn schedule_registered_trigger(
+    state: &mut State,
+    catalog: &Catalog,
+    clock: DelayClock,
+    spec: TriggerSpec,
+    cause: EventId,
+    registration: DelayedRegistration,
+) -> Result<DelayedTriggerId, EventError> {
+    if !super::has_event_time(state) {
+        return Err(EventError::Unsupported("registered delayed triggers need exact event time"));
+    }
+    schedule_delay(state, catalog, clock, spec, cause, Some(registration))
+}
+
+fn schedule_delay(
+    state: &mut State,
+    catalog: &Catalog,
+    clock: DelayClock,
+    spec: TriggerSpec,
+    cause: EventId,
+    registration: Option<DelayedRegistration>,
+) -> Result<DelayedTriggerId, EventError> {
+    if super::event_at(state, cause).is_none() || !state.player(spec.controller)?.in_game {
         return Err(EventError::Invalid("invalid delay authority"));
     }
     validate_program(catalog, &spec.card, &spec.ability)?;
-    let triggers = &mut state.events.triggers;
     let id = DelayedTriggerId(
-        triggers
-            .last_delay
+        state.events.triggers.last_delay
             .checked_add(1)
             .ok_or(EventError::Invalid("delay ID exhausted"))?,
     );
-    triggers.last_delay = id.0;
-    triggers.delayed.push(DelayedTrigger {
-        id,
-        clock,
-        spec,
-        cause,
-    });
+    let row = match registration {
+        Some(registration) => DelayedTrigger::registered(
+            state, id, clock, spec, cause, registration,
+        )?,
+        None => DelayedTrigger::legacy(id, clock, spec, cause),
+    };
+    row.validate_receipt(tail(state))?;
+    state.events.triggers.last_delay = id.0;
+    state.events.triggers.delayed.push(row);
     Ok(id)
 }
 
-/// Take one registration cut before publishing any matching occurrence.
 pub fn advance_delays(state: &mut State, clock: DelayClock) -> Result<(), EventError> {
+    apply_delayed_cut(state, DelayBoundary::legacy(clock))
+}
+
+pub(super) fn advance_delays_at(state: &mut State, boundary: EventId) -> Result<(), EventError> {
+    apply_delayed_cut(state, DelayBoundary::actual(state, boundary)?)
+}
+
+fn apply_delayed_cut(state: &mut State, boundary: DelayBoundary) -> Result<(), EventError> {
     let owner = &state.events.triggers;
-    let due = owner
-        .delayed
-        .iter()
-        .filter(|delay| delay.clock.is_due(clock))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut active = Vec::new();
-    for delay in &due {
-        if state.player(delay.spec.controller)?.in_game {
-            active.push(delay);
-        }
-    }
-    owner.reserve_ids(active.len())?;
-    tail(state)
-        .0
-        .checked_add(
-            u64::try_from(active.len()).map_err(|_| EventError::Invalid("too many delays"))?,
-        )
+    let cut = prepare_cut(state, &owner.delayed, boundary)?;
+    owner.reserve_ids(cut.fired.len())?;
+    let count = u64::try_from(cut.fired.len())
+        .map_err(|_| EventError::Invalid("too many delays"))?;
+    tail(state).0
+        .checked_add(count.checked_mul(2).ok_or(EventError::Invalid("too many delays"))?)
         .ok_or(EventError::Invalid("event ID exhausted"))?;
-    state
-        .events
-        .triggers
-        .delayed
-        .retain(|delay| !delay.clock.is_due(clock));
-    for delay in active {
+    state.events.triggers.delayed = cut.rows;
+    for delay in cut.fired {
+        let clock = boundary.clock().ok_or(EventError::Invalid("delay fired without a clock"))?;
+        let actual = boundary.event();
         let event = emit_caused(
             state,
             delay.cause,
@@ -404,9 +387,56 @@ pub fn advance_delays(state: &mut State, clock: DelayClock) -> Result<(), EventE
                 trigger: delay.id,
                 controller: delay.spec.controller,
                 clock,
+                boundary: actual,
+                referred: delay.referred().to_vec(),
             },
         )?;
-        state.events.triggers.enqueue(delay.spec.clone(), event)?;
+        if actual.is_some() {
+            super::occurrences::enqueue_discovery(
+                state, event, delay.spec, TriggerContext::Delayed { event }, None,
+            )?;
+        } else {
+            state.events.triggers.enqueue(delay.spec, event)?;
+        }
+    }
+    Ok(())
+}
+
+fn registered_firing(state: &State, event: EventId) -> Option<(&DelayedTrigger, EventId)> {
+    let row = super::event_at(state, event)?;
+    let EventKind::DelayedTriggerFired {
+        trigger: id, controller, clock, boundary: Some(boundary), referred,
+    } = &row.kind else {
+        return None;
+    };
+    if *boundary >= event || super::event_time(state, *boundary) != super::event_time(state, event) {
+        return None;
+    }
+    let delay = state.events.triggers.delayed.iter().find(|delay| {
+        delay.id == *id && row.cause == Some(delay.cause) && delay.spec.controller == *controller
+            && delay.referred() == referred && delay.proves_firing(state, *boundary, *clock)
+    })?;
+    Some((delay, *boundary))
+}
+
+pub(super) fn valid_delayed_binding(state: &State, trigger: &Trigger, event: EventId) -> bool {
+    registered_firing(state, event).is_some_and(|(delay, _)| {
+        trigger.cause == event && delay.spec.controller == trigger.controller
+            && delay.spec.source == trigger.source && delay.spec.card == trigger.card
+            && delay.spec.ability == trigger.ability
+    })
+}
+
+pub(super) fn validate_delayed_firings(state: &State) -> Result<(), EventError> {
+    let mut boundaries = BTreeSet::new();
+    for row in super::journal(state) {
+        if matches!(row.kind, EventKind::DelayedTriggerFired { .. })
+            && !registered_firing(state, row.id).is_some_and(|(delay, boundary)| {
+                boundaries.insert((delay.id, boundary))
+            })
+        {
+            return Err(EventError::Invalid("saved delayed firing lacks its exact original registration or step"));
+        }
     }
     Ok(())
 }

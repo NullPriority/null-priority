@@ -2,7 +2,7 @@
 
 use super::{EventError, EventId, EventKind, ZoneArrival, departure, emit, emit_caused, event_at};
 use crate::game::artifacts::CardId;
-use crate::game::state::{ObjectRef, PermittedPlayPrice, SeatId, State, Zone};
+use crate::game::state::{ObjectRef, PermittedPlayPrice, PlayPermissionDuration, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -44,6 +44,8 @@ pub struct FaceUpExileProof {
     actor: SeatId,
     price: PermittedPlayPrice,
     issued_own_turn: u64,
+    duration: PlayPermissionDuration,
+    issued_turn: Option<u64>,
     arrivals: Vec<ObjectRef>,
 }
 
@@ -62,6 +64,12 @@ impl FaceUpExileProof {
     }
     pub fn issued_own_turn(&self) -> u64 {
         self.issued_own_turn
+    }
+    pub fn duration(&self) -> PlayPermissionDuration {
+        self.duration
+    }
+    pub fn issued_turn(&self) -> Option<u64> {
+        self.issued_turn
     }
 }
 
@@ -275,6 +283,25 @@ pub fn publish_face_up_exile(
     cause: Option<EventId>,
     price: PermittedPlayPrice,
 ) -> Result<FaceUpExileProof, EventError> {
+    publish_face_up_exile_with_duration(state, actor, arrivals, cause, price, PlayPermissionDuration::ThroughNextOwnTurn)
+}
+
+pub fn publish_face_up_exile_with_duration(
+    state: &mut State,
+    actor: SeatId,
+    arrivals: &[ZoneArrival],
+    cause: Option<EventId>,
+    price: PermittedPlayPrice,
+    duration: PlayPermissionDuration,
+) -> Result<FaceUpExileProof, EventError> {
+    let issued_turn = if duration.is_default() {
+        None
+    } else {
+        if !super::has_event_time(state) || state.turn_sequence() == 0 {
+            return Err(EventError::Unsupported("scoped exile duration requires its current V6 turn"));
+        }
+        Some(state.turn_sequence())
+    };
     if !state.player(actor)?.in_game || cause.is_some_and(|event| event_at(state, event).is_none())
     {
         return Err(EventError::Invalid(
@@ -317,6 +344,8 @@ pub fn publish_face_up_exile(
         actor,
         price,
         issued_own_turn,
+        duration,
+        issued_turn,
         contents,
     };
     let event = if let Some(cause) = cause {
@@ -329,6 +358,8 @@ pub fn publish_face_up_exile(
         actor,
         price,
         issued_own_turn,
+        duration,
+        issued_turn,
         arrivals: refs,
     })
 }
@@ -341,8 +372,16 @@ pub fn face_up_exile_proof_matches(
     price: PermittedPlayPrice,
     issued_own_turn: u64,
 ) -> bool {
+    face_up_exile_proof_matches_timing(state,event,actor,object,price,issued_own_turn,PlayPermissionDuration::ThroughNextOwnTurn,None)
+}
+
+pub fn face_up_exile_proof_matches_timing(
+    state:&State,event:EventId,actor:SeatId,object:ObjectRef,price:PermittedPlayPrice,
+    issued_own_turn:u64,duration:PlayPermissionDuration,issued_turn:Option<u64>,
+) -> bool {
     matches!(event_at(state, event).map(|row| &row.kind),
-        Some(EventKind::FaceUpExiled { actor: actual, price: actual_price, issued_own_turn: actual_turn, contents }) if *actual == actor
+        Some(EventKind::FaceUpExiled { actor: actual, price: actual_price, issued_own_turn: actual_turn, duration: actual_duration, issued_turn: global_turn, contents }) if *actual == actor
             && *actual_price == price && *actual_turn == issued_own_turn
+            && *actual_duration == duration && *global_turn == issued_turn
             && contents.iter().any(|face| face.object == object))
 }

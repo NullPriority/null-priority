@@ -2,10 +2,10 @@
 
 use super::Observation;
 use super::browser::label;
-use super::forms::{choice_field, options};
+use super::forms::{choice_field, options, quote_dependencies};
 use super::library::{LibraryChoice, unscoped_candidate};
 use crate::game::events::ZoneChoiceKind;
-use crate::game::scheduler::Step;
+use crate::game::scheduler::{OpeningDecisionKind, Step};
 use crate::game::state::ObjectRef;
 use crate::game::wire::{Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode};
 use serde_json::{Value, json};
@@ -17,12 +17,23 @@ pub(super) fn project_decision(
     let mut allow = Vec::new();
     let mut context = json!({});
     let mut private_kind = None;
+    let bottom = observation
+        .opening_decision
+        .filter(|opening| opening.kind == OpeningDecisionKind::Bottom);
+    if let Some(opening) = observation.opening_decision {
+        context["round"] = json!(opening.round);
+        if bottom.is_some() {
+            context["count"] = json!(opening.penalty);
+        }
+    }
     if decision.kind == DecisionKind::Priority && observation.manual_active_main {
         context["manual_main_priority"] = json!(true);
     }
     for offer in &decision.offers {
         let trigger_order = offer.choices.iter().find(|slot| slot.id == "trigger_order");
-        let (action, caption, source) = if trigger_order.is_some() {
+        let (action, caption, source) = if bottom.is_some() && offer.action == Action::Choose {
+            ("bottom", "Put on the bottom", None)
+        } else if trigger_order.is_some() {
             ("order", "Order triggers", None)
         } else {
             presentation(&offer.action)
@@ -60,6 +71,17 @@ pub(super) fn project_decision(
                         if let Some(turn) = ids.first().and_then(|id| id.parse::<u64>().ok()) {
                             row["native_pass_turn_sequence"] = json!(turn);
                         }
+                    }
+                    key if crate::game::scheduler::YIELD_LIMIT_SLOTS.contains(&key) => {
+                        let constraint = match slot.options.as_slice() {
+                            [ChoiceValue::WideNumberRange { minimum, maximum, suggested }] => {
+                                json!({"minimum": minimum.to_string(), "maximum": maximum.to_string(),
+                                    "suggested": suggested.map(|turn| turn.to_string())})
+                            }
+                            [ChoiceValue::NonEmptyText] => json!({"control": "text"}),
+                            _ => json!({"options": ids}),
+                        };
+                        context["yield_lifetime"][key] = constraint;
                     }
                     _ => {}
                 }
@@ -135,12 +157,21 @@ pub(super) fn project_decision(
             }
             row["form"] = json!({"v": 1, "submit_label": caption, "fields": fields});
         }
-        if offer.choices.iter().any(|slot| slot.id == "payment") {
+        let staged = observation.catalog_schema >= 6
+            && (matches!(offer.action, Action::ChooseTriggerTargets { .. })
+                || matches!(offer.action, Action::Cast { .. } | Action::Activate { .. })
+                    && crate::game::actions::requires_declaration_quote(offer));
+        if staged || offer.choices.iter().any(|slot| slot.id == "payment") {
             row["native_payment_quote"] = json!(true);
+        }
+        if staged {
+            row["native_quote_dependencies"] = quote_dependencies(offer)?;
         }
         actions.push(row);
     }
-    let kind = if let Some(kind) = private_kind {
+    let kind = if bottom.is_some() {
+        "mulligan.bottom"
+    } else if let Some(kind) = private_kind {
         kind
     } else if decision.kind == DecisionKind::Priority {
         "priority"
@@ -153,7 +184,9 @@ pub(super) fn project_decision(
     };
     Ok(json!({
         "id": decision.id.0.to_string(), "kind": kind, "actor": label(observation, decision.actor),
-        "allow": allow, "legal_actions": actions, "sim": 0, "ctx": context,
+        "role": observation.decision_role, "allow": allow, "legal_actions": actions,
+        "sim": u8::from(observation.opening_decision.is_some_and(|opening| opening.simultaneous)),
+        "ctx": context,
     }))
 }
 

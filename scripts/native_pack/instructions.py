@@ -165,11 +165,46 @@ def _lower_source_modifier(context, node, targets):
     return None
 
 
+def _lower_soulbond_choice(context, node, targets):
+    from quorune.soulbond_model import SOULBOND_CAPABILITY, SOULBOND_CHOICE_OPERATION
+
+    ability = context.current_ability
+    if (targets or ability is None or ability.active_zone != "battlefield"
+            or SOULBOND_CAPABILITY not in ability.capability_dependencies
+            or ability.event not in ("permanent.enter.self", "permanent.enter")):
+        return None
+    other = ability.event == "permanent.enter"
+    expected = {
+        "op": SOULBOND_CHOICE_OPERATION,
+        "player": "$controller",
+        "source_ref": "$source",
+        "source_identity": "$context.source_logical_object_id",
+        "mode": "other_entry" if other else "source_entry",
+        "entered_ref": "$context.card" if other else None,
+        "entered_identity": "$context.card_object_identity" if other else None,
+    }
+    if node == expected:
+        return {"op": "soulbond_choice"}
+    return None
+
+
 def lower(context, effect, targets):
     """Lower exactly one represented instruction, preserving producer order."""
     if not isinstance(effect, dict):
         return None
     op = effect.get("op")
+    if context is not None and context.schema_version >= 6:
+        if op == "offer_soulbond_pair":
+            return _lower_soulbond_choice(context, effect, targets)
+        from .allocated_damage import lower as lower_allocated_damage
+        from .living_weapon import lower as lower_living_weapon
+        from .public_zone import lower as lower_public_zone
+
+        for lowered in (lower_allocated_damage(context, effect),
+                        lower_living_weapon(context, effect, targets),
+                        lower_public_zone(context, effect, targets)):
+            if lowered is not None:
+                return lowered
     if context is not None and context.schema_version >= 5:
         from .private_sequence import lower as lower_private_sequence
         from .target_followon import lower as lower_target_followon

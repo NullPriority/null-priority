@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEventHandler, type RefObject } from "react";
+import { useEffect, useState, type FormEvent, type RefObject } from "react";
 import type { DecisionPresentation } from "../../AdaptiveDecisionSurface";
 import { AbilitySummary } from "../../tabletop/AbilitySummary";
 import { isFacePayment } from "../../tabletop/compactPayment";
@@ -12,6 +12,7 @@ import type { ProjectedView } from "../../protocol";
 import { SeatLabel } from "../../SeatLabel";
 import { activationCostLabel, cardActionCost, choiceSubmitLabel, manaCostOptionLabels } from "../../tablePresentation";
 import { dismissInlineChoiceOnEscape } from "../../useStagedChoiceFocus";
+import { clearChangedDependencies, mergeNativeQuoteDomains, nativeQuoteKey } from "./nativeQuoteDomains.ts";
 
 function useNativePayment(action: LegalAction, view: ProjectedView, values: ChoiceValues) {
   const [checked, setChecked] = useState<{ key: string; result?: ManaPreviewResponse }>();
@@ -21,10 +22,11 @@ function useNativePayment(action: LegalAction, view: ProjectedView, values: Choi
   const capability = view.decision?.cap;
   const revision = view.viewRevision;
   const prefix = JSON.stringify(action.form ? executableChoices(action.form, values) : values);
-  const enabled = action.native_payment_quote === true && typeof game === "string" && Boolean(decision && capability);
-  const key = JSON.stringify([game, view.principal, decision, capability, revision, action.id, prefix]);
+  const key = action.native_payment_quote === true && typeof game === "string" && decision && capability
+    ? nativeQuoteKey({ game, principal: view.principal, timeline: view.timeline, revision, decision, capability, offer: action.id }, prefix)
+    : undefined;
   useEffect(() => {
-    if (!enabled || typeof game !== "string" || !decision || !capability) return;
+    if (!key || typeof game !== "string" || !decision || !capability) return;
     let current = true;
     api.manaPreview(game, {
       protocol_version: "3.0", game_id: game, decision_id: decision, action_id: action.id,
@@ -35,11 +37,12 @@ function useNativePayment(action: LegalAction, view: ProjectedView, values: Choi
       if (current) setChecked({ key });
     });
     return () => { current = false; };
-  }, [enabled, key, game, decision, capability, revision, action.id, prefix]);
-  if (!enabled) return undefined;
+  }, [key, game, decision, capability, revision, action.id, prefix]);
+  if (!key) return undefined;
   const matching = checked?.key === key ? checked : undefined;
   return {
     fields: matching?.result?.native_quote?.fields,
+    updates: matching?.result?.native_quote?.updates,
     price: matching?.result?.native_quote?.price,
     canFinish: matching?.result?.native_quote?.can_finish === true,
     problem: matching && !matching.result?.ok
@@ -93,7 +96,7 @@ export function SessionStagedChoice({
   onDismiss: () => void;
   onChange: (values: ChoiceValues) => void;
   onManualPayment: () => void;
-  onSubmit: FormEventHandler<HTMLFormElement>;
+  onSubmit: (event: FormEvent<HTMLFormElement>, quotedChoices?: ChoiceValues) => void;
 }) {
   const nativePayment = useNativePayment(action, view, values);
   const price = nativePayment?.price;
@@ -104,9 +107,19 @@ export function SessionStagedChoice({
       return amount && symbol ? [`${amount > 1 ? `${amount} × ` : ""}{${symbol}}`] : [];
     }),
   ].join(" + ");
-  const renderedForm = action.form && nativePayment?.fields
+  const paymentForm = action.form && nativePayment?.fields
     ? nativePaymentForm(action.form, nativePayment.fields, values) : action.form;
+  const quoted = paymentForm && nativePayment?.updates
+    ? mergeNativeQuoteDomains(paymentForm, values, nativePayment.updates) : undefined;
+  const invalidQuote = Boolean(nativePayment?.updates && !quoted);
+  const renderedForm = quoted?.form ?? paymentForm;
+  const renderedValues = quoted?.choices ?? values;
+  const blockedPayment = Boolean(nativePayment && (!nativePayment.canFinish || invalidQuote));
   const changeValues = (next: ChoiceValues) => {
+    if (action.native_quote_dependencies) {
+      onChange(clearChangedDependencies(values, next, action.native_quote_dependencies));
+      return;
+    }
     const mode = action.form?.fields.find(field => field.native_payment_role === "mode")?.name;
     if (typeof mode === "string" && JSON.stringify(next[mode]) !== JSON.stringify(values[mode])) {
       const reset = { ...next };
@@ -127,8 +140,8 @@ export function SessionStagedChoice({
     data-seat={seat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
     aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
     data-testid="choice-dialog" onSubmit={event => {
-      if (nativePayment && !nativePayment.canFinish) event.preventDefault();
-      else onSubmit(event);
+      if (blockedPayment) event.preventDefault();
+      else onSubmit(event, quoted?.choices);
     }}
     onKeyDown={presentation?.expanded === false ? event => dismissInlineChoiceOnEscape(event, onDismiss) : undefined}>
     {ability ? <div className="ability-overview">
@@ -156,9 +169,10 @@ export function SessionStagedChoice({
     </header>}
     <div className="adaptive-choice-body">
       {renderedForm && action.action !== "concede" && <ChoiceFormView form={renderedForm} modeText={choiceRules(sourceCard, view, action)}
-        values={values} onChange={changeValues} labelFor={labelFor} view={view} onInspect={onInspect}
+        values={renderedValues} onChange={changeValues} labelFor={labelFor} view={view} onInspect={onInspect}
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}
       {nativePayment?.problem && <p role="alert">{nativePayment.problem}</p>}
+      {invalidQuote && <p role="alert">The current choices could not be checked.</p>}
       {nativePayment?.pending && <p role="status">Checking payment…</p>}
       {price && <p role="status">Mana required <ManaText text={manaPrice || "{0}"} /></p>}
       {errors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">
@@ -171,7 +185,7 @@ export function SessionStagedChoice({
       </button>}
       {action.action === "cast" && !manualMana && action.native_action !== true && <button type="button" className="secondary-button" onClick={onManualPayment}>Use manual mana</button>}
       {(compactPayment || ability) && cancel}
-      <button type="submit" data-testid="submit-choice" disabled={submitDisabled || Boolean(nativePayment && !nativePayment.canFinish)}>
+      <button type="submit" data-testid="submit-choice" disabled={submitDisabled || blockedPayment}>
         {!submitting && action.native_action === true ? action.form?.submit_label ?? "Submit"
           : ability && !submitting ? "Activate" : compactPayment && !submitting ? "Cast spell"
             : !submitting && action.action === "cast" && action.form && castsWithNoTargets(action.form, values)

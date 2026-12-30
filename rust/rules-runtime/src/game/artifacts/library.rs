@@ -18,6 +18,8 @@ pub enum LibraryInstruction {
         selection: LibrarySelection,
     },
     Shuffle,
+    SearchTargetControllerBasic { slot: u8 },
+    RevealLandOrHand,
     ExileTopAndPermit {
         count: u16,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -35,7 +37,8 @@ impl LibraryInstruction {
     pub fn is_closed(self) -> bool {
         match self {
             Self::Scry { count } => count != 0,
-            Self::SearchBasicLand { .. } | Self::Shuffle => true,
+            Self::SearchBasicLand { .. } | Self::Shuffle | Self::RevealLandOrHand => true,
+            Self::SearchTargetControllerBasic { slot } => slot == 0,
             Self::Selection { selection } => selection.is_closed(),
             Self::ExileTopAndPermit {
                 count,
@@ -48,7 +51,7 @@ impl LibraryInstruction {
     pub(crate) fn selection(self) -> Option<LibrarySelection> {
         match self {
             Self::Selection { selection } => Some(selection),
-            Self::SearchBasicLand { .. } => Some(LibrarySelection::SearchLand {
+            Self::SearchBasicLand { .. } | Self::SearchTargetControllerBasic { .. } => Some(LibrarySelection::SearchLand {
                 search: LandSearch {
                     selector: LandSelector::Basic,
                     placement: LandPlacement::BattlefieldTapped,

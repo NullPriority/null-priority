@@ -52,6 +52,7 @@ pub(super) fn begin(
                 resolving: entry.id,
                 payer: entry.object.controller,
                 price: price.clone(),
+                target_spell: None,
             },
         },
     ))
@@ -68,6 +69,7 @@ pub(super) fn validate(
         || request.resolving != entry.id
         || request.payer != entry.object.controller
         || &request.price != price
+        || request.target_spell.is_some()
     {
         return Err(invalid_state(
             "Echo payment lost its actual source, payer, or price",
@@ -93,6 +95,7 @@ pub(super) fn resume(
                 request.payer,
                 spent,
                 super::cause(entry),
+                None,
             )
             .map_err(|error| effect_error(entry, error))?;
         }

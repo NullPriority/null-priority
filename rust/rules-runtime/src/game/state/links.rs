@@ -25,6 +25,8 @@ pub struct ObjectLki {
     pub counters: BTreeMap<String, u32>,
     pub tapped: bool,
     pub face_down: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_token_form: Option<super::CopiedTokenForm>,
     pub phased_out: bool,
 }
 
@@ -43,12 +45,20 @@ impl From<&Card> for ObjectLki {
             counters: card.counters.clone(),
             tapped: card.tapped,
             face_down: card.face_down,
+            copied_token_form: card.copied_token_form.clone(),
             phased_out: card.phased_out,
         }
     }
 }
 
 impl State {
+    /// Ownership is immutable across exact incarnations, including a ceased token.
+    pub(crate) fn retained_object_owner(&self, object: super::ObjectId) -> Option<SeatId> {
+        self.card(object)
+            .map(|card| card.owner)
+            .or_else(|| self.tombstones.get(&object).map(|last| last.owner))
+    }
+
     /// A row can be historical even when it no longer participates in the game.
     pub fn recognized_incarnation(&self, reference: ObjectRef) -> bool {
         self.card(reference.id)
@@ -106,6 +116,15 @@ impl State {
         source: ObjectRef,
         target: ObjectRef,
     ) -> Result<(), StateError> {
+        self.attach_to_object_with_effect(source, target, None)
+    }
+
+    pub(crate) fn attach_to_object_with_effect(
+        &mut self,
+        source: ObjectRef,
+        target: ObjectRef,
+        effect: Option<super::AttachmentEffect>,
+    ) -> Result<(), StateError> {
         for reference in [source, target] {
             let card = self.object(reference)?;
             if card.zone != Zone::Battlefield || card.phased_out {
@@ -132,7 +151,50 @@ impl State {
             let attachment = self.object_mut(source)?;
             attachment.attached_to = Some(AttachmentTarget::Object(target));
             attachment.attachment_timestamp = Some(timestamp);
+            attachment.attachment_effect = effect;
             self.object_mut(target)?.attachments.insert(source);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn attach_to_player(
+        &mut self,
+        catalog: &Catalog,
+        source: ObjectRef,
+        target: SeatId,
+    ) -> Result<(), StateError> {
+        let card = self.object(source)?;
+        let player = self.player(target)?;
+        if self.rules_profile().edition() != super::RulesEdition::StateAuthority
+            || card.zone != Zone::Battlefield
+            || card.phased_out
+            || card.face_down
+            || !player.in_game
+            || !catalog
+                .card(&card.definition)
+                .and_then(|definition| definition.aura_enchant.as_ref())
+                .is_some_and(|enchant| enchant.player.is_some())
+        {
+            return Err(StateError::InvalidMutation(
+                "player attachment needs a present verified Aura and live player",
+            ));
+        }
+        let already_attached = card.attached_to == Some(AttachmentTarget::Player(target));
+        if already_attached != player.attachments.contains(&source) {
+            return Err(StateError::InvalidSnapshot(
+                "non-reciprocal player attachment destination",
+            ));
+        }
+        if !already_attached {
+            self.timestamp
+                .checked_add(1)
+                .ok_or(StateError::Limit("attachment timestamp"))?;
+            self.detach(source)?;
+            let timestamp = self.next_timestamp()?;
+            let attachment = self.object_mut(source)?;
+            attachment.attached_to = Some(AttachmentTarget::Player(target));
+            attachment.attachment_timestamp = Some(timestamp);
+            self.player_mut(target)?.attachments.insert(source);
         }
         Ok(())
     }
@@ -159,7 +221,8 @@ impl State {
     pub(super) fn validate_object_links(
         &self,
         card: &Card,
-        supported_attachment: bool,
+        supported_object_attachment: bool,
+        supported_player_attachment: bool,
     ) -> Result<(), StateError> {
         let reference = card.reference();
         if card
@@ -170,21 +233,43 @@ impl State {
                 "invalid attachment relationship timestamp",
             ));
         }
-        if let Some(target) = card.attached_to {
-            let AttachmentTarget::Object(target) = target else {
-                return Err(StateError::Unsupported("attachment to a player"));
-            };
-            let receiver = self.object(target)?;
-            if !supported_attachment
-                || card.zone != Zone::Battlefield
-                || receiver.zone != Zone::Battlefield
-                || !receiver.attachments.contains(&reference)
-            {
-                return Err(StateError::InvalidSnapshot(
-                    "invalid or non-reciprocal attachment",
-                ));
+        if card.attachment_effect.is_some()
+            && (card.attachment_timestamp.is_none()
+                || !matches!(card.attached_to, Some(AttachmentTarget::Object(_))))
+        {
+            return Err(StateError::InvalidSnapshot(
+                "attachment effect has no exact timestamped object edge",
+            ));
+        }
+        match card.attached_to {
+            Some(AttachmentTarget::Object(target)) => {
+                let receiver = self.object(target)?;
+                if !supported_object_attachment
+                    || card.zone != Zone::Battlefield
+                    || receiver.zone != Zone::Battlefield
+                    || !receiver.attachments.contains(&reference)
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "invalid or non-reciprocal attachment",
+                    ));
+                }
+                self.validate_attachment_chain(reference, target)?;
             }
-            self.validate_attachment_chain(reference, target)?;
+            Some(AttachmentTarget::Player(target)) => {
+                let player = self.player(target)?;
+                if !supported_player_attachment
+                    || card.attachment_timestamp.is_none()
+                    || card.zone != Zone::Battlefield
+                    || card.face_down
+                    || !player.in_game
+                    || !player.attachments.contains(&reference)
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "invalid or non-reciprocal player attachment",
+                    ));
+                }
+            }
+            None => {}
         }
         for source in &card.attachments {
             if self.object(*source)?.attached_to != Some(AttachmentTarget::Object(reference))
@@ -226,6 +311,7 @@ impl State {
         let source = self.object_mut(reference)?;
         source.attached_to = None;
         source.attachment_timestamp = None;
+        source.attachment_effect = None;
         Ok(target)
     }
 
@@ -247,6 +333,7 @@ impl State {
         for (kind, remaining) in [("+1/+1", added - paired), ("-1/-1", subtracted - paired)] {
             if remaining == 0 {
                 card.counters.remove(kind);
+                card.counter_timestamps.remove(kind);
             } else {
                 card.counters.insert(kind.into(), remaining);
             }
@@ -295,9 +382,15 @@ impl State {
                 || last.physical.is_some()
                 || last.commander.is_some()
                 || last.zone == Zone::Battlefield
-                || !catalog
-                    .card(&last.definition)
-                    .is_some_and(|card| card.token)
+                || !self.valid_synthetic_form(
+                    catalog,
+                    &last.definition,
+                    last.copied_token_form.as_ref(),
+                )
+                || last
+                    .copied_token_form
+                    .as_ref()
+                    .is_some_and(|form| form.source.id == *id)
                 || last.timestamp == 0
                 || last.timestamp > self.timestamp
             {

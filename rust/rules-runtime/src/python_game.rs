@@ -1,11 +1,12 @@
 //! Thin Python transport adapter for the same native game used by the runner.
 
+use crate::game::authority::Capabilities;
 use crate::game::policy::{ExpectedPolicy, PilotError, Policy, PolicyCheckpoint, PolicyVersion};
-use crate::game::scheduler::PriorityEdit;
+use crate::game::scheduler::{self, PriorityEdit};
 use crate::game::state::{DeckSetup, RegisteredMatchSetup, SeatId, Snapshot};
-use crate::game::view::browser;
 use crate::game::view::motion::{self, VisibleBoundary};
-use crate::game::wire::{Command, Viewer};
+use crate::game::view::{Observation, browser};
+use crate::game::wire::{Command, Error, Viewer};
 use crate::game::{Catalog, Game};
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 
@@ -25,6 +26,7 @@ struct NativeGameCatalog {
 #[pyclass(frozen)]
 struct NativeGame {
     game: Mutex<Game>,
+    capabilities: Mutex<Capabilities>,
     pilots: Mutex<BTreeMap<SeatId, ConfiguredPilot>>,
     catalog_fingerprint: String,
 }
@@ -152,6 +154,7 @@ impl NativeGame {
         };
         match game.submit_pilot_with_command(seat, &mut policy.policy) {
             Ok(Some((command, transition))) => {
+                self.capabilities.lock().map_err(py_error)?.invalidate();
                 let retained = retain
                     .then(|| {
                         encode(&RecordedInput::Command {
@@ -207,8 +210,53 @@ impl NativeGame {
     fn from_game(game: Game, catalog_fingerprint: &str) -> Self {
         Self {
             game: Mutex::new(game),
+            capabilities: Mutex::new(Capabilities::default()),
             pilots: Mutex::new(BTreeMap::new()),
             catalog_fingerprint: catalog_fingerprint.to_owned(),
+        }
+    }
+
+    fn add_capability(
+        &self,
+        view: &Observation,
+        capture: &mut serde_json::Value,
+        seat: Option<u16>,
+        principal: Option<&str>,
+        rebind: bool,
+    ) -> PyResult<()> {
+        let (Some(principal), Some(seat)) = (principal, seat) else {
+            return Ok(());
+        };
+        let seat = SeatId(seat);
+        let mut capabilities = self.capabilities.lock().map_err(py_error)?;
+        if rebind {
+            capabilities.rebind(seat);
+        }
+        if let (Some(decision), Some(role)) = (&view.decision, view.decision_role)
+            && view.viewer == Viewer::Seat(seat)
+            && decision.actor == seat
+        {
+            capture["decision"]["cap"] = json!(
+                capabilities
+                    .issue(principal, role, decision)
+                    .map_err(py_error)?
+            );
+        }
+        Ok(())
+    }
+
+    fn encode_recorded_response(
+        result: Result<(serde_json::Value, Command), Error>,
+    ) -> PyResult<(Vec<u8>, Option<Vec<u8>>)> {
+        match result {
+            Ok((value, command)) => Ok((
+                encode(&value)?,
+                Some(encode(&RecordedInput::Command {
+                    command,
+                    pilot: None,
+                })?),
+            )),
+            Err(error) => Ok((encode(&json!({"ok": false, "code": error.code}))?, None)),
         }
     }
 
@@ -399,18 +447,20 @@ impl NativeGame {
     }
 
     /// Translate a filtered native read into the existing application's wire vocabulary.
-    #[pyo3(signature = (seat=None, include_events=false))]
+    #[pyo3(signature = (seat=None, include_events=false, principal=None))]
     fn observe(
         &self,
         py: Python<'_>,
         seat: Option<u16>,
         include_events: bool,
+        principal: Option<&str>,
     ) -> PyResult<Py<PyBytes>> {
         let bytes = py.detach(|| {
             let game = self.game.lock().map_err(py_error)?;
             let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
             let view = game.observe(viewer).map_err(py_error)?;
             let mut capture = browser::capture(&view).map_err(py_error)?;
+            self.add_capability(&view, &mut capture, seat, principal, false)?;
             if include_events {
                 let page = game
                     .event_page(viewer, 0, 24, true, None)
@@ -423,13 +473,15 @@ impl NativeGame {
     }
 
     /// Scope motion to a previously displayed projection, never to a client event cursor.
-    #[pyo3(signature = (seat, cursor, timeline))]
+    #[pyo3(signature = (seat, cursor, timeline, principal=None, rebind=false))]
     fn _observe_transport(
         &self,
         py: Python<'_>,
         seat: Option<u16>,
         cursor: Option<PyRef<'_, NativeProjectionCursor>>,
         timeline: Option<String>,
+        principal: Option<&str>,
+        rebind: bool,
     ) -> PyResult<(Py<PyBytes>, Py<NativeProjectionCursor>)> {
         let previous = cursor.map(|cursor| Arc::clone(&cursor.boundary));
         let (payload, boundary) = py.detach(|| {
@@ -437,6 +489,7 @@ impl NativeGame {
             let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
             let view = game.observe(viewer).map_err(py_error)?;
             let mut capture = browser::capture(&view).map_err(py_error)?;
+            self.add_capability(&view, &mut capture, seat, principal, rebind)?;
             let state = game.trusted_state();
             let boundary = VisibleBoundary::capture(&view, state, timeline);
             let snapshot_events = game
@@ -502,6 +555,49 @@ impl NativeGame {
         Ok(PyBytes::new(py, &bytes).unbind())
     }
 
+    fn _quote_authorized(
+        &self,
+        py: Python<'_>,
+        seat: u16,
+        principal: &str,
+        capability: &str,
+        data: Vec<u8>,
+    ) -> PyResult<Py<PyBytes>> {
+        let bytes = py.detach(|| {
+            let game = self.game.lock().map_err(py_error)?;
+            let capabilities = self.capabilities.lock().map_err(py_error)?;
+            let actor = SeatId(seat);
+            let result = browser::BrowserResponse::decode(&data, "Invalid payment quote encoding")
+                .and_then(|input| {
+                    capabilities.authorize(
+                        principal,
+                        actor,
+                        (
+                            game.trusted_state().revision(),
+                            scheduler::decision_role(game.trusted_state(), actor)?,
+                        ),
+                        input.expected_revision,
+                        input.decision_id,
+                        input.offer_id,
+                        capability,
+                    )?;
+                    browser::quote_payment_input(&game, actor, input)
+                });
+            match result {
+                Ok(result) => encode(&result),
+                Err(error) => encode(&json!({"ok": false, "code": error.code})),
+            }
+        })?;
+        Ok(PyBytes::new(py, &bytes).unbind())
+    }
+
+    fn _invalidate_capabilities(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| {
+            self.capabilities.lock().map_err(py_error)?.invalidate();
+            Ok(())
+        })
+    }
+
     #[pyo3(signature = (seat, seats, settings, legacy_nonce))]
     fn _priority_holds(
         &self,
@@ -551,16 +647,44 @@ impl NativeGame {
     ) -> PyResult<(Py<PyBytes>, Option<Py<PyBytes>>)> {
         let (value, receipt) = py.detach(|| {
             let mut game = self.game.lock().map_err(py_error)?;
-            match browser::submit_recorded(&mut game, SeatId(seat), &data) {
-                Ok((value, command)) => Ok::<_, PyErr>((
-                    encode(&value)?,
-                    Some(encode(&RecordedInput::Command {
-                        command,
-                        pilot: None,
-                    })?),
-                )),
-                Err(error) => Ok((encode(&json!({"ok": false, "code": error.code}))?, None)),
+            Self::encode_recorded_response(browser::submit_recorded(&mut game, SeatId(seat), &data))
+        })?;
+        Ok(py_record(py, value, receipt))
+    }
+
+    fn _submit_authorized(
+        &self,
+        py: Python<'_>,
+        seat: u16,
+        principal: &str,
+        capability: &str,
+        data: Vec<u8>,
+    ) -> PyResult<(Py<PyBytes>, Option<Py<PyBytes>>)> {
+        let (value, receipt) = py.detach(|| {
+            let mut game = self.game.lock().map_err(py_error)?;
+            let mut capabilities = self.capabilities.lock().map_err(py_error)?;
+            let actor = SeatId(seat);
+            let result =
+                browser::BrowserResponse::decode(&data, "Invalid native response encoding")
+                    .and_then(|input| {
+                        capabilities.authorize(
+                            principal,
+                            actor,
+                            (
+                                game.trusted_state().revision(),
+                                scheduler::decision_role(game.trusted_state(), actor)?,
+                            ),
+                            input.expected_revision,
+                            input.decision_id,
+                            input.offer_id,
+                            capability,
+                        )?;
+                        browser::submit_recorded_input(&mut game, actor, input)
+                    });
+            if result.is_ok() {
+                capabilities.consume(actor);
             }
+            Self::encode_recorded_response(result)
         })?;
         Ok(py_record(py, value, receipt))
     }
@@ -643,6 +767,29 @@ impl NativeGame {
         Ok(PyBytes::new(py, &bytes).unbind())
     }
 
+    /// Read the configured trace through the same admitted viewer scope.
+    #[pyo3(signature = (seat, after, limit, newest, before=None))]
+    fn _trace_activity(
+        &self,
+        py: Python<'_>,
+        seat: Option<u16>,
+        after: u64,
+        limit: usize,
+        newest: bool,
+        before: Option<u64>,
+    ) -> PyResult<Py<PyBytes>> {
+        let bytes = py.detach(|| {
+            let game = self.game.lock().map_err(py_error)?;
+            let viewer = seat.map_or(Viewer::Spectator, |seat| Viewer::Seat(SeatId(seat)));
+            encode(
+                &game
+                    .trace_page(viewer, after, limit, newest, before)
+                    .map_err(py_error)?,
+            )
+        })?;
+        Ok(PyBytes::new(py, &bytes).unbind())
+    }
+
     /// Pair authoritative Game data with strategy-only memory under the owner lock order.
     fn _snapshot_bundle(&self, py: Python<'_>) -> PyResult<(Py<PyBytes>, Option<Py<PyBytes>>)> {
         let (_, snapshot, companion) = py.detach(|| self.snapshot_parts(true))?;
@@ -689,7 +836,9 @@ impl NativeGame {
                 .lock()
                 .map_err(py_error)?
                 .fork_timeline(epoch)
-                .map_err(py_error)
+                .map_err(py_error)?;
+            self.capabilities.lock().map_err(py_error)?.invalidate();
+            Ok(())
         })
     }
 

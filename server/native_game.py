@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 from base64 import b64decode, b64encode
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 import json
 from pathlib import Path
-import secrets
 import sqlite3
 from threading import Lock
 from time import perf_counter
@@ -31,8 +30,9 @@ from .codex_seat_config import LOCAL_AI_MODEL
 from .local_ai import _local_assignments
 from .native_catalog_archive import CatalogIdentity, CatalogPin, NativeCatalogArchive
 from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
-from .native_game_history import (NativeBoundary, NativeCheckpointPrefix, atomic_bytes, paired_checkpoint,
-                                  policy_wire_revision, read_prefix, rewind_rows, scheduler_policy_revision)
+from .native_game_history import (HistorySource, NativeBoundary, NativeCheckpointPrefix, NativeHistoryIndex,
+                                  atomic_bytes, checkpoint_hashes, paired_checkpoint, policy_wire_revision, read_prefix,
+                                  rewind_rows, scheduler_policy_revision)
 from .native_rewind_tape import AcceptedStep, NativeRewindTape, TapeHead
 from .practice import lesson_for_room
 from .room_rules import BROWSER_REVIEW_PROFILE
@@ -47,16 +47,19 @@ _PILOT_VERSION = "bounded-tactics-v2"
 _CURRENT_PILOT_VERSION = "bounded-tactics-v3"
 _CONTINUATION_PILOT_VERSION = "bounded-context-v4"
 _PRIVATE_CHOICE_PILOT_VERSION = "bounded-continuations-v5"
+_COMBINATION_PILOT_VERSION = "bounded-combinations-v6"
 _ARCHIVED_CATALOG_CACHE = 8
 _CHECKPOINT_INTERVAL = 12
 
 
 class _Match(Protocol):
-    def observe(self, seat: int | None = None, include_events: bool = False) -> bytes: ...
-    def _observe_transport(self, seat: int | None, cursor: object | None, timeline: str | None) -> tuple[bytes, object]: ...
+    def observe(self, seat: int | None = None, include_events: bool = False, principal: str | None = None) -> bytes: ...
+    def _observe_transport(self, seat: int | None, cursor: object | None, timeline: str | None,
+                           principal: str | None = None, rebind: bool = False) -> tuple[bytes, object]: ...
     def activity(self, seat: int | None, after: int, limit: int, newest: bool, before: int | None) -> bytes: ...
-    def _submit_recorded(self, seat: int, data: bytes) -> tuple[bytes, bytes | None]: ...
-    def quote_payment(self, seat: int, data: bytes) -> bytes: ...
+    def _submit_authorized(self, seat: int, principal: str, capability: str, data: bytes) -> tuple[bytes, bytes | None]: ...
+    def _quote_authorized(self, seat: int, principal: str, capability: str, data: bytes) -> bytes: ...
+    def _invalidate_capabilities(self) -> None: ...
     def _snapshot_record(self, include_pilots: bool) -> tuple[bytes, bytes | None, bytes]: ...
     def _fork_timeline(self, epoch: int) -> None: ...
     def _configure_pilot(self, seat: int, seed: int, version: str, config_epoch: int) -> None: ...
@@ -113,17 +116,8 @@ class _OwnedMatch:
     tape_origin: str | None = None
     history_parent: dict[str, Any] | None = None
     last_persistence_seconds: float | None = None
-    grant: tuple[str, str, str, int, str] | None = field(default=None, repr=False)
     cursors: dict[str, int] = field(default_factory=dict)
     motion_cursors: dict[str, _MotionCursor] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class _HistorySource:
-    directory: Path
-    record: dict[str, Any]
-    through: int | None
-    steps: tuple[tuple[TapeHead, AcceptedStep], ...]
 
 
 def _encode(value: Any) -> bytes:
@@ -144,6 +138,7 @@ class NativeGames:
         self._pack = pack
         self._records = records
         self._root = records.root / ".native-games"
+        self._history_index = NativeHistoryIndex(self._root)
         self._database = database
         self._store = store
         self._hub = hub
@@ -349,7 +344,8 @@ class NativeGames:
             lifecycle = capture["lifecycle"]
             revision = int(lifecycle["state_revision"])
             schema = catalog.schema_version()
-            preset = (_PRIVATE_CHOICE_PILOT_VERSION if schema >= 5 else
+            preset = (_COMBINATION_PILOT_VERSION if schema >= 6 else
+                      _PRIVATE_CHOICE_PILOT_VERSION if schema >= 5 else
                       _CONTINUATION_PILOT_VERSION if schema >= 4 else
                       _CURRENT_PILOT_VERSION if priority_controls or schema >= 3 else _PILOT_VERSION)
             owner = _OwnedMatch(
@@ -602,17 +598,14 @@ class NativeGames:
         prior = owner.motion_cursors.get(cursor_key) if live and not full else None
         if prior is not None and (prior.guest_id, prior.seat, prior.timeline) != (guest_id, seat, owner.timeline):
             prior = None
+        principal_binding = guest_id if seat_id is not None and owner.status == "active" else None
         if live:
-            raw, boundary = owner.match._observe_transport(seat_id, prior.boundary if prior else None, owner.timeline)
+            raw, boundary = owner.match._observe_transport(seat_id, prior.boundary if prior else None, owner.timeline,
+                                                           principal_binding, full)
         else:
-            raw, boundary = owner.match.observe(seat_id, True), None
+            raw, boundary = owner.match.observe(seat_id, True, principal_binding), None
         capture = json.loads(raw)
         decision = capture["decision"] if owner.status == "active" else None
-        if decision is not None and seat is not None:
-            key = (seat, guest_id, decision["id"], owner.revision)
-            if owner.grant is None or owner.grant[:4] != key:
-                owner.grant = (*key, secrets.token_urlsafe(32))
-            decision["cap"] = owner.grant[4]
         packet_no = owner.cursors.get(cursor_key, 0) + 1
         owner.cursors[cursor_key] = packet_no
         state = capture["state"]
@@ -673,79 +666,11 @@ class NativeGames:
                 return []
             path = self._directory(game_id)
             data = json.loads((path / _SAVE_NAME).read_bytes())
-            candidates = self._rewind_candidates(game_id, path, data)
+            candidates = self._history_index.candidates(game_id, path, data)
             return rewind_rows(tuple(row for _, row, _ in candidates), offset, command=command)
         return await self._run(game_id, targets)
 
-    @staticmethod
-    def _checkpoint_hashes(snapshot: bytes, companion: bytes | None) -> tuple[str, str | None]:
-        return sha256(snapshot).hexdigest(), sha256(companion).hexdigest() if companion is not None else None
-
-    def _history_sources(self, game_id: str, directory: Path, record: dict[str, Any]) -> Iterator[_HistorySource]:
-        catalog = record["catalog"]
-        through = None
-        visited: set[str] = set()
-        while True:
-            if record["game_id"] != game_id or record["catalog"] != catalog:
-                raise ValueError("The native rewind archive belongs to a different match")
-            head = TapeHead(**record["tape_head"]) if "tape_head" in record else TapeHead()
-            tape = NativeRewindTape(directory, record.get("timeline"))
-            position = TapeHead()
-            steps: list[tuple[TapeHead, AcceptedStep]] = []
-            for entry in tape.committed(head):
-                step = AcceptedStep.decode(entry.receipt)
-                if steps and steps[-1][1].revision != step.boundary["revision"]:
-                    raise ValueError("The native rewind tape does not reach its next boundary")
-                steps.append((position, step))
-                position = TapeHead(entry.ordinal + 1, entry.end, entry.offset, entry.digest)
-            if steps:
-                last = steps[-1][1]
-                companion = b64decode(record["policy_checkpoint"], validate=True) if "policy_checkpoint" in record else None
-                hashes = self._checkpoint_hashes(b64decode(record["snapshot"], validate=True), companion)
-                if last.revision != record["revision"] or hashes != (last.snapshot, last.companion):
-                    raise ValueError("The native rewind tape does not verify the current saved boundary")
-            yield _HistorySource(directory, record, through, tuple(steps))
-            parent = record.get("history_parent")
-            if parent is None:
-                return
-            proposal, cutoff = parent["archive"], parent["before_revision"]
-            if (not isinstance(proposal, str) or len(proposal) != 32
-                    or any(ch not in "0123456789abcdef" for ch in proposal) or proposal in visited
-                    or type(cutoff) is not int or cutoff < 0 or cutoff > record["revision"]):
-                raise ValueError("Invalid native rewind ancestry")
-            visited.add(proposal)
-            through = cutoff if through is None else min(through, cutoff)
-            directory = self._root / ".rewinds" / game_id / proposal / "original"
-            if directory.resolve() != directory:
-                raise ValueError("The native rewind ancestor location changed")
-            prior = (directory / _SAVE_NAME).read_bytes()
-            if sha256(prior).hexdigest() != parent.get("record_sha256"):
-                raise ValueError("The native rewind ancestor bytes changed")
-            record = json.loads(prior)
-
-    def _rewind_candidates(self, game_id: str, directory: Path, record: dict[str, Any]) -> list[tuple[_HistorySource, NativeBoundary, TapeHead | None]]:
-        candidates: dict[int, tuple[_HistorySource, NativeBoundary, TapeHead | None]] = {}
-        for source in self._history_sources(game_id, directory, record):
-            old = read_prefix(source.record.get("history", []))
-            for row in old:
-                if source.through is None or row.revision < source.through:
-                    candidates.setdefault(row.revision, (source, row, None))
-            previous_turn = old[-1].turn if old else None
-            for position, step in source.steps:
-                point = step.boundary
-                if not step.advances or point.get("decision_id") is None:
-                    continue
-                revision = point["revision"]
-                if source.through is not None and revision >= source.through:
-                    continue
-                turn_start = previous_turn != point["turn"] if previous_turn is not None else revision == 0
-                previous_turn = point["turn"]
-                row = NativeBoundary(revision, revision, point["turn"], point["active_seat"], point["phase"], point["step"],
-                                     point["decision"], point["seat"], position.tail_digest, source.record.get("timeline"), turn_start)
-                candidates.setdefault(revision, (source, row, position))
-        return [candidates[key] for key in sorted(candidates)]
-
-    def _replay_to_boundary(self, game_id: str, catalog: _Catalog, source: _HistorySource, position: TapeHead) -> dict[str, Any]:
+    def _replay_to_boundary(self, game_id: str, catalog: _Catalog, source: HistorySource, position: TapeHead) -> dict[str, Any]:
         tape = NativeRewindTape(source.directory, source.record.get("timeline"))
         anchors = [TapeHead(), *(head for head, _ in source.steps
                      if head.rows <= position.rows and head.rows > 0 and head.rows % _CHECKPOINT_INTERVAL == 0)]
@@ -762,7 +687,7 @@ class NativeGames:
         companion = b64decode(anchor["policy_checkpoint"], validate=True) if "policy_checkpoint" in anchor else None
         if root.rows:
             accepted = source.steps[root.rows - 1][1]
-            if self._checkpoint_hashes(snapshot, companion) != (accepted.snapshot, accepted.companion):
+            if checkpoint_hashes(snapshot, companion) != (accepted.snapshot, accepted.companion):
                 raise ValueError("The paired native checkpoint does not verify its accepted receipt")
         scratch, recovery = self._match_from_checkpoint(game_id, catalog, anchor)
         if recovery:
@@ -783,7 +708,7 @@ class NativeGames:
             step = source.steps[offset][1]
             scratch._replay_recorded(step.issued)
             snapshot, companion, _ = scratch._snapshot_record(includes_pilots)
-            if self._checkpoint_hashes(snapshot, companion) != (step.snapshot, step.companion):
+            if checkpoint_hashes(snapshot, companion) != (step.snapshot, step.companion):
                 raise ValueError("The native rewind replay diverged from a committed paired checkpoint")
             if step.client_receipt is not None:
                 key, digest, receipt = step.client_receipt
@@ -816,7 +741,7 @@ class NativeGames:
                 or current.get("timeline") != vote.get("timeline_id")):
             raise ValueError("The native rewind source is no longer at its authorized pause")
         target = vote["target"]
-        candidate = next((item for item in self._rewind_candidates(game_id, original, current)
+        candidate = next((item for item in self._history_index.candidates(game_id, original, current)
                           if item[1].public_row() == target), None)
         if candidate is None:
             raise ValueError("The selected native rewind boundary is no longer available")
@@ -917,23 +842,11 @@ class NativeGames:
         return await self._run(game_id, self._priority_holds, game_id, token, guest_id, seat, settings, admit)
 
     @staticmethod
-    def _grant_error(owner: _OwnedMatch, seat: str, guest_id: str, revision: int, decision: str, capability: str) -> str | None:
-        if revision != owner.revision:
-            return "stale_view"
-        grant = owner.grant
-        if (grant is None or grant[:2] != (seat, guest_id)
-                or not capability.isascii() or not secrets.compare_digest(grant[4], capability)):
-            return "unauthorized_capability"
-        if (decision, revision) != grant[2:4]:
-            return "stale_decision"
-        return None
-
-    @staticmethod
-    def _offer_index(action_id: str) -> int | None:
-        if not action_id.isascii() or not action_id.isdecimal() or len(action_id) > 10:
+    def _wire_index(value: str, width: int) -> int | None:
+        if not value.isascii() or not value.isdecimal() or len(value) > (20 if width == 64 else 10):
             return None
-        index = int(action_id)
-        return index if action_id == str(index) and index < 1 << 32 else None
+        index = int(value)
+        return index if value == str(index) and index < 1 << width else None
 
     def _quote_payment(
         self, game_id: str, token: str, guest_id: str, seat: str, revision: int,
@@ -943,15 +856,13 @@ class NativeGames:
         owner = self._owners.get(game_id) or self._open(game_id)
         if owner.status != "active":
             return {"ok": False, "code": "game_inactive"}
-        if (error := self._grant_error(owner, seat, guest_id, revision, decision, capability)) is not None:
-            return {"ok": False, "code": error}
-        offer = self._offer_index(action)
-        if offer is None:
-            return {"ok": False, "code": "stale_action"}
+        decision_id, offer = self._wire_index(decision, 64), self._wire_index(action, 32)
+        if decision_id is None or offer is None:
+            return {"ok": False, "code": "stale_decision" if decision_id is None else "stale_action"}
         seat_id = self._seat(owner, seat)
         assert seat_id is not None
-        return json.loads(owner.match.quote_payment(seat_id, _encode({
-            "expected_revision": revision, "decision_id": int(decision), "offer_id": offer, "choices": choices,
+        return json.loads(owner.match._quote_authorized(seat_id, guest_id, capability, _encode({
+            "expected_revision": revision, "decision_id": decision_id, "offer_id": offer, "choices": choices,
         })))
 
     async def quote_payment(
@@ -975,14 +886,13 @@ class NativeGames:
                 owner.status = "paused"
                 owner.pause_kind = "native_pilot_stop"
                 owner.pause_reason = "Native Local AI paused at a decision it could not complete."
-                owner.grant = None
+                owner.match._invalidate_capabilities()
                 self._commit(game_id, owner)
                 return "waiting"
             if not step["advanced"]:
                 return "waiting"
             owner.revision = step["revision"]
             owner.status = step["status"]
-            owner.grant = None
             if issued is None:
                 raise GameActorUnavailable("The native pilot move has no replay receipt")
             self._commit(game_id, owner, issued)
@@ -1021,21 +931,16 @@ class NativeGames:
             return replace(prior[1], replayed=True)
         if owner.status != "active":
             return reject("game_paused" if owner.status == "paused" else "game_inactive", "The match is not active")
-        if (error := self._grant_error(owner, seat, guest_id, envelope.expected_view_revision,
-                                      envelope.decision_id, envelope.capability)) is not None:
-            summary = {
-                "stale_view": "The projected view revision is stale",
-                "unauthorized_capability": "The capability is unknown, stale or unauthorized",
-                "stale_decision": "The decision is no longer current",
-            }
-            return reject(error, summary[error])
-        offer = self._offer_index(envelope.action_id)
+        decision_id = self._wire_index(envelope.decision_id, 64)
+        offer = self._wire_index(envelope.action_id, 32)
+        if decision_id is None:
+            return reject("stale_decision", "The decision is no longer current")
         if offer is None:
             return reject("stale_action", "The action is not in the current native catalog")
         assert seat_id is not None
         try:
-            response, issued = owner.match._submit_recorded(seat_id, _encode({
-                "expected_revision": envelope.expected_view_revision, "decision_id": int(envelope.decision_id),
+            response, issued = owner.match._submit_authorized(seat_id, guest_id, envelope.capability, _encode({
+                "expected_revision": envelope.expected_view_revision, "decision_id": decision_id,
                 "offer_id": offer, "choices": envelope.choices,
             }))
             native = json.loads(response)
@@ -1054,7 +959,6 @@ class NativeGames:
         try:
             owner.revision = native["revision"]
             owner.status = native["status"]
-            owner.grant = None
             receipt = CommandReceipt(True, "accepted", "Accepted native action", game_id, envelope.command_id,
                                      envelope.decision_id, owner.revision, True, tuple(native["event_ids"]))
             owner.receipts[key] = digest, receipt
@@ -1086,7 +990,7 @@ class NativeGames:
         owner.status = status
         owner.pause_reason = reason
         owner.pause_kind = "administrative_stop"
-        owner.grant = None
+        owner.match._invalidate_capabilities()
         self._commit(game_id, owner)
         return {**self._lifecycle(owner, capture), "changed": True}
 

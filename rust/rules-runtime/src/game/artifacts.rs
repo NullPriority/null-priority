@@ -3,6 +3,7 @@
 pub mod action_targets;
 pub mod activation;
 pub mod activation_requirements;
+pub mod allocated_damage;
 pub mod attachment;
 pub mod cast_permissions;
 pub mod continuous;
@@ -17,12 +18,13 @@ mod legacy;
 pub(crate) mod library;
 pub mod mana_rider;
 pub mod object_predicate;
-mod program;
 pub(crate) mod private_selection;
+mod program;
 pub mod protection;
 pub mod quantity;
 pub mod recipient;
 mod registration;
+pub mod selected_cost;
 mod source_slots;
 pub mod token;
 pub mod trigger;
@@ -33,14 +35,14 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
-pub use action_targets::{CastCostModifier, TargetRequirement};
+pub use action_targets::{CastCostModifier, TargetGroup, TargetRequirement};
 pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
 pub use activation_requirements::ActivationRequirements;
-pub use cast_permissions::{CastMethod, CastPermission};
 pub use attachment::AuraEnchant;
+pub use cast_permissions::{CastMethod, CastPermission};
 pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
 pub use cost::{CostSpec, ModeId};
 pub use damage_rules::DamageRule;
@@ -52,11 +54,17 @@ pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
 pub use program::{AbilityDefinition, AbilityKind, ModeDefinition};
 pub use quantity::{DefinedStat, EffectiveStat, QueryQuantity};
-pub use registration::{CardPrinting, PrintingMarks, RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope};
+pub use registration::{
+    CardPrinting, CommanderPairingKind, CommanderPermission, OriginalCardIdentity, PrintingMarks,
+    RegisteredDeck, RegisteredDeckEntry, RegistrationRole, RegistrationScope, RulesSetupProfile,
+};
 pub use token::TokenDefinition;
+mod token_modes;
+pub use token_modes::{TokenCopyMode, TokenNameMode, TokenRuleModes};
 pub use trigger::TriggerEvent;
+pub mod variant_setup;
 
-pub const PACK_SCHEMA_VERSION: u16 = 5;
+pub const PACK_SCHEMA_VERSION: u16 = 6;
 pub type CardId = String;
 pub type AbilityId = String;
 
@@ -146,6 +154,14 @@ pub enum Keyword {
     Hexproof,
     Shroud,
     Indestructible,
+    Phasing,
+    Banding,
+}
+
+impl Keyword {
+    pub const fn requires_v6(self) -> bool {
+        matches!(self, Self::Phasing | Self::Banding)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -165,6 +181,8 @@ pub struct CardDefinition {
     pub basic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub snow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world: bool,
     pub token: bool,
     pub subtypes: Vec<String>,
     pub power: Option<i32>,
@@ -188,6 +206,10 @@ impl CardDefinition {
         self.abilities
             .iter()
             .find(|ability| ability.kind == AbilityKind::Spell)
+    }
+
+    pub fn reconfigure_attach_ability(&self) -> Option<&AbilityDefinition> {
+        validation::reconfigure_pair(self).map(|[attach, _]| attach)
     }
 
     pub fn continuous_modifiers(&self) -> impl Iterator<Item = &ContinuousModifier> {
@@ -431,7 +453,7 @@ impl Catalog {
         })?;
         let (mut pack, source_wire) = match header.schema_version {
             1 => (legacy::load_v1(bytes)?, None),
-            2 | 3 | 4 | PACK_SCHEMA_VERSION => {
+            2 | 3 | 4 | 5 | PACK_SCHEMA_VERSION => {
                 let pack: Pack = serde_json::from_slice(bytes).map_err(|error| {
                     ArtifactError::new(format!("Invalid native card pack: {error}"))
                 })?;
@@ -439,13 +461,18 @@ impl Catalog {
                     ArtifactError::new(format!("Invalid native card pack wire: {error}"))
                 })?;
                 verify_fingerprint(&wire, &pack.fingerprint)?;
+                if header.schema_version < 6 {
+                    validation::reject_v6_wire_fields(&wire)?;
+                }
                 if header.schema_version < 5
                     && (wire.get("registered_decks").is_some()
                         || wire["cards"].as_array().is_some_and(|cards| {
                             cards.iter().any(|card| card.get("snow").is_some())
                         }))
                 {
-                    return Err(ArtifactError::new("Registered deck or Snow metadata requires schema-v5"));
+                    return Err(ArtifactError::new(
+                        "Registered deck or Snow metadata requires schema-v5",
+                    ));
                 }
                 (pack, (header.schema_version >= 4).then_some(wire))
             }
@@ -501,11 +528,15 @@ impl Catalog {
                 }
             }
         }
-        let tracks_upkeep_boundaries = pack.schema_version >= 5 && pack.cards.iter().any(|card| {
-            card.abilities.iter().any(|ability| ability.instructions.iter().any(|instruction| {
-                matches!(instruction, Operation::Echo { .. })
-            }))
-        });
+        let tracks_upkeep_boundaries = pack.schema_version >= 5
+            && pack.cards.iter().any(|card| {
+                card.abilities.iter().any(|ability| {
+                    ability
+                        .instructions
+                        .iter()
+                        .any(|instruction| matches!(instruction, Operation::Echo { .. }))
+                })
+            });
         Ok(Self {
             schema_version: pack.schema_version,
             profile,
@@ -585,8 +616,59 @@ impl Catalog {
         self.registered_decks.iter().find(|deck| deck.id == id)
     }
 
+    pub fn original_card_identity(&self, id: &str) -> Option<OriginalCardIdentity<'_>> {
+        self.card(id)
+            .and_then(OriginalCardIdentity::from_definition)
+    }
+
     pub fn registered_decks(&self) -> &[RegisteredDeck] {
         &self.registered_decks
+    }
+
+    pub fn validate_registered_deck_match(
+        &self,
+        id: &str,
+        expected_scope: RegistrationScope,
+        expected_profile: CapabilityProfile,
+        entries: &[RegisteredDeckEntry],
+    ) -> Result<&RegisteredDeck, Error> {
+        self.require_profile(expected_profile)
+            .map_err(|error| Error::new(ErrorCode::InvalidArtifact, error.to_string()))?;
+        self.registered_deck(id)
+            .filter(|deck| deck.scope == expected_scope && deck.entries == entries)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "ordered physical deck does not match its exact registration",
+                )
+            })
+    }
+
+    pub fn lookup_registered_deck(
+        &self,
+        expected_scope: RegistrationScope,
+        expected_profile: CapabilityProfile,
+        entries: &[RegisteredDeckEntry],
+    ) -> Result<&RegisteredDeck, Error> {
+        self.require_profile(expected_profile)
+            .map_err(|error| Error::new(ErrorCode::InvalidArtifact, error.to_string()))?;
+        let mut matches = self
+            .registered_decks
+            .iter()
+            .filter(|deck| deck.scope == expected_scope && deck.entries == entries);
+        let Some(deck) = matches.next() else {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ordered physical deck has no exact registration",
+            ));
+        };
+        if matches.next().is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ordered physical deck has multiple matching registrations",
+            ));
+        }
+        Ok(deck)
     }
 
     pub fn tracks_upkeep_boundaries(&self) -> bool {
@@ -653,6 +735,25 @@ fn verify_fingerprint(value: &impl Serialize, expected: &str) -> Result<(), Arti
         return Err(ArtifactError::new("Native card pack fingerprint mismatch"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_ability(
+    id: impl Into<AbilityId>,
+    kind: AbilityKind,
+    targets: Vec<TargetRequirement>,
+    instructions: Vec<Operation>,
+) -> AbilityDefinition {
+    AbilityDefinition {
+        id: id.into(),
+        kind,
+        targets,
+        instructions,
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    }
 }
 
 #[cfg(test)]

@@ -144,8 +144,13 @@ export interface ManaPreviewResponse {
     can_finish: boolean;
     fields: ChoiceForm["fields"];
     price?: { generic: string; colored: [number, number, number, number, number, number] };
+    updates?: NativeQuoteDomainChange[];
   };
 }
+
+export type NativeQuoteDomainChange =
+  | { name: string; state: "unchanged" | "inactive" }
+  | { name: string; state: "constrained"; field: ChoiceForm["fields"][number] };
 
 export interface LegalAction {
   id: string;
@@ -154,6 +159,7 @@ export interface LegalAction {
   label?: string;
   form?: ChoiceForm;
   mana_tag?: ManaAbilityMetadata;
+  native_quote_dependencies?: Record<string, string[]>;
   [key: string]: JsonValue | ChoiceForm | ManaAbilityMetadata | undefined;
 }
 

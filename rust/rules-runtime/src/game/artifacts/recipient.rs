@@ -118,6 +118,15 @@ impl OptionalControlled {
         use super::library::LibraryInstruction;
         use super::private_selection::HandSelection;
         self.has_legacy_closed_body()
+            || matches!(
+                (&self.actor, self.body.as_slice()),
+                (
+                    RecipientRef::TargetController { slot: 0 },
+                    [Operation::Library {
+                        instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0 }
+                    }]
+                )
+            )
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),

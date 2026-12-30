@@ -140,6 +140,8 @@ impl PassAnchor {
             combat: false,
             affected: Some(affected),
             equipment,
+            assigned_target: None,
+            combat_source: None,
         } = &damage.kind
         else {
             return Err(unsupported(

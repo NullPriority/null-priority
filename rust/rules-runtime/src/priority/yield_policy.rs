@@ -233,6 +233,17 @@ pub struct YieldStop {
     pub step: Option<YieldStopStep>,
 }
 
+#[cfg(feature = "native-game")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct YieldExpiry {
+    pub turn_sequence: Option<u64>,
+    pub on_stack_change: bool,
+    pub on_hand_change: bool,
+    pub on_battlefield_change: bool,
+    pub stop_phase: Option<Phase>,
+    pub stop_step: Option<YieldStopStep>,
+}
+
 /// Scope and clocks are supplied by the actual Game or verified record owner.
 pub struct YieldWindow<'a, S, A, T> {
     pub scope: ControlScope<S>,
@@ -273,6 +284,8 @@ pub enum YieldInvalidation {
     Draw,
     ActionChange,
     PublicChange,
+    HandChange,
+    TurnExpired,
 }
 
 impl<S: Copy + Eq, D: Copy, A: Eq, T: Eq> YieldConsent<S, D, A, T> {
@@ -344,6 +357,34 @@ impl<S: Copy + Eq, D: Copy, A: Eq, T: Eq> YieldConsent<S, D, A, T> {
 
     pub fn policy(&self) -> &YieldPolicy<S, A, T> {
         &self.policy
+    }
+
+    #[cfg(feature = "native-game")]
+    pub(crate) fn issuer(&self) -> &OpenGrant<S, D> {
+        &self.issuer
+    }
+
+    #[cfg(feature = "native-game")]
+    pub(crate) fn apply_lifetime_terms(
+        mut self,
+        window: &YieldWindow<'_, S, A, T>,
+        expiry: YieldExpiry,
+    ) -> Result<Self, YieldError> {
+        if expiry
+            .turn_sequence
+            .is_some_and(|turn| turn <= self.policy.created_turn_sequence)
+            || expiry.stop_phase == Some(Phase::Opening)
+        {
+            return Err(YieldError::BadStop);
+        }
+        self.policy.expires_turn_sequence = expiry.turn_sequence;
+        self.policy.expires_on_stack_change = expiry.on_stack_change;
+        self.policy.expires_on_hand_change = expiry.on_hand_change;
+        self.policy.expires_on_battlefield_change = expiry.on_battlefield_change;
+        self.policy.stop_phase = expiry.stop_phase;
+        self.policy.stop_step = expiry.stop_step;
+        self.validate_restored(window)?;
+        Ok(self)
     }
 
     pub fn validate_restored(&self, current: &YieldWindow<'_, S, A, T>) -> Result<(), YieldError> {

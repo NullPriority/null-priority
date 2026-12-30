@@ -9,6 +9,7 @@ mod cast;
 pub(crate) mod dialect;
 mod fork;
 pub use fork::{LegacyScryForkRequest, NativeScryFork, NativeScryForkReceipt, fork_verified_scry};
+pub mod opening;
 mod provenance;
 mod resolve;
 pub(crate) mod stack;
@@ -25,7 +26,12 @@ use _quorune_rules_native::{
             AbilityKind, ActivationResult, Catalog, ManaColor, ManaCost, ManaOutput,
             TargetRequirement,
         },
-        state::{ObjectRef, SeatId, Snapshot, State, Zone},
+        rules_profile::{MarkerPresence, RulesProfile, StateMarker, VerifiedStockRuleModes},
+        state::{
+            ControlHistoryMode, CounterTimestampSemantics, LibraryKnowledgeMode, ObjectRef,
+            PermanentEntryIdentityMode, SeatId, Snapshot, State, StateRuleModes, StockImportOrigin,
+            Zone, legacy::LegacyPriorityCandidate,
+        },
         wire::{
             Action, ChoiceInput, ChoiceValue, Command, Decision, DecisionId, DecisionKind, Offer,
             Selection, Target, Transition, Viewer,
@@ -113,6 +119,55 @@ fn admit_record(
     actor: &str,
     expected_revision: u64,
 ) -> io::Result<(VerifiedOrdinaryRecord, Game)> {
+    let (record, candidate) =
+        bind_verified_priority_record(directory, catalog, actor, expected_revision, false)?;
+    let snapshot = candidate
+        .into_native_snapshot(catalog)
+        .map_err(io::Error::other)?;
+    let game = Game::restore(Arc::clone(catalog), snapshot).map_err(io::Error::other)?;
+    Ok((record, game))
+}
+
+/// Open an actual verified historical ordinary priority record with its checked
+/// stock State modes. The actor must already be the authenticated pilot.
+pub fn open_verified_stock_priority(
+    directory: &GameRecordDirectory,
+    catalog: Arc<Catalog>,
+    actor: &str,
+    expected_revision: u64,
+) -> io::Result<Game> {
+    let (record, candidate) =
+        bind_verified_priority_record(directory, &catalog, actor, expected_revision, true)?;
+    let modes = ordinary_stock_modes(&record, &catalog)?;
+    let origin = StockImportOrigin::new(
+        record.verified.state_hash().to_owned(),
+        record.verified.revision(),
+    )
+    .map_err(io::Error::other)?;
+    Game::from_verified_stock_priority(catalog, candidate, origin, modes).map_err(io::Error::other)
+}
+
+/// Restore a native snapshot from the same verified historical origin.
+/// The trusted caller rebinds the original Stock record before restoring.
+pub fn restore_verified_stock_priority_snapshot(
+    directory: &GameRecordDirectory,
+    catalog: Arc<Catalog>,
+    actor: &str,
+    origin_revision: u64,
+    snapshot: Snapshot,
+) -> io::Result<Game> {
+    let anchor =
+        open_verified_stock_priority(directory, Arc::clone(&catalog), actor, origin_revision)?;
+    Game::restore_with_verified_stock_anchor(catalog, snapshot, &anchor).map_err(io::Error::other)
+}
+
+fn bind_verified_priority_record(
+    directory: &GameRecordDirectory,
+    catalog: &Catalog,
+    actor: &str,
+    expected_revision: u64,
+    verified_control_history: bool,
+) -> io::Result<(VerifiedOrdinaryRecord, LegacyPriorityCandidate)> {
     let verified = directory.read_verified_checkpoint()?;
     let manifest = directory.read_manifest()?;
     if manifest.get("final_state_hash").and_then(Value::as_str) != Some(verified.state_hash()) {
@@ -121,7 +176,11 @@ fn admit_record(
     if verified.revision() != expected_revision {
         return Err(malformed("stale checkpoint revision"));
     }
-    let (candidate, dialect, config) = decode(&verified, catalog)?;
+    let (candidate, dialect, config) = if verified_control_history {
+        crate::native_record_state::decode_verified_control_history(&verified, catalog)?
+    } else {
+        decode(&verified, catalog)?
+    };
     let priority = candidate.authority.actor;
     if candidate
         .players
@@ -137,10 +196,6 @@ fn admit_record(
     if config.get("trace_level").and_then(Value::as_str) != Some("standard") {
         return Err(unsupported("trace_level"));
     }
-    let snapshot = candidate
-        .into_native_snapshot(catalog)
-        .map_err(io::Error::other)?;
-    let game = Game::restore(Arc::clone(catalog), snapshot).map_err(io::Error::other)?;
     Ok((
         VerifiedOrdinaryRecord {
             verified,
@@ -149,8 +204,98 @@ fn admit_record(
             config,
             priority,
         },
-        game,
+        candidate,
     ))
+}
+
+fn ordinary_stock_modes(
+    record: &VerifiedOrdinaryRecord,
+    catalog: &Catalog,
+) -> io::Result<VerifiedStockRuleModes> {
+    let format = record
+        .manifest
+        .get("format")
+        .and_then(Value::as_object)
+        .ok_or_else(|| malformed("manifest.format"))?;
+    for marker in [
+        StateMarker::ControlHistoryVersion,
+        StateMarker::LibrarySelectionKnowledgeVersion,
+        StateMarker::PermanentEntryIdentityVersion,
+        StateMarker::KeywordCounterTimestampVersion,
+        StateMarker::RegisteredIdentityVersion,
+    ] {
+        let key = marker.wire_name();
+        let represented = match record.dialect.state_marker(marker) {
+            MarkerPresence::Absent | MarkerPresence::Null => 0,
+            MarkerPresence::Version(value) => value,
+        };
+        let declared = match format.get(key) {
+            None => 0,
+            Some(Value::Null) if marker == StateMarker::RegisteredIdentityVersion => 0,
+            Some(value) => value
+                .as_u64()
+                .ok_or_else(|| malformed(&format!("manifest.format.{key}")))?,
+        };
+        if represented != declared {
+            return Err(malformed(&format!(
+                "manifest.format.{key} differs from the checkpoint",
+            )));
+        }
+    }
+    let control_history = match record
+        .dialect
+        .state_marker(StateMarker::ControlHistoryVersion)
+    {
+        MarkerPresence::Absent | MarkerPresence::Null => ControlHistoryMode::LegacyUnstamped,
+        MarkerPresence::Version(1) => ControlHistoryMode::AcquisitionTimestamps,
+        MarkerPresence::Version(2) => ControlHistoryMode::Continuity,
+        _ => return Err(unsupported("state.control_history_version")),
+    };
+    let library_knowledge = match record
+        .dialect
+        .state_marker(StateMarker::LibrarySelectionKnowledgeVersion)
+    {
+        MarkerPresence::Absent | MarkerPresence::Null => LibraryKnowledgeMode::Legacy,
+        MarkerPresence::Version(1) => LibraryKnowledgeMode::ScopedRemainder,
+        _ => return Err(unsupported("state.library_selection_knowledge_version")),
+    };
+    let permanent_entry_identity = match record
+        .dialect
+        .state_marker(StateMarker::PermanentEntryIdentityVersion)
+    {
+        MarkerPresence::Version(1) => PermanentEntryIdentityMode::ExactArrival,
+        _ => {
+            return Err(unsupported(
+                "state.permanent_entry_identity_version ordinary priority profile",
+            ));
+        }
+    };
+    let counter_timestamps = match record
+        .dialect
+        .state_marker(StateMarker::KeywordCounterTimestampVersion)
+    {
+        MarkerPresence::Absent | MarkerPresence::Null => CounterTimestampSemantics::Unstamped,
+        MarkerPresence::Version(1) => CounterTimestampSemantics::KeywordOnly,
+        MarkerPresence::Version(2) => CounterTimestampSemantics::AllCounters,
+        _ => return Err(unsupported("state.keyword_counter_timestamp_version")),
+    };
+    // The other established domains retain the behavior of this already
+    // checked ordinary-priority envelope. This gate grants no other old
+    // continuation family and keeps the catalog's reviewed programs.
+    let ordinary = RulesProfile::for_catalog_schema(catalog.schema_version());
+    Ok(VerifiedStockRuleModes {
+        state_modes: StateRuleModes {
+            control_history,
+            library_knowledge,
+            permanent_entry_identity,
+            counter_timestamps,
+        },
+        combat_modes: *ordinary.combat_modes(),
+        scheduler_modes: *ordinary.scheduler_modes(),
+        action_modes: *ordinary.action_modes(),
+        layers_modes: *ordinary.layers_modes(),
+        token_modes: *ordinary.token_modes(),
+    })
 }
 
 struct IssuedOrdinaryCommand {

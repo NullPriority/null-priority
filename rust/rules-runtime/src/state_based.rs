@@ -328,39 +328,12 @@ pub fn evaluate_with_influence(
                 .map(|row| row.0),
         );
     }
-    let mut world_rule = BTreeSet::new();
-    if let Some(scope) = influence {
-        // CR 801.12: directional World rule evaluated from each World's controller.
-        for &(observer_id, observer_stamp, observer) in &worlds {
-            let controller = observer.controller.as_deref()?;
-            let mut visible_count = 0usize;
-            let mut latest = i64::MIN;
-            let mut latest_count = 0usize;
-            for &(_, stamp, candidate) in &worlds {
-                if scope.permanent_in_scope(controller, candidate)? {
-                    visible_count += 1;
-                    if visible_count == 1 || stamp > latest {
-                        latest = stamp;
-                        latest_count = 1;
-                    } else if stamp == latest {
-                        latest_count += 1;
-                    }
-                }
-            }
-            if visible_count >= 2 && (latest_count != 1 || observer_stamp < latest) {
-                world_rule.insert(observer_id);
-            }
+    let world_rule: BTreeSet<_> = world_rule_removals(&worlds, |observer, candidate| {
+        match influence {
+            Some(scope) => scope.permanent_in_scope(observer.controller.as_deref()?, candidate),
+            None => Some(true),
         }
-    } else if worlds.len() >= 2 {
-        let latest = worlds.iter().map(|row| row.1).max()?;
-        let tied = worlds.iter().filter(|row| row.1 == latest).count() != 1;
-        world_rule.extend(
-            worlds
-                .iter()
-                .filter(|row| tied || row.1 < latest)
-                .map(|row| row.0),
-        );
-    }
+    })?.into_iter().collect();
     saga.sort_by_key(|&i| permanents[i].id.as_str());
     let saga_ids = saga
         .iter()
@@ -486,6 +459,36 @@ pub mod python {
         }
         Ok((PyTuple::new(py, clears)?, PyTuple::new(py, gains)?))
     }
+}
+
+/// World rule evaluated from each World's controller (CR 801.12).
+/// The direction can vary per observer and a tie has no surviving newest World.
+pub(crate) fn world_rule_removals<K: Copy, T: Copy + Ord, S>(
+    worlds: &[(K, T, S)],
+    reaches: impl Fn(&S, &S) -> Option<bool>,
+) -> Option<Vec<K>> {
+    let mut removals = Vec::new();
+    for (id, observer_stamp, observer) in worlds {
+        let mut visible_count = 0;
+        let mut latest = None;
+        let mut latest_count = 0;
+        for (_, stamp, candidate) in worlds {
+            if !reaches(observer, candidate)? {
+                continue;
+            }
+            visible_count += 1;
+            if latest.is_none_or(|prior| *stamp > prior) {
+                latest = Some(*stamp);
+                latest_count = 1;
+            } else if latest == Some(*stamp) {
+                latest_count += 1;
+            }
+        }
+        if visible_count >= 2 && (latest_count != 1 || latest.is_some_and(|stamp| *observer_stamp < stamp)) {
+            removals.push(*id);
+        }
+    }
+    Some(removals)
 }
 
 #[cfg(test)]

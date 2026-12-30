@@ -84,6 +84,22 @@ pub enum ChoiceValue {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         suggested: Option<u32>,
     },
+    WideNumber {
+        #[serde(with = "decimal_u64")]
+        value: u64,
+    },
+    WideNumberRange {
+        #[serde(with = "decimal_u64")]
+        minimum: u64,
+        #[serde(with = "decimal_u64")]
+        maximum: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "optional_decimal_u64")]
+        suggested: Option<u64>,
+    },
+    NonEmptyText,
+    Text {
+        text: String,
+    },
     Option {
         id: String,
     },
@@ -105,6 +121,44 @@ pub enum ChoiceValue {
     ManaOutput {
         mode: ManaModeId,
     },
+}
+
+/// Decimal strings retain all turn bits across JavaScript clients and native CLI JSON.
+pub(crate) fn parse_decimal_u64(text: &str) -> Option<u64> {
+    if text.is_empty()
+        || !text.bytes().all(|byte| byte.is_ascii_digit())
+        || text.len() > 1 && text.starts_with('0')
+    {
+        return None;
+    }
+    text.parse().ok()
+}
+
+mod decimal_u64 {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub(super) fn serialize<S: Serializer>(value: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(value)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<u64, D::Error> {
+        let text = String::deserialize(decoder)?;
+        super::parse_decimal_u64(&text).ok_or_else(|| D::Error::custom("Expected a canonical u64 decimal"))
+    }
+}
+
+mod optional_decimal_u64 {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub(super) fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.map(|value| value.to_string()).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<Option<u64>, D::Error> {
+        Option::<String>::deserialize(decoder)?
+            .map(|text| super::parse_decimal_u64(&text).ok_or_else(|| D::Error::custom("Expected a canonical u64 decimal")))
+            .transpose()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
@@ -182,7 +236,12 @@ pub struct ChoiceSlot {
 impl ChoiceSlot {
     /// Checks a submitted value against this slot's closed offer domain.
     pub fn accepts(&self, value: &ChoiceValue) -> bool {
-        if matches!(value, ChoiceValue::NumberRange { .. }) {
+        if matches!(
+            value,
+            ChoiceValue::NumberRange { .. }
+                | ChoiceValue::WideNumberRange { .. }
+                | ChoiceValue::NonEmptyText
+        ) {
             return false;
         }
         self.options.iter().any(|option| match (option, value) {
@@ -192,6 +251,11 @@ impl ChoiceSlot {
                 },
                 ChoiceValue::Number { value },
             ) => (*minimum..=*maximum).contains(value),
+            (
+                ChoiceValue::WideNumberRange { minimum, maximum, .. },
+                ChoiceValue::WideNumber { value },
+            ) => (*minimum..=*maximum).contains(value),
+            (ChoiceValue::NonEmptyText, ChoiceValue::Text { text }) => !text.trim().is_empty(),
             _ => option == value,
         })
     }

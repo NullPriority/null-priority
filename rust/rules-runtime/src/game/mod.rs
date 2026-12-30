@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod artifacts;
 pub mod attachments;
+pub(crate) mod authority;
 pub mod combat;
 pub mod effects;
 pub mod events;
@@ -10,6 +11,7 @@ pub mod layers;
 pub mod policy;
 #[cfg(feature = "native-profile")]
 pub mod profile;
+pub mod rules_profile;
 pub mod sba;
 pub mod scheduler;
 pub mod state;
@@ -20,7 +22,7 @@ use std::sync::Arc;
 
 pub use artifacts::Catalog;
 pub use scheduler::{PriorityEdit, PriorityEditReceipt, PriorityStatus};
-use state::{DeckSetup, Fixture, RegisteredMatchSetup, SeatId, Snapshot, State};
+use state::{DeckSetup, Fixture, OrderedMatchSetup, RegisteredMatchSetup, SeatId, Snapshot, State};
 pub use view::Observation;
 use wire::Decision;
 pub use wire::{Command, Error, ErrorCode, PaymentQuoteRequest, Transition, Viewer};
@@ -33,7 +35,7 @@ pub struct Game {
 impl Game {
     pub fn create(catalog: Arc<Catalog>, setup: DeckSetup) -> Result<Self, Error> {
         let state = State::new(&catalog, setup)?;
-        Self::initialize(catalog, state)
+        Self::initialize(catalog, state, scheduler::initialize)
     }
 
     /// Starts a match from exact typed deck registrations in the chosen catalog.
@@ -42,18 +44,71 @@ impl Game {
         setup: RegisteredMatchSetup,
     ) -> Result<Self, Error> {
         let state = State::new_registered(&catalog, setup)?;
-        Self::initialize(catalog, state)
+        Self::initialize(catalog, state, scheduler::initialize)
     }
 
-    fn initialize(catalog: Arc<Catalog>, mut state: State) -> Result<Self, Error> {
-        scheduler::initialize(&catalog, &mut state)?;
+    /// Resolves exact authorized physical rows before using the regular registered setup path.
+    pub fn create_ordered(catalog: Arc<Catalog>, setup: OrderedMatchSetup) -> Result<Self, Error> {
+        let registered = state::resolve_ordered_setup(&catalog, setup)?;
+        Self::create_registered(catalog, registered)
+    }
+
+    /// Starts a fresh registered match from an independently verified stock deal.
+    pub fn from_verified_stock_opening(
+        catalog: Arc<Catalog>,
+        setup: OrderedMatchSetup,
+        origin: state::StockImportOrigin,
+        modes: rules_profile::VerifiedStockRuleModes,
+        proof: state::StockOpeningProof,
+    ) -> Result<Self, Error> {
+        let current = rules_profile::RulesProfile::for_catalog_schema(catalog.schema_version());
+        if modes != (rules_profile::VerifiedStockRuleModes {
+            state_modes: *current.state_modes(),
+            combat_modes: *current.combat_modes(),
+            scheduler_modes: *current.scheduler_modes(),
+            action_modes: *current.action_modes(),
+            layers_modes: *current.layers_modes(),
+            token_modes: *current.token_modes(),
+        }) {
+            return Err(Error::new(ErrorCode::InvalidState, "stock opening rules differ from the registered profile"));
+        }
+        let first = setup.first_player;
+        let registered = state::resolve_ordered_setup(&catalog, setup)?;
+        let state = State::new_verified_stock_registered(&catalog, registered, origin, proof)?;
+        let game = Self::initialize(catalog, state, scheduler::initialize)?;
+        game.state.verify_stock_opening_dealt()?;
+        game.state.verify_stock_chance_progress()?;
+        let scope = scheduler::opening_decision_scope(&game.state, first)?;
+        let decision = scheduler::decision(&game.catalog, &game.state)?;
+        if !scope.is_some_and(|scope| {
+            scope.kind == scheduler::OpeningDecisionKind::Declare
+                && scope.round == 1 && scope.penalty == 0 && !scope.simultaneous
+        }) || !decision.is_some_and(|decision| {
+            decision.actor == first && decision.revision == 0 && decision.offers.len() == 2
+                && decision.offers.iter().all(|offer| offer.choices.is_empty())
+                && decision.offers.iter().any(|offer| offer.action == wire::Action::Keep)
+                && decision.offers.iter().any(|offer| offer.action == wire::Action::Mulligan)
+        }) {
+            return Err(Error::new(ErrorCode::InvalidState, "stock opening decision scope differs"));
+        }
+        Ok(game)
+    }
+
+    fn initialize(
+        catalog: Arc<Catalog>,
+        mut state: State,
+        start_scheduler: fn(&Catalog, &mut State) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        if catalog.schema_version() >= 6 {
+            events::enable_event_time(&mut state)?;
+        }
+        start_scheduler(&catalog, &mut state)?;
         Ok(Self { catalog, state })
     }
 
     pub fn from_checked_fixture(catalog: Arc<Catalog>, fixture: Fixture) -> Result<Self, Error> {
-        let mut state = State::from_fixture(&catalog, fixture)?;
-        scheduler::initialize_fixture(&catalog, &mut state)?;
-        Ok(Self { catalog, state })
+        let state = State::from_fixture(&catalog, fixture)?;
+        Self::initialize(catalog, state, scheduler::initialize_fixture)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -72,6 +127,33 @@ impl Game {
 
     pub fn restore(catalog: Arc<Catalog>, snapshot: Snapshot) -> Result<Self, Error> {
         let state = snapshot.restore(&catalog)?;
+        scheduler::validate_restored(&catalog, &state)?;
+        Ok(Self { catalog, state })
+    }
+
+    /// Admits a historical position prepared by the verified stock record reader.
+    pub fn from_verified_stock_priority(
+        catalog: Arc<Catalog>,
+        candidate: state::legacy::LegacyPriorityCandidate,
+        origin: state::StockImportOrigin,
+        modes: rules_profile::VerifiedStockRuleModes,
+    ) -> Result<Self, Error> {
+        let profile = rules_profile::RulesProfile::for_verified_stock(modes);
+        let state = State::from_verified_stock_priority(&catalog, candidate, profile, origin)?;
+        scheduler::validate_restored(&catalog, &state)?;
+        Ok(Self { catalog, state })
+    }
+
+    /// Reopens a native save against a game admitted from the same verified stock source.
+    pub fn restore_with_verified_stock_anchor(
+        catalog: Arc<Catalog>,
+        snapshot: Snapshot,
+        anchor: &Self,
+    ) -> Result<Self, Error> {
+        if catalog.fingerprint() != anchor.catalog.fingerprint() {
+            return Err(Error::new(ErrorCode::InvalidState, "Stock anchor catalog differs"));
+        }
+        let state = snapshot.restore_with_stock_anchor(&catalog, &anchor.state)?;
         scheduler::validate_restored(&catalog, &state)?;
         Ok(Self { catalog, state })
     }
@@ -187,8 +269,55 @@ impl Game {
         )
     }
 
+    pub fn trace_page(
+        &self,
+        viewer: Viewer,
+        after: u64,
+        limit: usize,
+        newest: bool,
+        before: Option<u64>,
+    ) -> Result<view::events::EventPage, Error> {
+        view::events::trace_page(
+            &self.catalog,
+            &self.state,
+            viewer,
+            after,
+            limit,
+            newest,
+            before,
+        )
+    }
+
     pub fn submit(&mut self, command: &Command) -> Result<Transition, Error> {
         self.submit_staged(command, None)
+    }
+
+    /// Checks a submitter's optional price assertion against the same live offer before committing.
+    pub fn submit_with_declared_price(
+        &mut self,
+        command: &Command,
+        declared_price: Option<actions::QuotedManaPrice>,
+    ) -> Result<Transition, Error> {
+        if self.state.config().strict_mana
+            && let Some(declared_price) = declared_price
+        {
+            let quote = self.quote_payment(
+                Viewer::Seat(command.pilot),
+                &PaymentQuoteRequest {
+                    expected_revision: command.expected_revision,
+                    decision_id: command.decision_id,
+                    offer_id: command.offer_id,
+                    prefix: command.selection.clone(),
+                },
+            )?;
+            if quote.price != Some(declared_price) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Declared price differs from the current authorized payment",
+                ));
+            }
+        }
+        self.submit(command)
     }
 
     fn submit_staged(
@@ -217,6 +346,7 @@ impl Game {
                 "Transition revision differs from staged state",
             ));
         }
+        staged.verify_stock_chance_progress()?;
         transaction.commit();
         Ok(transition)
     }

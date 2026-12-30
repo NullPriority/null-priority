@@ -393,12 +393,14 @@ pub fn commit_mana_production_with_undo(
             bundle: lot.bundle,
             restriction: lot.restriction.clone(),
             snow: lot.snow,
+            production_event: None,
             reversible: if index == 0 { reversible.clone() } else { None },
         })
         .collect();
     let tap_cause = CommittedTapCause::ManaCost {
         positive_output: positive(&production.replaced_bundle),
     };
+    let first_new_lot = state.mana_source_lots(production.actor)?.len();
     let (tap, sacrifice, early_observer) = if let Some(movement) = prepared.sacrifice {
         let plan = prepared.tap.as_ref().ok_or(EventError::Invalid(
             "sacrificial mana lacks its approved tap",
@@ -470,6 +472,10 @@ pub fn commit_mana_production_with_undo(
             },
         )?);
     }
+    if catalog.schema_version() >= 6 && !lots.is_empty() {
+        let ids = std::iter::once(base).chain(immediate.iter().copied()).collect::<Vec<_>>();
+        state.bind_mana_production_events(production.actor, first_new_lot, &ids)?;
+    }
     let observed_ordinary_tap = match (prepared.tap.as_ref(), tap, sacrifice) {
         (Some(plan), Some(tap), None) => {
             publish_tap_observers(state, catalog, tap, plan, tap_cause)?
@@ -500,12 +506,18 @@ pub(crate) fn publish_resolution_mana_paid(
     payer: SeatId,
     spent: crate::game::state::ManaPool,
     cause: Option<EventId>,
+    target_spell: Option<crate::game::state::StackId>,
 ) -> Result<EventId, EventError> {
-    if !crate::game::scheduler::stack(state)
-        .last()
-        .is_some_and(|item| {
-            item.id == resolving && item.targets_checked && item.object.controller == payer
-        })
+    let stack = crate::game::scheduler::stack(state);
+    if !stack.last().is_some_and(|item| {
+        item.id == resolving && item.targets_checked && match target_spell {
+            None => item.object.controller == payer,
+            Some(lower) => lower != resolving
+                && item.object.targets.contains(&crate::game::wire::Target::Stack { stack: lower })
+                && stack.iter().any(|target| target.id == lower && target.object.controller == payer
+                    && target.object.kind == crate::game::scheduler::StackKind::Spell),
+        }
+    })
         || cause.is_some_and(|cause| super::event_at(state, cause).is_none())
     {
         return Err(EventError::Invalid(
@@ -516,9 +528,43 @@ pub(crate) fn publish_resolution_mana_paid(
         stack: resolving,
         payer,
         spent,
+        target_spell,
     };
     match cause {
         Some(cause) => emit_caused(state, cause, kind),
         None => emit(state, kind),
     }
+}
+
+/// A resolving authored one-mana trigger uses the same deposit and journal
+/// attribution as activations, with no fictitious tap or paying ability.
+pub(crate) fn produce_effect_mana(
+    state: &mut State, catalog: &Catalog, entry: &crate::game::scheduler::StackEntry, bundle: ManaBundle,
+) -> Result<EventId, EventError> {
+    let stack = crate::game::scheduler::stack(state);
+    let source = entry.object.source.ok_or(EventError::Invalid("mana effect has no exact source"))?;
+    let ability = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        .ok_or(EventError::Invalid("mana effect lacks its authored program"))?;
+    if catalog.schema_version() < 6 || stack.last() != Some(entry) || !entry.targets_checked
+        || entry.object.kind != crate::game::scheduler::StackKind::TriggeredAbility
+        || !matches!(ability.instructions.get(entry.instruction), Some(crate::game::artifacts::Operation::AddOneMana))
+        || bundle[5] != 0 || bundle.iter().map(|&amount| u64::from(amount)).sum::<u64>() != 1 {
+        return Err(EventError::Invalid("effect mana requires its actual chosen-color instruction"));
+    }
+    let payer = entry.object.controller;
+    let current = current_characteristics(state, catalog, source).map_err(EventError::Dependency)?;
+    let snow = current.as_ref().or_else(|| super::departure(state, source).and_then(|receipt| receipt.effective()))
+        .ok_or(EventError::Invalid("effect mana source lacks its exact characteristic receipt"))?.snow;
+    let cause = entry.trigger_occurrence.map(|receipt| receipt.discovery.unwrap_or(receipt.cause))
+        .filter(|cause| super::event_at(state, *cause).is_some())
+        .ok_or(EventError::Invalid("effect mana lacks its actual triggering occurrence"))?;
+    let first_new_lot = state.mana_source_lots(payer)?.len();
+    state.commit_effect_mana_production(payer,entry.id,ManaSourceLot {
+        source,bundle,restriction:None,snow,reversible:None,production_event:None,
+    })?;
+    let event = emit_caused(state,cause,EventKind::ManaProduced {
+        seat:payer,source,ability:ability.id.clone(),bundle,input_spent:None,restriction:None,snow,
+    })?;
+    state.bind_mana_production_events(payer,first_new_lot,&[event])?;
+    Ok(event)
 }

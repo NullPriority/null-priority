@@ -6,27 +6,38 @@ mod cast_costs;
 mod cast_paths;
 mod declaration;
 mod funding;
+mod grouped_targets;
 mod land_entry;
 mod modal_targets;
 mod object_payment;
 mod payment;
 mod resolution_payment;
 mod resources;
+mod rules;
 mod targets;
 
 pub use super::artifacts::cost::PaidCostReceipt;
-pub(crate) use activation::{can_ignore_ordinary_mana, creature_can_attack_or_use_tap};
-pub(crate) use cast_paths::validate_cast_method_receipt;
-pub use cast_paths::{OfferedCastRoute, offered_cast_route};
+pub(crate) use activation::{
+    can_ignore_ordinary_mana, creature_can_attack_or_use_tap, validate_paid_activation_price,
+};
+pub(crate) use cast_costs::spell_default_destination;
+pub use cast_paths::{OfferedCastRoute, offered_cast_route, spell_mana_spent};
+pub(crate) use cast_paths::{sealed_counter_prohibition, validate_cast_method_receipt};
 pub use declaration::offers_paid_kicker;
+pub use grouped_targets::{DeclarationSlot, bound_group, declaration_slot};
 pub(crate) use land_entry::{LandAnnouncement, PendingLandPlay, commit_land_play};
-pub(crate) use modal_targets::{bound_ability_body, surviving_targets};
+pub(crate) use modal_targets::{
+    BoundAbilityBody, DeclaredTriggerTargets, announced_trigger_declaration, bound_ability_body,
+    bound_mode_parts, quote_trigger_targets, stack_mode_ids, surviving_targets,
+    validate_stack_declaration,
+};
 pub use modal_targets::{mode_id, mode_target_index, offered_modal_branches};
-pub use payment::{PaymentQuote, QuotedManaPrice};
+pub use payment::{PaymentQuote, QuoteDomainUpdate, QuotedManaPrice, QuotedSlotDomain};
 pub(crate) use resolution_payment::{
     ResolutionManaRequest, ResolutionPaymentAnswer, commit_resolution_mana, resolution_mana_quote,
     resolution_mana_slots,
 };
+pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
 pub(crate) use targets::{
     announced_targets, announced_trigger_targets, count_legal_targets, trigger_target_slots,
@@ -68,6 +79,49 @@ pub struct ActionOutcome {
     pub events: Vec<EventKind>,
     pub paid_cost: Option<PaidCostReceipt>,
     pub(crate) pending_land: Option<PendingLandPlay>,
+    pub(crate) note: Option<StackNote>,
+}
+
+/// Optional exact text authored by the authenticated player of a stack action.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StackNote {
+    pub author: SeatId,
+    pub text: String,
+}
+
+const NOTE_SLOT: &str = "note";
+
+fn stack_note_slot(state: &State) -> Option<ChoiceSlot> {
+    (state.rules_profile().edition() == crate::game::rules_profile::RulesEdition::StateAuthority)
+        .then(|| ChoiceSlot {
+            id: NOTE_SLOT.into(),
+            min: 0,
+            max: 1,
+            options: vec![ChoiceValue::NonEmptyText],
+        })
+}
+
+fn submitted_stack_note(
+    state: &State,
+    author: SeatId,
+    selection: &Selection,
+) -> Result<Option<StackNote>, Error> {
+    match choice_values(selection, NOTE_SLOT) {
+        [] => Ok(None),
+        [value @ ChoiceValue::Text { text }]
+            if stack_note_slot(state).is_some_and(|slot| slot.accepts(value)) =>
+        {
+            Ok(Some(StackNote {
+                author,
+                text: text.clone(),
+            }))
+        }
+        _ => Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Expected one offered nonblank stack note",
+        )),
+    }
 }
 
 impl ActionOutcome {
@@ -77,6 +131,7 @@ impl ActionOutcome {
             events: vec![event],
             paid_cost: None,
             pending_land: None,
+            note: None,
         }
     }
 }
@@ -187,16 +242,21 @@ pub(crate) fn priority_offers(
             continue;
         }
         for quote in cast_quotes(state, catalog, player, context, card, printed)? {
-            let Some(prices) = declaration::offer(state, &quote, player, catalog, &funding)? else {
-                continue;
-            };
             let context = TargetContext::announcing(*actor, source);
-            let target_options = if quote.ability.modes.is_empty() {
+            let target_options = if !quote.ability.target_groups.is_empty() {
+                grouped_targets::group_slots(&frame, context, None, &quote.ability.target_groups)?
+            } else if quote.ability.modes.is_empty() {
                 targets::target_slots_in(&frame, context, quote.ability)?
             } else {
-                modal_targets::offer(&frame, context, &quote.ability.modes)?
+                modal_targets::offer(&frame, context, quote.ability)?
             };
             let Some(mut choices) = target_options else {
+                continue;
+            };
+            let addon_ceiling = addon_target_ceiling(&frame, context, quote.ability)?;
+            let Some(prices) =
+                declaration::offer(state, &quote, player, catalog, &funding, addon_ceiling)?
+            else {
                 continue;
             };
             if let Some(cost) = quote.ability.costs.as_ref() {
@@ -209,6 +269,7 @@ pub(crate) fn priority_offers(
             choices.extend(quote.path.offered_route().slot());
             choices.extend(prices.declaration);
             choices.extend(prices.payment);
+            choices.extend(stack_note_slot(state));
             add_offer(
                 &mut offers,
                 Action::Cast {
@@ -255,6 +316,18 @@ pub(crate) fn priority_offers(
         }
     }
     Ok(offers)
+}
+
+fn addon_target_ceiling(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) -> Result<Option<u32>, Error> {
+    if let Some(addon) = ability.costs.as_ref().and_then(|cost| cost.addons.first()) {
+        grouped_targets::addon_target_ceiling(frame, context, &ability.target_groups, addon.slot)
+    } else {
+        Ok(None)
+    }
 }
 
 fn choice_values<'a>(selection: &'a Selection, slot: &str) -> &'a [ChoiceValue] {
@@ -311,6 +384,7 @@ fn play_land(
                 announcement,
                 continuation,
             }),
+            note: None,
         }),
     }
 }
@@ -330,27 +404,38 @@ fn cast(
         .object(source)
         .map_err(|_| reject("Spell source is stale"))?;
     let origin = card.zone;
+    let note = submitted_stack_note(state, actor, selection)?;
     let definition = definition(catalog, card)?;
     let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
         .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?;
     let target_context = TargetContext::announcing(actor, source);
-    let (mode, targets) = if quote.ability.modes.is_empty() {
-        (
+    let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
+    let frame = CharacteristicRead::new(state, catalog);
+    let group = if quote.ability.target_groups.is_empty() {
+        None
+    } else {
+        Some(grouped_targets::announce_groups(
+            &frame,
+            target_context,
             None,
+            &quote.ability.target_groups,
+            terms.addon.as_slice(),
+            selection,
+        )?)
+    };
+    let (modes, targets) = if let Some(group) = &group {
+        (Vec::new(), group.targets.clone())
+    } else if quote.ability.modes.is_empty() {
+        (
+            Vec::new(),
             announced_targets(state, catalog, target_context, quote.ability, selection)?,
         )
     } else {
-        let selected = modal_targets::declare(
-            state,
-            catalog,
-            target_context,
-            &quote.ability.modes,
-            selection,
-        )?;
-        (Some(selected.mode), selected.targets)
+        let selected =
+            modal_targets::declare(state, catalog, target_context, quote.ability, selection)?;
+        (selected.modes, selected.targets)
     };
     let fuel = funding::discover(state, catalog, player)?;
-    let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
     let mut declaration = object_payment::declare(
         &CharacteristicRead::new(state, catalog),
         actor,
@@ -359,7 +444,11 @@ fn cast(
         selection,
         terms,
     )?;
-    declaration.mode = mode;
+    modal_targets::record_modes(&mut declaration, quote.ability, modes);
+    if let Some(group) = group {
+        declaration.target_groups = group.groups;
+        declaration.damage_shares = group.shares;
+    }
     declaration.cast_method = quote.path.method;
     declaration.play_permission = quote.path.permission();
     let plan = spell_payment(
@@ -407,7 +496,8 @@ fn cast(
     } else {
         (move_zone(state, catalog, movement)?.object, None)
     };
-    let spent = activation::commit_payment(state, catalog, actor, plan)?;
+    let payment = activation::commit_payment_with_receipt(state, catalog, actor, plan)?;
+    let spent = payment.amounts;
     let objects = object_payment::commit(
         state,
         catalog,
@@ -418,16 +508,28 @@ fn cast(
         DepartureDemand::default(),
     )?;
     let kicker_paid = catalog.schema_version() >= 5 && declaration.kicker_paid;
+    let (announced_x, addons) = if catalog.schema_version() >= 6 {
+        (declaration.announced_x, declaration.addons.clone())
+    } else {
+        (None, Vec::new())
+    };
+    let default_destination = (catalog.schema_version() >= 6).then_some(quote.default_destination);
+    let intrinsic_counter_prohibition =
+        catalog.schema_version() >= 6 && cast_paths::printed_counter_prohibition(definition);
     let paid_cost = (catalog.schema_version() >= 3).then(|| PaidCostReceipt {
         payer: actor,
         announced_source: source,
         ability: quote.ability.id.clone(),
         declaration,
         mana_spent: spent,
+        spent_sources: payment.sources,
+        default_destination,
+        intrinsic_counter_prohibition,
         objects,
         source_damage: None,
         source_payment: None,
         counter: None,
+        activation_price: None,
         granted_play,
     });
     if let Some(commander) = quote.path.commander() {
@@ -455,9 +557,13 @@ fn cast(
             spent,
             facts: None,
             kicker_paid,
+            announced_x,
+            addons,
+            default_destination,
         }],
         paid_cost,
         pending_land: None,
+        note,
     })
 }
 
@@ -533,16 +639,22 @@ pub(crate) fn quote_payment(
                 .map_err(|_| reject("Spell source is stale"))?;
             let quote = offered_quote(state, catalog, player, context, card, ability, offer)?
                 .ok_or_else(|| reject("Spell is no longer available"))?;
-            let mode_ready = modal_targets::extend_required(
+            let modal = modal_targets::modal_quote(
                 state,
                 catalog,
                 TargetContext::announcing(*actor, *source),
-                &quote.ability.modes,
+                quote.ability,
                 prefix,
-                &mut required,
             )?;
+            let mode_ready = !modal
+                .next
+                .iter()
+                .any(|slot| slot.id == modal_targets::MODE_SLOT);
+            required.extend(modal.next);
+            let mut modal_updates = modal.updates;
             if !mode_ready || required.iter().any(|slot| slot.id == declaration::X_SLOT) {
                 return Ok(PaymentQuote {
+                    updates: modal_updates,
                     next: required,
                     can_finish: false,
                     price: None,
@@ -560,7 +672,66 @@ pub(crate) fn quote_payment(
             }
             let terms = declaration::Terms::read(quote.ability.costs.as_ref(), prefix, false)?;
             let fuel = funding::discover(state, catalog, player)?;
-            spell_payment(
+            let frame = CharacteristicRead::new(state, catalog);
+            let target_context = TargetContext::announcing(*actor, *source);
+            let groups = grouped_targets::quote_groups(
+                &frame,
+                target_context,
+                None,
+                &quote.ability.target_groups,
+                terms.addon.as_slice(),
+                prefix,
+            )?;
+            modal_updates.extend(groups.updates);
+            let mut updates = modal_updates;
+            required.extend(groups.next);
+            let mut complete = complete && groups.complete;
+            if let Some(addon) = quote
+                .ability
+                .costs
+                .as_ref()
+                .and_then(|cost| cost.addons.first())
+            {
+                let max = declaration::addon_bound(
+                    state,
+                    &quote,
+                    player,
+                    catalog,
+                    &fuel,
+                    terms,
+                    addon_target_ceiling(&frame, target_context, quote.ability)?,
+                )?;
+                if terms
+                    .addon
+                    .is_some_and(|selected| selected.repetitions > max)
+                {
+                    return Err(reject("The announced repeatable price is unaffordable"));
+                }
+                let slot = grouped_targets::addon_slot(addon.slot);
+                let options = vec![ChoiceValue::NumberRange {
+                    minimum: 0,
+                    maximum: max,
+                    suggested: Some(0),
+                }];
+                updates.push(QuoteDomainUpdate {
+                    slot: slot.clone(),
+                    domain: QuotedSlotDomain::Constrained {
+                        min: 1,
+                        max: 1,
+                        options: options.clone(),
+                    },
+                });
+                if terms.addon.is_none() {
+                    required.push(ChoiceSlot {
+                        id: slot,
+                        min: 1,
+                        max: 1,
+                        options,
+                    });
+                    complete = false;
+                }
+            }
+            let mut result = spell_payment(
                 state,
                 player,
                 catalog,
@@ -568,7 +739,9 @@ pub(crate) fn quote_payment(
                 quote.spend_scope,
                 &fuel,
             )?
-            .quote(prefix, &offer.choices, required, complete)
+            .quote(prefix, &offer.choices, required, complete)?;
+            result.updates.extend(updates);
+            Ok(result)
         }
         Action::Activate { source, ability } => {
             let card = state
@@ -582,25 +755,33 @@ pub(crate) fn quote_payment(
             let AbilityKind::Activated { activation: spec } = &entry.kind else {
                 return Err(reject("Ability is no longer available"));
             };
-            if !activation::available(state, catalog, player, card, spec, Some(context))? {
+            if !activation::available(state, catalog, player, card, spec, &entry.id, Some(context))?
+            {
                 return Err(reject("Ability is no longer usable"));
             }
             if matches!(spec.result, ActivationResult::Mana(_)) && !spec.cost.costs_mana() {
                 return Ok(PaymentQuote {
+                    updates: Vec::new(),
                     next: required,
                     can_finish: complete,
                     price: None,
                 });
             }
-            if !modal_targets::extend_required(
+            let modal = modal_targets::modal_quote(
                 state,
                 catalog,
                 TargetContext::announcing(*actor, *source),
-                &entry.modes,
+                entry,
                 prefix,
-                &mut required,
-            )? {
+            )?;
+            let mode_ready = !modal
+                .next
+                .iter()
+                .any(|slot| slot.id == modal_targets::MODE_SLOT);
+            required.extend(modal.next);
+            if !mode_ready {
                 return Ok(PaymentQuote {
+                    updates: modal.updates,
                     next: required,
                     can_finish: false,
                     price: None,
@@ -608,12 +789,11 @@ pub(crate) fn quote_payment(
             }
             let complete = required.is_empty();
             let fuel = funding::discover(state, catalog, player)?;
-            activation::window(state, player, catalog, card, spec, &fuel)?.quote(
-                prefix,
-                &offer.choices,
-                required,
-                complete,
-            )
+            let mut result = activation::quote_stack_payment(
+                state, player, catalog, card, spec, &fuel, offer, prefix, required, complete,
+            )?;
+            result.updates.extend(modal.updates);
+            Ok(result)
         }
         _ => Err(reject("This action has no payment quote")),
     }
@@ -623,6 +803,14 @@ pub(crate) fn quote_payment(
 pub fn requires_declaration_quote(offer: &Offer) -> bool {
     offer.choices.iter().any(|slot| {
         matches!(
+            declaration_slot(&slot.id),
+            Some(
+                DeclarationSlot::TargetGroup(_)
+                    | DeclarationSlot::DamageShare { .. }
+                    | DeclarationSlot::Addon(_)
+                    | DeclarationSlot::PriceOption
+            )
+        ) || matches!(
             slot.id.as_str(),
             declaration::X_SLOT | declaration::KICKER_SLOT | modal_targets::MODE_SLOT
         ) || object_payment::is_slot(&slot.id)
@@ -633,6 +821,67 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
         .filter(|slot| target_index(&slot.id).is_some())
         .count()
         > 1
+}
+
+/// Existing issued selector lanes and the precise other lanes they may invalidate.
+pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
+    let is_payment = |id: &str| {
+        matches!(id, payment::PAYMENT | payment::MANA_SOURCES)
+            || id.starts_with("spend_")
+            || id.starts_with("reserve_")
+            || id.starts_with("restrict_")
+    };
+    offer
+        .choices
+        .iter()
+        .filter_map(|selector| {
+            let role = declaration_slot(&selector.id);
+            let affected = offer
+                .choices
+                .iter()
+                .filter(|lane| {
+                    if lane.id == selector.id {
+                        return false;
+                    }
+                    match role {
+                        Some(DeclarationSlot::Mode) => {
+                            modal_targets::mode_slot_parts(&lane.id).is_some()
+                        }
+                        Some(DeclarationSlot::TargetGroup(group)) => {
+                            matches!(declaration_slot(&lane.id),
+                    Some(DeclarationSlot::DamageShare{group:affected,..}) if group==affected)
+                        }
+                        Some(DeclarationSlot::Addon(_)) => {
+                            is_payment(&lane.id)
+                                || matches!(
+                                    declaration_slot(&lane.id),
+                                    Some(
+                                        DeclarationSlot::X
+                                            | DeclarationSlot::TargetGroup(_)
+                                            | DeclarationSlot::DamageShare { .. }
+                                    )
+                                )
+                        }
+                        Some(DeclarationSlot::X) => {
+                            is_payment(&lane.id)
+                                || matches!(
+                                    declaration_slot(&lane.id),
+                                    Some(DeclarationSlot::Addon(_))
+                                )
+                        }
+                        Some(DeclarationSlot::PriceOption) => is_payment(&lane.id),
+                        _ => {
+                            (selector.id == declaration::KICKER_SLOT
+                                || object_payment::is_slot(&selector.id))
+                                && is_payment(&lane.id)
+                        }
+                    }
+                })
+                .map(|lane| lane.id.clone())
+                .collect::<Vec<_>>();
+            (!affected.is_empty()).then(|| (selector.id.clone(), affected))
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -50,6 +50,7 @@ pub enum LifeOperand {
 /// instructions remain with their existing owners.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CanonicalEffect {
+    AllocatedDamage(super::allocated_damage::AllocatedDamage),
     Damage(DamageOperand),
     Draw {
         amount: u32,
@@ -68,6 +69,7 @@ pub enum CanonicalEffect {
 pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
     let invalid = |message| Error::new(ErrorCode::InvalidArtifact, message);
     Ok(match operation {
+        Operation::AllocatedDamage { allocation } => CanonicalEffect::AllocatedDamage(allocation),
         Operation::Damage { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Fixed(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],

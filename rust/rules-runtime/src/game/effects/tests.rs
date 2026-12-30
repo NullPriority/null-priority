@@ -44,6 +44,7 @@ fn fixture_definition(
     let pin = "1".repeat(64);
     CardDefinition {
         snow: false,
+        world: false,
         id: id.into(),
         name: if is_creature {
             "Fixture creature"
@@ -73,6 +74,8 @@ fn fixture_definition(
             instructions,
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
@@ -130,12 +133,16 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         .unwrap();
     StackEntry {
         id: StackId(1),
+        note: None,
         public_announcement: None,
         paid_cost: None,
         previous_effect_result: None,
         action_announcement: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
+        triggered_modes: Vec::new(),
+        triggered_target_groups: Vec::new(),
+        trigger_declaration: None,
         trigger_occurrence: None,
         object: StackObject {
             controller: CASTER,
@@ -1405,10 +1412,130 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
         }],
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     let error = fixture_catalog_with_tokens(vec![creature], vec![])
         .unwrap_err()
         .to_string();
     assert!(error.contains("damage.nonspell_source"), "{error}");
     assert!(error.contains("sealed self-entry trigger"), "{error}");
+}
+
+#[test]
+fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation() {
+    use crate::game::artifacts::TriggerEvent;
+    use crate::game::events::{DelayClock, DelayRepetition, DelayedRegistration, TriggerSpec};
+    use crate::game::scheduler::Step;
+
+    let mut card = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let ability = format!("{CREATURE}:trigger");
+    card.abilities.push(AbilityDefinition {
+        id: ability.clone(),
+        kind: AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        },
+        targets: vec![],
+        instructions: vec![Operation::Draw { amount: 1 }],
+        costs: None,
+        modes: vec![],
+        mode_count: None,
+        target_groups: vec![],
+    });
+    let catalog = crate::game::artifacts::fixture_catalog(vec![card]).unwrap();
+    let mut state = fixture_state(
+        &catalog,
+        vec![
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+        ],
+    );
+    let source = state.card(state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+    let referred = state.card(state.objects_in(OPPONENT, Zone::Battlefield)[0]).unwrap().reference();
+    events::enable_event_time(&mut state).unwrap();
+    state.scheduler.turn.number = 1;
+    state.scheduler.turn.step = Step::PrecombatMain;
+    state.scheduler.step_occurrence = 1;
+    let created = events::publish_step(&mut state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
+    let spec = TriggerSpec {
+        source: Some(source),
+        controller: CASTER,
+        card: CREATURE.into(),
+        ability,
+    };
+    let clock = DelayClock::EndStep { turn: 1 };
+    let repeated = events::schedule_registered_trigger(
+        &mut state,
+        &catalog,
+        clock,
+        spec.clone(),
+        created,
+        DelayedRegistration {
+            repetition: DelayRepetition::EachBoundary,
+            expires_turn: Some(2),
+            referred: vec![referred],
+        },
+    ).unwrap();
+    let one_shot = events::schedule_registered_trigger(
+        &mut state,
+        &catalog,
+        clock,
+        spec.clone(),
+        created,
+        DelayedRegistration {
+            repetition: DelayRepetition::Once,
+            expires_turn: Some(2),
+            referred: vec![referred],
+        },
+    ).unwrap();
+    let waiting = serde_json::to_vec(&state).unwrap();
+    assert!(events::schedule_registered_trigger(
+        &mut state,
+        &catalog,
+        clock,
+        spec,
+        created,
+        DelayedRegistration {
+            repetition: DelayRepetition::Once,
+            expires_turn: Some(2),
+            referred: vec![referred, referred],
+        },
+    ).is_err());
+    assert_eq!(serde_json::to_vec(&state).unwrap(), waiting);
+    events::advance_delays(&mut state, clock).unwrap();
+    assert_eq!(serde_json::to_vec(&state).unwrap(), waiting);
+    let mut state: State = serde_json::from_slice(&waiting).unwrap();
+    state.events.validate().unwrap();
+    state.events.validate_catalog(&catalog).unwrap();
+
+    let advance = |state: &mut State, number, step| {
+        state.scheduler.turn.number = number;
+        state.scheduler.turn.step = step;
+        state.scheduler.step_occurrence += 1;
+        events::publish_step(state, &catalog, number, CASTER, step).unwrap()
+    };
+    let first_end = advance(&mut state, 1, Step::End);
+    let departure = events::ZoneProposal::for_object(&state, referred, Zone::Graveyard, None).unwrap();
+    let graveyard = events::move_zone(&mut state, &catalog, departure).unwrap();
+    assert_ne!(referred, graveyard.object);
+    assert!(state.object(referred).is_err());
+    let second_end = advance(&mut state, 2, Step::End);
+    advance(&mut state, 2, Step::Cleanup);
+    advance(&mut state, 3, Step::End);
+    let fires: Vec<_> = events::journal(&state)
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::DelayedTriggerFired { trigger, boundary, referred: saved, .. } => {
+                assert_eq!(event.cause, Some(created));
+                assert_eq!(saved, &[referred]);
+                Some((*trigger, *boundary))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fires, [(repeated, Some(first_end)), (one_shot, Some(first_end)), (repeated, Some(second_end))]);
+    state.events.validate().unwrap();
+    state.events.validate_catalog(&catalog).unwrap();
+    events::validate_turn_occurrences(&state).unwrap();
+    assert_eq!(serde_json::from_slice::<State>(&serde_json::to_vec(&state).unwrap()).unwrap(), state);
 }

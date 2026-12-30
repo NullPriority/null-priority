@@ -620,6 +620,7 @@ struct ZonePublication {
     destination: Zone,
     definition: CardId,
     observes_entry: bool,
+    departing_controller: Option<SeatId>,
     kicked_entry: Option<EventId>,
 }
 
@@ -643,6 +644,7 @@ impl ZonePublication {
             destination,
             definition: definition.into(),
             observes_entry,
+            departing_controller: None,
             kicked_entry: None,
         })
     }
@@ -681,6 +683,18 @@ impl ZonePublication {
         } else {
             None
         };
+        let participants = if super::has_event_time(state) {
+            let controller = if self.origin == Zone::Battlefield {
+                self.departing_controller.ok_or(EventError::Invalid(
+                    "battlefield movement lacks its pre-commit controller",
+                ))?
+            } else {
+                arrived.controller
+            };
+            Some(super::event_context::ZoneChangeParticipants { owner: arrived.owner, controller })
+        } else {
+            None
+        };
         let is_token = arrived.kind == crate::game::state::ObjectKind::Token;
         let mana_value = if self.destination == Zone::Battlefield {
             Some(
@@ -710,6 +724,7 @@ impl ZonePublication {
             destination: self.destination,
             entry,
             details: Some(super::ZoneDetails {
+                participants,
                 before,
                 token: is_token,
                 mana_value,
@@ -897,7 +912,7 @@ fn commit_zone_transaction(
     state: &mut State,
     catalog: &Catalog,
     draft: ZoneDraft,
-    requests: DepartureRequests,
+    mut requests: DepartureRequests,
     attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
     entry_requirement: super::EntryRequirement,
     together: impl FnOnce(&mut State) -> Result<(), EventError>,
@@ -979,6 +994,17 @@ fn commit_zone_transaction(
             true,
         )?;
         publication.kicked_entry = draft.kicked_entry;
+        if super::has_event_time(state) {
+            if before.origin == Zone::Battlefield {
+                publication.departing_controller = Some(before.controller);
+            }
+            if matches!(before.origin, Zone::Hand | Zone::Library | Zone::Exile)
+                && matches!(movement.destination(), Zone::Hand | Zone::Library | Zone::Exile)
+            {
+                requests.entry(before.object)
+                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()));
+            }
+        }
         publications.push(publication);
     }
     if entry_requirement == super::EntryRequirement::Tapped
@@ -1018,7 +1044,10 @@ fn commit_zone_transaction(
         let [object] = arrived.as_slice() else {
             return Err(EventError::Invalid("Aura has no actual new incarnation"));
         };
-        state.attach_to_object(*object, prepared.recipient)?;
+        match prepared.recipient {
+            crate::game::state::AttachmentTarget::Object(target) => state.attach_to_object(*object, target)?,
+            crate::game::state::AttachmentTarget::Player(target) => state.attach_to_player(catalog, *object, target)?,
+        }
     }
     let mut installed_counters = Vec::with_capacity(arrived.len());
     for ((&object, &(_, entry)), movement) in
@@ -1184,17 +1213,27 @@ pub fn move_zone_for_cost(
     cause: DepartureCause,
     demand: DepartureDemand,
 ) -> Result<ZoneArrival, EventError> {
-    if !matches!(cause, DepartureCause::PaidCost { .. }) {
-        return Err(EventError::Invalid(
-            "a cost departure requires an authenticated paid cause",
-        ));
+    move_zones_for_cost(state,catalog,vec![(proposal,cause,demand)])?.pop()
+        .ok_or(EventError::Invalid("paid zone transaction did not produce an arrival"))
+}
+
+pub fn move_zones_for_cost(
+    state:&mut State,catalog:&Catalog,costs:Vec<(ZoneProposal,DepartureCause,DepartureDemand)>,
+) -> Result<Vec<ZoneArrival>,EventError> {
+    let mut proposals=Vec::with_capacity(costs.len());
+    let mut requests=BTreeMap::new();
+    for (proposal,cause,demand) in costs {
+        if !matches!(cause, DepartureCause::PaidCost {..} | DepartureCause::SelectedPaidCost {..})
+            || requests.insert(proposal.object,(cause,demand)).is_some() {
+            return Err(EventError::Invalid("cost movements require distinct authenticated paid choices"));
+        }
+        proposals.push(proposal);
     }
-    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, proposals)? else {
         return Err(EventError::Unsupported(
             "paid zone movement still requires an owner choice",
         ));
     };
-    let requests = BTreeMap::from([(proposal.object, (cause, demand))]);
     commit_zone_change_inner(
         state,
         catalog,
@@ -1202,11 +1241,7 @@ pub fn move_zone_for_cost(
         requests,
         None,
         super::EntryRequirement::Normal,
-    )?
-    .pop()
-    .ok_or(EventError::Invalid(
-        "paid zone transaction did not produce an arrival",
-    ))
+    )
 }
 pub(super) fn move_zone_with_entry(
     state: &mut State,
@@ -1371,6 +1406,9 @@ fn publish_existing_arrival(
     origin: Zone,
     to: ObjectRef,
 ) -> Result<EventId, EventError> {
+    if super::has_event_time(state) {
+        return Err(EventError::Unsupported("native V6 moves require the canonical zone transaction"));
+    }
     let card = state.object(to)?;
     let publication = ZonePublication::plan(
         catalog,

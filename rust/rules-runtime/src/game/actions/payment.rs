@@ -42,6 +42,27 @@ pub struct PaymentQuote {
     pub can_finish: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<QuotedManaPrice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<QuoteDomainUpdate>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteDomainUpdate {
+    pub slot: String,
+    pub domain: QuotedSlotDomain,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum QuotedSlotDomain {
+    Unchanged,
+    Inactive,
+    Constrained {
+        min: u16,
+        max: u16,
+        options: Vec<ChoiceValue>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -80,9 +101,16 @@ impl Price {
     }
 
     pub(super) fn add_fixed(self, added: &ManaCost) -> Self {
+        self.add_repetitions(added, 1)
+    }
+
+    pub(super) fn add_repetitions(self, added: &ManaCost, repetitions: u32) -> Self {
+        let repetitions = i64::from(repetitions);
         Self {
-            generic: self.generic + i64::from(added.generic),
-            fixed: std::array::from_fn(|index| self.fixed[index] + i64::from(added.colored[index])),
+            generic: self.generic + i64::from(added.generic) * repetitions,
+            fixed: std::array::from_fn(|index| {
+                self.fixed[index] + i64::from(added.colored[index]) * repetitions
+            }),
         }
     }
 
@@ -387,6 +415,7 @@ impl<'a> PaymentWindow<'a> {
         self.check_free_price(prefix, &intent)?;
         if self.price.total() == 0 {
             return Ok(PaymentQuote {
+                updates: Vec::new(),
                 next,
                 can_finish: choices_complete,
                 price: Some(self.price.quote()),
@@ -503,6 +532,7 @@ impl<'a> PaymentWindow<'a> {
             }
         }
         Ok(PaymentQuote {
+            updates: Vec::new(),
             next,
             can_finish,
             price: Some(self.price.quote()),

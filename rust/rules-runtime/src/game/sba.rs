@@ -10,12 +10,13 @@ use super::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 pub use choices::{CommanderZoneDecision, SbaChoice, SbaContinuation, SbaSelection};
-pub use pass::SbaPlan;
+pub use pass::{SbaDestructionContinuation, SbaPlan};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SbaProgress {
     Stable,
     Awaiting(Box<SbaContinuation>),
+    AwaitingDestruction(Box<SbaDestructionContinuation>),
     Ready(SbaPlan),
 }
 
@@ -46,6 +47,15 @@ pub enum SbaEvent {
         owner: SeatId,
         object: ObjectRef,
         moved: bool,
+    },
+    BattleProtectorAnnounced {
+        actor: SeatId,
+        public_ref: String,
+        protector: SeatId,
+    },
+    BattleProtectorAssigned {
+        object: ObjectRef,
+        protector: SeatId,
     },
     LegendKept {
         controller: SeatId,
@@ -134,6 +144,16 @@ fn public_announcement(
     prompt: &SbaChoice,
     response: SbaSelection,
 ) -> Result<Option<SbaEvent>, Error> {
+    if let (
+        SbaChoice::BattleProtector { controller, object, .. },
+        SbaSelection::BattleProtector { protector },
+    ) = (prompt, response) {
+        let card = state.object(*object)?;
+        return Ok((card.zone == Zone::Battlefield && !card.phased_out && !card.face_down)
+            .then(|| SbaEvent::BattleProtectorAnnounced {
+                actor: *controller, public_ref: card.public_ref.clone(), protector,
+            }));
+    }
     let (object, selection) = match (prompt, response) {
         (SbaChoice::Legend { .. }, SbaSelection::KeepLegend { object }) => {
             (object, SbaPublicChoice::KeepLegend)
@@ -180,9 +200,30 @@ fn progress(
             pending,
         })));
     }
-    Ok(SbaProgress::Ready(pass::plan(
-        catalog, state, basis, accepted,
-    )?))
+    pass::plan(catalog, state, basis, accepted)
+}
+
+pub fn destruction_choice(continuation: &SbaDestructionContinuation) -> &events::DestructionChoice {
+    continuation.choice()
+}
+
+pub fn validate_destruction_continuation(
+    catalog: &Catalog,
+    state: &State,
+    apnap: &[SeatId],
+    continuation: &SbaDestructionContinuation,
+) -> Result<(), Error> {
+    pass::validate_destruction(catalog, state, apnap, continuation).map(|_| ())
+}
+
+pub fn resume_destruction(
+    catalog: &Catalog,
+    state: &State,
+    apnap: &[SeatId],
+    continuation: SbaDestructionContinuation,
+    selection: events::DestructionSelection,
+) -> Result<SbaProgress, Error> {
+    pass::resume_destruction(catalog, state, apnap, continuation, selection)
 }
 
 pub fn commit(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommit, Error> {
@@ -209,12 +250,17 @@ pub fn complete_commander_zone(
     }
     // Old checkpoints exposed one commander prompt at a time.
     basis.choices.truncate(1);
-    let plan = pass::plan(
+    let SbaProgress::Ready(plan) = pass::plan(
         catalog,
         state,
         basis,
         vec![SbaSelection::CommanderZone { move_to_command }],
-    )?;
+    )?
+    else {
+        return Err(invalid_state(
+            "Legacy commander pass unexpectedly needs a replacement choice",
+        ));
+    };
     pass::commit_compatible(catalog, state, plan)
 }
 

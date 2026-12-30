@@ -174,6 +174,10 @@ impl LegacyStackRegion {
                 paid_cost: None,
                 action_announcement: None,
                 previous_effect_result: None,
+                note: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
             });
             previous = identity.ordinal.0;
             earlier_stack.insert(identity.ordinal);

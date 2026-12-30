@@ -27,6 +27,7 @@ impl OptionalRequest {
     pub(crate) fn prepare(
         entry: &StackEntry,
         operation: &OptionalControlled,
+        actor: SeatId,
     ) -> Result<Self, Error> {
         if !entry.targets_checked {
             return Err(invalid_state(
@@ -42,7 +43,7 @@ impl OptionalRequest {
         Ok(Self {
             stack: entry.id,
             parent: entry.instruction,
-            actor: entry.object.controller,
+            actor,
         })
     }
 
@@ -55,7 +56,11 @@ impl OptionalRequest {
         entry: &StackEntry,
         operation: &OptionalControlled,
     ) -> Result<(), Error> {
-        if self != Self::prepare(entry, operation)? {
+        let requires_controller =
+            operation.actor == crate::game::artifacts::RecipientRef::Controller;
+        if self != Self::prepare(entry, operation, self.actor)?
+            || requires_controller && self.actor != entry.object.controller
+        {
             return Err(invalid_state(
                 "optional offer no longer identifies this unresolved instruction",
             ));

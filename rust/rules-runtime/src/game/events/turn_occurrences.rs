@@ -39,6 +39,23 @@ impl TurnOccurrences {
                 ));
             }
         }
+        let mut prior_by_owner = BTreeMap::new();
+        for row in super::journal(state) {
+            let EventKind::UpkeepAnchored { active, timestamp, previous, imported_previous_control_clock, .. } = row.kind else {
+                continue;
+            };
+            let prior = prior_by_owner.insert(active, row.id);
+            if previous != prior
+                || imported_previous_control_clock.is_some_and(|old| {
+                    !super::has_event_time(state) || previous.is_some() || old > timestamp
+                })
+            {
+                return Err(EventError::Invalid("upkeep predecessor differs from its actual control clock"));
+            }
+        }
+        if prior_by_owner != self.last_upkeeps {
+            return Err(EventError::Invalid("upkeep index misses an actual boundary"));
+        }
         for (&seat, &anchor) in &self.last_upkeeps {
             let boundary = state
                 .player_upkeep_boundary(seat)
@@ -47,7 +64,13 @@ impl TurnOccurrences {
                 ))?;
             let actual = event_at(state, anchor);
             if !matches!(actual.map(|row| &row.kind),
-                    Some(EventKind::UpkeepAnchored { active, timestamp, .. }) if (*active, *timestamp) == (seat, boundary.current.control_clock))
+                    Some(EventKind::UpkeepAnchored { active, timestamp, imported_previous_control_clock, .. })
+                        if (*active, *timestamp) == (seat, boundary.current.control_clock)
+                            && *imported_previous_control_clock == if boundary.previous.is_none() {
+                                boundary.previous_control_clock()
+                            } else {
+                                None
+                            })
                 || !matches!(actual.and_then(|row| row.cause).and_then(|cause| event_at(state, cause)).map(|row| &row.kind),
                     Some(EventKind::Scheduler(SchedulerEvent::StepBegan { active, step: Step::Upkeep })) if *active == seat)
             {
@@ -167,7 +190,7 @@ pub(super) fn record_upkeep(
             state,
             source,
             owner,
-            actual.previous.map(|stamp| stamp.control_clock),
+            actual.previous_control_clock(),
         ) {
             continue;
         }
@@ -189,6 +212,11 @@ pub(super) fn record_upkeep(
             active: owner,
             timestamp,
             previous,
+            imported_previous_control_clock: if previous.is_none() {
+                actual.previous_control_clock()
+            } else {
+                None
+            },
             echo_eligible,
         },
     )?;
@@ -225,6 +253,7 @@ fn echo_upkeep(state: &State, step: EventId, owner: SeatId) -> Option<(Option<u6
     let EventKind::UpkeepAnchored {
         active,
         previous,
+        imported_previous_control_clock,
         echo_eligible,
         ..
     } = &row.kind
@@ -239,7 +268,7 @@ fn echo_upkeep(state: &State, step: EventId, owner: SeatId) -> Option<(Option<u6
         return None;
     }
     let previous = match previous {
-        None => None,
+        None => *imported_previous_control_clock,
         Some(event) if *event < step => {
             let prior = event_at(state, *event)?;
             let EventKind::UpkeepAnchored {

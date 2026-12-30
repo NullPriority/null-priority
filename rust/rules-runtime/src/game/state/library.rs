@@ -141,6 +141,29 @@ impl State {
             })
     }
 
+    /// A private parcel fixes its chosen order. If repositioning retired an
+    /// exposed alias, the actor's knowledge applies to the checked successor.
+    pub(super) fn remember_chosen_library_remainder(
+        &mut self,
+        owner: SeatId,
+        placed: &[ObjectRef],
+    ) {
+        let issued_revision = self.revision();
+        for old in placed {
+            let current = self.card(old.id).expect("checked library remainder");
+            debug_assert_eq!((current.owner, current.zone), (owner, Zone::Library));
+            let incarnation = current.incarnation;
+            self.library_knowledge.insert(
+                old.id,
+                LibraryKnowledge {
+                    viewer: owner,
+                    incarnation,
+                    issued_revision,
+                },
+            );
+        }
+    }
+
     pub(super) fn validate_library_knowledge(&self) -> Result<(), StateError> {
         for (&id, look) in &self.library_knowledge {
             let reference = ObjectRef {

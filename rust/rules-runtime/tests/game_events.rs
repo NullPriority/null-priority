@@ -1030,8 +1030,11 @@ mod stateful_receipts {
     const B: SeatId = SeatId(1);
 
     fn game(active: SeatId, cards: &[(&str, SeatId, Zone)]) -> (Arc<Catalog>, Game) {
-        let path = std::env::var_os("NP_NATIVE_GAME_PACK_V3")
-            .expect("set the reviewed M2.1 artifact pack");
+        game_from_pack("NP_NATIVE_GAME_PACK_V3", active, cards)
+    }
+
+    fn game_from_pack(pack: &str, active: SeatId, cards: &[(&str, SeatId, Zone)]) -> (Arc<Catalog>, Game) {
+        let path = std::env::var_os(pack).expect("set the reviewed mechanic pack");
         let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
         let cards = cards
             .iter()
@@ -1289,6 +1292,136 @@ mod stateful_receipts {
     }
 
     #[test]
+    #[ignore = "requires actual Disciplined Duelist and Lightning Bolt in the reviewed V6 pack"]
+    fn shield_entry_preserves_first_damage_result_and_expires_before_the_second() {
+        use _quorune_rules_native::game::events::{self, DamageTarget};
+        use _quorune_rules_native::game::scheduler::stack;
+        use serde_json::json;
+
+        let (catalog, mut game) = game_from_pack("NP_NATIVE_GAME_PACK_V6", A, &[
+            ("Disciplined Duelist", A, Zone::Hand),
+            ("Plains", A, Zone::Battlefield),
+            ("Island", A, Zone::Battlefield),
+            ("Forest", A, Zone::Battlefield),
+            ("Lightning Bolt", B, Zone::Hand),
+            ("Lightning Bolt", B, Zone::Hand),
+            ("Mountain", B, Zone::Battlefield),
+            ("Mountain", B, Zone::Battlefield),
+        ]);
+        let owned = |game: &Game, owner, zone, name: &str, untapped: bool| {
+            game.trusted_state().cards().find(|card| {
+                card.owner == owner && card.zone == zone
+                    && (!untapped || !card.tapped)
+                    && catalog.card(&card.definition).is_some_and(|definition| definition.name == name)
+            }).expect("actual authorized named card").reference()
+        };
+        let tap = |game: &mut Game, source| {
+            submit(game, |action| matches!(action, Action::Activate { source: actual, .. } if *actual == source),
+                |_| Selection::default());
+        };
+        let resolve = |game: &mut Game| {
+            for _ in 0..8 {
+                if stack(game.trusted_state()).is_empty() {
+                    return;
+                }
+                pass(game);
+            }
+            panic!("real stack item failed to resolve");
+        };
+        for name in ["Plains", "Island", "Forest"] {
+            let source = owned(&game, A, Zone::Battlefield, name, true);
+            tap(&mut game, source);
+        }
+        let duelist = hand_card(&game, A, "Disciplined Duelist");
+        submit(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == duelist),
+            |_| Selection::default());
+        resolve(&mut game);
+        let duelist = owned(&game, A, Zone::Battlefield, "Disciplined Duelist", false);
+        let subject = game.trusted_state().object(duelist).unwrap();
+        assert_eq!(subject.counters.get("shield"), Some(&1));
+        assert_eq!(subject.marked_damage, 0);
+        let before_shield = subject.counters.get("shield").copied();
+        let initial = game.snapshot();
+
+        let bolt = |game: &mut Game| {
+            if game.decision_owner() == Some(A) {
+                pass(game);
+            }
+            let mountain = owned(game, B, Zone::Battlefield, "Mountain", true);
+            tap(game, mountain);
+            let bolt = hand_card(game, B, "Lightning Bolt");
+            submit(game, |action| matches!(action, Action::Cast { source, .. } if *source == bolt),
+                |_| Selection {
+                    choices: vec![ChoiceInput {
+                        slot: "target_0".into(),
+                        values: vec![ChoiceValue::Target { target: Target::Object { object: duelist } }],
+                    }],
+                });
+            resolve(game);
+        };
+        let before_damage = events::tail(game.trusted_state());
+        bolt(&mut game);
+        let state = game.trusted_state();
+        let subject = state.object(duelist).unwrap();
+        assert!(subject.counters.get("shield").is_none());
+        assert_eq!(subject.marked_damage, 0);
+        let after_shield = subject.counters.get("shield").copied();
+        let first = events::events_after(state, before_damage).iter().find(|row| {
+            matches!(row.kind, EventKind::Damage { target: DamageTarget::Object(actual), attempted: 3, dealt: 0, .. }
+                if actual == duelist)
+        }).expect("positive attempted damage fully prevented").id;
+        let prevention = events::events_after(state, first).iter().find(|row| {
+            row.cause == Some(first) && matches!(row.kind,
+                EventKind::DamagePrevented { target: DamageTarget::Object(actual), amount: 3, .. } if actual == duelist)
+        }).expect("actual shield prevention").id;
+        assert!(events::events_after(state, prevention).iter().any(|row| {
+            row.cause == Some(prevention) && matches!(&row.kind,
+                EventKind::CounterRemoved { subject, counter, amount: 1, payment: None }
+                    if *subject == duelist && counter == "shield")
+        }));
+        let outcome = events::damage_outcome(state, first).expect("verified damage outcome");
+        assert_eq!(outcome.assigned, DamageTarget::Object(duelist));
+        assert_eq!(outcome.recipient, outcome.assigned);
+        assert_eq!((outcome.attempted, outcome.dealt, outcome.prevented), (3, 0, 3));
+        assert_eq!(outcome.replacements, [prevention]);
+        let first_checkpoint = game.snapshot();
+        let restored = Game::restore(catalog.clone(), first_checkpoint.clone()).unwrap();
+        assert_eq!(restored.snapshot(), first_checkpoint);
+        assert_eq!(events::damage_outcome(restored.trusted_state(), first), Some(outcome));
+
+        let mut bad_outcome = serde_json::to_value(&first_checkpoint).unwrap();
+        let rows = bad_outcome["state"]["events"]["journal"].as_array_mut().unwrap();
+        let damage = rows.iter_mut().find(|row| row["id"] == json!(first)).unwrap();
+        damage["kind"]["data"]["assigned_target"] = json!(DamageTarget::Player(A));
+        let bad_outcome: super::Snapshot = serde_json::from_value(bad_outcome).unwrap();
+        let rejected = Game::restore(catalog.clone(), bad_outcome).err().expect("wrong original target");
+
+        let before_second = events::tail(game.trusted_state());
+        bolt(&mut game);
+        let state = game.trusted_state();
+        assert!(events::events_after(state, before_second).iter().any(|row|
+            matches!(row.kind, EventKind::Damage { target: DamageTarget::Object(actual), dealt: 3, .. } if actual == duelist)
+        ));
+        assert!(state.object(duelist).is_err());
+        assert_eq!(owned(&game, A, Zone::Graveyard, "Disciplined Duelist", false).id, duelist.id);
+        assert_ne!(game.snapshot(), initial);
+        if let Some(output) = std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") {
+            use std::io::Write;
+            let path = std::path::PathBuf::from(output).join("shield-damage-outcomes.json");
+            let restored = events::damage_outcome(restored.trusted_state(), first).unwrap();
+            let raw = json!({
+                "entry": { "shield": before_shield },
+                "current": { "shield": after_shield, "attempted": restored.attempted,
+                    "dealt": restored.dealt, "prevented": restored.prevented },
+                "restored": { "same_assigned_recipient": restored.assigned == restored.recipient },
+                "refused": { "original_recipient": rejected.code },
+            });
+            std::fs::OpenOptions::new().create_new(true).write(true).open(path).unwrap()
+                .write_all(&serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+        }
+    }
+
+    #[test]
     #[ignore = "requires the reviewed real-card V3 pack in NP_NATIVE_GAME_PACK_V3"]
     fn real_tapped_entry_is_committed_before_any_mana_offer() {
         let (_, mut game) = game(
@@ -1333,5 +1466,170 @@ mod stateful_receipts {
                     offer.action, Action::Activate { source, .. } if source == entered
                 ))
         );
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed actual V6 Commander registrations"]
+fn registered_opening_and_draw_seal_the_actual_event_clock_and_private_owner() {
+    use _quorune_rules_native::game::Game;
+    use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
+    use _quorune_rules_native::game::state::{RegisteredMatchSetup, RegisteredSeatSetup};
+    use _quorune_rules_native::game::wire::{Action, Command, Selection, Viewer};
+    use std::sync::Arc;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("exact V6 reviewed pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let players = [(A, "The Runebinder"), (B, "The Wild Stampede")]
+        .into_iter()
+        .map(|(seat, deck)| RegisteredSeatSetup {
+            label: format!("Seat {}", seat.0),
+            registration_id: catalog
+                .registered_decks()
+                .iter()
+                .find(|registration| registration.name == deck)
+                .expect("ordinary registered Commander deck")
+                .id.clone(),
+        })
+        .collect();
+    let mut game = Game::create_registered(catalog.clone(), RegisteredMatchSetup {
+        game_id: "registered-event-clock-and-draw".into(),
+        seed: 6173001,
+        first_player: A,
+        config: GameConfig {
+            first_player_draws_on_turn_one: Some(true),
+            auto_pass_empty_priority: Some(false),
+            ..GameConfig::default()
+        },
+        players,
+    }).unwrap();
+
+    let initial = events::journal(game.trusted_state()).iter().find(|row|
+        matches!(row.kind, EventKind::CardDrawn { seat: A, facts: None })
+    ).expect("actual opening deal");
+    let opening = initial.id;
+    let setup_time = events::event_time(game.trusted_state(), opening).unwrap();
+    let setup_draw = events::owner_draw_occurrence(game.trusted_state(), &Viewer::Seat(A), opening).unwrap();
+    assert_eq!((setup_time.revision, setup_time.turn_sequence, setup_time.step_occurrence), (0, 0, 0));
+    assert_eq!((setup_time.active_player, setup_time.phase, setup_time.step),
+        (None, events::EventTimePhase::Setup, Step::Opening));
+    assert_eq!(setup_draw.reason, events::DrawReason::Opening(events::OpeningDrawReason::OpeningHand));
+    assert!(setup_draw.facts.is_none());
+
+    fn offered(game: &Game, action: impl Fn(&Action) -> bool) -> Command {
+        let pilot = game.decision_owner().expect("current actual actor");
+        let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
+        Command {
+            pilot,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: decision.offers.iter().find(|row| action(&row.action)).unwrap().id,
+            selection: Selection::default(),
+        }
+    }
+    for _ in 0..2 {
+        game.submit(&offered(&game, |action| matches!(action, Action::Keep))).unwrap();
+    }
+
+    let mut last = None;
+    for _ in 0..6 {
+        if events::journal(game.trusted_state()).iter().any(|row|
+            matches!(row.kind, EventKind::CardDrawn { seat: A, facts: Some(_) })) {
+            break;
+        }
+        let command = offered(&game, |action| matches!(action, Action::Pass));
+        game.submit(&command).unwrap();
+        last = Some(command);
+    }
+    let state = game.trusted_state();
+    let draw = events::journal(state).iter().find(|row|
+        matches!(row.kind, EventKind::CardDrawn { seat: A, facts: Some(_) })
+    ).expect("actual in-game draw");
+    let movement = events::event_at(state, draw.cause.unwrap()).unwrap();
+    let step = events::event_at(state, movement.cause.unwrap()).unwrap();
+    assert!(matches!(step.kind, EventKind::Scheduler(SchedulerEvent::StepBegan { active: A, step: Step::Draw })));
+    let draw_time = events::event_time(state, draw.id).unwrap();
+    assert_eq!(draw_time, events::event_time(state, step.id).unwrap());
+    assert_eq!((draw_time.turn_sequence, draw_time.active_player, draw_time.step, draw_time.phase),
+        (1, Some(A), Step::Draw, events::EventTimePhase::Beginning));
+    assert!(draw_time.step_occurrence > setup_time.step_occurrence && draw_time.revision > setup_time.revision);
+    assert_eq!(events::event_time(state, opening), Some(setup_time));
+
+    let owner = events::owner_draw_occurrence(state, &Viewer::Seat(A), draw.id).unwrap();
+    let facts = owner.facts.unwrap();
+    assert_eq!((facts.turn, facts.ordinal, facts.own_step_ordinal), (1, 1, Some(1)));
+    assert_eq!(owner.reason, events::DrawReason::Occurrence(Some(step.id)));
+    let opponent_has_draw = events::owner_draw_occurrence(state, &Viewer::Seat(B), draw.id).is_some();
+    let spectator_has_draw = events::owner_draw_occurrence(state, &Viewer::Spectator, draw.id).is_some();
+    assert!(!opponent_has_draw);
+    assert!(!spectator_has_draw);
+    assert!(game.observe(Viewer::Seat(B)).unwrap().visible_card(owner.object).is_none());
+    assert!(game.observe(Viewer::Seat(A)).unwrap().visible_card(owner.object).is_some());
+    let event_changes = events::event_changes(state, movement.id).unwrap();
+    assert_eq!(event_changes.players, [A]);
+    assert!(event_changes.objects.is_empty());
+    assert_eq!(events::hand_change_owner(state, movement.id), Some(A));
+
+    let draw_id = draw.id;
+    let movement_id = movement.id;
+    let checkpoint = game.snapshot();
+    let restored = Game::restore(catalog.clone(), checkpoint.clone()).unwrap();
+    assert_eq!(restored.snapshot(), checkpoint);
+    assert_eq!(events::event_time(restored.trusted_state(), draw_id), Some(draw_time));
+    let restored_owner = events::owner_draw_occurrence(restored.trusted_state(), &Viewer::Seat(A), draw_id);
+    assert_eq!(restored_owner.as_ref(), Some(&owner));
+    let mut bad_clock = serde_json::to_value(&checkpoint).unwrap();
+    bad_clock["state"]["events"]["event_time"]["segments"][0]["time"]["step_occurrence"] = json!(1);
+    let bad_clock: Snapshot = serde_json::from_value(bad_clock).unwrap();
+    let refused_clock = Game::restore(catalog.clone(), bad_clock).err().expect("tampered clock is refused");
+
+    let mut bad_owner = serde_json::to_value(&checkpoint).unwrap();
+    bad_owner["state"]["events"]["private_zone_links"][movement_id.0.to_string().as_str()]["owner"] = json!(B);
+    let bad_owner: Snapshot = serde_json::from_value(bad_owner).unwrap();
+    let refused_owner = Game::restore(catalog, bad_owner).err().expect("tampered owner is refused");
+    let stale = last.expect("actual command before the in-game draw");
+    let refused_stale = game.submit(&stale).err().expect("actual stale command is refused");
+    let unchanged = game.snapshot() == checkpoint;
+    assert!(unchanged);
+
+    if let Some(output) = std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") {
+        let raw = json!({
+            "opening": {
+                "event_id": opening,
+                "time": setup_time,
+                "draw_ordinal": setup_draw.facts,
+            },
+            "current": {
+                "event_id": draw_id,
+                "time": draw_time,
+                "draw_ordinal": facts,
+                "movement": movement_id,
+                "changed_players": event_changes.players,
+                "changed_objects": event_changes.objects,
+            },
+            "outside_scope": {
+                "opponent_has_draw": opponent_has_draw,
+                "spectator_has_draw": spectator_has_draw,
+            },
+            "restored": {
+                "time": events::event_time(restored.trusted_state(), draw_id),
+                "draw_ordinal": restored_owner.and_then(|draw| draw.facts),
+            },
+            "refused": {
+                "clock": refused_clock.code,
+                "owner": refused_owner.code,
+                "stale_command": refused_stale.code,
+                "unchanged": unchanged,
+            },
+        });
+        use std::io::Write;
+        let path = std::path::PathBuf::from(output).join("registered-event-clock-draw.json");
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(path)
+            .unwrap()
+            .write_all(&serde_json::to_vec_pretty(&raw).unwrap())
+            .unwrap();
     }
 }

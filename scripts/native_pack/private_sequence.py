@@ -50,8 +50,11 @@ def _ordered_top(context, effect, targets):
 
 def _top_to_hand(context, effect, targets):
     _controller_body(context, events={("resolve", "stack")})
+    look = effect.get("look_count")
+    if type(look) is not int or look not in ((2, 3) if context.schema_version >= 6 else (2,)):
+        raise PackError("top selection has no represented actual observed count")
     expected = {
-        "op": "fixed_library_selection", "player": "$controller", "look_count": 2,
+        "op": "fixed_library_selection", "player": "$controller", "look_count": look,
         "minimum": 1, "maximum": 1, "predicate_groups": [], "selection_policy": "fixed_any",
         "remainder_destination": "library_bottom", "remainder_order": "chosen",
         "public_reveal": False, "selected_reveal": False,
@@ -60,7 +63,7 @@ def _top_to_hand(context, effect, targets):
             for key in ("look_count", "minimum", "maximum"))
             or effect["public_reveal"] is not False or effect["selected_reveal"] is not False):
         raise PackError("top selection needs its exact private one-to-hand and remainder-bottom policy")
-    return _library_selection({"kind": "top_to_hand", "look": 2})
+    return _library_selection({"kind": "top_to_hand", "look": look})
 
 
 def _land_search(context, effect, targets):
@@ -157,12 +160,16 @@ def lower(context, effect, targets):
     if operation == "choose_cards_apnap":
         return _discard(effect, targets)
     if operation == "put_card_from_hand":
-        _controller_body(context, events={("resolve", "stack")})
+        accepted = {("resolve", "stack")}
+        if context.schema_version >= 6:
+            accepted.update({("permanent.enter.self", "battlefield"), ("activate", "battlefield")})
+        _controller_body(context, events=accepted)
         query = ObjectQuerySpec(zones=("hand",), types_all=("land",)).to_dict()
-        if (targets or effect != {"op": operation, "player": "$controller", "query": query, "tapped": False}
-                or effect["tapped"] is not False):
-            raise PackError("private hand placement needs the controller's eligible land and normal entry")
-        return {"op": "select_from_hand", "instruction": {"kind": "put_land"}}
+        tapped = effect.get("tapped")
+        if (targets or type(tapped) is not bool or tapped and context.schema_version < 6
+                or effect != {"op": operation, "player": "$controller", "query": query, "tapped": tapped}):
+            raise PackError("private hand placement needs the controller's eligible land and exact entry")
+        return {"op": "select_from_hand", "instruction": {"kind": "put_land_tapped" if tapped else "put_land"}}
     if operation == "fixed_impulse_access":
         ability = _controller_body(context, events={("resolve", "stack")})
         fixed = {"op": operation, "player": "$controller", "count": 2, "duration": "until_end_of_next_turn"}

@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use super::legacy_stack::{HistoricalObjectOccurrence, LegacyPriorityAuthority, LegacyStackRegion};
 use super::{
     CardId, Catalog, CommanderDesignationId, FixtureCard, GameConfig, ManaPool, ObjectKind, SeatId,
-    Snapshot, State, StateError, Zone,
+    Snapshot, State, StateError, StockImportOrigin, Zone,
 };
 use crate::game::{
     events::EventId,
+    rules_profile::{RulesEdition, RulesProfile},
     scheduler::{Direction, Step, TurnState},
 };
 
@@ -42,13 +43,14 @@ pub type LegacyCounterLedger = BTreeMap<String, u32>;
 
 pub struct LegacyPriorityPlayer {
     pub label: String,
+    pub deck_name: Option<String>,
     pub life: i32,
     pub poison: u32,
     pub energy: u32,
     pub mana: ManaPool,
     pub mana_sources: Vec<LegacyManaSource>,
     pub turns_begun: u64,
-    pub last_upkeep_timestamp: u64,
+    pub last_upkeep_timestamp: Option<u64>,
     pub land_plays_remaining: u32,
     pub max_hand_size: usize,
     pub mulligans_taken: u32,
@@ -78,7 +80,7 @@ pub struct LegacyPriorityCard {
     pub zone: Zone,
     pub incarnation: u32,
     pub timestamp: u64,
-    pub control_since: u64,
+    pub acquired_control_turn_count: super::AcquiredControlTurnCount,
     pub control_timestamp: u64,
     pub entered_on: u64,
     pub last_activation_turn: Option<u64>,
@@ -107,18 +109,34 @@ pub struct LegacyPriorityCandidate {
 
 impl LegacyPriorityCandidate {
     pub fn into_native_snapshot(self, catalog: &Catalog) -> Result<Snapshot, StateError> {
+        let profile = RulesProfile::for_catalog_schema(catalog.schema_version());
+        self.into_state_in_profile(catalog, profile)
+            .map(|state| state.into_snapshot(catalog.fingerprint()))
+    }
+
+    fn into_state_in_profile(
+        self,
+        catalog: &Catalog,
+        profile: RulesProfile,
+    ) -> Result<State, StateError> {
         let Self {
             game_id,
             revision,
             timestamp,
             seed,
-            config,
+            mut config,
             players,
             cards,
             authority,
             stack,
             event_through,
         } = self;
+        if config.rules_profile != RulesProfile::default() && config.rules_profile != profile {
+            return Err(StateError::InvalidSnapshot(
+                "historical config differs from its independently selected rules profile",
+            ));
+        }
+        config.rules_profile = profile;
         if authority.turn == 0
             || !matches!(
                 authority.step,
@@ -210,7 +228,9 @@ impl LegacyPriorityCandidate {
             card.incarnation = input.incarnation;
             card.timestamp = input.timestamp;
             card.public_ref = alias;
-            card.control_since = input.control_since;
+            card.control_since = 0;
+            card.acquired_control_turn_count =
+                (card.zone == Zone::Battlefield).then_some(input.acquired_control_turn_count);
             card.control_timestamp = input.control_timestamp;
             card.entered_on = input.entered_on;
             card.last_activation_turn = input.last_activation_turn;
@@ -225,11 +245,12 @@ impl LegacyPriorityCandidate {
         for (index, historical) in players.into_iter().enumerate() {
             let seat = SeatId(index as u16);
             let player = state.player_mut(seat)?;
+            player.imported_deck_name = historical.deck_name;
             player.mana = historical.mana;
             player.poison = historical.poison;
             player.energy = historical.energy;
             player.turns_begun = historical.turns_begun;
-            player.last_turn_started_at = historical.last_upkeep_timestamp;
+            player.imported_last_upkeep = historical.last_upkeep_timestamp;
             player.land_plays_remaining = historical.land_plays_remaining;
             player.max_hand_size = historical.max_hand_size;
             player.mulligans_taken = historical.mulligans_taken;
@@ -268,6 +289,7 @@ impl LegacyPriorityCandidate {
                         source: source.reference(),
                         bundle: lot.bundle,
                         snow: false,
+                        production_event: None,
                         restriction: None,
                         reversible: lot.reversible,
                     },
@@ -282,7 +304,34 @@ impl LegacyPriorityCandidate {
             .events
             .install_verified_prefix(event_through)
             .map_err(|_| StateError::InvalidSnapshot("invalid verified historical event prefix"))?;
-        Ok(state.into_snapshot(catalog.fingerprint()))
+        Ok(state)
+    }
+}
+
+impl State {
+    pub(in crate::game) fn from_verified_stock_priority(
+        catalog: &Catalog,
+        candidate: LegacyPriorityCandidate,
+        profile: RulesProfile,
+        origin: StockImportOrigin,
+    ) -> Result<Self, StateError> {
+        origin.validate()?;
+        if profile.edition() != RulesEdition::VerifiedStockV3
+            || candidate.revision != origin.origin_revision
+        {
+            return Err(StateError::InvalidSnapshot(
+                "verified stock import scope differs",
+            ));
+        }
+        if catalog.schema_version() >= 6 {
+            return Err(StateError::Unsupported(
+                "stock prefix has no verified native event-time index for this catalog",
+            ));
+        }
+        let mut state = candidate.into_state_in_profile(catalog, profile)?;
+        state.stock_import_origin = Some(origin);
+        state.validate(catalog)?;
+        Ok(state)
     }
 }
 

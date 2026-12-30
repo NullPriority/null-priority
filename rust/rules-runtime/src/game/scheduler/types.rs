@@ -104,7 +104,16 @@ pub struct StackEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_announcement: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) previous_effect_result: Option<crate::game::effects::EffectResultReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) triggered_modes: Vec<crate::game::artifacts::cost::ModeId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) triggered_target_groups:
+        Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) trigger_declaration: Option<EventId>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,
@@ -150,6 +159,13 @@ pub enum SchedulerEvent {
         outcome: PriorityWindowOutcome,
         decision: Option<DecisionId>,
         yield_invalidation: Option<YieldInvalidation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<super::yield_lifetime::PriorityOpportunityFacts>,
+    },
+    PriorityYieldAccepted {
+        seat: SeatId,
+        decision: DecisionId,
+        policy_hash: [u8; 32],
     },
     MulliganRound {
         round: u32,
@@ -189,6 +205,27 @@ pub enum SchedulerEvent {
     ExtraTurnDeparted {
         entry: super::turn_agenda::TurnEntry,
     },
+    TurnDepartureReconciled {
+        owner: SeatId,
+        disposition: super::departed_turns::TurnDeparture,
+    },
+    DepartedTurnVisited {
+        owner: SeatId,
+        turn: u64,
+        extra: Option<super::turn_agenda::TurnEntryId>,
+        next_normal: Option<SeatId>,
+        skipped: Option<u64>,
+    },
+    BeginningPhaseScheduled {
+        after_main: super::phase_insertion::PhaseBoundary,
+        source: super::turn_agenda::TurnGrantSource,
+    },
+    BeginningPhaseAdvanced {
+        boundary: super::phase_insertion::PhaseBoundary,
+        from: Step,
+        next: Step,
+        active_grant: Option<EventId>,
+    },
     TurnSkipScheduled {
         player: SeatId,
         grant: u64,
@@ -198,6 +235,14 @@ pub enum SchedulerEvent {
     TurnOrderReversed {
         count: u64,
         source: super::turn_agenda::TurnGrantSource,
+    },
+    TriggerDeclared {
+        stack: StackId,
+        controller: SeatId,
+        occurrence: TriggerReceiptId,
+        modes: Vec<crate::game::artifacts::cost::ModeId>,
+        target_groups: Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>,
+        targets: Vec<Target>,
     },
     LandEntryAccepted {
         actor: SeatId,
@@ -235,6 +280,10 @@ pub enum SchedulerEvent {
         controller: SeatId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         disclosure: Option<PublicStackAnnouncement>,
+    },
+    StackNoteAuthored {
+        stack: StackId,
+        note: crate::game::actions::StackNote,
     },
     StackResolved {
         stack: StackId,
@@ -284,6 +333,8 @@ pub struct SchedulerState {
     pub(crate) priority_controls: Option<PriorityControls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) turn_agenda: Option<super::turn_agenda::TurnAgenda>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) beginning_phases: Option<super::phase_insertion::BeginningInsertions>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -292,6 +343,8 @@ pub(crate) struct OpeningRound {
     pub(crate) number: u32,
     pub(crate) remaining: Vec<SeatId>,
     pub(crate) redrawing: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bottom: Option<super::opening::BottomCohort>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -306,12 +359,21 @@ pub(crate) struct PendingDecision {
     pub(crate) kind: PendingKind,
 }
 
+/// The authenticated role for the currently admitted pilot decisions.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionRole {
+    Pilot,
+}
+
 /// Work to be resumed only after state-based actions and waiting triggers settle.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum AfterChecks {
     Priority { anchor: SeatId },
     RetainedPriority { anchor: SeatId },
+    ConcessionPriority { departed: SeatId, departure: EventId },
+    ResolutionPriority { anchor: SeatId, terminal: EventId },
     Cleanup { force_priority: bool },
 }
 
@@ -319,6 +381,7 @@ pub(crate) enum AfterChecks {
 #[serde(deny_unknown_fields)]
 pub(crate) enum PendingKind {
     Opening,
+    OpeningBottom,
     Priority,
     CleanupDiscard {
         count: usize,
@@ -332,6 +395,10 @@ pub(crate) enum PendingKind {
     Entry(Box<super::entry::EntryFrame>),
     StateBased {
         continuation: Box<SbaContinuation>,
+        resume: AfterChecks,
+    },
+    StateBasedDestruction {
+        continuation: Box<crate::game::sba::SbaDestructionContinuation>,
         resume: AfterChecks,
     },
     TriggerTarget {
@@ -354,6 +421,35 @@ fn zero_counter(value: &u64) -> bool {
 }
 
 impl PendingKind {
+    pub(super) fn after_checks(&self) -> Option<&AfterChecks> {
+        match self {
+            Self::StateBased { resume, .. }
+            | Self::StateBasedDestruction { resume, .. }
+            | Self::TriggerTarget { resume, .. }
+            | Self::TriggerOrder { resume, .. }
+            | Self::CommanderZone { resume, .. } => Some(resume),
+            _ => None,
+        }
+    }
+
+    pub(super) fn decision_role(&self) -> DecisionRole {
+        match self {
+            Self::Opening
+            | Self::OpeningBottom
+            | Self::Priority
+            | Self::CleanupDiscard { .. }
+            | Self::Combat { .. }
+            | Self::CombatReplacement(_)
+            | Self::Effect(_)
+            | Self::Entry(_)
+            | Self::StateBased { .. }
+            | Self::StateBasedDestruction { .. }
+            | Self::TriggerTarget { .. }
+            | Self::CommanderZone { .. }
+            | Self::TriggerOrder { .. } => DecisionRole::Pilot,
+        }
+    }
+
     pub(super) fn decision_kind(&self) -> crate::game::wire::DecisionKind {
         use crate::game::wire::DecisionKind;
         if matches!(self, Self::Priority) {

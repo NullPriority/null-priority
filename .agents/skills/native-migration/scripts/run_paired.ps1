@@ -10,8 +10,11 @@ param(
     [string]$V4PrimaryPack,
     [string]$V5Pack,
     [string]$V5PrimaryPack,
+    [string]$V6Pack,
+    [string]$V6PrimaryPack,
     [string]$ConstructedV5Pack,
     [string]$SnowV5Pack,
+    [string]$CostPowerV5Pack,
     [string]$TraditionalV3Pack,
     [string]$CommanderDuelV3Pack,
     [string]$CommanderReviewV3Pack,
@@ -43,8 +46,11 @@ $inputs = [ordered]@{
     'stateful-v4-witnesses' = $(if ($V4PrimaryPack) { $V4Pack })
     'stateful-v5' = $(if ($V5PrimaryPack) { $V5PrimaryPack } else { $V5Pack })
     'stateful-v5-witnesses' = $(if ($V5PrimaryPack) { $V5Pack })
+    'stateful-v6' = $(if ($V6PrimaryPack) { $V6PrimaryPack } else { $V6Pack })
+    'stateful-v6-witnesses' = $(if ($V6PrimaryPack) { $V6Pack })
     'constructed-v5' = $ConstructedV5Pack
     'snow-v5' = $SnowV5Pack
+    'cost-power-v5' = $CostPowerV5Pack
     'traditional-v3' = $TraditionalV3Pack
     'commander_duel-v3' = $CommanderDuelV3Pack
     'commander_review-v3' = $CommanderReviewV3Pack

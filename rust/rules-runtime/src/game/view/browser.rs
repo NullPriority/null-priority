@@ -1,10 +1,11 @@
 //! Protocol 3.0 presentation built only from a scoped native observation.
 
 use super::decision::project_decision;
-use super::forms::{quote_fields, selection};
+use super::forms::{quote_fields, quote_updates, selection};
 use super::{CardView, Observation, PlayerView};
 use crate::game::Game;
 use crate::game::artifacts::Keyword;
+use crate::game::events::{EventScope, event_scope};
 use crate::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityStatus, StackKind, Step};
 use crate::game::state::{GameResult, SeatId, StackId};
 use crate::game::wire::{
@@ -262,6 +263,9 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
             row["n"] = json!(name);
             row["cid"] = json!(definition.chars().take(8).collect::<String>());
         }
+        if let Some(note) = &item.note {
+            row["notes"] = json!(note);
+        }
         if let Some(card) = item.source.and_then(|object| observation.visible_card(object)) {
             row["source"] = json!(card.public_ref);
             if item.kind != StackKind::Spell
@@ -289,7 +293,19 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         .iter()
         .filter_map(|assignment| {
             let card = observation.visible_card(assignment.attacker)?;
-            let defender = label(observation, assignment.defender)?;
+            let defender = match assignment.recipient() {
+                crate::game::combat::AttackRecipient::Player(seat) => label(observation, seat)?,
+                crate::game::combat::AttackRecipient::Object(recipient) => {
+                    let target = observation
+                        .players
+                        .iter()
+                        .flat_map(|player| &player.battlefield)
+                        .find(|row| {
+                            row.reference == recipient.permanent.object && !row.phased_out
+                        })?;
+                    target.public_ref.as_str()
+                }
+            };
             Some((card.public_ref.clone(), json!(defender)))
         })
         .collect::<Map<_, _>>();
@@ -347,7 +363,34 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
     });
     if observation.priority_controls {
         capture["lifecycle"]["native_priority_controls"] = json!(true);
-        capture["state"]["turn"]["fast_empty_priority"] = json!(true);
+        if observation.priority_auto_pass_empty {
+            capture["state"]["turn"]["fast_empty_priority"] = json!(true);
+        }
+    }
+    if let Some(active) = &observation.active_yield {
+        capture["lifecycle"]["active_yield"] = json!(active);
+    }
+    if !observation.attack_bands.is_empty() {
+        let bands = observation
+            .attack_bands
+            .iter()
+            .map(|band| {
+                band.members
+                    .iter()
+                    .filter_map(|member| {
+                        observation
+                            .attacks
+                            .iter()
+                            .any(|attack| attack.attacker == *member)
+                            .then(|| observation.visible_card(*member))
+                            .flatten()
+                            .filter(|card| !card.phased_out)
+                            .map(|card| &card.public_ref)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        capture["state"]["combat"]["bands"] = json!(bands);
     }
     Ok(capture)
 }
@@ -392,6 +435,15 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
         "tap": u8::from(card.tapped),
         "fd": u8::from(card.face_down),
     });
+    if card.phased_out {
+        value["phased_out"] = json!(true);
+    }
+    if let Some(protector) = card
+        .battle_protector
+        .and_then(|seat| label(observation, seat))
+    {
+        value["protect"] = json!(protector);
+    }
     if let Some(name) = &card.name {
         value["n"] = json!(name);
         value["cid"] = json!(
@@ -399,6 +451,11 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
                 .as_ref()
                 .map(|identity| identity.chars().take(8).collect::<String>())
         );
+        if let Some(printing) = &card.printing {
+            value["printing"] = json!(printing);
+        }
+    }
+    if card.name.is_some() || card.current_characteristics {
         value["t"] = json!(
             card.card_types
                 .iter()
@@ -432,6 +489,15 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     {
         value["at"] = json!(host.public_ref);
     }
+    if let Some(partner) = card.paired_with.and_then(|reference| {
+        observation
+            .players
+            .iter()
+            .flat_map(|player| &player.battlefield)
+            .find(|candidate| candidate.reference == reference)
+    }) {
+        value["paired_with"] = json!(partner.public_ref);
+    }
     value
 }
 
@@ -451,25 +517,39 @@ fn keyword_label(keyword: Keyword) -> &'static str {
         Keyword::Hexproof => "Hexproof",
         Keyword::Shroud => "Shroud",
         Keyword::Indestructible => "Indestructible",
+        Keyword::Phasing => "Phasing",
+        Keyword::Banding => "Banding",
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BrowserResponse {
-    expected_revision: u64,
-    decision_id: u64,
-    offer_id: u32,
+pub(crate) struct BrowserResponse {
+    pub(crate) expected_revision: u64,
+    pub(crate) decision_id: DecisionId,
+    pub(crate) offer_id: OfferId,
     choices: Map<String, Value>,
 }
 
+impl BrowserResponse {
+    pub(crate) fn decode(data: &[u8], invalid: &'static str) -> Result<Self, Error> {
+        serde_json::from_slice(data).map_err(|_| Error::new(ErrorCode::InvalidSelection, invalid))
+    }
+}
+
 pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, Error> {
-    let input: BrowserResponse = serde_json::from_slice(data).map_err(|_| {
-        Error::new(
-            ErrorCode::InvalidSelection,
-            "Invalid payment quote encoding",
-        )
-    })?;
+    quote_payment_input(
+        game,
+        pilot,
+        BrowserResponse::decode(data, "Invalid payment quote encoding")?,
+    )
+}
+
+pub(crate) fn quote_payment_input(
+    game: &Game,
+    pilot: SeatId,
+    input: BrowserResponse,
+) -> Result<Value, Error> {
     let viewer = Viewer::Seat(pilot);
     let observation = game.observe(viewer)?;
     if input.expected_revision != observation.revision {
@@ -482,13 +562,13 @@ pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, E
         .decision
         .as_ref()
         .ok_or_else(|| Error::new(ErrorCode::ForeignPilot, "This pilot has no current offer"))?;
-    if decision.id != DecisionId(input.decision_id) {
+    if decision.id != input.decision_id {
         return Err(Error::new(ErrorCode::StaleDecision, "The decision changed"));
     }
     let offer = decision
         .offers
         .iter()
-        .find(|offer| offer.id == OfferId(input.offer_id))
+        .find(|offer| offer.id == input.offer_id)
         .ok_or_else(|| {
             Error::new(
                 ErrorCode::UnknownOffer,
@@ -509,6 +589,9 @@ pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, E
     if let Some(price) = quote.price {
         response["price"] = json!({"generic": price.generic.to_string(), "colored": price.colored});
     }
+    if !quote.updates.is_empty() {
+        response["updates"] = json!(quote_updates(&observation, offer, &quote.updates)?);
+    }
     Ok(response)
 }
 
@@ -522,17 +605,23 @@ pub(crate) fn submit_recorded(
     pilot: SeatId,
     data: &[u8],
 ) -> Result<(Value, Command), Error> {
-    let input: BrowserResponse = serde_json::from_slice(data).map_err(|_| {
-        Error::new(
-            ErrorCode::InvalidSelection,
-            "Invalid native response encoding",
-        )
-    })?;
+    submit_recorded_input(
+        game,
+        pilot,
+        BrowserResponse::decode(data, "Invalid native response encoding")?,
+    )
+}
+
+pub(crate) fn submit_recorded_input(
+    game: &mut Game,
+    pilot: SeatId,
+    input: BrowserResponse,
+) -> Result<(Value, Command), Error> {
     let mut command = Command {
         pilot,
         expected_revision: input.expected_revision,
-        decision_id: DecisionId(input.decision_id),
-        offer_id: OfferId(input.offer_id),
+        decision_id: input.decision_id,
+        offer_id: input.offer_id,
         selection: Selection::default(),
     };
     if !input.choices.is_empty() && game.decision_owner() == Some(pilot) {
@@ -554,7 +643,11 @@ pub(crate) fn submit_recorded(
             "ok": true,
             "revision": transition.revision,
             "status": if game.is_over() {"complete"} else {"active"},
-            "event_ids": transition.events.iter().map(|event| event.id.0).collect::<Vec<_>>(),
+            "event_ids": transition.events.iter().filter_map(|event| match event_scope(event) {
+                EventScope::Public => Some(event.id.0),
+                EventScope::Seat(seat) if seat == pilot => Some(event.id.0),
+                _ => None,
+            }).collect::<Vec<_>>(),
         }),
         command,
     ))

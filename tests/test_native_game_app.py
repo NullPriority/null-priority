@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
@@ -19,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from quorune.native_rules import native
 from server import ServerSettings, create_app
+from server.duel_decks import practice_lists
 from server.request_auth import COOKIE_NAME
 
 
@@ -49,10 +51,10 @@ class NativeApplicationFixture:
         self.assertEqual(201, response.status_code, response.text)
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
-    def room(self, client, auth, seed: int, *, first_variant: str | None = None) -> str:
+    def room(self, client, auth, seed: int, *, first_variant: str | None = None, player_count: int | None = None) -> str:
         created = client.post(
             "/api/v1/rooms", headers=auth[0],
-            json={"seed": seed, "player_count": len(auth), "visibility": "public"},
+            json={"seed": seed, "player_count": player_count or len(auth), "visibility": "public"},
         )
         self.assertEqual(201, created.status_code, created.text)
         room = created.json()["room"]["room_id"]
@@ -277,6 +279,7 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
         self.fail("No bounded opening seed provides Mountain and Lightning Bolt")
 
     def test_active_match_reopens_private_decision_and_cast_resolves_through_http(self):
+        own_note = "Fixture-only stack note" if self.contents["schema_version"] >= 6 else None
         with TestClient(create_app(self.settings)) as client:
             a, b, outsider = [self.guest(client, label) for label in ("A", "B", "Outside")]
             room = self.room(client, [a, b], self.bolt_seed())
@@ -311,6 +314,17 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
                 self.assertEqual(("full", "pilot:A", 1), (
                     opening["mode"], opening["principal"], opening["pkt"],
                 ))
+                self.assertEqual(first["state"], opening["state"])
+                self.assertEqual(first["decision"]["id"], opening["decision"]["id"])
+                self.assertEqual("pilot", opening["decision"]["role"])
+                self.assertTrue(first["decision"]["cap"] != opening["decision"]["cap"])
+                self.assertEqual("unauthorized_capability", self.submit(client, game, a, command)["code"])
+                invalid = self.action(opening, game, "keep", "native-invalid-opening", choices={"unissued": ["unknown"]})
+                self.assertEqual("invalid_choices", self.submit(client, game, a, invalid)["code"])
+                same = self.observe(client, game, a)
+                self.assertEqual(opening["view_revision"], same["view_revision"])
+                self.assertTrue(opening["decision"]["cap"] == same["decision"]["cap"])
+                command = self.action(opening, game, "keep", "native-keep-a")
                 self.assertTrue(self.submit(client, game, a, command)["ok"])
                 next_packet = stream.receive_json()["packet"]
                 self.assertGreater(next_packet["view_revision"], opening["view_revision"])
@@ -323,7 +337,7 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             resumed = self.observe(client, game, b)
             self.assertEqual(pending["state"], resumed["state"])
             self.assertEqual(pending["decision"]["id"], resumed["decision"]["id"])
-            self.assertNotEqual(pending["decision"]["cap"], resumed["decision"]["cap"])
+            self.assertTrue(pending["decision"]["cap"] != resumed["decision"]["cap"])
             self.assertTrue(self.submit(client, game, a, command)["replayed"])
             stale = self.action(pending, game, "keep", "old-grant")
             self.assertEqual("unauthorized_capability", self.submit(client, game, b, stale)["code"])
@@ -341,14 +355,22 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             else:
                 self.fail("Both pilots passing did not open the first main phase")
 
-            for name, kind, caption, choice in (
-                ("land", "play_land", "Play Mountain", None),
-                ("mana", "activate", "Activate Mountain", None),
-                ("bolt", "cast", "Cast Lightning Bolt", {"slot-1": ["B"]}),
+            for name, kind, caption in (
+                ("land", "play_land", "Play Mountain"),
+                ("mana", "activate", "Activate Mountain"),
+                ("bolt", "cast", "Cast Lightning Bolt"),
             ):
                 packet = self.observe(client, game, a)
-                envelope = self.action(packet, game, kind, name, prefix=caption, choices=choice)
+                envelope = self.action(packet, game, kind, name, prefix=caption)
                 if kind == "cast":
+                    offered = next(row for row in packet["decision"]["legal_actions"] if row["id"] == envelope["action_id"])
+                    [target] = [field for field in offered["form"]["fields"]
+                                if any(option["value"] == "B" for option in field.get("options", []))]
+                    envelope["choices"][target["name"]] = ["B"]
+                    if own_note is not None:
+                        [field] = [row for row in offered["form"]["fields"] if row["name"] == "note"]
+                        self.assertEqual(("text", False), (field["control"], field["required"]))
+                        envelope["choices"]["note"] = own_note
                     preview = {key: value for key, value in envelope.items() if key != "command_id"}
                     quote_route = f"/api/v1/games/{game}/mana-preview"
                     foreign = client.post(quote_route, headers=b, json=preview)
@@ -367,6 +389,22 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             cast_events = set(result["event_ids"])
 
             self.assertEqual("Lightning Bolt", self.observe(client, game, b)["state"]["stack"][-1]["n"])
+            if own_note is not None:
+                self.assertEqual(own_note, self.observe(client, game, a)["state"]["stack"][-1]["notes"])
+                for viewer in (b, outsider):
+                    self.assertNotIn("notes", self.observe(client, game, viewer)["state"]["stack"][-1])
+                save = self.settings.game_root / ".native-games" / game / "native-match.json"
+                checkpoint = json.loads(save.read_bytes())
+                restored = self.catalog.restore(b64decode(checkpoint["snapshot"], validate=True))
+                self.assertEqual(own_note, json.loads(restored.observe(0))["state"]["stack"][-1]["notes"])
+                [private_note] = [row for row in json.loads(restored._trace_activity(0, 0, 200, False))["events"]
+                                  if row["code"] == "decision.note"]
+                self.assertEqual((own_note, True), (private_note["note"], private_note["private"]))
+                for viewer in (1, None):
+                    capture = json.loads(restored.observe(viewer))
+                    self.assertNotIn("notes", capture["state"]["stack"][-1])
+                    trace = json.loads(restored._trace_activity(viewer, 0, 200, False))
+                    self.assertFalse(any(row["id"] == private_note["id"] for row in trace["events"]))
             for index in range(2):
                 for auth in (a, b):
                     packet = self.observe(client, game, auth)
@@ -404,6 +442,45 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             self.assertEqual(503, unavailable.status_code, unavailable.text)
             self.assertEqual((), client.app.state.runtime.manager.game_ids)
 
+    def test_configured_private_trace_reopens_without_a_bearer_or_foreign_event(self):
+        players = [
+            {"label": seat, "commanders": [deck["commander"]],
+             "library": [entry["card"] for entry in deck["main"] for _ in range(entry["quantity"])]}
+            for seat, deck in zip("AB", self.contents["decks"][:2], strict=True)
+        ]
+        game = self.catalog.create(json.dumps({
+            "game_id": "trace-authority-fixture", "seed": 11, "first_player": 0, "players": players,
+            "config": {"priority_controls": True, "trace_level": "debug"},
+        }).encode())
+        before = json.loads(game.observe(0, True, "fixture-principal-a"))
+        self.assertEqual("pilot", before["decision"]["role"])
+        control = json.loads(game._priority_holds(0, ["A", "B"], None, "b" * 32))
+        edit = {"steps": ["upkeep"], "preserve_empty": True,
+                "policy": {"version": 1, "expected_revision": control["receipt"]["policy"]["revision"],
+                           "request_id": "a" * 32}}
+        result, issued = game._priority_holds_recorded(0, ["A", "B"], json.dumps(edit).encode(), "b" * 32)
+        self.assertTrue(json.loads(result)["changed"])
+        self.assertIsNotNone(issued)
+        unchanged = json.loads(game.observe(0, True, "fixture-principal-a"))
+        self.assertTrue(unchanged["decision"]["cap"] == before["decision"]["cap"])
+
+        trace = json.loads(game._trace_activity(0, 0, 100, False))
+        [entry] = [row for row in trace["events"] if row["code"] == "priority.settings"]
+        self.assertEqual(("A", True, 0), (entry["actor"], entry["private"], entry["importance"]))
+        for viewer in (1, None):
+            outsider = json.loads(game._trace_activity(viewer, 0, 100, False))
+            self.assertFalse(any(row["id"] == entry["id"] for row in outsider["events"]))
+        live = json.loads(game.activity(0, 0, 100, False))
+        self.assertFalse(any(row["id"] == entry["id"] for row in live["events"]))
+        snapshot = game._snapshot()
+        self.assertTrue(before["decision"]["cap"].encode() not in snapshot)
+        self.assertTrue(b"fixture-principal-a" not in snapshot)
+        restored = self.catalog.restore(snapshot)
+        self.assertEqual(trace, json.loads(restored._trace_activity(0, 0, 100, False)))
+        reopened = json.loads(restored.observe(0, True, "fixture-principal-a"))
+        self.assertEqual(unchanged["decision"]["id"], reopened["decision"]["id"])
+        self.assertTrue(unchanged["decision"]["cap"] != reopened["decision"]["cap"])
+
     def test_failed_commit_rolls_back_or_recovers_one_receipt(self):
         with TestClient(create_app(self.settings)) as client:
             a, b = [self.guest(client, label) for label in ("A", "B")]
@@ -439,7 +516,7 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             saved = json.loads(path.read_bytes())
             self.assertEqual(receipt["state_revision"], saved["revision"])
             self.assertEqual(1, len(saved["receipts"]))
-            self.assertNotIn(envelope["capability"].encode(), path.read_bytes())
+            self.assertTrue(envelope["capability"].encode() not in path.read_bytes())
             pending = self.observe(client, game, b)
             b_move = self.action(pending, game, "keep", "held-keep")
             stopped = client.post(f"/api/v1/games/{game}/stop", headers=a, json={"reason": "Fixture pause"})
@@ -454,3 +531,180 @@ class NativeApplicationTests(NativeApplicationFixture, unittest.TestCase):
             b_move["capability"] = resumed_decision["cap"]
             self.assert_revoked_waiter(client, game, b, b_move)
             self.assertEqual(receipt["state_revision"], self.observe(client, game, a)["view_revision"])
+
+
+@unittest.skipUnless(NATIVE_APP_INPUTS, "requires the approved Forest power pack and packaged adapter")
+class NativePrintedPowerApplicationTests(NativeApplicationFixture, unittest.TestCase):
+    def deck(self, index, variant=None, *, replace_basic="Mountain"):
+        commander = "Goreclaw, Terror of Qal Sisma"
+        return {"name": "Forest power review", "commander": commander,
+                "decklist": f"Commander:\n1 {commander}\n\nMainboard:\n97 Forest\n1 Coiling Woodworm\n1 Beast Within"}
+
+    @staticmethod
+    def _forests(packet, label):
+        return [card for card in packet["state"]["players"][label]["bf"] if card["n"] == "Forest"]
+
+    @staticmethod
+    def _visible(packet, label, card_name):
+        return next((card for card in packet["state"]["players"][label]["bf"] if card["n"] == card_name), None)
+
+    def _drive(self, client, game, pilots, stop):
+        for _ in range(120):
+            for auth in pilots:
+                packet = self.observe(client, game, auth)
+                if packet["decision"]:
+                    break
+            else:
+                self.fail("No authenticated player has the ordinary choice")
+            if stop(packet):
+                return packet
+            issued = packet["decision"]["legal_actions"]
+            forest = next((offer for offer in issued if offer["action"] == "play_land" and offer["label"] == "Play Forest"), None)
+            kind = "play_land" if forest else next((action for action in ("pass", "attack", "block")
+                                                    if any(offer["action"] == action for offer in issued)), None)
+            self.assertIsNotNone(kind, packet["decision"])
+            answer = self.action(packet, game, kind, f"forest-step-{packet['view_revision']}",
+                                 prefix="Play Forest" if forest else None)
+            result = self.submit(client, game, auth, answer)
+            self.assertTrue(result["ok"], result)
+        self.fail("The ordinary room did not reach the authorized Forest position")
+
+    def _at_main(self, packet, label, forests):
+        turn = packet["state"]["turn"]
+        return (packet["decision"]["actor"] == label and turn["active"] == label and turn["phase"] == "precombat_main"
+                and sum(card["tap"] == 0 for card in self._forests(packet, label)) >= forests)
+
+    def _price(self, client, game, auth, packet, command):
+        preview = {key: value for key, value in command.items() if key != "command_id"}
+        response = client.post(f"/api/v1/games/{game}/mana-preview", headers=auth, json=preview)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertTrue(response.json()["native_quote"]["can_finish"], response.text)
+        self.assertEqual(packet["state"], self.observe(client, game, auth)["state"])
+        return response.json()["native_quote"]["price"], preview
+
+    def test_ordinary_forest_power_prices_woodworm_then_tracks_opposing_forest_after_commit(self):
+        self.assertEqual({"Forest", "Coiling Woodworm", "Beast Within", "Goreclaw, Terror of Qal Sisma"},
+                         {card["name"] for card in self.contents["cards"]})
+        commander = "Goreclaw, Terror of Qal Sisma"
+        woodworm = "Coiling Woodworm"
+        with TestClient(create_app(self.settings)) as client:
+            a, b, observer = [self.guest(client, label) for label in ("Forest pilot", "Other Forest pilot", "Observer")]
+            room = self.room(client, [a, b], 3691417)
+            watched = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a)
+            for auth, seat, needed in ((a, "A", woodworm), (b, "B", "Beast Within")):
+                owned = self.observe(client, game, auth)
+                self.assertIn(needed, [card["n"] for card in owned["state"]["players"][seat]["hand"]])
+                self.assertTrue(self.submit(client, game, auth, self.action(owned, game, "keep", f"forest-keep-{seat}"))["ok"])
+
+            ordinary = self._drive(client, game, (a, b), lambda packet: self._at_main(packet, "A", 3))
+            before = self.action(ordinary, game, "cast", "woodworm-printed", prefix=f"Cast {woodworm}")
+            printed, preview = self._price(client, game, a, ordinary, before)
+            self.assertEqual({"generic": "2", "colored": [0, 0, 0, 0, 1, 0]}, printed)
+            for viewer in (b, observer):
+                self.assertEqual(403, client.post(f"/api/v1/games/{game}/mana-preview", headers=viewer, json=preview).status_code)
+                self.assertNotIn("hand", self.observe(client, game, viewer)["state"]["players"]["A"])
+
+            ready = self._drive(client, game, (a, b), lambda packet: self._at_main(packet, "A", 4))
+            cast_commander = self.action(ready, game, "cast", "actual-goreclaw", prefix=f"Cast {commander}")
+            self.assertTrue(self.submit(client, game, a, cast_commander)["ok"])
+            discount = self._drive(client, game, (a, b), lambda packet: self._at_main(packet, "A", 1)
+                                   and self._visible(packet, "A", commander) is not None)
+            self.assertGreater(len(self._forests(discount, "B")), 0)
+            command = self.action(discount, game, "cast", "woodworm-discounted", prefix=f"Cast {woodworm}")
+            reduced, _ = self._price(client, game, a, discount, command)
+            self.assertEqual({"generic": "0", "colored": [0, 0, 0, 0, 1, 0]}, reduced)
+            tap_count = sum(card["tap"] for card in self._forests(discount, "A"))
+            self.assertTrue(self.submit(client, game, a, command)["ok"])
+            paid = self.observe(client, game, a)
+            self.assertEqual(tap_count + 1, sum(card["tap"] for card in self._forests(paid, "A")))
+
+            ready_b = self._drive(client, game, (a, b), lambda packet: self._at_main(packet, "B", 3)
+                                  and self._visible(packet, "A", woodworm) is not None)
+            before_count = sum(len(self._forests(ready_b, seat)) for seat in "AB")
+            public_woodworm = self._visible(ready_b, "A", woodworm)
+            self.assertEqual(before_count, public_woodworm["p"])
+            forest = self._forests(ready_b, "B")[0]
+            offer = next(action for action in ready_b["decision"]["legal_actions"] if action["label"] == "Cast Beast Within")
+            [target_field] = [field for field in offer["form"]["fields"]
+                              if any(option["value"] == forest["id"] for option in field.get("options", []))]
+            answer = self.action(ready_b, game, "cast", "forest-beast", prefix="Cast Beast Within",
+                                 choices={target_field["name"]: [forest["id"]]})
+            self.assertTrue(self.submit(client, game, b, answer)["ok"])
+            after = self._drive(client, game, (a, b), lambda packet: all(card["id"] != forest["id"]
+                                for card in self._forests(packet, "B")))
+            self.assertEqual(before_count - 1, self._visible(after, "A", woodworm)["p"])
+            watched = self.observe(client, game, observer)
+            self.assertEqual(self._visible(after, "A", woodworm), self._visible(watched, "A", woodworm))
+            self.assertIsNone(watched["decision"])
+            self.assertTrue(all("hand" not in row for row in watched["state"]["players"].values()))
+
+
+@unittest.skipUnless(NATIVE_APP_INPUTS, "requires the approved original-registration pack and packaged adapter")
+class NativeOriginalRegistrationApplicationTests(NativeApplicationFixture, unittest.TestCase):
+    ORIGINALS = ("The Runebinder", "The Wild Stampede", "The Cinder Choir", "The Living Tide")
+
+    def deck(self, index, variant=None, *, replace_basic="Mountain"):
+        row = next(deck for deck in practice_lists() if deck["name"] == self.ORIGINALS[index])
+        commander = row["commander"]
+        return {"name": row["name"], "commander": commander,
+                "decklist": f"Commander:\n1 {commander}\n\nMainboard:\n{row['list']}"}
+
+    def _assert_registered_opening(self, game, count):
+        self.assertGreaterEqual(self.contents["schema_version"], 6)
+        directory = self.settings.game_root / ".native-games" / game
+        envelope = json.loads((directory / "native-match.json").read_bytes())
+        state = json.loads(b64decode(envelope["snapshot"], validate=True))["state"]
+        catalog = {deck["name"]: deck for deck in self.contents["registered_decks"]}
+        self.assertEqual([catalog[name]["id"] for name in self.ORIGINALS[:count]], state["registration"]["seats"])
+        for index, name in enumerate(self.ORIGINALS[:count]):
+            expected = [(entry["slot"], copy, entry["card"]) for entry in catalog[name]["entries"]
+                        for copy in range(entry["quantity"])]
+            physical = [(card["registered_copy"]["slot"], card["registered_copy"]["copy"], card["definition"])
+                        for card in state["cards"].values() if card["owner"] == index]
+            self.assertEqual(100, len(expected))
+            self.assertEqual(expected, sorted(physical))
+        return envelope
+
+    def _reopen_original(self, count, seed):
+        with TestClient(create_app(self.settings)) as client:
+            a, b, viewer = [self.guest(client, label) for label in ("Original host", "Original other", "Observer")]
+            room = self.room(client, [a, b], seed, player_count=count)
+            for index, seat in enumerate("CD"[:count - 2], 2):
+                assigned = client.put(f"/api/v1/rooms/{room}/local-ai-seats/{seat}", headers=a, json=self.deck(index))
+                self.assertEqual(200, assigned.status_code, assigned.text)
+            watched = client.post("/api/v1/rooms/watch", headers=viewer, json={"invite_code": self.invite})
+            self.assertEqual(200, watched.status_code, watched.text)
+            game = self.start(client, room, a)
+            checkpoint = self._assert_registered_opening(game, count)
+            if count == 4:
+                self.assertEqual(["C", "D"], checkpoint["local_ai"])
+                self.assertTrue(checkpoint["policy_checkpoint"])
+            opening = self.observe(client, game, a)
+            public = self.observe(client, game, viewer)
+            self.assertEqual("A", opening["state"]["turn"]["active"])
+            self.assertEqual([40] * count, [row["life"] for row in public["state"]["players"].values()])
+            self.assertEqual("spectator", public["principal"])
+            self.assertTrue(all("hand" not in row for row in public["state"]["players"].values()))
+            old = self.action(opening, game, "keep", "original-old-capability")
+            self.assertEqual("unauthorized_capability", self.submit(client, game, b, old)["code"])
+
+        with TestClient(create_app(self.settings)) as client:
+            restored = self.observe(client, game, a)
+            self.assertEqual((opening["state"], opening["decision"]["id"]), (restored["state"], restored["decision"]["id"]))
+            self.assertNotEqual(opening["decision"]["cap"], restored["decision"]["cap"])
+            self.assertEqual("unauthorized_capability", self.submit(client, game, a, old)["code"])
+            for auth, seat in ((a, "A"), (b, "B")):
+                packet = self.observe(client, game, auth)
+                receipt = self.submit(client, game, auth, self.action(packet, game, "keep", f"original-keep-{seat}"))
+                self.assertTrue(receipt["ok"], receipt)
+            if count == 4:
+                self.wait_for_packet(client, game, a, lambda packet: packet["view_revision"] >= 4 and bool(packet["decision"]))
+            self.assertEqual("spectator", self.observe(client, game, viewer)["principal"])
+
+    def test_original_sram_and_goreclaw_registered_duel_reopens_and_keeps(self):
+        self._reopen_original(count=2, seed=6173001)
+
+    def test_original_sram_goreclaw_torbran_tatyova_registered_pod_reopens_and_pilots(self):
+        self._reopen_original(count=4, seed=6173002)

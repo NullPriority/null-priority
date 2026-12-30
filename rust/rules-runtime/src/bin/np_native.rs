@@ -57,6 +57,7 @@ enum Source {
         format: Format,
         decks: Vec<String>,
         registrations: Vec<String>,
+        labels: Vec<String>,
         seed: u64,
         first: SeatId,
         life: i32,
@@ -84,8 +85,9 @@ struct Options {
 }
 
 const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 [--review-profile commander_review|commander_duel] | --resume PATH]
-  registered private match: --format constructed --registration ID --registration ID [--seed N --first N --life 20]
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4|bounded-continuations-v5] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
+  registered match: --format duel|pod|constructed --registration ID ... [--label LABEL ... --seed N --first N --life 20|40]
+  constructed registration requires 20 life. Commander registration uses its ordinary format rules.
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4|bounded-continuations-v5|bounded-combinations-v6] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
   proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]
@@ -103,11 +105,13 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         options: mut fields,
         decks,
         registrations,
+        labels,
     } = parse_fields(arguments)?;
     let artifact = take_required(&mut fields, "--artifact")?.into();
     let source = if let Some(path) = fields.remove("--resume") {
         if !decks.is_empty()
             || !registrations.is_empty()
+            || !labels.is_empty()
             || [
                 "--format",
                 "--seed",
@@ -128,14 +132,31 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
             "constructed" => Format::Constructed,
             _ => return Err("--format must be duel, pod or constructed".to_owned()),
         };
-        if matches!(format, Format::Constructed) {
-            if !decks.is_empty() || registrations.len() != format.seats() {
-                return Err(
-                    "constructed requires exactly 2 --registration IDs in seat order".into(),
-                );
+        if !labels.is_empty() {
+            if registrations.len() != format.seats() || labels.len() != format.seats() {
+                return Err("--label needs one value per explicitly registered seat".into());
             }
-        } else if !registrations.is_empty() {
-            return Err("--registration requires --format constructed".into());
+            let mut unique = std::collections::BTreeSet::new();
+            if labels
+                .iter()
+                .any(|label| label.trim().is_empty() || !unique.insert(label))
+            {
+                return Err("--label values must be nonempty and distinct".into());
+            }
+        }
+        if !decks.is_empty() && !registrations.is_empty() {
+            return Err("--deck and --registration cannot be combined".into());
+        }
+        if matches!(format, Format::Constructed) && !decks.is_empty() {
+            return Err("constructed requires exactly 2 --registration IDs in seat order".into());
+        }
+        if matches!(format, Format::Constructed) || !registrations.is_empty() {
+            if registrations.len() != format.seats() {
+                return Err(format!(
+                    "supply exactly {} --registration IDs in seat order",
+                    format.seats()
+                ));
+            }
         } else if decks.len() != format.seats() {
             return Err(format!(
                 "supply exactly {} --deck names in seat order",
@@ -173,6 +194,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
             format,
             decks,
             registrations,
+            labels,
             seed,
             first,
             life,
@@ -308,6 +330,7 @@ struct ParsedFields {
     options: BTreeMap<String, String>,
     decks: Vec<String>,
     registrations: Vec<String>,
+    labels: Vec<String>,
 }
 
 fn parse_fields(mut arguments: impl Iterator<Item = String>) -> Result<ParsedFields, String> {
@@ -319,6 +342,7 @@ fn parse_fields(mut arguments: impl Iterator<Item = String>) -> Result<ParsedFie
         match flag.as_str() {
             "--deck" => fields.decks.push(value),
             "--registration" => fields.registrations.push(value),
+            "--label" => fields.labels.push(value),
             _ => {
                 if fields.options.insert(flag.clone(), value).is_some() {
                     return Err(format!("{flag} may be supplied only once"));
@@ -334,6 +358,7 @@ fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, Strin
         options: mut fields,
         decks,
         registrations,
+        labels,
     } = parse_fields(arguments)?;
     let artifact = PathBuf::from(take_required(&mut fields, "--artifact")?);
     let profile = match take_required(&mut fields, "--review-profile")?.as_str() {
@@ -349,8 +374,8 @@ fn check_pack(arguments: impl Iterator<Item = String>) -> Result<ExitCode, Strin
     if !decks.is_empty() {
         return Err("--deck is unavailable for check-pack".into());
     }
-    if !registrations.is_empty() {
-        return Err("--registration is unavailable for check-pack".into());
+    if !registrations.is_empty() || !labels.is_empty() {
+        return Err("--registration and --label are unavailable for check-pack".into());
     }
     if let Some((flag, _)) = fields.first_key_value() {
         return Err(format!("{flag} is unavailable for check-pack"));
@@ -440,26 +465,34 @@ impl StartingPosition {
     fn read_fresh(catalog: &Catalog, source: &Source) -> Result<Self, String> {
         match source {
             Source::Fresh {
-                format: Format::Constructed,
+                format,
                 registrations,
+                labels,
                 seed,
                 first,
                 life,
                 review_profile,
                 ..
-            } => Ok(Self::Registered {
+            } if !registrations.is_empty() => Ok(Self::Registered {
                 players: registrations
                     .iter()
                     .enumerate()
                     .map(|(seat, registration_id)| RegisteredSeatSetup {
-                        label: format!("seat-{seat}"),
+                        label: labels
+                            .get(seat)
+                            .cloned()
+                            .unwrap_or_else(|| format!("seat-{seat}")),
                         registration_id: registration_id.clone(),
                     })
                     .collect(),
                 seed: *seed,
                 first: *first,
                 config: GameConfig {
-                    format: GameFormat::Constructed,
+                    format: if matches!(format, Format::Constructed) {
+                        GameFormat::Constructed
+                    } else {
+                        GameFormat::Commander
+                    },
                     starting_life: *life,
                     review_profile: *review_profile,
                     ..GameConfig::default()
@@ -880,15 +913,20 @@ fn play(
             setup
         }
         (
-            Source::Fresh { registrations, .. },
+            Source::Fresh {
+                format,
+                registrations,
+                ..
+            },
             StartingPosition::Registered {
+                players,
                 seed,
                 first,
                 config,
-                ..
             },
         ) => json!({
-            "format": "constructed", "registrations": registrations,
+            "format": format, "registrations": registrations,
+            "labels": players.iter().map(|player| &player.label).collect::<Vec<_>>(),
             "seed": seed, "first": first, "starting_life": config.starting_life,
             "review_profile": config.review_profile,
         }),
@@ -1341,4 +1379,93 @@ fn process_cpu() -> Option<Duration> {
 #[cfg(not(any(windows, all(target_os = "linux", target_pointer_width = "64"))))]
 fn process_cpu() -> Option<Duration> {
     None
+}
+
+#[cfg(test)]
+mod registered_argument_tests {
+    use super::*;
+
+    fn registered(tail: &[&str]) -> Result<Options, String> {
+        parse(
+            ["play", "--artifact", "source.json"]
+                .into_iter()
+                .chain(tail.iter().copied())
+                .map(str::to_owned),
+        )
+    }
+
+    #[test]
+    fn preserves_every_registered_commander_pod_seat_and_explicit_label() {
+        let argv = registered(&[
+            "--format",
+            "pod",
+            "--registration",
+            "ordered-Z",
+            "--registration",
+            "ordered-C",
+            "--registration",
+            "ordered-B",
+            "--registration",
+            "ordered-D",
+            "--label",
+            "A",
+            "--label",
+            "B",
+            "--label",
+            "C",
+            "--label",
+            "D",
+            "--first",
+            "0",
+            "--seed",
+            "6173002",
+        ])
+        .unwrap();
+        let Source::Fresh {
+            format,
+            registrations,
+            labels,
+            life,
+            first,
+            seed,
+            ..
+        } = argv.source
+        else {
+            panic!("expected new registered game");
+        };
+        assert!(matches!(format, Format::Pod));
+        assert_eq!(
+            registrations,
+            ["ordered-Z", "ordered-C", "ordered-B", "ordered-D"]
+        );
+        assert_eq!(labels, ["A", "B", "C", "D"]);
+        assert_eq!(first, SeatId(0));
+        assert_eq!(life, 40);
+        assert_eq!(seed, 6173002);
+    }
+
+    #[test]
+    fn registered_seat_labels_cannot_override_existing_or_name_based_setup() {
+        let base = [
+            "--format",
+            "duel",
+            "--registration",
+            "ordered-first",
+            "--registration",
+            "ordered-second",
+        ];
+        for invalid in [
+            [&base[..], &["--label", "A"]].concat(),
+            [&base[..], &["--label", "A", "--label", "A"]].concat(),
+            [&base[..], &["--label", "", "--label", "B"]].concat(),
+            [&base[..], &["--deck", "ordinary"]].concat(),
+            vec![
+                "--format", "duel", "--deck", "A", "--deck", "B", "--label", "A", "--label", "B",
+            ],
+            vec!["--resume", "prior.json", "--label", "A"],
+            vec!["--resume", "prior.json", "--registration", "ordered-first"],
+        ] {
+            assert!(registered(&invalid).is_err());
+        }
+    }
 }

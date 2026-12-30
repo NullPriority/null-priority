@@ -9,7 +9,7 @@ pub fn event_at(state: &State, id: EventId) -> Option<&Event> {
     event_at_rows(journal(state), id)
 }
 
-pub(super) fn event_at_rows(rows: &[Event], id: EventId) -> Option<&Event> {
+pub(crate) fn event_at_rows(rows: &[Event], id: EventId) -> Option<&Event> {
     let first = rows.first()?.id;
     if first.0 == 0 {
         return None;

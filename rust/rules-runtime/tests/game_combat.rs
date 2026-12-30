@@ -15,6 +15,7 @@ use _quorune_rules_native::game::wire::{
 use _quorune_rules_native::game::{Catalog, Game, Transition, Viewer};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const A: SeatId = SeatId(0);
@@ -896,6 +897,20 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
         [stays]
     );
 
+    use _quorune_rules_native::game::combat::{
+        blocker_cursor, current_attackers, declared_attacked_players, defenders,
+        defending_players, last_declared_attacks,
+    };
+
+    assert_eq!(defending_players(state), [B, C, D]);
+    assert_eq!(defenders(state), [C]);
+    assert_eq!(current_attackers(state).collect::<Vec<_>>(), [stays]);
+    assert_eq!(declared_attacked_players(state), Some(BTreeSet::from([B, C])));
+    let initial = last_declared_attacks(state).unwrap();
+    assert!(initial.iter().any(|attack| attack.attacker == bounced && attack.defender == B));
+    assert!(initial.iter().any(|attack| attack.attacker == stays && attack.defender == C));
+    assert_eq!(blocker_cursor(state), 0);
+
     advance_to_offer(&mut game, &Action::DeclareBlockers);
     advance_to_offer(&mut restored, &Action::DeclareBlockers);
     let decision = game.observe(Viewer::Seat(C)).unwrap().decision.unwrap();
@@ -911,6 +926,12 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
             target: Target::Object { object: stays }
         }]
     );
+    block(&mut game, &[(blocker, stays)]);
+    block(&mut restored, &[(blocker, stays)]);
+    let after = game.snapshot();
+    assert_eq!(blocker_cursor(after.state()), 1);
+    assert!(after.state().combat().is_blocking(blocker));
+    assert!(after.state().combat().is_attacking(stays));
     assert_eq!(snapshot_bytes(&game), snapshot_bytes(&restored));
 }
 
@@ -2528,4 +2549,352 @@ fn mentor_rechecks_using_immediate_departure_power_after_the_source_leaves() {
             .get("+1/+1"),
         Some(&2)
     );
+}
+
+fn combat_v6_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6")
+        .expect("set the admitted V6 original workload pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+#[test]
+#[ignore = "requires the reviewed V6 original sources"]
+fn hyena_umbra_and_regeneration_offer_distinct_results_on_one_held_lethal_sba() {
+    use _quorune_rules_native::game::attachments::current_object_attachment;
+
+    let catalog = combat_v6_catalog();
+    let hyena = named_definition(&catalog, "Hyena Umbra");
+    let chirurgeon = named_definition(&catalog, "Goblin Chirurgeon");
+    let fodder = named_definition(&catalog, "Goblin Balloon Brigade");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let plains = named_definition(&catalog, "Plains");
+    let mountain = named_definition(&catalog, "Mountain");
+    let bolt = named_definition(&catalog, "Lightning Bolt");
+    let in_hand = |definition: &str, owner| FixtureCard {
+        definition: definition.into(),
+        owner,
+        controller: owner,
+        zone: Zone::Hand,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = fixture(
+        catalog.clone(),
+        &[40, 40],
+        vec![
+            battlefield(&bear, A, A, false),
+            battlefield(&plains, A, A, false),
+            battlefield(&chirurgeon, A, A, false),
+            battlefield(&fodder, A, A, false),
+            battlefield(&mountain, B, B, false),
+            in_hand(&hyena, A),
+            in_hand(&bolt, B),
+        ],
+    );
+    let wearer = object(&game, A, &bear);
+    let tap = |game: &mut Game, land| {
+        let activate = command_matching(
+            game,
+            |action| matches!(action, Action::Activate { source, .. } if *source == land),
+            vec![],
+        );
+        game.submit(&activate).unwrap();
+    };
+    let target_spell = |game: &mut Game, card, target| {
+        let cast = command_matching(
+            game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == card),
+            vec![target_choice("target_0", target)],
+        );
+        game.submit(&cast).unwrap();
+    };
+    let land = object(&game, A, &plains);
+    tap(&mut game, land);
+    let aura = object(&game, A, &hyena);
+    target_spell(&mut game, aura, wearer);
+    resolve_combat_test_stack(&mut game);
+    let aura = object(&game, A, &hyena);
+    let source = object(&game, A, &chirurgeon);
+    let cost = object(&game, A, &fodder);
+    let prepare = command_matching(
+        &game,
+        |action| matches!(action, Action::Activate { source: candidate, .. } if *candidate == source),
+        vec![
+            ChoiceInput {
+                slot: "cost_0".into(),
+                values: vec![ChoiceValue::CostObject { object: cost }],
+            },
+            target_choice("target_0", wearer),
+        ],
+    );
+    game.submit(&prepare).unwrap();
+    resolve_combat_test_stack(&mut game);
+    attack(&mut game, &[(wearer, B)]);
+    let give_priority = command(&game, &Action::Pass);
+    game.submit(&give_priority).unwrap();
+    assert_eq!(game.decision_owner(), Some(B));
+    let land = object(&game, B, &mountain);
+    tap(&mut game, land);
+    let damage = object(&game, B, &bolt);
+    target_spell(&mut game, damage, wearer);
+    advance_to_offer(&mut game, &Action::Choose);
+    let pending = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let options = pending
+        .offers
+        .iter()
+        .find_map(|offer| {
+            (offer.action == Action::Choose)
+                .then(|| offer.choices.iter().find(|slot| slot.id == "replacement"))
+                .flatten()
+        })
+        .expect("the actual lethal SBA must offer Umbra and regeneration")
+        .options
+        .clone();
+    assert_eq!(options.len(), 2);
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let held = game.snapshot();
+    assert_eq!(held.state().object(wearer).unwrap().marked_damage, 3);
+    assert!(held.state().object(aura).is_ok());
+    let mut seen = BTreeSet::new();
+    for option in options {
+        let mut resolved = Game::restore(catalog.clone(), held.clone()).unwrap();
+        let reply = command_matching(
+            &resolved,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "replacement".into(),
+                values: vec![option],
+            }],
+        );
+        let mut foreign = reply.clone();
+        foreign.pilot = B;
+        assert!(resolved.submit(&foreign).is_err());
+        assert_eq!(resolved.snapshot(), held);
+        let mut replay = Game::restore(catalog.clone(), held.clone()).unwrap();
+        let committed = resolved.submit(&reply).unwrap();
+        replay.submit(&reply).unwrap();
+        assert_eq!(resolved.snapshot(), replay.snapshot());
+        let snapshot = resolved.snapshot();
+        let state = snapshot.state();
+        assert_eq!(state.object(wearer).unwrap().marked_damage, 0);
+        assert!(state.object(wearer).unwrap().tapped);
+        let umbra = committed.events.iter().any(|event| {
+            matches!(
+                event.kind,
+                EventKind::UmbraArmorApplied { subject, aura: provider, .. }
+                    if subject == wearer && provider == aura
+            )
+        });
+        let regenerated = committed.events.iter().any(|event| {
+            matches!(
+                event.kind, EventKind::RegenerationApplied { subject, .. } if subject == wearer
+            )
+        });
+        assert_ne!(umbra, regenerated);
+        assert!(seen.insert(umbra));
+        assert_eq!(
+            state.combat().attacks().any(|row| row.attacker == wearer),
+            umbra
+        );
+        if umbra {
+            assert_eq!(state.card(aura.id).unwrap().zone, Zone::Graveyard);
+            assert!(state.object(aura).is_err());
+        } else {
+            assert_eq!(
+                current_object_attachment(state, aura)
+                    .unwrap()
+                    .unwrap()
+                    .recipient,
+                wearer
+            );
+        }
+    }
+    assert_eq!(seen, BTreeSet::from([false, true]));
+}
+
+#[test]
+#[ignore = "requires the reviewed V6 original sources"]
+fn ram_through_reads_live_goreclaw_trample_and_deals_exact_noncombat_excess() {
+    let catalog = combat_v6_catalog();
+    let goreclaw = named_definition(&catalog, "Goreclaw, Terror of Qal Sisma");
+    let bear = named_definition(&catalog, "Grizzly Bears");
+    let forest = named_definition(&catalog, "Forest");
+    let ram = named_definition(&catalog, "Ram Through");
+    for trample in [false, true] {
+        let mut game = fixture(
+            catalog.clone(),
+            &[40, 40],
+            vec![
+                battlefield(&goreclaw, A, A, false),
+                battlefield(&bear, B, B, false),
+                battlefield(&forest, A, A, false),
+                battlefield(&forest, A, A, false),
+                FixtureCard {
+                    definition: ram.clone(),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let striker = object(&game, A, &goreclaw);
+        let recipient = object(&game, B, &bear);
+        let spell = object(&game, A, &ram);
+        if trample {
+            attack(&mut game, &[(striker, B)]);
+            resolve_combat_test_stack(&mut game);
+        }
+        let lands: Vec<_> = game
+            .snapshot()
+            .state()
+            .battlefield()
+            .filter(|card| card.definition == forest && card.controller == A)
+            .map(|card| card.reference())
+            .collect();
+        for land in lands {
+            let tap = command_matching(
+                &game,
+                |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                vec![],
+            );
+            game.submit(&tap).unwrap();
+        }
+        let cast = command_matching(
+            &game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+            vec![
+                target_choice("target_0", striker),
+                target_choice("target_1", recipient),
+            ],
+        );
+        game.submit(&cast).unwrap();
+        resolve_combat_test_stack(&mut game);
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        assert_eq!(state.card(recipient.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(state.object(striker).unwrap().marked_damage, 0);
+        assert_eq!(state.player(B).unwrap().life, if trample { 37 } else { 40 });
+        let packets: Vec<_> = journal(state)
+            .iter()
+            .filter_map(|event| match event.kind {
+                EventKind::Damage {
+                    source,
+                    target,
+                    dealt,
+                    combat: false,
+                    ..
+                } if source.object == Some(striker) => Some((target, dealt)),
+                _ => None,
+            })
+            .collect();
+        let expected = if trample {
+            vec![
+                (DamageTarget::Object(recipient), 2),
+                (DamageTarget::Player(B), 3),
+            ]
+        } else {
+            vec![(DamageTarget::Object(recipient), 4)]
+        };
+        assert_eq!(packets, expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the reviewed V6 original sources"]
+fn rhonas_reads_another_controlled_creatures_completed_power_for_attack_and_block() {
+    let catalog = combat_v6_catalog();
+    let rhonas = named_definition(&catalog, "Rhonas the Indomitable");
+    let helper = named_definition(&catalog, "Goblin Balloon Brigade");
+    let enemy = named_definition(&catalog, "Goreclaw, Terror of Qal Sisma");
+    let forest = named_definition(&catalog, "Forest");
+    let growth = named_definition(&catalog, "Giant Growth");
+    for blocking in [false, true] {
+        for grow in [false, true] {
+            let owner = if blocking { B } else { A };
+            let opposition = if blocking { A } else { B };
+            let mut game = fixture(
+                catalog.clone(),
+                &[40, 40],
+                vec![
+                    battlefield(&rhonas, owner, owner, false),
+                    battlefield(&helper, owner, owner, false),
+                    battlefield(&enemy, opposition, opposition, false),
+                    battlefield(&forest, owner, owner, false),
+                    FixtureCard {
+                        definition: growth.clone(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            );
+            let deity = object(&game, owner, &rhonas);
+            let companion = object(&game, owner, &helper);
+            let opposing = object(&game, opposition, &enemy);
+            if blocking {
+                attack(&mut game, &[(opposing, B)]);
+                resolve_combat_test_stack(&mut game);
+            }
+            if grow {
+                if blocking {
+                    let pass = command(&game, &Action::Pass);
+                    game.submit(&pass).unwrap();
+                }
+                assert_eq!(game.decision_owner(), Some(owner));
+                let land = object(&game, owner, &forest);
+                let mana = command_matching(
+                    &game,
+                    |action| matches!(action, Action::Activate { source, .. } if *source == land),
+                    vec![],
+                );
+                game.submit(&mana).unwrap();
+                let effect = object(&game, owner, &growth);
+                let cast = command_matching(
+                    &game,
+                    |action| matches!(action, Action::Cast { source, .. } if *source == effect),
+                    vec![target_choice("target_0", companion)],
+                );
+                game.submit(&cast).unwrap();
+                resolve_combat_test_stack(&mut game);
+            }
+            let action = if blocking {
+                Action::DeclareBlockers
+            } else {
+                Action::DeclareAttackers
+            };
+            advance_to_offer(&mut game, &action);
+            let decision = game.observe(Viewer::Seat(owner)).unwrap().decision.unwrap();
+            let offer = decision
+                .offers
+                .iter()
+                .find(|offer| offer.action == action)
+                .unwrap();
+            let has_slot = |source| {
+                offer
+                    .choices
+                    .iter()
+                    .any(|slot| slot.id == declaration_slot_id(source))
+            };
+            assert!(has_slot(companion));
+            assert_eq!(has_slot(deity), grow);
+            let mut selection = command(&game, &action);
+            let target = if blocking {
+                Target::Object { object: opposing }
+            } else {
+                Target::Player { seat: B }
+            };
+            select_target(&mut selection, deity, target);
+            if grow {
+                game.submit(&selection).unwrap();
+            } else {
+                let untouched = game.snapshot();
+                assert!(game.submit(&selection).is_err());
+                assert_eq!(game.snapshot(), untouched);
+            }
+        }
+    }
 }

@@ -3,6 +3,7 @@
 use super::choices::decision_for;
 use super::execution::Work;
 use super::types::{PendingKind, SchedulerEvent, StackEntry};
+use super::yield_lifetime::{self, PriorityOpportunityFacts};
 use super::{increment, invalid_state, issue, live, record, stack, turn};
 use crate::game::artifacts::{AbilityKind, ActivationResult, Catalog};
 use crate::game::events::{self, EventId, EventKind};
@@ -15,8 +16,8 @@ use crate::priority::window::{
     PassTurn, SeatStops, WindowBoundary, WindowFacts, WindowPolicies, WindowRules, YieldInput,
 };
 use crate::priority::yield_policy::{
-    ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldConsent, YieldMode,
-    YieldWindow,
+    ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldConsent, YieldExpiry,
+    YieldMode, YieldWindow,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -96,6 +97,8 @@ struct SeatControls {
     #[serde(skip_serializing_if = "zero_revision")]
     revision_floor: u64,
     yielded: Option<Consent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    yield_acceptance: Option<EventId>,
     draws: u64,
     action_changes: u64,
 }
@@ -151,8 +154,64 @@ fn scope(state: &State, seat: SeatId) -> ControlScope<SeatId> {
 fn zero_revision(value: &u64) -> bool {
     *value == 0
 }
+
+fn window_rules(state: &State) -> WindowRules {
+    let established = state.rules_profile().edition()
+        == crate::game::rules_profile::RulesEdition::Established;
+    let config = state.config();
+    WindowRules {
+        auto_pass_empty: established || config.auto_pass_empty_priority.unwrap_or(true),
+        manual_main: if established || config.manual_active_main_phase.unwrap_or(false) {
+            ManualMain::Hold
+        } else {
+            ManualMain::Disabled
+        },
+    }
+}
+
+pub(crate) fn priority_auto_pass_empty(state: &State) -> bool {
+    state.config().priority_controls && window_rules(state).auto_pass_empty
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct ActiveYieldView {
+    mode: YieldMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_turn_sequence: Option<String>,
+    expires_on_stack_change: bool,
+    expires_on_hand_change: bool,
+    expires_on_battlefield_change: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_phase: Option<crate::priority::yield_policy::Phase>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_step: Option<crate::priority::yield_policy::YieldStopStep>,
+    note: String,
+}
+
+pub(crate) fn active_yield_for_seat(state: &State, seat: SeatId) -> Option<ActiveYieldView> {
+    if state.result().is_some() || !live(state, seat) || !checks_native_lifetimes(state) {
+        return None;
+    }
+    let controls = state.scheduler.priority_controls.as_ref()?.seats.get(&seat)?;
+    controls.yield_acceptance?;
+    let policy = controls.yielded.as_ref()?.policy();
+    Some(ActiveYieldView {
+        mode: policy.mode,
+        expires_turn_sequence: policy.expires_turn_sequence.map(|turn| turn.to_string()),
+        expires_on_stack_change: policy.expires_on_stack_change,
+        expires_on_hand_change: policy.expires_on_hand_change,
+        expires_on_battlefield_change: policy.expires_on_battlefield_change,
+        stop_phase: policy.stop_phase,
+        stop_step: policy.stop_step,
+        note: policy.note.clone(),
+    })
+}
+
 pub(crate) fn manual_active_main(state: &State, seat: SeatId) -> bool {
-    turn(state).active == seat && clock_step(state).main_phase() && stack(state).is_empty()
+    window_rules(state).manual_main != ManualMain::Disabled
+        && turn(state).active == seat
+        && clock_step(state).main_phase()
+        && stack(state).is_empty()
 }
 
 pub(crate) fn priority_status(state: &State, seat: SeatId) -> Result<PriorityStatus, Error> {
@@ -180,7 +239,7 @@ pub(crate) fn priority_status(state: &State, seat: SeatId) -> Result<PrioritySta
         holds: policy
             .and_then(|policy| policy.holds.as_ref())
             .map(view_holds),
-        auto_pass_empty: enabled,
+        auto_pass_empty: enabled && window_rules(state).auto_pass_empty,
         manual_active_main: enabled && manual_active_main(state, seat),
     })
 }
@@ -211,6 +270,7 @@ pub(crate) fn fork_timeline(state: &mut State, epoch: u64) -> Result<(), Error> 
     if let Some(controls) = state.scheduler.priority_controls.as_mut() {
         for (&seat, policy) in &mut controls.seats {
             policy.yielded = None;
+            policy.yield_acceptance = None;
             if let Some((_, receipt)) = policy.accepted.take() {
                 policy.revision_floor = policy.revision_floor.max(receipt.policy_revision);
             }
@@ -352,8 +412,15 @@ pub(crate) fn edit_priority(
 }
 
 pub(super) fn clock_step(state: &State) -> Step {
+    let step = turn(state).step;
+    let first_strike = step == super::Step::CombatDamage
+        && crate::game::combat::in_first_strike_step(state);
+    policy_step(step, first_strike)
+}
+
+pub(super) fn policy_step(step: super::Step, first_strike: bool) -> Step {
     use super::Step as Actual;
-    match turn(state).step {
+    match step {
         Actual::Opening => Step::Opening,
         Actual::Untap => Step::Untap,
         Actual::Upkeep => Step::Upkeep,
@@ -362,7 +429,7 @@ pub(super) fn clock_step(state: &State) -> Step {
         Actual::BeginningCombat => Step::BeginningCombat,
         Actual::DeclareAttackers => Step::DeclareAttackers,
         Actual::DeclareBlockers => Step::DeclareBlockers,
-        Actual::CombatDamage if crate::game::combat::in_first_strike_step(state) => {
+        Actual::CombatDamage if first_strike => {
             Step::FirstStrikeDamage
         }
         Actual::CombatDamage => Step::CombatDamage,
@@ -402,46 +469,71 @@ pub(crate) fn priority_window_clock(state: &State) -> WindowTime {
         priority_epoch: state.scheduler.priority_epoch,
     }
 }
-// Read only newly committed rules events, never a history prefix. Cursor and
-// changes are rolled back with State if this command fails to settle.
-fn refresh_epochs(state: &mut State) -> Result<(), Error> {
-    let mut controls = state.scheduler.priority_controls.take().unwrap_or_default();
-    for row in events::events_after(state, controls.last_event) {
-        let changed_stack = matches!(
-            row.kind,
-            EventKind::Scheduler(
-                SchedulerEvent::StackAdded { .. }
-                    | SchedulerEvent::StackResolved { .. }
-                    | SchedulerEvent::StackFizzled { .. }
-                    | SchedulerEvent::StackCountered { .. }
-                    | SchedulerEvent::StackTriggerConditionFailed { .. }
-            )
-        );
-        if changed_stack {
-            controls.stack_epoch = increment(controls.stack_epoch, "Stack change epoch exhausted")?;
-        }
-        match row.kind {
-            EventKind::CardDrawn { seat, .. } => {
-                let player = controls.seats.entry(seat).or_default();
-                player.draws = increment(player.draws, "Draw change epoch exhausted")?;
-            }
-            EventKind::Scheduler(
-                SchedulerEvent::PriorityPassed { .. }
+fn checks_native_lifetimes(state: &State) -> bool {
+    state.rules_profile().edition() == crate::game::rules_profile::RulesEdition::StateAuthority
+}
+
+fn changes_stack(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Scheduler(
+            SchedulerEvent::StackAdded { .. }
+                | SchedulerEvent::StackResolved { .. }
+                | SchedulerEvent::StackFizzled { .. }
+                | SchedulerEvent::StackCountered { .. }
+                | SchedulerEvent::StackTriggerConditionFailed { .. }
+        )
+    )
+}
+
+fn refreshes_public_epoch(kind: &EventKind) -> bool {
+    !matches!(
+        kind,
+        EventKind::CardDrawn { .. }
+        | EventKind::Scheduler(
+            SchedulerEvent::PriorityPassed { .. }
                 | SchedulerEvent::PriorityOpportunity { .. }
                 | SchedulerEvent::PriorityControlEdited { .. }
+                | SchedulerEvent::PriorityYieldAccepted { .. }
                 | SchedulerEvent::StepBegan { .. }
                 | SchedulerEvent::TurnBegan { .. }
                 | SchedulerEvent::TurnAgendaInitialized { .. }
                 | SchedulerEvent::TurnEntryBegan { .. }
+                | SchedulerEvent::TurnDepartureReconciled { .. }
+                | SchedulerEvent::BeginningPhaseAdvanced { .. }
+                | SchedulerEvent::TriggerDeclared { .. }
                 | SchedulerEvent::StackConcluded { .. }
+                | SchedulerEvent::StackNoteAuthored { .. }
                 | SchedulerEvent::LandEntryAccepted { .. }
                 | SchedulerEvent::EffectChoiceAccepted { .. }
-                | SchedulerEvent::EffectObjectsAccepted { .. },
-            ) => {}
-            _ => {
-                controls.public_epoch =
-                    increment(controls.public_epoch, "Public change epoch exhausted")?;
-            }
+                | SchedulerEvent::EffectObjectsAccepted { .. }
+        )
+    )
+}
+
+// Read only newly committed rules events, never a history prefix. Cursor and
+// changes are rolled back with State if this command fails to settle.
+fn refresh_epochs(state: &mut State) -> Result<(), Error> {
+    let mut controls = state.scheduler.priority_controls.take().unwrap_or_default();
+    let current = checks_native_lifetimes(state);
+    for row in events::events_after(state, controls.last_event) {
+        if changes_stack(&row.kind) {
+            controls.stack_epoch = increment(controls.stack_epoch, "Stack change epoch exhausted")?;
+        }
+        if let EventKind::CardDrawn { seat, .. } = row.kind
+            && (!current || live(state, seat))
+        {
+            let player = controls.seats.entry(seat).or_default();
+            player.draws = increment(player.draws, "Draw change epoch exhausted")?;
+        }
+        if refreshes_public_epoch(&row.kind) {
+            controls.public_epoch = increment(controls.public_epoch, "Public change epoch exhausted")?;
+        }
+        if current && let Some((owner, _)) = yield_lifetime::action_change(state, row)
+            && live(state, owner)
+        {
+            let player = controls.seats.entry(owner).or_default();
+            player.action_changes = increment(player.action_changes, "Pilot action epoch exhausted")?;
         }
         controls.last_event = row.id;
     }
@@ -596,6 +688,27 @@ pub(super) fn open_priority(
         .priority_controls
         .as_ref()
         .and_then(|controls| controls.seats.get(&actor));
+    let meaningful_offers = facts.iter().filter_map(|fact| {
+        (!matches!(fact.meaning, OfferMeaning::Pass | OfferMeaning::Concede | OfferMeaning::OrdinaryMana))
+            .then_some(fact.id)
+    }).collect::<Vec<_>>();
+    let yielded = match seat.and_then(|seat| seat.yielded.as_ref()) {
+        Some(consent) if seat.is_some_and(|seat| seat.yield_acceptance.is_some()) => {
+            let stop = yield_lifetime::explicit_stop(consent.policy(), position.time);
+            YieldInput::CheckedNative {
+                consent,
+                stop: stop.is_some(),
+                invalidation: stop.or_else(|| {
+                    yield_lifetime::explicit_invalidation(
+                        state, consent, &position, !meaningful_offers.is_empty(),
+                        refreshes_public_epoch, changes_stack,
+                    )
+                }),
+            }
+        }
+        Some(consent) => YieldInput::Current(consent),
+        None => YieldInput::None,
+    };
     let plan = window::plan_window(
         &WindowFacts {
             boundary: WindowBoundary::Ready { members: &members },
@@ -606,14 +719,9 @@ pub(super) fn open_priority(
             offers: &facts,
         },
         WindowPolicies {
-            rules: WindowRules {
-                auto_pass_empty: true,
-                manual_main: ManualMain::Hold,
-            },
+            rules: window_rules(state),
             holds: seat.and_then(|seat| seat.holds.as_ref()),
-            yielded: seat
-                .and_then(|seat| seat.yielded.as_ref())
-                .map_or(YieldInput::None, YieldInput::Current),
+            yielded,
         },
     )
     .map_err(|error| invalid_state(format!("Invalid priority policy window: {error:?}")))?;
@@ -628,7 +736,9 @@ pub(super) fn open_priority(
             "Priority opportunity exhausted",
         )?;
         if plan.yield_invalidation.is_some() {
-            controls.seats.entry(actor).or_default().yielded = None;
+            let seat = controls.seats.entry(actor).or_default();
+            seat.yielded = None;
+            seat.yield_acceptance = None;
         }
     }
     let (outcome, decision_id) = match plan.outcome {
@@ -644,7 +754,19 @@ pub(super) fn open_priority(
             return Err(invalid_state("Ready priority unexpectedly kept a grant"));
         }
     };
-    let opportunity = priority_window_clock(state).opportunity_sequence;
+    let time = priority_window_clock(state);
+    let opportunity = time.opportunity_sequence;
+    let facts = if checks_native_lifetimes(state) {
+        Some(PriorityOpportunityFacts {
+            time,
+            active_player: active[0],
+            meaningful_offers,
+            action_signature: yield_lifetime::signature(&signature)?,
+            stack_signature: yield_lifetime::signature(&stack)?,
+        })
+    } else {
+        None
+    };
     record(
         state,
         SchedulerEvent::PriorityOpportunity {
@@ -653,6 +775,7 @@ pub(super) fn open_priority(
             outcome,
             decision: decision_id,
             yield_invalidation: plan.yield_invalidation,
+            facts,
         },
     )?;
     if let Some(decision) = decision_id {
@@ -673,7 +796,7 @@ pub(super) fn open_priority(
     if outcome == PriorityWindowOutcome::Concede {
         return super::execution::concede_at_priority(catalog, state, actor);
     }
-    super::execution::pass(state, actor, true)
+    super::execution::pass(state, actor, true, None)
 }
 
 pub(super) fn append_pass_choices(
@@ -718,6 +841,9 @@ pub(super) fn append_pass_choices(
             options: vec![option(turn(state).number.to_string())],
         });
     }
+    if checks_native_lifetimes(state) {
+        slots.extend(yield_lifetime::pass_slots(turn(state).number));
+    }
     if let Some(pass) = offers.iter_mut().find(|offer| offer.action == Action::Pass) {
         pass.choices.extend(slots);
     }
@@ -744,6 +870,33 @@ fn selected_options<'a>(selection: &'a Selection, slot: &str) -> Result<Vec<&'a 
         .collect()
 }
 
+pub(super) struct YieldAcceptance {
+    decision: DecisionId,
+    policy_hash: [u8; 32],
+}
+
+pub(super) fn record_yield_acceptance(
+    state: &mut State,
+    seat: SeatId,
+    passed: EventId,
+    acceptance: YieldAcceptance,
+) -> Result<(), Error> {
+    let event = events::emit_caused(
+        state, passed,
+        EventKind::Scheduler(SchedulerEvent::PriorityYieldAccepted {
+            seat,
+            decision: acceptance.decision,
+            policy_hash: acceptance.policy_hash,
+        }),
+    )?;
+    let saved = state.scheduler.priority_controls.as_mut()
+        .and_then(|controls| controls.seats.get_mut(&seat))
+        .filter(|controls| controls.yielded.is_some() && controls.yield_acceptance.is_none())
+        .ok_or_else(|| invalid_state("Accepted priority yield changed before actual pass"))?;
+    saved.yield_acceptance = Some(event);
+    Ok(())
+}
+
 pub(super) fn apply_pass_controls(
     state: &mut State,
     catalog: &Catalog,
@@ -752,9 +905,9 @@ pub(super) fn apply_pass_controls(
     pass: &Offer,
     offers: &[Offer],
     selection: &Selection,
-) -> Result<(), Error> {
+) -> Result<Option<YieldAcceptance>, Error> {
     if !state.config().priority_controls {
-        return Ok(());
+        return Ok(None);
     }
     let grant = grant.ok_or_else(|| invalid_state("Priority pass has no scoped grant"))?;
     let mode = match selected_options(selection, "yield")?.as_slice() {
@@ -786,22 +939,39 @@ pub(super) fn apply_pass_controls(
     } else {
         offer_facts(state, catalog, actor, offers)?
     };
+    let terms = if checks_native_lifetimes(state) {
+        yield_lifetime::decode_terms(selection, mode, grant.issued_at.turn.turn_sequence)?
+    } else {
+        None
+    };
+    let mut acceptance = None;
     let consent = if mode == YieldMode::None {
         None
     } else {
         let signature = action_stamp(offers, &facts);
         let stack = stack_stamp(stack(state));
         let position = yield_window(state, actor, &signature, &stack)?;
-        Some(
-            YieldConsent::issue(
-                grant,
-                &position,
-                mode,
-                None,
-                "Pilot-issued priority yield".into(),
-            )
-            .map_err(|error| invalid_state(format!("Unbound priority yield: {error:?}")))?,
-        )
+        let note = terms.as_ref().map_or_else(
+            || "Pilot-issued priority yield".to_owned(),
+            |terms| terms.note.clone(),
+        );
+        let mut consent = YieldConsent::issue(grant, &position, mode, None, note)
+            .map_err(|error| invalid_state(format!("Unbound priority yield: {error:?}")))?;
+        if let Some(terms) = terms {
+            consent = consent.apply_lifetime_terms(&position, YieldExpiry {
+                turn_sequence: terms.expires_turn_sequence,
+                on_stack_change: terms.expires_on_stack_change,
+                on_hand_change: terms.expires_on_hand_change,
+                on_battlefield_change: terms.expires_on_battlefield_change,
+                stop_phase: terms.stop_phase,
+                stop_step: terms.stop_step,
+            }).map_err(|error| invalid_state(format!("Invalid explicit priority yield: {error:?}")))?;
+            acceptance = Some(YieldAcceptance {
+                decision: grant.decision,
+                policy_hash: yield_lifetime::signature(&consent)?,
+            });
+        }
+        Some(consent)
     };
     let waiver = if ignored.is_empty() {
         None
@@ -842,6 +1012,7 @@ pub(super) fn apply_pass_controls(
         .ok_or_else(|| invalid_state("Priority controls missing"))?;
     let seat = controls.seats.entry(actor).or_default();
     seat.yielded = consent;
+    seat.yield_acceptance = None;
     if let Some(waiver) = waiver {
         let pass_turn = seat
             .holds
@@ -850,7 +1021,65 @@ pub(super) fn apply_pass_controls(
             .ok_or_else(|| invalid_state("Pass Turn consent disappeared"))?;
         pass_turn.activation_waiver = Some(waiver);
     }
+    Ok(acceptance)
+}
+
+fn validate_yield_acceptance(
+    state: &State,
+    seat: SeatId,
+    accepted: EventId,
+    consent: &Consent,
+) -> Result<(), Error> {
+    let issued = consent.issuer();
+    let event = events::event_at(state, accepted)
+        .ok_or_else(|| invalid_state("Saved explicit yield lacks its acceptance"))?;
+    let policy_hash = yield_lifetime::signature(consent)?;
+    if !matches!(&event.kind, EventKind::Scheduler(SchedulerEvent::PriorityYieldAccepted {
+            seat: owner, decision, policy_hash: recorded,
+        }) if (*owner, *decision, *recorded) == (seat, issued.decision, policy_hash))
+        || !event.cause.is_some_and(|pass| pass < accepted && matches!(
+            events::event_at(state, pass).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::PriorityPassed { seat: owner, .. })) if *owner == seat
+        ))
+    {
+        return Err(invalid_state("Saved explicit yield differs from its actual accepted pass"));
+    }
+    let policy = consent.policy();
+    let Some(actions) = policy.action_signature.as_ref() else {
+        return Err(invalid_state("Accepted yield lost its actual offer signature"));
+    };
+    let Some(stack) = policy.stack_signature.as_ref() else {
+        return Err(invalid_state("Accepted yield lost its actual stack signature"));
+    };
+    let action_signature = yield_lifetime::signature(actions)?;
+    let stack_signature = yield_lifetime::signature(stack)?;
+    let issued_event = EventId(issued.issued_at.event_sequence);
+    if issued_event >= accepted || !matches!(
+        events::event_at(state, issued_event).map(|row| &row.kind),
+        Some(EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            seat: owner, sequence, decision: Some(decision), facts: Some(facts), ..
+        })) if (*owner, *sequence, *decision)
+            == (seat, issued.issued_at.opportunity_sequence, issued.decision)
+            && Some(facts.active_player) == issued.active_player
+            && facts.time.turn == issued.issued_at.turn
+            && facts.time.revision == issued.issued_at.revision
+            && facts.time.priority_epoch == issued.issued_at.priority_epoch
+            && facts.action_signature == action_signature
+            && facts.stack_signature == stack_signature
+    ) {
+        return Err(invalid_state("Saved yield differs from its actual issued opportunity"));
+    }
     Ok(())
+}
+
+pub(super) fn retire_native_yield(state: &mut State, actor: SeatId) {
+    if checks_native_lifetimes(state)
+        && let Some(seat) = state.scheduler.priority_controls.as_mut()
+            .and_then(|controls| controls.seats.get_mut(&actor))
+    {
+        seat.yielded = None;
+        seat.yield_acceptance = None;
+    }
 }
 
 pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
@@ -871,6 +1100,9 @@ pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
         return Err(invalid_state("Priority request lost its policy grant"));
     }
     let time = priority_window_clock(state);
+    if checks_native_lifetimes(state) {
+        yield_lifetime::validate_opportunity_history(state, time)?;
+    }
     if let Some(pending) = pending
         && let Some(grant) = &pending.priority_grant
     {
@@ -923,10 +1155,41 @@ pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
             }
         }
         if let Some(yielded) = &saved.yielded {
+            if checks_native_lifetimes(state) {
+                let source = yielded.policy().created_event_sequence.checked_add(2).map(EventId);
+                let exact_acceptance = source.filter(|event| matches!(
+                    events::event_at(state, *event).map(|row| &row.kind),
+                    Some(EventKind::Scheduler(SchedulerEvent::PriorityYieldAccepted {
+                        seat: owner, decision, ..
+                    })) if *owner == seat && *decision == yielded.issuer().decision
+                ));
+                if saved.yield_acceptance != exact_acceptance {
+                    return Err(invalid_state("Saved explicit yield lost its actual accepted pass"));
+                }
+                if let Some(accepted) = exact_acceptance {
+                    validate_yield_acceptance(state, seat, accepted, yielded)?;
+                } else {
+                    let policy = yielded.policy();
+                    if policy.expires_turn_sequence.is_some()
+                        || !policy.expires_on_stack_change
+                        || !policy.expires_on_hand_change
+                        || !policy.expires_on_battlefield_change
+                        || policy.stop_phase.is_some()
+                        || policy.stop_step.is_some()
+                        || policy.note != "Pilot-issued priority yield"
+                    {
+                        return Err(invalid_state("Saved explicit yield terms lack their accepted pass"));
+                    }
+                }
+            } else if saved.yield_acceptance.is_some() {
+                return Err(invalid_state("Established yield retained an unadmitted native acceptance"));
+            }
             let expected = yield_window(state, seat, &actions, &stack)?;
             yielded
                 .validate_restored(&expected)
                 .map_err(|_| invalid_state("Saved yield failed its actor or time binding"))?;
+        } else if saved.yield_acceptance.is_some() {
+            return Err(invalid_state("An explicit yield acceptance has no active native consent"));
         }
     }
     Ok(())

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const CATALOG_MODIFIER_ID: u64 = 1 << 63;
 pub(super) const PROTECTION_MODIFIER_ID: u64 = 3 << 62;
+pub(super) const SHIELD_COUNTER_MODIFIER_ID: u64 = 7 << 61;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

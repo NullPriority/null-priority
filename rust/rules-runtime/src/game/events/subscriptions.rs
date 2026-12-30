@@ -135,6 +135,8 @@ pub enum Timing {
         subject: AttackSubject,
     },
     EquippedCombatDamageToPlayer,
+    EquippedBlockedByCreature,
+    ControlledCombatDamageToPlayer { excluded_subtype: String },
     Echo,
     KickedEntry,
 }
@@ -190,6 +192,9 @@ pub struct Subscription {
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum InterveningCondition {
     OpponentHasMoreLands,
+    SoulbondOwnEntry,
+    SoulbondOtherEntry,
+    EntrantNameAbsent,
     BattlefieldCountAtMost {
         quantity: QueryQuantity,
         maximum: i32,
@@ -201,9 +206,22 @@ pub enum InterveningCondition {
 }
 
 impl InterveningCondition {
+    pub(crate) fn soulbond_other_entry(&self) -> Option<bool> {
+        match self {
+            Self::SoulbondOwnEntry => Some(false),
+            Self::SoulbondOtherEntry => Some(true),
+            _ => None,
+        }
+    }
+
+    pub(super) fn needs_entry_member(&self) -> bool {
+        matches!(self, Self::SoulbondOwnEntry | Self::SoulbondOtherEntry | Self::EntrantNameAbsent)
+    }
+
     fn validate(&self) -> Result<(), EventError> {
         let (quantity, bound) = match self {
-            Self::OpponentHasMoreLands => return Ok(()),
+            Self::OpponentHasMoreLands | Self::SoulbondOwnEntry | Self::SoulbondOtherEntry
+            | Self::EntrantNameAbsent => return Ok(()),
             Self::BattlefieldCountAtMost { quantity, maximum } => (quantity, *maximum),
             Self::BattlefieldCountAtLeast { quantity, minimum } => (quantity, *minimum),
         };
@@ -229,6 +247,9 @@ impl InterveningCondition {
             Self::OpponentHasMoreLands => {
                 return opponent_has_more_lands(state, catalog, context.controller);
             }
+            Self::SoulbondOwnEntry | Self::SoulbondOtherEntry | Self::EntrantNameAbsent => {
+                return Err(EventError::Invalid("intervening entry condition needs its exact subject"));
+            }
             Self::BattlefieldCountAtMost { quantity, .. }
             | Self::BattlefieldCountAtLeast { quantity, .. } => quantity,
         };
@@ -238,7 +259,10 @@ impl InterveningCondition {
                 "intervening count has no authorized public facts",
             ))?;
         Ok(match self {
-            Self::OpponentHasMoreLands => unreachable!("relative count returns its own result"),
+            Self::OpponentHasMoreLands | Self::SoulbondOwnEntry | Self::SoulbondOtherEntry
+            | Self::EntrantNameAbsent => {
+                unreachable!("non-count conditions return before evaluating quantities")
+            }
             Self::BattlefieldCountAtMost { maximum, .. } => count <= *maximum,
             Self::BattlefieldCountAtLeast { minimum, .. } => count >= *minimum,
         })
@@ -270,6 +294,12 @@ fn opponent_has_more_lands(
 }
 
 impl Subscription {
+    pub fn requires_v6(&self) -> bool {
+        matches!(self.timing, Timing::EquippedBlockedByCreature | Timing::ControlledCombatDamageToPlayer { .. })
+            || self.intervening.as_ref().is_some_and(InterveningCondition::needs_entry_member)
+            || (matches!(self.intervening, Some(InterveningCondition::BattlefieldCountAtLeast { .. }))
+                && matches!(self.timing, Timing::Zone { transition: ZoneTiming::Enter, .. }))
+    }
     pub fn requires_v5(&self) -> bool {
         self.intervening == Some(InterveningCondition::OpponentHasMoreLands)
             || matches!(
@@ -292,6 +322,8 @@ impl Subscription {
             Timing::Step { .. } | Timing::Draw { .. } => false,
             Timing::Attack { .. }
             | Timing::EquippedCombatDamageToPlayer
+            | Timing::EquippedBlockedByCreature
+            | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::Echo
             | Timing::KickedEntry => true,
         };
@@ -300,7 +332,10 @@ impl Subscription {
                 .intervening
                 .as_ref()
                 .is_some_and(|condition| match condition {
-                    InterveningCondition::OpponentHasMoreLands => true,
+                    InterveningCondition::OpponentHasMoreLands
+                    | InterveningCondition::SoulbondOwnEntry
+                    | InterveningCondition::SoulbondOtherEntry
+                    | InterveningCondition::EntrantNameAbsent => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
                     | InterveningCondition::BattlefieldCountAtLeast { quantity, .. } => {
                         quantity.requires_v4()
@@ -311,6 +346,12 @@ impl Subscription {
     pub fn validate(&self) -> Result<(), EventError> {
         if let Some(condition) = &self.intervening {
             let valid_timing = match condition {
+                InterveningCondition::EntrantNameAbsent => self.valid_distinct_named_creature_entry(),
+                InterveningCondition::BattlefieldCountAtLeast { quantity, minimum }
+                    if matches!(self.timing, Timing::Zone { .. }) => self.valid_self_entry_power_count(quantity, *minimum),
+                InterveningCondition::SoulbondOwnEntry | InterveningCondition::SoulbondOtherEntry => {
+                    self.valid_soulbond_timing(condition.soulbond_other_entry() == Some(true))
+                }
                 InterveningCondition::OpponentHasMoreLands => matches!(
                     self.timing,
                     Timing::Zone {
@@ -415,8 +456,19 @@ impl Subscription {
                     return Err(EventError::Unsupported("unrepresented draw subscription"));
                 }
             }
+            Timing::ControlledCombatDamageToPlayer { excluded_subtype } => {
+                if self.source != SourceRoster::Battlefield || self.limit.is_some()
+                    || self.intervening.is_some()
+                    || self.cardinality != Cardinality::OneOrMore
+                    || excluded_subtype.is_empty() || excluded_subtype.len() > 64
+                    || !excluded_subtype.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                {
+                    return Err(EventError::Unsupported("unrepresented grouped combat-damage subscription"));
+                }
+            }
             Timing::Attack { .. }
             | Timing::EquippedCombatDamageToPlayer
+            | Timing::EquippedBlockedByCreature
             | Timing::Echo
             | Timing::KickedEntry => {
                 if self.source != SourceRoster::Battlefield
@@ -432,6 +484,56 @@ impl Subscription {
         Ok(())
     }
 
+    fn valid_distinct_named_creature_entry(&self) -> bool {
+        use crate::game::artifacts::ControllerRelation;
+        let exactly_controlled_creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        self.cardinality == Cardinality::EachMember && self.limit.is_none()
+            && matches!(&self.timing, Timing::Zone {
+                transition: ZoneTiming::Enter, subject: SubjectRelation::Any, predicate,
+                token: Some(false), mana_value_at_most: None,
+            } if *predicate == exactly_controlled_creature)
+    }
+
+    fn valid_self_entry_power_count(&self, quantity: &QueryQuantity, minimum: i32) -> bool {
+        use crate::game::artifacts::{ControllerRelation, PowerBound};
+        let predicate = &quantity.predicate;
+        let controlled_power_creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            power: predicate.power,
+            ..ObjectPredicate::default()
+        };
+        minimum == 1 && matches!(predicate.power, Some(PowerBound::AtLeast(_)))
+            && *predicate == controlled_power_creature
+            && self.cardinality == Cardinality::EachMember && self.limit.is_none()
+            && matches!(&self.timing, Timing::Zone {
+                transition: ZoneTiming::Enter, subject: SubjectRelation::Source, predicate,
+                token: None, mana_value_at_most: None,
+            } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() })
+    }
+
+    fn valid_soulbond_timing(&self, other: bool) -> bool {
+        use crate::game::artifacts::ControllerRelation;
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: if other { ControllerRelation::ContextController } else { ControllerRelation::Any },
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        self.cardinality == Cardinality::EachMember
+            && self.limit.is_none()
+            && matches!(&self.timing, Timing::Zone {
+                transition: ZoneTiming::Enter, subject, predicate, token: None, mana_value_at_most: None,
+            } if *subject == (if other { SubjectRelation::Other } else { SubjectRelation::Source })
+                 && *predicate == expected)
+    }
+
     pub fn window(&self) -> ObservationWindow {
         match &self.timing {
             Timing::Zone { transition, .. } => transition.window(),
@@ -441,6 +543,8 @@ impl Subscription {
             | Timing::Library { .. }
             | Timing::Attack { .. }
             | Timing::EquippedCombatDamageToPlayer
+            | Timing::EquippedBlockedByCreature
+            | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::KickedEntry
             | Timing::Echo => ObservationWindow::AfterCommit,
         }
@@ -497,6 +601,8 @@ pub struct ZoneDetails {
     pub commander: Option<crate::game::combat::DeclaredCommander>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicked_entry: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) participants: Option<super::event_context::ZoneChangeParticipants>,
 }
 pub struct ZoneMember<'a> {
     pub event: EventId,
@@ -855,7 +961,9 @@ mod tests {
             keywords: Vec::new(),
             protection: Vec::new(),
             declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
             snow: false,
+            hexproof_from: Vec::new(),
         }
     }
 

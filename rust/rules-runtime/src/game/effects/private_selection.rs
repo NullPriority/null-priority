@@ -69,6 +69,9 @@ impl PrivateOperand {
             Operation::Library {
                 instruction: LibraryInstruction::Selection { selection },
             } if selection.is_closed() => Some(Self::Library(*selection)),
+            Operation::Library {
+                instruction: instruction @ LibraryInstruction::SearchTargetControllerBasic { .. },
+            } => instruction.selection().map(Self::Library),
             Operation::SelectFromHand { instruction } if instruction.is_closed() => {
                 Some(Self::Hand(*instruction))
             }
@@ -96,6 +99,11 @@ impl PrivateOperand {
                 maximum: eligible,
                 ordered: true,
             },
+            Self::Library(LibrarySelection::TopToHand { look: 3 }) => ChoiceBounds {
+                minimum: eligible,
+                maximum: eligible,
+                ordered: true,
+            },
             Self::Library(LibrarySelection::TopToHand { .. }) => ChoiceBounds {
                 minimum: eligible.min(1),
                 maximum: eligible.min(1),
@@ -106,7 +114,7 @@ impl PrivateOperand {
                 maximum: eligible.min(search.maximum()),
                 ordered: search.maximum() > 1,
             },
-            Self::Hand(HandSelection::PutLand) => ChoiceBounds {
+            Self::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => ChoiceBounds {
                 minimum: 0,
                 maximum: eligible.min(1),
                 ordered: false,
@@ -137,7 +145,8 @@ impl PrivateChoice {
                 "private selection has not passed resolution preflight",
             ));
         }
-        let actor = entry.object.controller;
+        let actor = private_actor(state, catalog, entry, &path)?
+            .ok_or_else(|| invalid_state("private selection has no live authorized viewer"))?;
         let domain = state
             .inspect_private_domain(actor, actor, operand.scope())
             .map_err(|error| effect_error(entry, error))?;
@@ -167,8 +176,8 @@ impl PrivateChoice {
         if !entry.targets_checked
             || actual != Some(self.operand)
             || entry.id != self.stack
-            || self.domain.actor() != entry.object.controller
-            || self.domain.owner() != entry.object.controller
+            || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
+            || self.domain.owner() != self.domain.actor()
             || self.domain.scope() != self.operand.scope()
         {
             return Err(invalid_state(
@@ -217,7 +226,7 @@ impl PrivateChoice {
             PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
                 Some(search.selector)
             }
-            PrivateOperand::Hand(HandSelection::PutLand) => None,
+            PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => None,
             _ => return Ok(self.presentation_subjects()),
         };
         let mut candidates = Vec::new();
@@ -302,15 +311,18 @@ impl PrivateChoice {
             PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => {
                 AcceptedPrivateChoice::OrderedTop(selected)
             }
-            PrivateOperand::Library(LibrarySelection::TopToHand { .. }) => {
+            PrivateOperand::Library(LibrarySelection::TopToHand { look }) => {
                 let first = selected.first().copied();
-                let put_bottom = self
-                    .domain
-                    .subjects()
-                    .iter()
-                    .copied()
-                    .filter(|object| Some(*object) != first)
-                    .collect();
+                let put_bottom = if look == 3 {
+                    selected.into_iter().skip(1).collect()
+                } else {
+                    self.domain
+                        .subjects()
+                        .iter()
+                        .copied()
+                        .filter(|object| Some(*object) != first)
+                        .collect()
+                };
                 AcceptedPrivateChoice::SelectTop {
                     chosen: first.map(|object| chosen(object, Placement::Hand, false)),
                     put_bottom,
@@ -328,6 +340,12 @@ impl PrivateChoice {
                 selected
                     .into_iter()
                     .map(|object| chosen(object, Placement::GraveyardAsDiscard, false))
+                    .collect(),
+            ),
+            PrivateOperand::Hand(HandSelection::PutLandTapped) => AcceptedPrivateChoice::Hand(
+                selected
+                    .into_iter()
+                    .map(|object| chosen(object, Placement::BattlefieldTapped, false))
                     .collect(),
             ),
             PrivateOperand::Hand(HandSelection::PutLand) => AcceptedPrivateChoice::Hand(
@@ -488,10 +506,14 @@ impl PrivateChoice {
             }
         };
         let owner = self.domain.owner();
-        let parcel = if let AcceptedPrivateChoice::SelectTop { put_bottom, .. } = &plan {
+        let parcel = if let AcceptedPrivateChoice::SelectTop { chosen, put_bottom } = &plan {
+            let removals = chosen
+                .iter()
+                .map(|move_card| move_card.object)
+                .collect::<Vec<_>>();
             Some(
                 state
-                    .prepare_library_parcel(&self.domain, &selected, &[], put_bottom)
+                    .prepare_library_parcel(&self.domain, &removals, &[], put_bottom)
                     .map_err(|error| effect_error(entry, error))?,
             )
         } else {
@@ -520,7 +542,14 @@ impl PrivateChoice {
                 .map_err(|error| effect_error(entry, error))?;
         }
         if matches!(plan, AcceptedPrivateChoice::Search(_)) {
-            super::library::finish_search(state, catalog, entry, owner, arrivals.len())?;
+            super::library::finish_search(
+                state,
+                catalog,
+                entry,
+                self.actor(),
+                owner,
+                arrivals.len(),
+            )?;
         }
         if matches!(
             self.operand,
@@ -709,4 +738,24 @@ mod tests {
         );
         assert!(!search_move(object, LandPlacement::Battlefield, 0).reveal);
     }
+}
+
+fn private_actor(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+) -> Result<Option<SeatId>, Error> {
+    if let Operation::Library {
+        instruction: LibraryInstruction::SearchTargetControllerBasic { slot },
+    } = path::operation_at(catalog, entry, path)?
+    {
+        return super::batch::bound_player(
+            state,
+            catalog,
+            entry,
+            &crate::game::artifacts::RecipientRef::TargetController { slot: *slot },
+        );
+    }
+    Ok(Some(entry.object.controller))
 }

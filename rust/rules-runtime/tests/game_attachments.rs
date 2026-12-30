@@ -1097,3 +1097,359 @@ fn quick_draw_dagger_flashes_during_combat_and_grants_first_strike_after_source_
         }
     }
 }
+
+fn v6_attachments_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6")
+        .expect("set the admitted V6 original workload pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+#[test]
+#[ignore = "requires the admitted V6 Mithril Coat source"]
+fn mithril_coat_flash_attaches_only_to_an_announced_controlled_legendary_creature() {
+    let catalog = v6_attachments_catalog();
+    let mut cards = vec![
+        card(&catalog, "Mithril Coat", A, Zone::Hand),
+        card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+        card(
+            &catalog,
+            "Goreclaw, Terror of Qal Sisma",
+            A,
+            Zone::Battlefield,
+        ),
+        card(&catalog, "Danitha Capashen, Paragon", B, Zone::Battlefield),
+    ];
+    cards.extend((0..3).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+    let mut game = Game::from_checked_fixture(Arc::clone(&catalog), fixture(cards)).unwrap();
+    for _ in 0..8 {
+        if scheduler::turn(game.snapshot().state()).step == scheduler::Step::BeginningCombat {
+            break;
+        }
+        pass(&mut game);
+    }
+    assert_eq!(
+        scheduler::turn(game.snapshot().state()).step,
+        scheduler::Step::BeginningCombat
+    );
+    for land in objects(game.snapshot().state(), &catalog, "Plains", A) {
+        tap_mana(&mut game, land);
+    }
+    let coat = object(&game, &catalog, "Mithril Coat", A);
+    let candidate = object(&game, &catalog, "Goreclaw, Terror of Qal Sisma", A);
+    let nonlegendary = object(&game, &catalog, "Grizzly Bears", A);
+    let opposing_legend = object(&game, &catalog, "Danitha Capashen, Paragon", B);
+    cast(&mut game, coat, None);
+    resolve_top(&mut game);
+    let source = object(&game, &catalog, "Mithril Coat", A);
+    let choose = |game: &Game, object| {
+        command(
+            game,
+            |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+            select_target(object),
+        )
+    };
+    for invalid in [nonlegendary, opposing_legend] {
+        let before = bytes(&game);
+        let rejected = choose(&game, invalid);
+        assert_eq!(
+            game.submit(&rejected).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(bytes(&game), before);
+    }
+    let selected = choose(&game, candidate);
+    let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    replay.submit(&selected).unwrap();
+    game.submit(&selected).unwrap();
+    resolve_top(&mut game);
+    resolve_top(&mut replay);
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_browser_attachment(&game, source, "bf", Some(candidate));
+    let snapshot = game.snapshot();
+    for subject in [source, candidate] {
+        assert!(
+            current_characteristics(snapshot.state(), &catalog, subject)
+                .unwrap()
+                .unwrap()
+                .has_keyword(Keyword::Indestructible)
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the admitted V6 Nettlecyst source"]
+fn nettlecyst_seals_germ_entry_before_its_attach_and_still_creates_if_the_source_leaves() {
+    use _quorune_rules_native::game::events::journal;
+
+    let catalog = v6_attachments_catalog();
+    for remove_source in [false, true] {
+        let mut cards = vec![card(&catalog, "Nettlecyst", A, Zone::Hand)];
+        cards.extend((0..3).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+        if remove_source {
+            cards.push(card(&catalog, "Return to Nature", B, Zone::Hand));
+            cards.extend((0..2).map(|_| card(&catalog, "Forest", B, Zone::Battlefield)));
+        }
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), fixture(cards)).unwrap();
+        for land in objects(game.snapshot().state(), &catalog, "Plains", A) {
+            tap_mana(&mut game, land);
+        }
+        let spell = object(&game, &catalog, "Nettlecyst", A);
+        cast(&mut game, spell, None);
+        resolve_top(&mut game);
+        let equipment = object(&game, &catalog, "Nettlecyst", A);
+        if remove_source {
+            pass(&mut game);
+            assert_eq!(game.decision_owner(), Some(B));
+            for forest in objects(game.snapshot().state(), &catalog, "Forest", B) {
+                tap_mana(&mut game, forest);
+            }
+            let removal = object(&game, &catalog, "Return to Nature", B);
+            let destroy = command(
+                &game,
+                |action| matches!(action, Action::Cast { source, .. } if *source == removal),
+                vec![
+                    ChoiceInput {
+                        slot: "mode".into(),
+                        values: vec![ChoiceValue::Option {
+                            id: "mode_0".into(),
+                        }],
+                    },
+                    ChoiceInput {
+                        slot: "mode_0_target_0".into(),
+                        values: vec![ChoiceValue::Target {
+                            target: Target::Object { object: equipment },
+                        }],
+                    },
+                ],
+            );
+            game.submit(&destroy).unwrap();
+            resolve_top(&mut game);
+        }
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        resolve_top(&mut game);
+        resolve_top(&mut replay);
+        let snapshot = game.snapshot();
+        assert_eq!(snapshot, replay.snapshot());
+        let state = snapshot.state();
+        let arrivals: Vec<_> = journal(state)
+            .iter()
+            .filter_map(|row| match &row.kind {
+                EventKind::ZoneChanged {
+                    from: None,
+                    origin: Zone::Outside,
+                    to: Some(object),
+                    destination: Zone::Battlefield,
+                    entry: Some(facts),
+                    details: Some(details),
+                } if details.token && facts.subtypes.iter().any(|subtype| subtype == "germ") => {
+                    assert_eq!((facts.power, facts.toughness), (Some(0), Some(0)));
+                    Some((row.id, *object))
+                }
+                _ => None,
+            })
+            .collect();
+        let [(arrived, germ)] = *arrivals.as_slice() else {
+            panic!("living weapon creates exactly one actual Germ");
+        };
+        if remove_source {
+            assert!(state.object(germ).is_err());
+            assert!(!journal(state).iter().any(|row| matches!(
+                row.kind,
+                EventKind::AttachmentChanged { source, .. } if source == equipment
+            )));
+        } else {
+            assert_browser_attachment(&game, equipment, "bf", Some(germ));
+            let effective = current_characteristics(state, &catalog, germ)
+                .unwrap()
+                .unwrap();
+            assert_eq!((effective.power, effective.toughness), (Some(1), Some(1)));
+            assert!(journal(state).iter().any(|row| matches!(
+                row.kind,
+                EventKind::AttachmentChanged { source, target, .. }
+                    if source == equipment && target == germ && row.id > arrived
+            )));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the admitted V6 Blackblade Reforged source"]
+fn blackblade_rechecks_both_real_equip_prices_and_typed_legendary_recipient() {
+    let catalog = v6_attachments_catalog();
+    for restricted in [true, false] {
+        let mut cards = vec![
+            card(&catalog, "Blackblade Reforged", A, Zone::Battlefield),
+            card(
+                &catalog,
+                "Goreclaw, Terror of Qal Sisma",
+                A,
+                Zone::Battlefield,
+            ),
+            card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+            card(&catalog, "Danitha Capashen, Paragon", B, Zone::Battlefield),
+        ];
+        cards.extend((0..7).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+        let equipment = object(&game, &catalog, "Blackblade Reforged", A);
+        let legend = object(&game, &catalog, "Goreclaw, Terror of Qal Sisma", A);
+        let creature = object(&game, &catalog, "Grizzly Bears", A);
+        let foreign = object(&game, &catalog, "Danitha Capashen, Paragon", B);
+        for land in objects(game.snapshot().state(), &catalog, "Plains", A) {
+            tap_mana(&mut game, land);
+        }
+        let choose = |game: &Game, role: &str, host| {
+            command(
+                game,
+                |action| {
+                    matches!(action, Action::Activate { source, ability }
+                if *source == equipment && ability.ends_with(role))
+                },
+                select_target(host),
+            )
+        };
+        let before = bytes(&game);
+        for invalid in [
+            choose(&game, ":ab2", creature),
+            choose(&game, ":ab2", foreign),
+        ] {
+            assert_eq!(
+                game.submit(&invalid).unwrap_err().code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(bytes(&game), before);
+        }
+        let (role, selected, spend) = if restricted {
+            (":ab2", legend, 3)
+        } else {
+            (":ab3", creature, 7)
+        };
+        let pay = choose(&game, role, selected);
+        game.submit(&pay).unwrap();
+        assert_eq!(
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .player(A)
+                .unwrap()
+                .mana[0],
+            7 - spend
+        );
+        resolve_top(&mut game);
+        assert_browser_attachment(&game, equipment, "bf", Some(selected));
+        let facts = current_characteristics(game.snapshot().state(), &catalog, selected)
+            .unwrap()
+            .unwrap();
+        assert_eq!(facts.power, Some(if restricted { 11 } else { 9 }));
+    }
+}
+
+#[test]
+#[ignore = "requires the admitted V6 Lion Sash source"]
+fn lion_sash_reconfigure_preserves_the_same_card_and_its_counters_through_type_loss() {
+    use _quorune_rules_native::game::artifacts::CardType;
+    use _quorune_rules_native::game::state::AttachmentEffect;
+
+    let catalog = v6_attachments_catalog();
+    let mut cards = vec![
+        card(&catalog, "Lion Sash", A, Zone::Battlefield),
+        card(&catalog, "Grizzly Bears", A, Zone::Battlefield),
+        card(&catalog, "Ornithopter", B, Zone::Graveyard),
+    ];
+    cards.extend((0..5).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+    let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+    let sash = object(&game, &catalog, "Lion Sash", A);
+    let bearer = object(&game, &catalog, "Grizzly Bears", A);
+    let artifact = object(&game, &catalog, "Ornithopter", B);
+    let control = game
+        .snapshot()
+        .state()
+        .object(sash)
+        .unwrap()
+        .control_timestamp;
+    let activate = |game: &Game, suffix: &str, selected: Option<ObjectRef>| {
+        command(
+            game,
+            |action| {
+                matches!(action, Action::Activate { source, ability }
+            if *source == sash && ability.ends_with(suffix))
+            },
+            selected.map_or_else(Vec::new, select_target),
+        )
+    };
+    assert!(!current(&game).offers.iter().any(|offer| matches!(&offer.action,
+        Action::Activate { source, ability } if *source == sash && ability.ends_with("reconfigure-unattach")
+    )));
+    let lands = objects(game.snapshot().state(), &catalog, "Plains", A);
+    for &land in &lands[..2] {
+        tap_mana(&mut game, land);
+    }
+    let attach = activate(&game, "reconfigure-attach", Some(bearer));
+    game.submit(&attach).unwrap();
+    resolve_top(&mut game);
+    let snapshot = game.snapshot();
+    let facts = current_characteristics(snapshot.state(), &catalog, sash)
+        .unwrap()
+        .unwrap();
+    assert!(facts.has_type(CardType::Artifact) && !facts.has_type(CardType::Creature));
+    assert!(facts.power.is_none());
+    assert_eq!(
+        current_object_attachment(snapshot.state(), sash)
+            .unwrap()
+            .unwrap()
+            .effect,
+        Some(AttachmentEffect::RemoveCreatureType)
+    );
+    assert_browser_attachment(&game, sash, "bf", Some(bearer));
+
+    tap_mana(&mut game, lands[2]);
+    let exile = activate(&game, ":ab1", Some(artifact));
+    game.submit(&exile).unwrap();
+    resolve_top(&mut game);
+    let snapshot = game.snapshot();
+    assert_eq!(
+        snapshot.state().card(artifact.id).unwrap().zone,
+        Zone::Exile
+    );
+    assert_eq!(
+        snapshot.state().object(sash).unwrap().counters.get("+1/+1"),
+        Some(&1)
+    );
+    assert_eq!(
+        current_characteristics(snapshot.state(), &catalog, bearer)
+            .unwrap()
+            .unwrap()
+            .power,
+        Some(3)
+    );
+
+    for &land in &lands[3..] {
+        tap_mana(&mut game, land);
+    }
+    let unattach = activate(&game, "reconfigure-unattach", None);
+    let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    restored.submit(&unattach).unwrap();
+    game.submit(&unattach).unwrap();
+    resolve_top(&mut restored);
+    resolve_top(&mut game);
+    let snapshot = game.snapshot();
+    assert_eq!(snapshot, restored.snapshot());
+    assert!(
+        current_object_attachment(snapshot.state(), sash)
+            .unwrap()
+            .is_none()
+    );
+    let same = snapshot.state().object(sash).unwrap();
+    assert_eq!(same.control_timestamp, control);
+    assert_eq!(same.counters.get("+1/+1"), Some(&1));
+    let facts = current_characteristics(snapshot.state(), &catalog, sash)
+        .unwrap()
+        .unwrap();
+    assert!(facts.has_type(CardType::Creature));
+    assert_eq!(facts.power, Some(2));
+    assert_eq!(
+        current_characteristics(snapshot.state(), &catalog, bearer)
+            .unwrap()
+            .unwrap()
+            .power,
+        Some(2)
+    );
+}

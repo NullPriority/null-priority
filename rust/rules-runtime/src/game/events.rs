@@ -6,13 +6,19 @@ use super::wire::Target;
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 
+mod combat_observers;
 mod counters;
+pub(crate) use combat_observers::publish_damage as publish_combat_damage_observers;
 mod damage;
 mod departures;
 mod destruction_regeneration;
 mod draw_progress;
 mod entry;
+mod entry_observers;
 mod entry_precommit;
+mod event_context;
+mod event_time_index;
+pub use event_context::{EventChanges, EventScope, event_changes, event_scope, hand_change_owner};
 mod history;
 mod library_disclosure;
 mod library_results;
@@ -34,34 +40,40 @@ pub use counters::{
     prepare_resolved_counters, validate_paid_counter_removal,
 };
 pub use damage::{
-    DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
-    DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
+    CombatDamageSourceFacts, DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
+    DamageOutcome, DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, ModifierId,
     NewDamageModifier, PreventionAftermath, PreventionAmount, ReplacementChoice, ReplacementOption,
     ReplacementSelection, SourceColors, commit_combat_damage, commit_damage_with_catalog,
-    commit_damage_with_catalog_cause, expire_damage_modifiers, prepare_damage_with_catalog,
+    commit_damage_with_catalog_cause, damage_outcome, expire_damage_modifiers, prepare_damage_with_catalog,
     register_damage_modifier, resume_damage_with_catalog,
     validate_damage_continuation_with_catalog,
 };
 pub use departures::{
     CapturedDeparture, DepartureCause, DepartureDemand, DepartureHistory, DepartureReceipt,
-    PaidDepartureKind, QuantityDemand, departure, paid_departure,
+    PaidDepartureKind, QuantityDemand, departure, paid_departure, paid_selected_departure,
 };
 pub(crate) use departures::{capture_elimination_departures, publish_elimination_departures};
 pub(crate) use destruction_regeneration::validate_regeneration_targets;
 pub use destruction_regeneration::{
-    DestructionCause, DestructionDraft, DestructionOutcome, DestructionProposal,
-    commit_destructions, expire_regeneration_shields, grant_regeneration_shield,
-    prepare_destructions,
+    DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
+    DestructionOption, DestructionOutcome, DestructionProgress, DestructionProposal,
+    DestructionReplacement, DestructionSelection, commit_destructions, expire_regeneration_shields,
+    grant_regeneration_shield, prepare_destruction_progress, prepare_destructions,
+    resume_destruction, validate_destruction_continuation,
 };
 pub(crate) use draw_progress::drawn_card_matches;
 pub use draw_progress::{
-    DrawProgress, DrawResult, commit_draw_one, prepare_draw_one, validate_draw_continuation,
+    DrawProgress, DrawReason, DrawResult, OpeningDrawReason, PrivateDrawOccurrence,
+    commit_draw_one, commit_opening_draw, owner_draw_occurrence, prepare_draw_one,
+    validate_draw_continuation,
 };
 pub use history::event_at;
+pub(crate) use history::event_at_rows;
+pub use event_time_index::{EventTimePhase, EventTimeStamp};
 pub use library_disclosure::{
-    ExileFace, FaceUpExileProof, LibraryRevealReceipt, face_up_exile_proof_matches,
+    ExileFace, FaceUpExileProof, LibraryRevealReceipt, face_up_exile_proof_matches, face_up_exile_proof_matches_timing,
     public_library_top_matches, publish_effect_discard, publish_face_up_exile,
-    publish_selected_library_reveal, reveal_public_library_top, shuffle_library_for_effect,
+    publish_face_up_exile_with_duration, publish_selected_library_reveal, reveal_public_library_top, shuffle_library_for_effect,
     validate_held_public_library_reveal, validate_owner_library_shuffle,
 };
 pub use library_results::{
@@ -69,16 +81,19 @@ pub use library_results::{
     publish_library_result,
 };
 pub use life::{LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain};
+pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
-pub(crate) use mana_production::publish_resolution_mana_paid;
+pub(crate) use mana_production::{produce_effect_mana, publish_resolution_mana_paid};
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
     commit_mana_production, commit_mana_production_with_undo, prepare_mana_production,
 };
 pub use occurrences::{
-    TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, damage_source_for_object,
+    TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, bound_soulbond_entry,
+    bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
-    publish_action_event, publish_attack_declaration, publish_committed_draw, publish_step,
+    commit_goad, commit_untap_phasing, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
+    publish_committed_draw, publish_soulbond, publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
 pub use owner::change_permanent_control;
@@ -87,10 +102,12 @@ pub use subscriptions::{
     SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails,
     ZoneTiming,
 };
-pub use tap::{CommittedTapCause, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
+pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
+pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
-    advance_delays, next_triggers, order_triggers, schedule_trigger, validate_trigger_order,
+    advance_delays, next_triggers, order_triggers, schedule_trigger, schedule_registered_trigger,
+    validate_trigger_order, DelayRepetition, DelayedRegistration, DelayedTriggerRef,
 };
 pub use turn_occurrences::controller_created_token_this_turn;
 
@@ -98,7 +115,7 @@ pub use zone::{
     ConditionalEntryCounter, ZoneArrival, ZoneChoice, ZoneChoiceKind, ZoneContinuation,
     ZoneDeparture, ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal, ZoneSelection,
     commit_zone_change, commit_zone_change_attached, commit_zone_change_with_demands,
-    move_stack_spell_zone, move_zone, move_zone_attached, move_zone_for_cost, move_zones,
+    move_stack_spell_zone, move_zone, move_zone_attached, move_zone_for_cost, move_zones, move_zones_for_cost,
     prepare_zone_change, prepare_zone_with_options, publish_created_token_entries,
     publish_token_entries, publish_token_entry, publish_zone_change, resume_zone_change,
     validate_zone_continuation,
@@ -200,6 +217,8 @@ pub enum EventKind {
         before: CharacteristicFacts,
         tapped: bool,
         cause: CommittedTapCause,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payment: Option<SelectedTapPayment>,
     },
     LibraryAction {
         actor: SeatId,
@@ -218,6 +237,8 @@ pub enum EventKind {
         stack: crate::game::state::StackId,
         payer: SeatId,
         spent: super::state::ManaPool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_spell: Option<crate::game::state::StackId>,
     },
     Cycled {
         seat: SeatId,
@@ -242,6 +263,12 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         kicker_paid: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        announced_x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        addons: Vec<crate::game::artifacts::cost::DeclaredAddon>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_destination: Option<Zone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         facts: Option<CharacteristicFacts>,
     },
     ZoneChanged {
@@ -263,6 +290,8 @@ pub enum EventKind {
         active: SeatId,
         timestamp: u64,
         previous: Option<EventId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        imported_previous_control_clock: Option<u64>,
         echo_eligible: Vec<ObjectRef>,
     },
     LibraryShuffled {
@@ -286,7 +315,19 @@ pub enum EventKind {
         actor: SeatId,
         price: super::state::PermittedPlayPrice,
         issued_own_turn: u64,
+        #[serde(default, skip_serializing_if = "super::state::PlayPermissionDuration::is_default")]
+        duration: super::state::PlayPermissionDuration,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        issued_turn: Option<u64>,
         contents: Vec<ExileFace>,
+    },
+    ObjectManifested {
+        object: ObjectRef,
+        controller: SeatId,
+    },
+    AdditionalLandPlayGranted {
+        seat: SeatId,
+        turn: u64,
     },
     ZoneCohort {
         members: Vec<BoundMember>,
@@ -309,6 +350,12 @@ pub enum EventKind {
         seat: SeatId,
         amount: u32,
     },
+    ActivationLifePaid {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        amount: u32,
+    },
     LifeLost {
         seat: SeatId,
         amount: u32,
@@ -319,6 +366,22 @@ pub enum EventKind {
         owner: SeatId,
         previous: SeatId,
         controller: SeatId,
+    },
+    PermanentPhased {
+        active: SeatId,
+        phased_in: Vec<ObjectRef>,
+        phased_out: Vec<ObjectRef>,
+    },
+    PermanentGoaded {
+        permanent: ObjectRef,
+        goader: SeatId,
+        expiry: super::state::GoadExpiry,
+    },
+    SoulbondPaired {
+        first: ObjectRef,
+        second: ObjectRef,
+        controller: SeatId,
+        pair: u64,
     },
     AttachmentChanged {
         source: ObjectRef,
@@ -344,6 +407,10 @@ pub enum EventKind {
         dealt: u32,
         combat: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        assigned_target: Option<DamageTarget>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat_source: Option<CombatDamageSourceFacts>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         affected: Option<SeatId>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         equipment: Vec<crate::game::attachments::AttachedCombatObserver>,
@@ -363,6 +430,16 @@ pub enum EventKind {
         deathtouch_damage: bool,
         removed_from_combat: bool,
     },
+    UmbraArmorApplied {
+        subject: ObjectRef,
+        aura: ObjectRef,
+        stamp: u64,
+        cause: DestructionCause,
+        marked_damage: u32,
+        deathtouch_damage: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aura_departure: Option<EventId>,
+    },
     DamageReplaced {
         modifier: ModifierId,
         target: DamageTarget,
@@ -378,6 +455,10 @@ pub enum EventKind {
         trigger: DelayedTriggerId,
         controller: SeatId,
         clock: DelayClock,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        boundary: Option<EventId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        referred: Vec<ObjectRef>,
     },
 }
 
@@ -385,6 +466,8 @@ pub enum EventKind {
 #[serde(deny_unknown_fields)]
 pub struct EventState {
     journal: Vec<Event>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    event_time: Option<event_time_index::EventTimeIndex>,
     #[serde(default, skip_serializing_if = "EventId::is_zero")]
     prefix_through: EventId,
     #[serde(default, skip_serializing_if = "DepartureHistory::is_empty")]
@@ -415,15 +498,30 @@ pub struct EventState {
 
 /// Uniquely owned history temporarily held by the state transaction.
 /// The only permitted write here removes entries after a saved checkpoint.
-pub(in crate::game) struct TransactionJournal(Vec<Event>);
+pub(in crate::game) struct TransactionJournal {
+    rows: Vec<Event>,
+    time: Option<event_time_index::EventTimeIndex>,
+    private_zone_links: std::collections::BTreeMap<EventId, departures::PrivateZoneLink>,
+}
 
 impl TransactionJournal {
     pub(in crate::game) fn len(&self) -> usize {
-        self.0.len()
+        self.rows.len()
     }
 
     pub(in crate::game) fn truncate(&mut self, committed_len: usize) {
-        self.0.truncate(committed_len);
+        self.rows.truncate(committed_len);
+        let tail = self.rows.last().map(|row| row.id);
+        if let Some(time) = &mut self.time {
+            time.truncate_after(tail);
+        }
+        if let Some(tail) = tail {
+            if let Some(first_rejected) = tail.0.checked_add(1) {
+                drop(self.private_zone_links.split_off(&EventId(first_rejected)));
+            }
+        } else {
+            self.private_zone_links.clear();
+        }
     }
 }
 
@@ -431,12 +529,18 @@ impl EventState {
     /// Detach history so the transaction may stage the remaining state.
     /// The state with detached history must not be used for a rules read.
     pub(in crate::game) fn take_transaction_journal(&mut self) -> TransactionJournal {
-        TransactionJournal(std::mem::take(&mut self.journal))
+        TransactionJournal {
+            rows: std::mem::take(&mut self.journal),
+            time: self.event_time.take(),
+            private_zone_links: std::mem::take(&mut self.private_zone_links),
+        }
     }
 
     /// Install the uniquely owned history into an empty transfer slot.
     pub(in crate::game) fn install_transaction_journal(&mut self, journal: TransactionJournal) {
-        self.journal = journal.0;
+        self.journal = journal.rows;
+        self.event_time = journal.time;
+        self.private_zone_links = journal.private_zone_links;
     }
 
     /// Install a verified external prefix before any native causal publication.
@@ -468,6 +572,22 @@ impl EventState {
             {
                 return Err(EventError::Invalid("journal is missing a causal event"));
             }
+            if matches!(event.kind, EventKind::Damage { combat, combat_source: Some(_), .. }
+                if !combat || self.event_time.is_none())
+            {
+                return Err(EventError::Invalid("combat damage source facts use the wrong event carrier"));
+            }
+            if matches!(event.kind, EventKind::Damage { assigned_target, .. }
+                if assigned_target.is_some() != self.event_time.is_some())
+            {
+                return Err(EventError::Invalid("damage assignment facts use the wrong event carrier"));
+            }
+            if let EventKind::ZoneChanged { details, .. } = &event.kind
+                && details.as_ref().and_then(|details| details.participants).is_some()
+                    != self.event_time.is_some()
+            {
+                return Err(EventError::Invalid("zone participation facts use the wrong event carrier"));
+            }
         }
         self.damage.validate()?;
         self.regeneration.validate(&self.journal)?;
@@ -498,11 +618,19 @@ impl EventState {
     }
 
     pub fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
+        if catalog.schema_version() < 6 && (self.event_time.is_some()
+            || self.journal.iter().any(|event| matches!(event.kind,
+                EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
+                    | EventKind::SoulbondPaired { .. })))
+        {
+            return Err(EventError::Invalid("event time index requires the V6 carrier"));
+        }
         if catalog.schema_version() < 5 && !self.private_zone_links.is_empty() {
             return Err(EventError::Invalid(
                 "private movement receipts require the V5 carrier",
             ));
         }
+        occurrences::validate_soulbond_pair_events(&self.journal, catalog)?;
         self.triggers.validate_catalog(catalog)
     }
 
@@ -512,7 +640,7 @@ impl EventState {
             .map_or(self.prefix_through, |event| event.id)
     }
 
-    fn append(&mut self, cause: Option<EventId>, kind: EventKind) -> Result<EventId, EventError> {
+    fn append_at(&mut self, cause: Option<EventId>, kind: EventKind, time: Option<EventTimeStamp>) -> Result<EventId, EventError> {
         let previous = self.last_event();
         if cause.is_some_and(|cause| cause.0 == 0 || cause > previous) {
             return Err(EventError::Invalid("event cause is absent"));
@@ -523,13 +651,58 @@ impl EventState {
                 .checked_add(1)
                 .ok_or(EventError::Invalid("event ID exhausted"))?,
         );
+        match (&mut self.event_time, time) {
+            (Some(index), Some(time)) => index.append(id, time)?,
+            (None, None) => {},
+            _ => return Err(EventError::Invalid("committed event lacks its authorized timing scope")),
+        }
         self.journal.push(Event { id, cause, kind });
         Ok(id)
     }
+
+    #[cfg(test)]
+    fn append(&mut self, cause: Option<EventId>, kind: EventKind) -> Result<EventId, EventError> {
+        self.append_at(cause, kind, None)
+    }
+}
+
+/// Opt in only a newly authorized V6 lineage, before any raw native emit.
+pub(crate) fn enable_event_time(state: &mut State) -> Result<(), EventError> {
+    if !state.events.journal.is_empty() || !state.events.prefix_through.is_zero()
+        || state.events.event_time.is_some() {
+        return Err(EventError::Invalid("event time starts before a new native journal"));
+    }
+    state.events.event_time = Some(event_time_index::EventTimeIndex::start());
+    Ok(())
+}
+
+pub fn event_time(state: &State, event: EventId) -> Option<EventTimeStamp> {
+    event_at(state, event)?;
+    state.events.event_time.as_ref()?.time(event)
+}
+
+pub(crate) fn has_event_time(state: &State) -> bool {
+    state.events.event_time.is_some()
+}
+
+pub(crate) fn validate_event_time(state: &State) -> Result<(), EventError> {
+    let Some(index) = &state.events.event_time else { return Ok(()); };
+    let actual = &state.events.journal;
+    let bounds = actual.first().zip(actual.last()).map(|(first, last)| (first.id, last.id));
+    index.validate(bounds, state.revision(), state.turn_sequence(), state.players().len())?;
+    event_context::validate_untap_phasing_receipts(state)
 }
 
 pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError> {
-    state.events.turn_occurrences.validate(state)
+    state.events.turn_occurrences.validate(state)?;
+    if let Some(time) = &state.events.event_time {
+        time.validate_journal(&state.events.journal, state.scheduler.step_occurrence)?;
+        event_context::validate_zone_participants(state)?;
+        draw_progress::validate_draw_history(state)?;
+        damage::validate_damage_outcomes(state)?;
+        triggers::validate_delayed_firings(state)?;
+    }
+    Ok(())
 }
 
 pub fn journal(state: &State) -> &[Event] {
@@ -546,7 +719,8 @@ pub fn events_after(state: &State, cursor: EventId) -> &[Event] {
 }
 
 pub fn emit(state: &mut State, kind: EventKind) -> Result<EventId, EventError> {
-    state.events.append(None, kind)
+    let time = state.events.event_time.as_ref().map(|_| EventTimeStamp::capture(state));
+    state.events.append_at(None, kind, time)
 }
 
 pub fn emit_caused(
@@ -554,7 +728,8 @@ pub fn emit_caused(
     cause: EventId,
     kind: EventKind,
 ) -> Result<EventId, EventError> {
-    state.events.append(Some(cause), kind)
+    let time = state.events.event_time.as_ref().map(|_| EventTimeStamp::capture(state));
+    state.events.append_at(Some(cause), kind, time)
 }
 
 #[cfg(test)]

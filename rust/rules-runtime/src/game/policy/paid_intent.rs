@@ -14,7 +14,9 @@ use super::super::wire::{
     Action, ChoiceInput, ChoiceSlot, ChoiceValue, Decision, Error, ErrorCode, Offer,
     PaymentQuoteRequest, Selection, Target,
 };
-use super::{MAX_ADVICE_OPERATIONS, PilotError, PolicyStop, choices, priority};
+use super::{
+    MAX_ADVICE_OPERATIONS, PilotError, PolicyStop, announcement_choices, choices, priority,
+};
 
 const MAX_QUOTE_CALLS: usize = 32;
 const MAX_SLOT_BRANCHES: usize = 4;
@@ -125,6 +127,26 @@ pub(super) fn select_resolution_payment(
 pub(super) fn requires_quote(offer: &Offer) -> bool {
     matches!(offer.action, Action::Cast { .. } | Action::Activate { .. })
         && requires_declaration_quote(offer)
+}
+
+pub(super) fn requires_factorized_quote(offer: &Offer) -> bool {
+    use super::super::actions::{DeclarationSlot, declaration_slot};
+
+    matches!(
+        offer.action,
+        Action::Cast { .. } | Action::Activate { .. } | Action::ChooseTriggerTargets { .. }
+    ) && offer.choices.iter().any(|slot| {
+        matches!(
+            declaration_slot(&slot.id),
+            Some(
+                DeclarationSlot::Mode
+                    | DeclarationSlot::TargetGroup(_)
+                    | DeclarationSlot::DamageShare { .. }
+                    | DeclarationSlot::Addon(_)
+                    | DeclarationSlot::PriceOption
+            )
+        )
+    })
 }
 
 pub(super) fn strategic_score(
@@ -400,6 +422,7 @@ pub(super) fn select(
     decision: &Decision,
     offer: &Offer,
     extended: bool,
+    factorized: bool,
     budget: &mut QuoteBudget,
     quote: &mut impl FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>,
 ) -> Result<Option<Selection>, PilotError> {
@@ -408,6 +431,7 @@ pub(super) fn select(
         seat,
         offer,
         extended,
+        factorized,
         budget,
         quote,
     };
@@ -427,6 +451,7 @@ struct QuoteWalk<'a, Query> {
     seat: SeatId,
     offer: &'a Offer,
     extended: bool,
+    factorized: bool,
     budget: &'a mut QuoteBudget,
     quote: &'a mut Query,
 }
@@ -466,7 +491,37 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 .iter()
                 .any(|choice| choice.slot == slot.id)
         };
-        let mut unfinished = quoted.next.iter().filter(eligible);
+        let projected;
+        let next = if self.factorized {
+            projected = quoted
+                .next
+                .iter()
+                .filter_map(|slot| {
+                    use super::super::actions::QuotedSlotDomain;
+                    match quoted
+                        .updates
+                        .iter()
+                        .find(|update| update.slot == slot.id)
+                        .map(|update| &update.domain)
+                    {
+                        Some(QuotedSlotDomain::Inactive) => None,
+                        Some(QuotedSlotDomain::Constrained { min, max, options }) => {
+                            Some(ChoiceSlot {
+                                id: slot.id.clone(),
+                                min: *min,
+                                max: *max,
+                                options: options.clone(),
+                            })
+                        }
+                        Some(QuotedSlotDomain::Unchanged) | None => Some(slot.clone()),
+                    }
+                })
+                .collect::<Vec<_>>();
+            projected.as_slice()
+        } else {
+            quoted.next.as_slice()
+        };
+        let mut unfinished = next.iter().filter(eligible);
         let optional_kicker = unfinished.clone().find(|slot| slot.id == "kicker");
         if let Some(slot) = optional_kicker
             && let Some(value) = paid_kicker(slot, true)
@@ -493,10 +548,20 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         if quoted.can_finish {
             return Ok(self.acceptable(&request.prefix).then_some(request.prefix));
         }
-        let Some(slot) = unfinished.find(|slot| slot.min > 0) else {
+        let required_x = self
+            .factorized
+            .then(|| {
+                unfinished.clone().find(|slot| {
+                    slot.min > 0
+                        && super::super::actions::declaration_slot(&slot.id)
+                            == Some(super::super::actions::DeclarationSlot::X)
+                })
+            })
+            .flatten();
+        let Some(slot) = required_x.or_else(|| unfinished.find(|slot| slot.min > 0)) else {
             return Ok(None);
         };
-        for values in self.preferred(slot, &request.prefix) {
+        for values in self.preferred(slot, &request.prefix, &quoted) {
             if let Some(complete) = self.extend(&request, slot, values, price_ceiling)? {
                 return Ok(Some(complete));
             }
@@ -524,8 +589,25 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         self.visit(next, price_ceiling)
     }
 
-    fn preferred(&self, slot: &ChoiceSlot, prefix: &Selection) -> Vec<Vec<ChoiceValue>> {
-        let selected_mode = selected_mode(prefix);
+    fn preferred(
+        &self,
+        slot: &ChoiceSlot,
+        prefix: &Selection,
+        quote: &PaymentQuote,
+    ) -> Vec<Vec<ChoiceValue>> {
+        if self.factorized
+            && let Some(role) = super::super::actions::declaration_slot(&slot.id)
+            && let Some(values) = self.factorized_values(slot, role, prefix, quote)
+        {
+            return values;
+        }
+        let selected_mode = if self.factorized {
+            mode_target_index(&slot.id)
+                .map(|(mode, _)| mode)
+                .or_else(|| selected_mode(prefix))
+        } else {
+            selected_mode(prefix)
+        };
         match slot.id.as_str() {
             "x" => {
                 let useful = self.x_floor();
@@ -571,6 +653,22 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     }
                     _ => i32::MAX,
                 });
+                if self.factorized {
+                    return announcement_choices::slot_extensions(
+                        slot,
+                        usize::from(slot.min),
+                        announcement_choices::Repetition::Distinct,
+                        |value, _| match value {
+                            ChoiceValue::CostObject { object } => {
+                                Some(-choices::cost_value(self.view, self.seat, *object))
+                            }
+                            _ => None,
+                        },
+                    )
+                    .into_iter()
+                    .map(|entry| entry.values)
+                    .collect();
+                }
                 distinct_prefixes(&options, usize::from(slot.min))
             }
             _ if let Some(index) = target_slot_for(&slot.id, selected_mode) => {
@@ -592,9 +690,17 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                                         .iter()
                                         .filter(|effect| effect.target_slot() == Some(index))
                                         .filter_map(|effect| {
-                                            priority::score_extended_effect(
-                                                self.view, self.seat, self.offer, effect, *target,
-                                            )
+                                            if self.factorized {
+                                                priority::score_factorized_effect(
+                                                    self.view, self.seat, self.offer, effect,
+                                                    *target,
+                                                )
+                                            } else {
+                                                priority::score_extended_effect(
+                                                    self.view, self.seat, self.offer, effect,
+                                                    *target,
+                                                )
+                                            }
                                         })
                                         .max()
                                 })
@@ -635,11 +741,233 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         }
     }
 
+    fn factorized_values(
+        &self,
+        slot: &ChoiceSlot,
+        role: super::super::actions::DeclarationSlot,
+        prefix: &Selection,
+        quote: &PaymentQuote,
+    ) -> Option<Vec<Vec<ChoiceValue>>> {
+        use super::super::actions::DeclarationSlot;
+        use super::super::artifacts::allocated_damage::AllocatedDamage;
+        use super::announcement_choices::{Repetition, quoted_numbers, slot_extensions};
+
+        let effects = self.active_operations(prefix);
+        let allocated = |group| {
+            effects.iter().find_map(|effect| match effect {
+                Operation::AllocatedDamage { allocation }
+                    if allocation_group(allocation) == group =>
+                {
+                    Some(allocation)
+                }
+                _ => None,
+            })
+        };
+        let values = |choices: Vec<ChoiceInput>| {
+            Some(choices.into_iter().map(|choice| choice.values).collect())
+        };
+        if slot.min > slot.max {
+            return values(Vec::new());
+        }
+
+        match role {
+            DeclarationSlot::Mode => values(slot_extensions(
+                slot,
+                usize::from(slot.min),
+                Repetition::Distinct,
+                |option, _| {
+                    let mode = mode_id(option)?;
+                    Some(branch_value(self.view, self.seat, self.offer, Some(mode)).unwrap_or(0))
+                },
+            )),
+            DeclarationSlot::TargetGroup(group) => {
+                let damage = allocated(group);
+                let amount = match damage {
+                    Some(AllocatedDamage::Split { total, .. }) => Some(*total),
+                    Some(AllocatedDamage::MultiKickerEach {
+                        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                        ..
+                    }) => declared_number(prefix, DeclarationSlot::X),
+                    _ => None,
+                };
+                let rough_target = |option: &ChoiceValue| {
+                    let ChoiceValue::Target { target } = option else {
+                        return None;
+                    };
+                    Some(if damage.is_some() {
+                        if let Some((merit, needed)) = x_target_info(self.view, self.seat, *target)
+                            && amount.is_none_or(|bound| needed <= bound)
+                        {
+                            merit
+                        } else if matches!(target, Target::Player { seat } if *seat != self.seat) {
+                            8
+                        } else {
+                            -10
+                        }
+                    } else {
+                        0
+                    })
+                };
+                let minimum = usize::from(slot.min);
+                let count = if let Some(AllocatedDamage::Split { total, .. }) = damage {
+                    // Budget only currently visible lethal doses. The authority
+                    // still supplies every allowed occurrence and exact share.
+                    let mut costs = Vec::new();
+                    for value in &slot.options {
+                        if let ChoiceValue::Target { target } = value
+                            && let Some((_, needed)) = x_target_info(self.view, self.seat, *target)
+                            && needed <= *total
+                        {
+                            costs.push(needed);
+                        }
+                    }
+                    costs.sort_unstable();
+                    let mut remaining = *total;
+                    let useful = costs
+                        .into_iter()
+                        .take_while(|cost| {
+                            if *cost > remaining {
+                                return false;
+                            }
+                            remaining -= *cost;
+                            true
+                        })
+                        .count();
+                    useful.clamp(minimum, usize::from(slot.max))
+                } else {
+                    minimum
+                };
+                let mut sequences =
+                    slot_extensions(slot, count, Repetition::Distinct, |candidate, _| {
+                        rough_target(candidate)
+                    });
+                if count != minimum {
+                    sequences.extend(slot_extensions(
+                        slot,
+                        minimum,
+                        Repetition::Distinct,
+                        |candidate, _| rough_target(candidate),
+                    ));
+                }
+                values(sequences)
+            }
+            DeclarationSlot::DamageShare { group, occurrence } => {
+                let target = prefix
+                    .choices
+                    .iter()
+                    .find(|input| {
+                        super::super::actions::declaration_slot(&input.slot)
+                            == Some(DeclarationSlot::TargetGroup(group))
+                    })
+                    .and_then(|input| input.values.get(usize::from(occurrence)))
+                    .and_then(|value| {
+                        let ChoiceValue::Target { target } = value else {
+                            return None;
+                        };
+                        Some(*target)
+                    });
+                let remaining = quote
+                    .next
+                    .iter()
+                    .filter(|offered| {
+                        matches!(
+                            super::super::actions::declaration_slot(&offered.id),
+                            Some(DeclarationSlot::DamageShare { group: id, .. }) if id == group
+                        )
+                    })
+                    .count();
+                let preferred = if remaining == 1 && allocated(group).is_some() {
+                    // The live quote's upper bound is the full remainder for
+                    // the final missing occurrence in a fixed-total allocation.
+                    highest_number(slot)
+                } else {
+                    target
+                        .and_then(|target| x_target_info(self.view, self.seat, target))
+                        .map(|(_, needed)| needed)
+                };
+                values(quoted_numbers(slot, preferred))
+            }
+            DeclarationSlot::Addon(addon) => {
+                let desired = effects.iter().find_map(|effect| {
+                    let Operation::AllocatedDamage {
+                        allocation: AllocatedDamage::MultiKickerEach { group, kicker_slot, .. }
+                    } = effect
+                    else { return None; };
+                    if *kicker_slot != addon { return None; }
+                    let x = declared_number(prefix, DeclarationSlot::X)?;
+                    let group_slot = self.offer.choices.iter().find(|candidate| {
+                        super::super::actions::declaration_slot(&candidate.id) == Some(DeclarationSlot::TargetGroup(*group))
+                    })?;
+                    let profitable = group_slot.options.iter().filter(|value| {
+                        matches!(value, ChoiceValue::Target { target }
+                            if x_target_info(self.view, self.seat, *target).is_some_and(|(_, need)| need <= x))
+                    }).take(3).count();
+                    Some(if profitable >= 2 { 1 } else { 0 })
+                });
+                values(quoted_numbers(slot, Some(desired.unwrap_or(0))))
+            }
+            DeclarationSlot::PriceOption => values(slot_extensions(
+                slot,
+                usize::from(slot.min),
+                Repetition::Distinct,
+                |candidate, _| matches!(candidate, ChoiceValue::Option { .. }).then_some(0),
+            )),
+            _ => None,
+        }
+    }
+
+    fn active_operations<'b>(&'b self, prefix: &Selection) -> Vec<&'b Operation> {
+        let mut modes = prefix
+            .choices
+            .iter()
+            .find(|input| input.slot == "mode")
+            .into_iter()
+            .flat_map(|input| input.values.iter().filter_map(mode_id))
+            .peekable();
+        if modes.peek().is_none() {
+            return program(self.view, self.offer, None).unwrap_or_default();
+        }
+        modes
+            .flat_map(|mode| program(self.view, self.offer, Some(mode)).unwrap_or_default())
+            .take(MAX_ADVICE_OPERATIONS)
+            .collect()
+    }
+
     fn x_floor(&self) -> u32 {
         let Some(effects) = program(self.view, self.offer, None) else {
             return 0;
         };
         let announced = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+        if self.factorized
+            && let Some(group) =
+                effects.iter().find_map(|effect| {
+                    match effect {
+            Operation::AllocatedDamage {
+                allocation:
+                    super::super::artifacts::allocated_damage::AllocatedDamage::MultiKickerEach {
+                        group,
+                        amount,
+                        ..
+                    },
+            } if amount == &announced => Some(*group),
+            _ => None,
+        }
+                })
+        {
+            let potential = self.offer.choices.iter().find(|slot| {
+                super::super::actions::declaration_slot(&slot.id)
+                    == Some(super::super::actions::DeclarationSlot::TargetGroup(group))
+            });
+            return potential
+                .into_iter()
+                .flat_map(|slot| &slot.options)
+                .filter_map(|value| match value {
+                    ChoiceValue::Target { target } => x_target_info(self.view, self.seat, *target),
+                    _ => None,
+                })
+                .max_by_key(|(value, _)| *value)
+                .map_or(1, |(_, health)| health);
+        }
         if effects.iter().any(|operation| {
             matches!(operation, Operation::CreateTokenAmount { amount, .. } if amount == &announced)
         }) {
@@ -674,6 +1002,24 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
             return true;
         };
         let announced = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+        if self.factorized && x > 0
+            && self.active_operations(selection).iter().any(|effect| {
+                let Operation::AllocatedDamage {
+                    allocation: super::super::artifacts::allocated_damage::AllocatedDamage::MultiKickerEach {
+                        group, amount, ..
+                    },
+                } = effect else { return false };
+                amount == &announced && selection.choices.iter()
+                    .filter(|input| super::super::actions::declaration_slot(&input.slot)
+                        == Some(super::super::actions::DeclarationSlot::TargetGroup(*group)))
+                    .flat_map(|input| &input.values)
+                    .any(|value| matches!(value, ChoiceValue::Target { target }
+                        if x_target_info(self.view, self.seat, *target).is_some_and(|(_, required)| x >= required)
+                        || matches!(target, Target::Player { seat } if *seat != self.seat)))
+            })
+        {
+            return true;
+        }
         program(self.view, self.offer, selected_mode(selection)).is_some_and(|effects| {
             effects.iter().any(|operation| match operation {
                 Operation::CreateTokenAmount { amount, recipient: None, .. } => amount == &announced && x > 0,
@@ -725,6 +1071,43 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                 })
         })
     }
+}
+
+fn allocation_group(
+    allocation: &super::super::artifacts::allocated_damage::AllocatedDamage,
+) -> super::super::artifacts::action_targets::TargetGroupId {
+    use super::super::artifacts::allocated_damage::AllocatedDamage;
+
+    match allocation {
+        AllocatedDamage::Split { group, .. } | AllocatedDamage::MultiKickerEach { group, .. } => {
+            *group
+        }
+    }
+}
+
+fn declared_number(
+    selection: &Selection,
+    role: super::super::actions::DeclarationSlot,
+) -> Option<u32> {
+    let input = selection
+        .choices
+        .iter()
+        .find(|entry| super::super::actions::declaration_slot(&entry.slot) == Some(role))?;
+    match input.values.as_slice() {
+        [ChoiceValue::Number { value }] => Some(*value),
+        _ => None,
+    }
+}
+
+fn highest_number(slot: &ChoiceSlot) -> Option<u32> {
+    slot.options
+        .iter()
+        .filter_map(|option| match option {
+            ChoiceValue::Number { value } => Some(*value),
+            ChoiceValue::NumberRange { maximum, .. } => Some(*maximum),
+            _ => None,
+        })
+        .max()
 }
 
 fn quoted_units(price: &super::super::actions::QuotedManaPrice) -> u64 {

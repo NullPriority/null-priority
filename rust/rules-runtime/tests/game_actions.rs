@@ -73,6 +73,17 @@ fn pass(game: &mut Game, journal: &mut Vec<Command>, actor: SeatId) {
     apply(game, journal, next);
 }
 
+fn capture_actions_field_case(name:&str, observed:&serde_json::Value) {
+    let Some(directory)=std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") else { return };
+    let path=std::path::PathBuf::from(directory).join(name);
+    let file=std::fs::OpenOptions::new().create_new(true).write(true).open(&path)
+        .unwrap_or_else(|error|panic!("reserve {}: {error}",path.display()));
+    let mut output=std::io::BufWriter::new(file);
+    serde_json::to_writer_pretty(&mut output, observed)
+        .unwrap_or_else(|error|panic!("write {}: {error}",path.display()));
+    std::io::Write::flush(&mut output).unwrap_or_else(|error|panic!("flush {}: {error}",path.display()));
+}
+
 #[test]
 #[ignore = "requires the frozen real-card V2 pack in NP_NATIVE_GAME_PACK_V2"]
 fn real_chosen_and_fixed_mana_pay_counter_and_paid_activation_then_replay() {
@@ -873,6 +884,20 @@ fn real_printed_x_issues_an_exact_bound_and_seals_the_value_through_restore() {
     );
     assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
 
+    let unsupported_y = command(
+        &game,
+        A,
+        wanted,
+        vec![
+            choose("x", ChoiceValue::Number { value: 2 }),
+            choose("y", ChoiceValue::Number { value: 1 }),
+        ],
+    );
+    let y_refusal=game.submit(&unsupported_y).unwrap_err().code;
+    assert_eq!(y_refusal,ErrorCode::InvalidSelection);
+    assert_eq!(before, serde_json::to_vec(&game.snapshot()).unwrap());
+    let after_y_refusal=game.snapshot();
+
     let mut zero = Game::restore(catalog.clone(), game.snapshot()).unwrap();
     let mut zero_journal = Vec::new();
     let zero_command = command(
@@ -911,19 +936,65 @@ fn real_printed_x_issues_an_exact_bound_and_seals_the_value_through_restore() {
     let held = game.snapshot();
     let receipt = stack(held.state())[0].paid_cost.as_ref().unwrap();
     assert_eq!(receipt.declaration.announced_x, Some(2));
+    assert_eq!(receipt.declaration.announced_y, None);
     assert_eq!(receipt.mana_spent, [1, 0, 0, 0, 2, 0]);
+    let item = &stack(held.state())[0];
+    assert_eq!(
+        _quorune_rules_native::game::actions::spell_mana_spent(item),
+        Some((item.object.source.unwrap(), [1, 0, 0, 0, 2, 0]))
+    );
+    assert_eq!(
+        receipt.mana_colors_spent().collect::<Vec<_>>(),
+        [
+            _quorune_rules_native::game::artifacts::ManaColor::White,
+            _quorune_rules_native::game::artifacts::ManaColor::Green,
+        ]
+    );
+
+    // Stock accepts a retained Y only next to X. It does not offer a fresh Y cast.
+    let mut retained_wire = serde_json::to_value(&held).unwrap();
+    let declaration =
+        &mut retained_wire["state"]["scheduler"]["stack"][0]["paid_cost"]["declaration"];
+    assert!(declaration.get("announced_y").is_none());
+    declaration["announced_y"] = serde_json::json!(7);
+    let mut retained = Game::restore(
+        catalog.clone(),
+        serde_json::from_value(retained_wire).unwrap(),
+    )
+    .unwrap();
+    let restored = retained.snapshot();
+    let exact_held=serde_json::to_value(&held).unwrap();
+    let stored = &stack(restored.state())[0]
+        .paid_cost
+        .as_ref()
+        .unwrap()
+        .declaration;
+    assert_eq!((stored.announced_x, stored.announced_y), (Some(2), Some(7)));
 
     let mut replay = Game::restore(catalog, held).unwrap();
     pass(&mut game, &mut journal, A);
     pass(&mut game, &mut journal, B);
     for command in &journal[1..] {
         replay.submit(command).unwrap();
+        retained.submit(command).unwrap();
     }
     assert_eq!(
         serde_json::to_vec(&game.snapshot()).unwrap(),
         serde_json::to_vec(&replay.snapshot()).unwrap()
     );
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        serde_json::to_vec(&retained.snapshot()).unwrap()
+    );
     let final_state = game.snapshot();
+    capture_actions_field_case("actions-x-y-stack-payment.json", &serde_json::json!({
+        "before": serde_json::from_slice::<serde_json::Value>(&before).unwrap(),
+        "refused": {"code": y_refusal,"snapshot": after_y_refusal},
+        "held": exact_held,
+        "retained_y_restored": restored,
+        "terminal": final_state,
+        "retained_y_terminal": retained.snapshot(),
+    }));
     let tokens = final_state
         .state()
         .battlefield()
@@ -1879,6 +1950,24 @@ fn real_fixed_flashback_exiles_only_the_actual_countered_graveyard_cast() {
         let mut recovered = Game::restore(catalog.clone(), held).unwrap();
 
         pass(&mut game, &mut journal, A);
+        let before_stale = serde_json::to_vec(&game.snapshot()).unwrap();
+        let unknown = _quorune_rules_native::game::state::StackId(firebolt.0 + 7);
+        let forged = command(
+            &game,
+            B,
+            |action| matches!(action, Action::Cast { source, .. } if *source == counterspell),
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Stack { stack: unknown },
+                },
+            )],
+        );
+        assert_eq!(
+            game.submit(&forged).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before_stale);
         let counter = command(
             &game,
             B,
@@ -1896,6 +1985,11 @@ fn real_fixed_flashback_exiles_only_the_actual_countered_graveyard_cast() {
         assert_eq!(
             game.snapshot().state().card(original.id).unwrap().zone,
             terminal
+        );
+        assert!(
+            !stack(game.snapshot().state())
+                .iter()
+                .any(|item| item.id == firebolt)
         );
         assert_eq!(game.snapshot().state().player(B).unwrap().life, 40);
         for command in &journal[1..] {
@@ -2501,5 +2595,688 @@ fn real_mizzium_mortars_overload_has_actual_alternate_price_and_no_target_slots(
     assert_eq!(
         serde_json::to_vec(&finish).unwrap(),
         serde_json::to_vec(&restored.snapshot()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "requires the reviewed shared V5 card artifact"]
+fn native_rules_flags_keep_declared_price_and_priority_authority_distinct() {
+    use _quorune_rules_native::game::actions::QuotedManaPrice;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V5").expect("reviewed V5 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let definition = |name| {
+        catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let card = |name, owner, zone| FixtureCard {
+        definition: definition(name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let authoritative = QuotedManaPrice {
+        generic: 0,
+        colored: [0, 0, 0, 1, 0, 0],
+    };
+    let wrong_echo = QuotedManaPrice {
+        generic: 1,
+        colored: [0; 6],
+    };
+    let mut observed=Vec::new();
+
+    for strict in [true, false] {
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: format!("state-fields-strict-{strict}"),
+                seed: 19,
+                first_player: A,
+                config: GameConfig {
+                    strict_mana: strict,
+                    strict_timing: strict,
+                    ..GameConfig::default()
+                },
+                players: [A, B]
+                    .into_iter()
+                    .map(|seat| FixturePlayer {
+                        label: format!("Pilot {}", seat.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    card("Mountain", A, Zone::Battlefield),
+                    card("Lightning Bolt", A, Zone::Hand),
+                    card("Forest", B, Zone::Battlefield),
+                    card("Forest", B, Zone::Battlefield),
+                    card("Island", B, Zone::Hand),
+                    card("Grizzly Bears", B, Zone::Hand),
+                ],
+            },
+        )
+        .unwrap();
+        let bolt = source(&game, &definition("Lightning Bolt"));
+        let bears = source(&game, &definition("Grizzly Bears"));
+        let cast = command(
+            &game,
+            A,
+            |action| matches!(action,Action::Cast{source,..} if *source==bolt),
+            vec![choose(
+                "target_0",
+                ChoiceValue::Target {
+                    target: Target::Player { seat: B },
+                },
+            )],
+        );
+        let before = game.snapshot();
+        let before_wire = serde_json::to_vec(&before).unwrap();
+        let initial = serde_json::to_value(&before).unwrap();
+        let config = &initial["state"]["config"];
+        for field in ["strict_mana", "strict_timing"] {
+            if strict {
+                assert!(config.get(field).is_none());
+            } else {
+                assert_eq!(config[field], false);
+            }
+        }
+        let echo = game.submit_with_declared_price(&cast, Some(wrong_echo));
+        let echoed_error=echo.as_ref().err().map(|error|error.code.clone());
+        let after_echo=game.snapshot();
+        if strict {
+            assert_eq!(echo.unwrap_err().code, ErrorCode::InvalidSelection);
+            assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), before_wire);
+            game.submit_with_declared_price(&cast, Some(authoritative))
+                .unwrap();
+        } else {
+            echo.unwrap();
+        }
+        let held = game.snapshot();
+        assert_eq!(
+            stack(held.state())[0]
+                .paid_cost
+                .as_ref()
+                .unwrap()
+                .mana_spent,
+            authoritative.colored
+        );
+        game = Game::restore(catalog.clone(), held.clone()).unwrap();
+        assert_eq!(game.trusted_state().config().strict_mana, strict);
+        assert_eq!(game.trusted_state().config().strict_timing, strict);
+        let restored=game.snapshot();
+        pass(&mut game, &mut Vec::new(), A);
+        let opponent = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+        let bear_cast =
+            |action: &Action| matches!(action,Action::Cast{source,..} if *source==bears);
+        assert_eq!(
+            opponent.offers.iter().any(|offer| bear_cast(&offer.action)),
+            !strict
+        );
+        assert!(
+            !opponent
+                .offers
+                .iter()
+                .any(|offer| matches!(offer.action, Action::PlayLand { .. }))
+        );
+        if !strict {
+            let response = command(&game, B, bear_cast, Vec::new());
+            game.submit(&response).unwrap();
+            let after = game.snapshot();
+            assert_eq!(
+                stack(after.state())
+                    .last()
+                    .unwrap()
+                    .paid_cost
+                    .as_ref()
+                    .unwrap()
+                    .mana_spent,
+                [0, 0, 0, 0, 2, 0]
+            );
+        }
+        observed.push(serde_json::json!({
+            "strict":strict,
+            "before":initial,
+            "echoed_price":wrong_echo,
+            "echo_error":echoed_error,
+            "after_echo":after_echo,
+            "after_cast":held,
+            "restored":restored,
+            "opponent_priority_offer":opponent,
+            "after_response":game.snapshot(),
+        }));
+    }
+    capture_actions_field_case("actions-strict-rule-flags.json", &serde_json::json!({"cases":observed}));
+}
+
+fn advance_actions_case(
+    game: &mut Game,
+    tape: &mut Vec<Command>,
+    action: &Action,
+    slot: Option<&str>,
+) {
+    for _ in 0..32 {
+        let actor = game.decision_owner().expect("live actor");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        if decision.offers.iter().any(|offer| {
+            &offer.action == action
+                && slot.is_none_or(|slot| offer.choices.iter().any(|choice| choice.id == slot))
+        }) {
+            return;
+        }
+        if let Some(order) = decision
+            .offers
+            .iter()
+            .flat_map(|offer| &offer.choices)
+            .find(|slot| slot.id == "trigger_order")
+        {
+            let next = command(
+                game,
+                actor,
+                |action| *action == Action::Choose,
+                vec![ChoiceInput {
+                    slot: order.id.clone(),
+                    values: order.options.clone(),
+                }],
+            );
+            apply(game, tape, next);
+        } else {
+            pass(game, tape, actor);
+        }
+    }
+    panic!("action {action:?} and slot {slot:?} were not issued");
+}
+
+#[test]
+#[ignore = "requires the strict V6 draw-event pack in NP_NATIVE_GAME_PACK_V6"]
+fn equipped_block_pairs_offer_distinct_private_draws_through_restore() {
+    use _quorune_rules_native::game::{
+        combat::{CombatEvent, declaration_slot_id},
+        events::{TriggerContext, journal},
+        scheduler::StackKind,
+        state::Snapshot,
+    };
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("admitted draw-event pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let card = |name: &str, owner, zone| FixtureCard {
+        definition: catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "v6-actual-block-pair-optional-draw".into(),
+            seed: 8193401,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .into(),
+            cards: vec![
+                card("Infiltration Lens", A, Zone::Battlefield),
+                card("Plains", A, Zone::Battlefield),
+                card("Grizzly Bears", A, Zone::Battlefield),
+                card("Grizzly Bears", A, Zone::Battlefield),
+                card("Grizzly Bears", B, Zone::Battlefield),
+                card("Grizzly Bears", B, Zone::Battlefield),
+                card("Grizzly Bears", B, Zone::Battlefield),
+                card("Island", A, Zone::Library),
+                card("Mountain", A, Zone::Library),
+                card("Forest", A, Zone::Library),
+            ],
+        },
+    )
+    .unwrap();
+    let lens = source(
+        &game,
+        &card("Infiltration Lens", A, Zone::Battlefield).definition,
+    );
+    let bears = card("Grizzly Bears", A, Zone::Battlefield).definition;
+    let creatures = |seat| {
+        game.trusted_state()
+            .battlefield()
+            .filter(|object| object.controller == seat && object.definition == bears)
+            .map(|object| object.reference())
+            .collect::<Vec<_>>()
+    };
+    let attackers = creatures(A);
+    let blockers = creatures(B);
+    let [wearer, other] = <[ObjectRef; 2]>::try_from(attackers).unwrap();
+    let [first, second, unrelated] = <[ObjectRef; 3]>::try_from(blockers).unwrap();
+    let mut tape = Vec::new();
+    let target = |object| ChoiceValue::Target {
+        target: Target::Object { object },
+    };
+    let equip = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, .. } if *source == lens),
+        vec![choose("target_0", target(wearer))],
+    );
+    apply(&mut game, &mut tape, equip);
+    for actor in [A, B] {
+        pass(&mut game, &mut tape, actor);
+    }
+    assert_eq!(
+        _quorune_rules_native::game::attachments::current_object_attachment(
+            game.trusted_state(),
+            lens,
+        )
+        .unwrap()
+        .unwrap()
+        .recipient,
+        wearer,
+    );
+    advance_actions_case(&mut game, &mut tape, &Action::DeclareAttackers, None);
+    let attack = command(
+        &game,
+        A,
+        |action| *action == Action::DeclareAttackers,
+        [wearer, other]
+            .map(|attacker| {
+                choose(
+                    &declaration_slot_id(attacker),
+                    ChoiceValue::Target {
+                        target: Target::Player { seat: B },
+                    },
+                )
+            })
+            .into(),
+    );
+    apply(&mut game, &mut tape, attack);
+    advance_actions_case(&mut game, &mut tape, &Action::DeclareBlockers, None);
+    let block = command(
+        &game,
+        B,
+        |action| *action == Action::DeclareBlockers,
+        [(first, wearer), (second, wearer), (unrelated, other)]
+            .map(|(blocker, attacker)| choose(&declaration_slot_id(blocker), target(attacker)))
+            .into(),
+    );
+    game.submit(&block).unwrap();
+    tape.push(block);
+
+    let state = game.trusted_state();
+    let (block_event, pairs) = journal(state)
+        .iter()
+        .find_map(|event| match &event.kind {
+            EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. }) => Some((event.id, pairs)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(pairs.len(), 3);
+    let discoveries: Vec<_> = journal(state)
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::TriggerDiscovered { occurrence } if occurrence.source == Some(lens) => {
+                let TriggerContext::BlockPair {
+                    event: parent,
+                    pair,
+                } = occurrence.context
+                else {
+                    panic!("Lens lost its actual pair context");
+                };
+                assert_eq!(Some(block_event), event.cause);
+                assert_eq!(parent, block_event);
+                assert_eq!(occurrence.controller, A);
+                let edge = &pairs[usize::try_from(pair).unwrap()];
+                assert_eq!(edge.attacker, wearer);
+                Some((occurrence.id, pair, edge.blocker))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(discoveries.len(), 2);
+    assert_ne!(discoveries[0].0, discoveries[1].0);
+    assert_ne!(discoveries[0].1, discoveries[1].1);
+    assert!(discoveries.iter().any(|(_, _, blocker)| *blocker == first));
+    assert!(discoveries.iter().any(|(_, _, blocker)| *blocker == second));
+
+    let initial_hand = game.trusted_state().objects_in(A, Zone::Hand).len();
+    let mut offered = Vec::new();
+    let mut processed = Vec::new();
+    for (answer, draw_delta) in [("decline", 0), ("apply", 2)] {
+        advance_actions_case(
+            &mut game,
+            &mut tape,
+            &Action::Choose,
+            Some("optional_effect"),
+        );
+        let owner = game.observe(Viewer::Seat(A)).unwrap();
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        let choice = command(
+            &game,
+            A,
+            |action| *action == Action::Choose,
+            vec![choose(
+                "optional_effect",
+                ChoiceValue::Option { id: answer.into() },
+            )],
+        );
+        let held = game.snapshot();
+        let resolving = stack(held.state()).last().unwrap();
+        let receipt = resolving.trigger_occurrence.unwrap();
+        assert_eq!(resolving.object.kind, StackKind::TriggeredAbility);
+        assert_eq!(resolving.object.source, Some(lens));
+        assert_eq!(resolving.object.controller, A);
+        assert!(resolving.targets_checked && resolving.object.targets.is_empty());
+        assert_eq!(receipt.cause, block_event);
+        assert!(discoveries.iter().any(|(id, _, _)| receipt.id == *id));
+        offered.push((resolving.id, receipt.id));
+        let mut unrelated_pilot = choice.clone();
+        unrelated_pilot.pilot = B;
+        assert_eq!(
+            game.submit(&unrelated_pilot).unwrap_err().code,
+            ErrorCode::ForeignPilot
+        );
+        assert_eq!(game.snapshot(), held);
+
+        let mut forged = serde_json::to_value(&held).unwrap();
+        let saved_stack = forged["state"]["scheduler"]["stack"]
+            .as_array_mut()
+            .unwrap();
+        let forged_context = &mut saved_stack.last_mut().unwrap()["trigger_context"];
+        assert_eq!(forged_context["kind"], "block_pair");
+        forged_context["pair"] = serde_json::json!(u32::MAX);
+        let forged: Snapshot = serde_json::from_value(forged).unwrap();
+        assert!(Game::restore(catalog.clone(), forged).is_err());
+
+        let mut restored = Game::restore(catalog.clone(), held.clone()).unwrap();
+        assert_eq!(
+            restored.observe(Viewer::Seat(A)).unwrap().decision,
+            owner.decision
+        );
+        let resumed = restored.submit(&choice).unwrap();
+        let committed = game.submit(&choice).unwrap();
+        assert_eq!(resumed.events, committed.events);
+        assert_eq!(game.snapshot(), restored.snapshot());
+        let draws: Vec<_> = committed
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::CardDrawn {
+                        seat: A,
+                        facts: Some(_)
+                    }
+                )
+            })
+            .collect();
+        assert_eq!(draws.len(), draw_delta);
+        assert_eq!(
+            game.trusted_state().objects_in(A, Zone::Hand).len(),
+            initial_hand + draw_delta,
+        );
+        processed.push((held, choice.clone(), committed.events));
+        tape.push(choice);
+    }
+    assert_ne!(offered[0].0, offered[1].0);
+    assert_ne!(offered[0].1, offered[1].1);
+    assert!(stack(game.trusted_state()).is_empty());
+    assert!(
+        game.observe(Viewer::Seat(B))
+            .unwrap()
+            .player(A)
+            .unwrap()
+            .hand
+            .iter()
+            .all(|card| card.definition.is_none())
+    );
+    capture_actions_field_case(
+        "actions-v6-actual-block-pair-optional-draw.json",
+        &serde_json::json!({
+            "source": lens, "block_event": block_event, "discoveries": discoveries,
+            "offered": offered, "processed": processed, "commands": tape,
+            "resolved": game.snapshot(),
+        }),
+    );
+}
+
+#[test]
+#[ignore = "requires the strict V6 Path to Exile pack in NP_NATIVE_GAME_PACK_V6"]
+fn exiled_objects_controller_owns_both_optional_search_grants_through_restore() {
+    use _quorune_rules_native::game::{
+        events::journal, scheduler::SchedulerEvent, state::Snapshot,
+    };
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("admitted Path to Exile pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let card = |name: &str, owner, controller, zone| FixtureCard {
+        definition: catalog
+            .cards()
+            .find(|card| card.name == name)
+            .unwrap()
+            .id
+            .clone(),
+        owner,
+        controller,
+        zone,
+        tapped: false,
+        commander: false,
+    };
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "v6-exile-original-controller-optional-search".into(),
+            seed: 6173001,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B]
+                .map(|seat| FixturePlayer {
+                    label: format!("Pilot {}", seat.0),
+                    life: 40,
+                })
+                .into(),
+            cards: vec![
+                card("Path to Exile", A, A, Zone::Hand),
+                card("Plains", A, A, Zone::Battlefield),
+                card("Plains", A, A, Zone::Library),
+                card("Grizzly Bears", A, B, Zone::Battlefield),
+                card("Grizzly Bears", B, B, Zone::Library),
+                card("Forest", B, B, Zone::Library),
+            ],
+        },
+    )
+    .unwrap();
+    let spell = source(&game, &card("Path to Exile", A, A, Zone::Hand).definition);
+    let objects = game.trusted_state();
+    let target = objects
+        .battlefield()
+        .find(|object| object.controller == B)
+        .unwrap()
+        .reference();
+    assert_eq!(objects.object(target).unwrap().owner, A);
+    let forest = source(&game, &card("Forest", B, B, Zone::Library).definition);
+    let forbidden = objects
+        .card(objects.objects_in(A, Zone::Library)[0])
+        .unwrap()
+        .reference();
+    let mut tape = Vec::new();
+    let object_value = |object| ChoiceValue::Target {
+        target: Target::Object { object },
+    };
+    let cast = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Cast {source, ..} if *source == spell),
+        vec![choose("target_0", object_value(target))],
+    );
+    apply(&mut game, &mut tape, cast);
+    advance_actions_case(
+        &mut game,
+        &mut tape,
+        &Action::Choose,
+        Some("optional_effect"),
+    );
+    assert_eq!(game.decision_owner(), Some(B));
+    assert!(game.observe(Viewer::Seat(A)).unwrap().decision.is_none());
+    assert_eq!(
+        game.trusted_state().card(target.id).unwrap().zone,
+        Zone::Exile
+    );
+    assert_eq!(game.trusted_state().card(target.id).unwrap().controller, A);
+    let may = game.snapshot();
+    let stack_id = stack(may.state()).last().unwrap().id;
+    let answer = |game: &Game, id: &str| {
+        command(
+            game,
+            B,
+            |action| *action == Action::Choose,
+            vec![choose(
+                "optional_effect",
+                ChoiceValue::Option { id: id.into() },
+            )],
+        )
+    };
+    let accept = answer(&game, "apply");
+    let mut wrong_chooser = accept.clone();
+    wrong_chooser.pilot = A;
+    assert_eq!(
+        game.submit(&wrong_chooser).unwrap_err().code,
+        ErrorCode::ForeignPilot
+    );
+    assert_eq!(game.snapshot(), may);
+
+    let mut declined = Game::restore(catalog.clone(), may.clone()).unwrap();
+    let reply = answer(&declined, "decline");
+    let decline = declined.submit(&reply).unwrap();
+    assert!(stack(declined.trusted_state()).is_empty());
+    assert!(
+        decline
+            .events
+            .iter()
+            .all(|event| !matches!(event.kind, EventKind::LibraryShuffled { .. }))
+    );
+    assert_eq!(
+        declined.trusted_state().object(forest).unwrap().zone,
+        Zone::Library
+    );
+
+    let mut resumed_may = Game::restore(catalog.clone(), may.clone()).unwrap();
+    let reopened = resumed_may.submit(&accept).unwrap();
+    let issued = game.submit(&accept).unwrap();
+    assert_eq!(game.snapshot(), resumed_may.snapshot());
+    assert_eq!(issued.events, reopened.events);
+    assert!(issued.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::Scheduler(SchedulerEvent::EffectChoiceAccepted { actor: B, decision, stack, .. })
+            if *decision == accept.decision_id && *stack == stack_id
+    )));
+    tape.push(accept);
+    assert_eq!(game.decision_owner(), Some(B));
+    assert!(game.observe(Viewer::Seat(A)).unwrap().decision.is_none());
+    let private = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+    let slot = private.offers[0]
+        .choices
+        .iter()
+        .find(|slot| slot.id == "selection_cards")
+        .unwrap();
+    assert_eq!((slot.min, slot.max), (0, 1));
+    assert_eq!(slot.options, vec![object_value(forest)]);
+    let search = game.snapshot();
+    let pick = |object| {
+        command(
+            &game,
+            B,
+            |action| *action == Action::Choose,
+            vec![choose("selection_cards", object_value(object))],
+        )
+    };
+    let other_library = pick(forbidden);
+    let chosen = pick(forest);
+    assert_eq!(
+        game.submit(&other_library).unwrap_err().code,
+        ErrorCode::InvalidSelection,
+    );
+    assert_eq!(game.snapshot(), search);
+    let search_bytes = serde_json::to_vec(&search).unwrap();
+    let decoded: Snapshot = serde_json::from_slice(&search_bytes).unwrap();
+    let mut resumed_search = Game::restore(catalog.clone(), decoded).unwrap();
+    let mut empty_search = Game::restore(catalog.clone(), search.clone()).unwrap();
+    let find_none = command(
+        &empty_search,
+        B,
+        |action| *action == Action::Choose,
+        vec![ChoiceInput {
+            slot: "selection_cards".into(),
+            values: vec![],
+        }],
+    );
+    let no_find = empty_search.submit(&find_none).unwrap();
+    assert!(
+        no_find
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::LibraryShuffled { owner: B }))
+    );
+    assert_eq!(
+        empty_search.trusted_state().object(forest).unwrap().zone,
+        Zone::Library
+    );
+    let resumed = resumed_search.submit(&chosen).unwrap();
+    let selected = game.submit(&chosen).unwrap();
+    tape.push(chosen);
+    assert_eq!(selected.events, resumed.events);
+    assert_eq!(game.snapshot(), resumed_search.snapshot());
+    let move_at = selected
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event.kind,
+                EventKind::ZoneChanged {
+                    to: Some(arrival), origin: Zone::Library, destination: Zone::Battlefield, ..
+                } if arrival.id == forest.id && arrival.incarnation == forest.incarnation + 1
+            )
+        })
+        .unwrap();
+    let shuffle_at = selected
+        .events
+        .iter()
+        .position(|event| matches!(event.kind, EventKind::LibraryShuffled { owner: B }))
+        .unwrap();
+    assert!(move_at < shuffle_at);
+    let found = game.trusted_state().card(forest.id).unwrap();
+    assert_eq!(
+        (found.zone, found.controller, found.tapped),
+        (Zone::Battlefield, B, true)
+    );
+    assert_eq!(
+        game.trusted_state().object(forbidden).unwrap().zone,
+        Zone::Library
+    );
+    assert!(stack(game.trusted_state()).is_empty());
+    assert_eq!(
+        journal(game.trusted_state())
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::LibraryShuffled { .. }))
+            .count(),
+        1,
+    );
+    capture_actions_field_case(
+        "actions-v6-actual-affected-controller-optional-search.json",
+        &serde_json::json!({
+            "original_target": target, "target_owner": A, "searching_controller": B,
+            "may": may, "decline": decline.events, "search": search, "fail_to_find": no_find.events,
+            "committed": selected.events, "commands": tape, "resolved": game.snapshot(),
+        }),
     );
 }

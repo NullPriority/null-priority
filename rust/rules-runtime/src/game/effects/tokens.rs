@@ -15,7 +15,7 @@ pub(super) fn create(
     actor: SeatId,
     count: u32,
     attack_this_combat: bool,
-) -> Result<(), Error> {
+) -> Result<Vec<crate::game::state::ObjectRef>, Error> {
     if catalog.token(definition).is_none() {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -60,5 +60,20 @@ pub(super) fn create(
         events::publish_token_entries(state, catalog, &created)
             .map_err(|error| effect_error(entry, error))?;
     }
+    Ok(created)
+}
+
+/// Living Weapon observes a genuine Germ entry before attaching. Both
+/// operations complete inside one instruction before the next SBA boundary.
+pub(super) fn create_then_attach(
+    state:&mut State,catalog:&Catalog,entry:&StackEntry,definition:&CardId,
+) -> Result<(),Error> {
+    let created = create(state, catalog, entry, definition, entry.object.controller, 1, false)?;
+    let [germ] = created.as_slice() else {
+        return Err(super::invalid_state("ordered attachment requires its exact one created token"));
+    };
+    // A departed Equipment produces no attachment. The Germ was nevertheless
+    // created, and normal SBA determines its later fate.
+    super::modifiers::attach_source(state, catalog, entry, *germ)?;
     Ok(())
 }

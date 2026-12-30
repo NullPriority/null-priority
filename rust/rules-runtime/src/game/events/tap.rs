@@ -4,8 +4,9 @@ use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
 use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{AbilityId, cost::CostSlotId};
 use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
-use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -26,6 +27,15 @@ pub enum TapManaScope {
     AnyTap,
     PaidForMana,
     PositivePaidMana,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectedTapPayment {
+    pub payer: SeatId,
+    pub ability: AbilityId,
+    pub slot: CostSlotId,
+    pub occurrence: u16,
 }
 
 impl TapManaScope {
@@ -85,6 +95,12 @@ pub(super) fn append_committed_tap(
     plan: &TapPlan,
     cause: CommittedTapCause,
 ) -> Result<EventId, EventError> {
+    append_tap_with_payment(state,plan,cause,None)
+}
+
+fn append_tap_with_payment(
+    state:&mut State, plan:&TapPlan, cause:CommittedTapCause, payment:Option<SelectedTapPayment>,
+) -> Result<EventId,EventError> {
     let current = state.object(plan.subject.reference)?;
     if current.zone != Zone::Battlefield
         || current.controller != plan.subject.controller
@@ -101,6 +117,7 @@ pub(super) fn append_committed_tap(
         before: plan.subject.clone(),
         tapped: plan.tapped,
         cause,
+        payment,
     };
     if let CommittedTapCause::Regeneration { receipt } = cause {
         if !plan.tapped
@@ -115,6 +132,35 @@ pub(super) fn append_committed_tap(
     } else {
         emit(state, event)
     }
+}
+
+pub(crate) fn pay_selected_tap(
+    state:&mut State,catalog:&Catalog,object:ObjectRef,payer:SeatId,ability:&str,
+    slot:CostSlotId,occurrence:u16,
+) -> Result<EventId,EventError> {
+    if catalog.schema_version()<6 || ability.is_empty() || !state.player(payer)?.in_game {
+        return Err(EventError::Invalid("selected tap requires its actual paid scope"));
+    }
+    let plan = TapPlan::prepare(state,catalog,object,true)?
+        .filter(|plan|plan.facts().controller==payer)
+        .ok_or(EventError::Invalid("selected tap requires the payer's exact untapped permanent"))?;
+    state.set_tapped(object,true)?;
+    let cause=CommittedTapCause::Cost;
+    let receipt=append_tap_with_payment(state,&plan,cause,Some(SelectedTapPayment{payer,ability:ability.into(),slot,occurrence}))?;
+    publish_tap_observers(state,catalog,receipt,&plan,cause)?;
+    Ok(receipt)
+}
+
+pub(crate) fn validate_selected_tap_payment(
+    state:&State,event:EventId,object:ObjectRef,payer:SeatId,ability:&str,slot:CostSlotId,occurrence:u16,
+) -> Result<(),EventError> {
+    if !matches!(super::event_at(state,event).map(|event|&event.kind),Some(EventKind::TapChanged{
+        before,tapped:true,cause:CommittedTapCause::Cost,payment:Some(paid)
+    }) if before.reference==object && before.controller==payer
+        && (paid.payer,paid.ability.as_str(),paid.slot,paid.occurrence)==(payer,ability,slot,occurrence)) {
+        return Err(EventError::Invalid("selected tap differs from the actual paid occurrence"));
+    }
+    Ok(())
 }
 
 fn matches_tap(
@@ -298,6 +344,7 @@ pub(super) fn validate_tap_subscription(
                 before,
                 tapped,
                 cause,
+                ..
             },
         ..
     }) = super::event_at(state, event)

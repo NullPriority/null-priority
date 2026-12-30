@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     AttachmentTarget, Card, Catalog, CommanderDesignationId, FixtureCard, GameResult, ObjectId,
@@ -70,7 +70,10 @@ impl State {
         kind: ObjectKind,
     ) -> Result<ObjectRef, StateError> {
         self.player(input.owner)?;
-        self.player(input.controller)?;
+        let controller = self.player(input.controller)?;
+        let acquired = (input.zone == Zone::Battlefield).then_some(
+            super::AcquiredControlTurnCount::Count(controller.turns_begun),
+        );
         if input.definition.is_empty() || input.definition.trim() != input.definition {
             return Err(StateError::InvalidSetup(
                 "expected a nonempty catalog identity",
@@ -118,6 +121,16 @@ impl State {
             self.check_zone_timestamps(2)?;
         }
         let timestamp = self.next_timestamp()?;
+        let control_timestamp = if self
+            .rules_profile()
+            .state_modes()
+            .control_history
+            .records_acquisition_timestamps()
+        {
+            timestamp
+        } else {
+            0
+        };
         self.next_object = id;
         if let Some(value) = physical {
             self.next_physical = value;
@@ -142,20 +155,33 @@ impl State {
             zone: input.zone,
             timestamp,
             control_since: self.turn_sequence(),
-            control_timestamp: timestamp,
+            acquired_control_turn_count: acquired,
+            control_timestamp,
             entered_on: self.turn_sequence(),
             tapped: input.tapped,
             marked_damage: 0,
             deathtouch_damage: false,
             counters: Default::default(),
+            counter_timestamps: BTreeMap::new(),
             face_down: false,
+            manifest_arrival: None,
+            copied_token_form: None,
             phased_out: false,
+            goad_designations: Vec::new(),
+            permanent_statuses: Default::default(),
+            world_supertype_timestamp: None,
+            phasing_record: None,
+            source_continuity: None,
+            battle_protector: None,
             known_to,
             revealed_to,
             attached_to: None,
             attachment_timestamp: None,
+            attachment_effect: None,
             last_activation_turn: None,
+            activation_uses: BTreeMap::new(),
             chosen_color: None,
+            chosen_siege_mode: None,
             stack_play_permission: None,
             registered_copy: None,
             attachments: Default::default(),
@@ -176,10 +202,19 @@ impl State {
         definition: super::CardId,
         controller: SeatId,
     ) -> Result<ObjectRef, StateError> {
+        self.insert_token(definition, controller, controller)
+    }
+
+    pub(super) fn insert_token(
+        &mut self,
+        definition: super::CardId,
+        owner: SeatId,
+        controller: SeatId,
+    ) -> Result<ObjectRef, StateError> {
         self.insert_card(
             FixtureCard {
                 definition,
-                owner: controller,
+                owner,
                 controller,
                 zone: Zone::Battlefield,
                 tapped: false,
@@ -430,11 +465,25 @@ impl State {
             play_permission,
         } = plan;
         let entered_on = self.turn_sequence();
+        let controller_turns = self.players[usize::from(controller.0)].turns_begun;
         let timestamp = self
             .next_timestamp()
             .expect("timestamp reserved for checked zone movement");
+        let control_timestamp = if self
+            .rules_profile()
+            .state_modes()
+            .control_history
+            .records_acquisition_timestamps()
+        {
+            timestamp
+        } else {
+            0
+        };
         let alias = self.rng.reference_alias(&self.game_id, timestamp);
         let (known_to, revealed_to) = self.visibility(destination, owner);
+        if origin == Zone::Battlefield {
+            self.forget_soulbond_member(reference);
+        }
         self.detach_for_departure(reference);
         self.index_remove(source_seat, origin, reference.id);
         if origin == Zone::Library {
@@ -442,6 +491,7 @@ impl State {
             self.remove_library_disclosure(owner, reference);
         } else if origin == Zone::Exile {
             self.forget_object_play_permissions(reference.id);
+            self.forget_exile_link_subject(reference);
         }
         let card = self
             .cards
@@ -456,24 +506,37 @@ impl State {
         card.marked_damage = 0;
         card.deathtouch_damage = false;
         card.counters.clear();
+        card.counter_timestamps.clear();
         card.face_down = false;
+        card.manifest_arrival = None;
         card.last_activation_turn = None;
+        card.activation_uses.clear();
         card.chosen_color = None;
+        card.chosen_siege_mode = None;
         card.stack_play_permission = if destination == Zone::Stack {
             play_permission
         } else {
             None
         };
         card.phased_out = false;
+        card.goad_designations.clear();
+        card.permanent_statuses = Default::default();
+        card.world_supertype_timestamp = None;
+        card.phasing_record = None;
+        card.source_continuity = None;
+        card.battle_protector = None;
         card.known_to = known_to;
         card.revealed_to = revealed_to;
         card.commander_zone_pending =
             card.commander.is_some() && matches!(destination, Zone::Graveyard | Zone::Exile);
         if destination == Zone::Battlefield {
+            card.acquired_control_turn_count =
+                Some(super::AcquiredControlTurnCount::Count(controller_turns));
             card.control_since = entered_on;
-            card.control_timestamp = timestamp;
+            card.control_timestamp = control_timestamp;
             card.entered_on = entered_on;
         } else {
+            card.acquired_control_turn_count = None;
             card.control_since = 0;
             card.control_timestamp = 0;
             card.entered_on = 0;
@@ -492,12 +555,46 @@ impl State {
         result
     }
 
+    pub(crate) fn activation_used_this_turn(
+        &self,
+        reference: ObjectRef,
+        ability: &super::super::artifacts::AbilityId,
+    ) -> bool {
+        self.object(reference).is_ok_and(|card| {
+            card.activation_uses.get(ability).copied() == Some(self.turn_sequence())
+        })
+    }
+
+    pub(crate) fn record_activation_use(
+        &mut self,
+        reference: ObjectRef,
+        ability: &super::super::artifacts::AbilityId,
+    ) -> Result<(), StateError> {
+        let turn = self.turn_sequence();
+        let card = self.object(reference)?;
+        if turn == 0
+            || card.zone != Zone::Battlefield
+            || ability.is_empty()
+            || self.activation_used_this_turn(reference, ability)
+        {
+            return Err(StateError::InvalidMutation(
+                "activation use has no current unused permanent occurrence",
+            ));
+        }
+        let uses = &mut self.object_mut(reference)?.activation_uses;
+        uses.retain(|_, recorded| *recorded == turn);
+        uses.insert(ability.clone(), turn);
+        Ok(())
+    }
+
     pub(crate) fn change_control(
         &mut self,
         reference: ObjectRef,
         controller: SeatId,
     ) -> Result<(), StateError> {
-        if !self.player(controller)?.in_game {
+        let new_controller = self.player(controller)?;
+        let controller_turns = new_controller.turns_begun;
+        if !new_controller.in_game {
             return Err(StateError::InvalidMutation(
                 "controller is no longer in the game",
             ));
@@ -509,12 +606,41 @@ impl State {
         let previous = card.controller;
         if previous != controller {
             let sequence = self.turn_sequence();
-            let control_timestamp = self.next_timestamp()?;
+            let mut clock = self.timestamp;
+            let control_timestamp = if self
+                .rules_profile()
+                .state_modes()
+                .control_history
+                .records_acquisition_timestamps()
+            {
+                clock = clock
+                    .checked_add(1)
+                    .ok_or(StateError::Limit("control timestamp"))?;
+                clock
+            } else {
+                0
+            };
+            let continuity = super::object_forms::continued_source(
+                card.source_continuity,
+                super::super::layers::SourceTransition::ControlChanged,
+                &mut clock,
+            )?;
+            self.timestamp = clock;
+            self.forget_soulbond_member(reference);
             self.index_remove(previous, Zone::Battlefield, reference.id);
             let card = self.object_mut(reference)?;
             card.controller = controller;
             card.control_since = sequence;
+            card.acquired_control_turn_count =
+                Some(super::AcquiredControlTurnCount::Count(controller_turns));
             card.control_timestamp = control_timestamp;
+            card.source_continuity = continuity;
+            if card.battle_protector == Some(controller) {
+                card.battle_protector = None;
+            }
+            if card.face_down {
+                card.known_to = BTreeSet::from([controller]);
+            }
             self.players[usize::from(controller.0)]
                 .zones
                 .entry(Zone::Battlefield)
@@ -543,13 +669,27 @@ impl State {
         reference: ObjectRef,
         tapped: bool,
     ) -> Result<(), StateError> {
-        let card = self.object_mut(reference)?;
+        let card = self.object(reference)?;
         if card.zone != Zone::Battlefield || card.phased_out {
             return Err(StateError::InvalidMutation(
                 "only a phased-in battlefield object can tap or untap",
             ));
         }
+        if card.tapped == tapped {
+            return Ok(());
+        }
+        let transition = if tapped {
+            super::super::layers::SourceTransition::Tapped
+        } else {
+            super::super::layers::SourceTransition::Untapped
+        };
+        let mut clock = self.timestamp;
+        let continuity =
+            super::object_forms::continued_source(card.source_continuity, transition, &mut clock)?;
+        self.timestamp = clock;
+        let card = self.object_mut(reference)?;
         card.tapped = tapped;
+        card.source_continuity = continuity;
         Ok(())
     }
 
@@ -637,9 +777,24 @@ impl State {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        if !matches!(name.as_str(), "+1/+1" | "-1/-1")
-            && name != crate::game::events::counter_name(crate::game::artifacts::CounterKind::Page)
-        {
+        if let Some(counter) = crate::game::artifacts::CounterKind::for_name(&name) {
+            let card = self.object(reference)?;
+            if card.zone != Zone::Battlefield {
+                return Err(StateError::WrongZone(card.zone));
+            }
+            let before = card.counters.get(&name).copied().unwrap_or(0);
+            let after = before
+                .checked_add(amount)
+                .ok_or(StateError::Limit("counters"))?;
+            self.commit_counter_amounts(&[crate::game::events::CounterAmountUpdate {
+                object: reference,
+                counter,
+                before,
+                after,
+            }])?;
+            return Ok(after);
+        }
+        if name != "-1/-1" {
             return Err(StateError::Unsupported(
                 "this counter has no native placement owner",
             ));
@@ -665,6 +820,7 @@ impl State {
             .expect("validated card disappeared");
         let target = card.attached_to.take();
         card.attachment_timestamp = None;
+        card.attachment_effect = None;
         let attachments = std::mem::take(&mut card.attachments);
         match target {
             Some(AttachmentTarget::Object(target)) => {
@@ -683,6 +839,7 @@ impl State {
             if let Ok(child) = self.object_mut(child) {
                 child.attached_to = None;
                 child.attachment_timestamp = None;
+                child.attachment_effect = None;
             }
         }
     }
@@ -781,9 +938,49 @@ impl State {
     }
 
     pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
+        match (self.rules_profile().edition(), &self.stock_import_origin) {
+            (super::RulesEdition::VerifiedStockV3, Some(origin))
+                if self.isolated_import_aliases && self.revision >= origin.origin_revision =>
+            {
+                origin.validate()?;
+            }
+            (super::RulesEdition::VerifiedStockV3, _) | (_, Some(_)) => {
+                return Err(StateError::InvalidSnapshot(
+                    "historical rules and stored stock origin differ",
+                ));
+            }
+            (_, None) => {}
+        }
         self.validate_library_knowledge()?;
         self.validate_library_top_disclosures()?;
         self.validate_play_permissions()?;
+        self.validate_exile_links(catalog)?;
+        self.validate_player_counters()?;
+        match (self.rules_profile().edition(), self.spell_name_ledger()) {
+            (super::RulesEdition::Established | super::RulesEdition::VerifiedStockV3, None) => {}
+            (super::RulesEdition::StateAuthority, Some(ledger)) if ledger.has_cast_history() => {
+                ledger
+                    .validate(self, catalog)
+                    .map_err(|_| StateError::InvalidSnapshot("invalid spell name history"))?;
+            }
+            _ => {
+                return Err(StateError::InvalidSnapshot(
+                    "spell name history differs from the active rules profile",
+                ));
+            }
+        }
+        if self.last_land_play_grant.is_some_and(|id| {
+            catalog.schema_version() < 6
+                || !matches!(
+                    crate::game::events::event_at(self, id).map(|event| &event.kind),
+                    Some(crate::game::events::EventKind::AdditionalLandPlayGranted {seat, turn})
+                        if *turn > 0 && *turn <= self.turn_sequence() && self.player(*seat).is_ok()
+                )
+        }) {
+            return Err(StateError::InvalidSnapshot(
+                "land play allowance has no actual grant receipt",
+            ));
+        }
         self.validate_stack_play_permissions()?;
         self.validate_upkeep_boundaries()?;
         self.config.check()?;
@@ -810,7 +1007,10 @@ impl State {
         self.validate_mana_lots(catalog)?;
         self.rng.validate()?;
         self.validate_token_tombstones(catalog)?;
-        if self.game_id.trim().is_empty() || !(2..=6).contains(&self.players.len()) {
+        if self.game_id.trim().is_empty()
+            || !(2..=6).contains(&self.players.len())
+            || self.players.len() > self.config.max_players
+        {
             return Err(StateError::InvalidSnapshot("invalid game id or seat count"));
         }
         self.player(self.first_player)?;
@@ -820,9 +1020,11 @@ impl State {
             .and_then(|()| self.events.validate_timing(self.turn_sequence()))
             .and_then(|()| crate::game::events::validate_turn_occurrences(self))
             .and_then(|()| crate::game::events::validate_regeneration_targets(self))
+            .and_then(|()| crate::game::events::validate_event_time(self))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
+        self.validate_retained_soulbond(catalog)?;
         let mut labels = BTreeSet::new();
         let mut indexed = BTreeSet::new();
         for (index, player) in self.players.iter().enumerate() {
@@ -832,8 +1034,18 @@ impl State {
             {
                 return Err(StateError::InvalidSnapshot("invalid player order or label"));
             }
+            if player.imported_deck_name.is_some()
+                && (!self.isolated_import_aliases || self.registration_id(player.id).is_some())
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid legacy deck name provenance",
+                ));
+            }
             if player.last_turn_started_at > self.timestamp
-                || (player.last_turn_started_at == 0) != (player.turns_begun == 0)
+                || (player.last_turn_started_at != 0 && player.turns_begun == 0)
+                || (player.last_turn_started_at == 0
+                    && player.turns_begun > 0
+                    && !self.isolated_import_aliases)
             {
                 return Err(StateError::InvalidSnapshot(
                     "invalid player turn-start clock",
@@ -886,7 +1098,20 @@ impl State {
                 .card(&card.definition)
                 .ok_or_else(|| StateError::UnknownCard(card.definition.clone()))?;
             self.validate_entry_designation(card, definition)?;
-            if definition.token != (card.kind == ObjectKind::Token) {
+            let valid_kind = match card.kind {
+                ObjectKind::Card => !definition.token && card.copied_token_form.is_none(),
+                ObjectKind::Token => {
+                    self.valid_synthetic_form(
+                        catalog,
+                        &card.definition,
+                        card.copied_token_form.as_ref(),
+                    ) && card
+                        .copied_token_form
+                        .as_ref()
+                        .is_none_or(|form| form.source.id != card.id)
+                }
+            };
+            if !valid_kind {
                 return Err(StateError::InvalidSnapshot(
                     "token definition and object kind disagree",
                 ));
@@ -957,41 +1182,94 @@ impl State {
                     "invalid private zone controller",
                 ));
             }
-            if card.face_down || card.phased_out {
-                return Err(StateError::Unsupported(
-                    "face-down and phasing state require a native rules owner",
+            self.validate_phasing_and_continuity(card)?;
+            self.validate_goad_designations(card)?;
+            self.validate_permanent_status_state(card)?;
+            if card.battle_protector.is_some_and(|seat| {
+                catalog.schema_version() < 6
+                    || card.zone != Zone::Battlefield
+                    || !definition.has_type(super::CardType::Battle)
+                    || seat == card.controller
+                    || !self.player(seat).is_ok_and(|player| player.in_game)
+            }) {
+                return Err(StateError::InvalidSnapshot(
+                    "Battle protector is not an exact eligible live opponent",
                 ));
             }
+            self.validate_face_down_form(catalog, card)?;
+            let enchant = definition.aura_enchant.as_ref();
             self.validate_object_links(
                 card,
-                definition.aura_enchant.is_some()
+                enchant.is_some_and(|enchant| enchant.predicate.is_some())
                     || definition
                         .subtypes
                         .iter()
                         .any(|kind| kind.eq_ignore_ascii_case("equipment")),
+                self.rules_profile().edition() == super::RulesEdition::StateAuthority
+                    && enchant.is_some_and(|enchant| enchant.player.is_some()),
             )?;
             if card.counters.iter().any(|(name, value)| {
                 *value == 0
-                    || (!matches!(name.as_str(), "+1/+1" | "-1/-1")
-                        && !(catalog.schema_version() >= 5
-                            && name
-                                == crate::game::events::counter_name(
-                                    crate::game::artifacts::CounterKind::Page,
-                                )))
+                    || (name != "-1/-1"
+                        && !crate::game::artifacts::CounterKind::for_name(name).is_some_and(
+                            |kind| {
+                                self.supports_counter_kind(kind)
+                                    && (kind != crate::game::artifacts::CounterKind::Page
+                                        || catalog.schema_version() >= 5)
+                            },
+                        ))
             }) {
                 return Err(StateError::Unsupported(
                     "this counter has no native state owner",
                 ));
             }
+            self.validate_permanent_counter_timestamps(card)?;
+            if let Some(acquired) = card.acquired_control_turn_count {
+                let controller_turns = self.player(card.controller)?.turns_begun;
+                let valid = card.zone == Zone::Battlefield
+                    && match acquired {
+                        super::AcquiredControlTurnCount::Count(turns) => turns <= controller_turns,
+                        super::AcquiredControlTurnCount::BeforeFirstRepresentedTurn(value) => {
+                            value < 0
+                                && card.legacy_identity.as_ref().is_some_and(|identity| {
+                                    identity.incarnation() == card.incarnation
+                                })
+                        }
+                    };
+                if !valid {
+                    return Err(StateError::InvalidSnapshot(
+                        "invalid controller own-turn acquisition",
+                    ));
+                }
+            }
             if card
                 .last_activation_turn
                 .is_some_and(|turn| card.zone != Zone::Battlefield || turn > self.turn_sequence())
                 || card.control_timestamp > self.timestamp
+                || (card.control_timestamp != 0
+                    && !self
+                        .rules_profile()
+                        .state_modes()
+                        .control_history
+                        .records_acquisition_timestamps())
                 || card.control_since > self.turn_sequence()
                 || card.entered_on > self.turn_sequence()
             {
                 return Err(StateError::InvalidSnapshot(
                     "invalid control or battlefield arrival clock",
+                ));
+            }
+            if !card.activation_uses.is_empty()
+                && (catalog.schema_version() < 6
+                    || card.zone != Zone::Battlefield
+                    || card.activation_uses.iter().any(|(ability, turn)| {
+                        *turn == 0
+                            || *turn > self.turn_sequence()
+                            || catalog.ability(ability).is_none()
+                    }))
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid recorded activation use",
                 ));
             }
             if card.zone != Zone::Battlefield
@@ -1009,6 +1287,7 @@ impl State {
                 && card.known_to.iter().copied().eq([card.owner])
                 && card.revealed_to.is_empty();
             if !owner_memory
+                && !card.face_down
                 && self.visibility(card.zone, card.owner)
                     != (card.known_to.clone(), card.revealed_to.clone())
             {

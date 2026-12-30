@@ -4,27 +4,47 @@ pub mod archive;
 mod card_store;
 mod counters;
 mod entry_designation;
+mod exile_links;
+mod goad;
 pub mod legacy;
 pub mod legacy_stack;
 mod library;
 mod library_disclosure;
 mod links;
 mod mana;
+mod object_forms;
 mod objects;
 mod play_permissions;
+mod player_counters;
 mod private_domains;
 mod registration;
+mod rule_modes;
 mod transaction;
 mod upkeep_clock;
 
+pub use entry_designation::SiegeMode;
+pub use exile_links::{ExileLink, ExileLinkLifetime};
+pub use goad::{GoadDesignation, GoadExpiry};
 pub use links::ObjectLki;
-pub use mana::{ManaSourceLot, ReversibleManaStamp};
+pub use mana::{ManaSourceLot, ReversibleManaStamp, SpentManaPortion};
+pub use object_forms::{CopiedTokenForm, FaceDownForm};
 pub(crate) use play_permissions::ConsumedPlayPermission;
-pub use play_permissions::{PermittedPlayPrice, PlayPermissionId, PlayPermissionView};
+pub use play_permissions::{
+    PermittedPlayPrice, PlayPermissionDuration, PlayPermissionId, PlayPermissionView,
+};
+pub use player_counters::{PlayerCounterName, PlayerCounterTransition};
 pub use private_domains::{PrivateDomain, PrivateZoneScope};
-pub use registration::{RegisteredCopy, RegisteredMatchSetup, RegisteredSeatSetup};
+pub use registration::{
+    OrderedMatchSetup, OrderedSeatSetup, RegisteredCopy, RegisteredMatchSetup, RegisteredSeatSetup,
+    resolve_ordered_setup,
+};
+pub use rule_modes::{
+    ControlHistoryMode, CounterTimestampSemantics, LibraryKnowledgeMode,
+    PermanentEntryIdentityMode, StateRuleModes,
+};
 pub use upkeep_clock::{UpkeepBoundary, UpkeepStamp};
 mod rng;
+pub use rng::StockOpeningProof;
 #[cfg(test)]
 mod tests;
 
@@ -38,13 +58,15 @@ use serde::{Deserialize, Serialize};
 use super::{
     artifacts::{CardId, CardType, Catalog},
     combat::CombatState,
+    effects::spell_names::SpellNameLedger,
     events::EventState,
-    layers::TimedModifier,
+    layers::{PermanentStatuses, SoulbondPair, TimedModifier},
+    rules_profile::{RulesEdition, RulesProfile, SemanticPolicy},
     scheduler::SchedulerState,
 };
 
-const NATIVE_STATE_VERSION: u32 = 1;
 const COMMANDER_DECK_SIZE: usize = 100;
+const VERIFIED_STOCK_OPENING_SNAPSHOT_VERSION: u32 = 3;
 
 macro_rules! identity {
     ($name:ident, $inner:ty) => {
@@ -119,6 +141,30 @@ pub enum AttachmentTarget {
     Player(SeatId),
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentEffect {
+    RemoveCreatureType,
+}
+
+/// The controller's own begun-turn count at this occurrence's acquisition.
+/// Historical fixtures may precede their controller's first represented turn.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum AcquiredControlTurnCount {
+    Count(u64),
+    BeforeFirstRepresentedTurn(i64),
+}
+
+impl AcquiredControlTurnCount {
+    fn previously_held(self, turns_begun: u64) -> bool {
+        match self {
+            Self::Count(acquired) => acquired < turns_begun,
+            Self::BeforeFirstRepresentedTurn(value) => value < 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Card {
@@ -135,23 +181,49 @@ pub struct Card {
     pub zone: Zone,
     pub timestamp: u64,
     pub control_since: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acquired_control_turn_count: Option<AcquiredControlTurnCount>,
     pub control_timestamp: u64,
     pub entered_on: u64,
     pub tapped: bool,
     pub marked_damage: u32,
     pub deathtouch_damage: bool,
     pub counters: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    counter_timestamps: BTreeMap<String, u64>,
     pub face_down: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manifest_arrival: Option<super::events::EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copied_token_form: Option<CopiedTokenForm>,
     pub phased_out: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    goad_designations: Vec<GoadDesignation>,
+    #[serde(default, skip_serializing_if = "PermanentStatuses::is_empty")]
+    permanent_statuses: PermanentStatuses,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    world_supertype_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phasing_record: Option<super::layers::PhasingRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_continuity: Option<super::layers::SourceContinuityHistory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battle_protector: Option<SeatId>,
     pub known_to: BTreeSet<SeatId>,
     pub revealed_to: BTreeSet<SeatId>,
     pub attached_to: Option<AttachmentTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_effect: Option<AttachmentEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activation_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    activation_uses: BTreeMap<super::artifacts::AbilityId, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chosen_color: Option<super::artifacts::ManaColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_siege_mode: Option<SiegeMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stack_play_permission: Option<ConsumedPlayPermission>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,6 +235,30 @@ pub struct Card {
 }
 
 impl Card {
+    pub fn goad_designations(&self) -> &[GoadDesignation] {
+        &self.goad_designations
+    }
+
+    pub fn permanent_statuses(&self) -> PermanentStatuses {
+        self.permanent_statuses
+    }
+
+    pub fn world_supertype_timestamp(&self) -> Option<u64> {
+        self.world_supertype_timestamp
+    }
+
+    pub fn acquired_control_turn_count(&self) -> Option<AcquiredControlTurnCount> {
+        self.acquired_control_turn_count
+    }
+
+    /// The command-zone option was decided for this exact graveyard or exile occurrence.
+    pub fn commander_zone_choice_occurrence(&self) -> Option<ObjectRef> {
+        (self.commander.is_some()
+            && !self.commander_zone_pending
+            && matches!(self.zone, Zone::Graveyard | Zone::Exile))
+        .then(|| self.reference())
+    }
+
     pub fn reference(&self) -> ObjectRef {
         ObjectRef {
             id: self.id,
@@ -186,9 +282,15 @@ pub type ManaPool = [u32; 6];
 pub struct Player {
     pub id: SeatId,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imported_deck_name: Option<String>,
     pub life: i32,
     pub poison: u32,
     pub energy: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    player_counters: BTreeMap<PlayerCounterName, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    counter_timestamps: BTreeMap<PlayerCounterName, u64>,
     pub in_game: bool,
     pub mana: ManaPool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -197,6 +299,8 @@ pub struct Player {
     pub last_turn_started_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     upkeep_boundary: Option<UpkeepBoundary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imported_last_upkeep: Option<u64>,
     pub land_plays_remaining: u32,
     pub max_hand_size: usize,
     pub mulligans_taken: u32,
@@ -210,19 +314,27 @@ pub struct Player {
 }
 
 impl Player {
+    pub fn attachments(&self) -> &BTreeSet<ObjectRef> {
+        &self.attachments
+    }
+
     fn new(id: SeatId, label: String, life: i32, max_hand_size: usize) -> Self {
         Self {
             id,
             label,
+            imported_deck_name: None,
             life,
             poison: 0,
             energy: 0,
+            player_counters: BTreeMap::new(),
+            counter_timestamps: BTreeMap::new(),
             in_game: true,
             mana: ManaPool::default(),
             mana_lots: Vec::new(),
             turns_begun: 0,
             last_turn_started_at: 0,
             upkeep_boundary: None,
+            imported_last_upkeep: None,
             land_plays_remaining: 1,
             max_hand_size,
             mulligans_taken: 0,
@@ -274,8 +386,86 @@ pub struct GameConfig {
     pub first_player_draws_on_turn_one: Option<bool>,
     pub poison_to_lose: u32,
     pub commander_damage_to_lose: u32,
+    #[serde(skip_serializing_if = "HiddenInformationMode::is_default")]
+    pub hidden_information_mode: HiddenInformationMode,
+    #[serde(skip_serializing_if = "TraceLevel::is_standard")]
+    pub trace_level: TraceLevel,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub priority_controls: bool,
+    #[serde(default, skip_serializing_if = "RulesProfile::is_established")]
+    pub rules_profile: RulesProfile,
+    #[serde(default, skip_serializing_if = "SemanticPolicy::is_trusted_only")]
+    pub semantic_policy: SemanticPolicy,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub auto_resolve_registered_semantics: bool,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub strict_timing: bool,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub strict_mana: bool,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub auto_untap: bool,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub auto_draw: bool,
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub realistic_mulligan_guard: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_pass_empty_priority: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_active_main_phase: Option<bool>,
+    #[serde(
+        default = "standard_seat_limit",
+        skip_serializing_if = "is_standard_seat_limit"
+    )]
+    pub max_players: usize,
+    #[serde(
+        default,
+        skip_serializing_if = "super::artifacts::RulesSetupProfile::is_auto"
+    )]
+    pub setup_profile: super::artifacts::RulesSetupProfile,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HiddenInformationMode {
+    #[default]
+    SeatProjected,
+}
+
+impl HiddenInformationMode {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceLevel {
+    Minimal,
+    #[default]
+    Standard,
+    Debug,
+}
+
+impl TraceLevel {
+    fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+fn enabled() -> bool {
+    true
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
+}
+
+fn standard_seat_limit() -> usize {
+    6
+}
+
+fn is_standard_seat_limit(value: &usize) -> bool {
+    *value == standard_seat_limit()
 }
 
 fn commander_review(profile: &super::artifacts::CapabilityProfile) -> bool {
@@ -294,12 +484,37 @@ impl Default for GameConfig {
             first_player_draws_on_turn_one: None,
             poison_to_lose: 10,
             commander_damage_to_lose: 21,
+            hidden_information_mode: HiddenInformationMode::default(),
+            trace_level: TraceLevel::default(),
             priority_controls: false,
+            rules_profile: RulesProfile::default(),
+            semantic_policy: SemanticPolicy::default(),
+            auto_resolve_registered_semantics: true,
+            strict_timing: true,
+            strict_mana: true,
+            auto_untap: true,
+            auto_draw: true,
+            realistic_mulligan_guard: true,
+            auto_pass_empty_priority: None,
+            manual_active_main_phase: None,
+            max_players: standard_seat_limit(),
+            setup_profile: super::artifacts::RulesSetupProfile::Auto,
         }
     }
 }
 
 impl GameConfig {
+    fn select_catalog_rules(&mut self, catalog: &Catalog) -> Result<(), StateError> {
+        let expected = RulesProfile::for_catalog_schema(catalog.schema_version());
+        if self.rules_profile != RulesProfile::default() && self.rules_profile != expected {
+            return Err(StateError::Unsupported(
+                "rules profile does not match the verified Catalog",
+            ));
+        }
+        self.rules_profile = expected;
+        Ok(())
+    }
+
     pub fn effective_free_mulligans(&self, player_count: usize) -> u32 {
         self.free_mulligans.unwrap_or(u32::from(player_count >= 3))
     }
@@ -318,6 +533,7 @@ impl GameConfig {
             || self.opening_hand_size > COMMANDER_DECK_SIZE - 1
             || self.poison_to_lose == 0
             || self.commander_damage_to_lose == 0
+            || self.max_players < 2
         {
             return Err(StateError::InvalidSetup("invalid rules configuration"));
         }
@@ -437,6 +653,18 @@ pub struct State {
         skip_serializing_if = "play_permissions::PlayPermissions::is_default"
     )]
     play_permissions: play_permissions::PlayPermissions,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exile_links: Vec<ExileLink>,
+    #[serde(
+        default,
+        deserialize_with = "object_forms::deserialize_soulbond_pairs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    soulbond_pairs: Option<Vec<SoulbondPair>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spell_name_ledger: Option<SpellNameLedger>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_land_play_grant: Option<super::events::EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     registration: Option<registration::MatchRegistration>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -449,10 +677,46 @@ pub struct State {
     rng: rng::RngState,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     isolated_import_aliases: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stock_import_origin: Option<StockImportOrigin>,
     pub(crate) scheduler: SchedulerState,
     pub(crate) events: EventState,
     pub(crate) combat: CombatState,
     pub(crate) continuous_effects: Vec<TimedModifier>,
+}
+
+/// Identity of the independently verified stock checkpoint that admitted a
+/// historical profile. This value does not authorize a snapshot by itself.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StockImportOrigin {
+    checkpoint_hash: String,
+    origin_revision: u64,
+}
+
+impl StockImportOrigin {
+    pub fn new(checkpoint_hash: String, origin_revision: u64) -> Result<Self, StateError> {
+        let origin = Self {
+            checkpoint_hash,
+            origin_revision,
+        };
+        origin.validate()?;
+        Ok(origin)
+    }
+
+    fn validate(&self) -> Result<(), StateError> {
+        if self.checkpoint_hash.len() != 64
+            || !self
+                .checkpoint_hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        {
+            return Err(StateError::InvalidSnapshot(
+                "invalid verified stock checkpoint identity",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -493,12 +757,81 @@ impl Snapshot {
         &self.state
     }
 
-    pub fn restore(mut self, catalog: &Catalog) -> Result<State, StateError> {
-        if self.version != NATIVE_STATE_VERSION {
+    pub fn restore(self, catalog: &Catalog) -> Result<State, StateError> {
+        if self.version == VERIFIED_STOCK_OPENING_SNAPSHOT_VERSION
+            || self.state.stock_import_origin.is_some()
+            || self.state.rng.has_stock_opening()
+        {
+            return Err(StateError::Unsupported(
+                "historical snapshot needs its verified stock anchor",
+            ));
+        }
+        let expected = RulesProfile::for_catalog_schema(catalog.schema_version());
+        self.restore_for_profile(catalog, &expected)
+    }
+
+    /// Reopen only against the actual game admitted from the verified
+    /// stock checkpoint. An incoming profile cannot act as its own anchor.
+    pub(super) fn restore_with_stock_anchor(
+        self,
+        catalog: &Catalog,
+        anchor: &State,
+    ) -> Result<State, StateError> {
+        if anchor.rng.has_stock_opening() {
+            if anchor.rules_profile().edition() != RulesEdition::StateAuthority
+                || !self.state.rng.same_stock_opening(&anchor.rng)
+                || self.state.stock_import_origin.is_some()
+                || self.state.config != anchor.config
+                || self.state.game_id != anchor.game_id
+                || self.state.first_player != anchor.first_player
+                || self.state.registration != anchor.registration
+                || self.state.revision < anchor.revision
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "historical opening snapshot differs from its stock anchor",
+                ));
+            }
+            let state = self.restore_for_profile(catalog, anchor.rules_profile())?;
+            state.verify_stock_chance_progress()?;
+            return Ok(state);
+        }
+        if self.state.rng.has_stock_opening() {
+            return Err(StateError::InvalidSnapshot("stock opening has the wrong anchor"));
+        }
+        let origin = anchor
+            .stock_import_origin
+            .as_ref()
+            .ok_or(StateError::InvalidSnapshot(
+                "restore anchor has no verified stock lineage",
+            ))?;
+        if anchor.rules_profile().edition() != RulesEdition::VerifiedStockV3
+            || self.state.stock_import_origin.as_ref() != Some(origin)
+            || self.state.game_id != anchor.game_id
+            || self.state.revision < origin.origin_revision
+        {
+            return Err(StateError::InvalidSnapshot(
+                "historical snapshot differs from its stock anchor",
+            ));
+        }
+        self.restore_for_profile(catalog, anchor.rules_profile())
+    }
+
+    fn restore_for_profile(
+        mut self,
+        catalog: &Catalog,
+        expected: &RulesProfile,
+    ) -> Result<State, StateError> {
+        let profile = &self.state.config.rules_profile;
+        if self.version != self.state.native_snapshot_version() || profile != expected {
             return Err(StateError::Unsupported("native snapshot version"));
         }
         if self.catalog_fingerprint != catalog.fingerprint() {
             return Err(StateError::InvalidSnapshot("catalog fingerprint mismatch"));
+        }
+        if crate::game::events::has_event_time(&self.state) != (catalog.schema_version() >= 6) {
+            return Err(StateError::InvalidSnapshot(
+                "event-time authority differs from the snapshot catalog contract",
+            ));
         }
         self.state
             .events
@@ -518,8 +851,9 @@ impl State {
             players,
             seed,
             first_player,
-            config,
+            mut config,
         } = setup;
+        config.select_catalog_rules(catalog)?;
         if config.format == GameFormat::Constructed {
             return Err(StateError::Unsupported(
                 "Constructed setup requires a verified deck registration",
@@ -534,32 +868,20 @@ impl State {
             catalog
                 .validate_deck(&player.commanders, &player.library)
                 .map_err(StateError::Deck)?;
-            let commander = &player.commanders[0];
-            state.insert_card(
-                FixtureCard {
-                    definition: commander.clone(),
-                    owner: seat,
-                    controller: seat,
-                    zone: Zone::Command,
-                    tapped: false,
-                    commander: true,
-                },
-                ObjectKind::Card,
-            )?;
-            for definition in player.library {
-                state.insert_card(
-                    FixtureCard {
-                        definition,
-                        owner: seat,
-                        controller: seat,
-                        zone: Zone::Library,
-                        tapped: false,
-                        commander: false,
-                    },
-                    ObjectKind::Card,
-                )?;
-            }
-            state.shuffle_opening(seat)?;
+            let commander = registration::OpeningCard {
+                definition: player.commanders[0].clone(),
+                commander: true,
+                registered_copy: None,
+            };
+            let main = player
+                .library
+                .into_iter()
+                .map(|definition| registration::OpeningCard {
+                    definition,
+                    commander: false,
+                    registered_copy: None,
+                });
+            state.insert_opening_inventory(seat, std::iter::once(commander).chain(main))?;
         }
         state.validate(catalog)?;
         Ok(state)
@@ -570,10 +892,11 @@ impl State {
             game_id,
             seed,
             first_player,
-            config,
+            mut config,
             players,
             cards,
         } = fixture;
+        config.select_catalog_rules(catalog)?;
         let labels = players
             .into_iter()
             .map(|player| (player.label, player.life));
@@ -602,9 +925,21 @@ impl State {
             return Err(StateError::InvalidSetup("game id is required"));
         }
         let labels: Vec<_> = labels.into_iter().collect();
-        if !(2..=6).contains(&labels.len()) || usize::from(first_player.0) >= labels.len() {
+        if !(2..=6).contains(&labels.len())
+            || labels.len() > config.max_players
+            || usize::from(first_player.0) >= labels.len()
+        {
             return Err(StateError::InvalidSetup(
                 "invalid seat order or starting player",
+            ));
+        }
+        if config.format == GameFormat::Commander {
+            config.setup_profile.resolve(labels.len()).map_err(|_| {
+                StateError::InvalidSetup("Commander profile differs from the original seating")
+            })?;
+        } else if !config.setup_profile.is_auto() {
+            return Err(StateError::InvalidSetup(
+                "Commander setup profile cannot select another rules format",
             ));
         }
         let mut seen = BTreeSet::new();
@@ -622,6 +957,8 @@ impl State {
                 config.max_hand_size,
             ));
         }
+        let spell_name_ledger = (config.rules_profile.edition() == RulesEdition::StateAuthority)
+            .then(SpellNameLedger::with_cast_history);
         Ok(Self {
             game_id,
             first_player,
@@ -631,6 +968,10 @@ impl State {
             library_knowledge: BTreeMap::new(),
             library_top_disclosures: BTreeMap::new(),
             play_permissions: play_permissions::PlayPermissions::default(),
+            exile_links: Vec::new(),
+            soulbond_pairs: None,
+            spell_name_ledger,
+            last_land_play_grant: None,
             registration: None,
             tombstones: BTreeMap::new(),
             revision: 0,
@@ -640,6 +981,7 @@ impl State {
             result: None,
             rng: rng::RngState::new(seed),
             isolated_import_aliases: false,
+            stock_import_origin: None,
             scheduler: SchedulerState::default(),
             events: EventState::default(),
             combat: CombatState::default(),
@@ -651,12 +993,75 @@ impl State {
         self.clone().into_snapshot(catalog_fingerprint)
     }
 
+    pub(crate) fn grant_additional_land_play(
+        &mut self,
+        actor: SeatId,
+        cause: super::events::EventId,
+    ) -> Result<(), StateError> {
+        use super::{
+            events::{EventKind, event_at},
+            scheduler::turn,
+        };
+        let current = turn(self);
+        let player = self.player(actor)?;
+        if current.active != actor
+            || !player.in_game
+            || self.last_land_play_grant.is_some_and(|last| last >= cause)
+            || !matches!(event_at(self, cause).map(|event| &event.kind),
+                Some(EventKind::AdditionalLandPlayGranted { seat, turn })
+                    if *seat == actor && *turn == current.number)
+        {
+            return Err(StateError::InvalidMutation(
+                "additional land play lacks its current unused grant",
+            ));
+        }
+        let allowance = player
+            .land_plays_remaining
+            .checked_add(1)
+            .ok_or(StateError::Limit("land play allowance"))?;
+        self.player_mut(actor)?.land_plays_remaining = allowance;
+        self.last_land_play_grant = Some(cause);
+        Ok(())
+    }
+
     pub(crate) fn into_snapshot(self, catalog_fingerprint: &str) -> Snapshot {
         Snapshot {
-            version: NATIVE_STATE_VERSION,
+            version: self.native_snapshot_version(),
             catalog_fingerprint: catalog_fingerprint.to_owned(),
             state: self,
         }
+    }
+
+    fn native_snapshot_version(&self) -> u32 {
+        if self.rng.has_stock_opening() {
+            VERIFIED_STOCK_OPENING_SNAPSHOT_VERSION
+        } else {
+            self.config.rules_profile.native_snapshot_version()
+        }
+    }
+
+    pub fn rules_profile(&self) -> &RulesProfile {
+        &self.config.rules_profile
+    }
+
+    pub fn soulbond_pairs(&self) -> &[SoulbondPair] {
+        self.soulbond_pairs.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) fn spell_name_ledger(&self) -> Option<&SpellNameLedger> {
+        self.spell_name_ledger.as_ref()
+    }
+
+    pub(crate) fn spell_name_ledger_mut(&mut self) -> Option<&mut SpellNameLedger> {
+        self.spell_name_ledger.as_mut()
+    }
+
+    /// Physical commander designation keeps the original Oracle definition
+    /// after ordinary movement and departure from the game.
+    pub fn commander_definition(&self, designation: CommanderDesignationId) -> Option<&str> {
+        self.cards()
+            .find(|card| card.commander == Some(designation))
+            .map(|card| card.definition.as_str())
     }
 
     pub fn game_id(&self) -> &str {
@@ -742,8 +1147,20 @@ impl State {
         self.result = Some(value);
     }
 
+    /// In the admitted individual-life formats, departure freezes the player's
+    /// actual final life total. The retained seat is the sole owner of that value.
+    pub fn departed_life(&self, seat: SeatId) -> Option<i32> {
+        let player = self.player(seat).ok()?;
+        (!player.in_game).then_some(player.life)
+    }
+
     pub(crate) fn add_life(&mut self, seat: SeatId, delta: i32) -> Result<i32, StateError> {
         let player = self.player_mut(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "life total is final after departure",
+            ));
+        }
         player.life = player
             .life
             .checked_add(delta)
@@ -751,9 +1168,26 @@ impl State {
         Ok(player.life)
     }
 
-    pub(crate) fn begin_player_turn(&mut self, seat: SeatId) -> Result<(), StateError> {
-        let count = self
-            .player(seat)?
+    /// The shared CR 302.6 control-history answer used by attacks and tap costs.
+    pub(crate) fn controlled_since_own_turn_start(&self, card: &Card) -> Result<bool, StateError> {
+        let player = self.player(card.controller)?;
+        if card.zone != Zone::Battlefield || !player.in_game {
+            return Ok(false);
+        }
+        Ok(card.acquired_control_turn_count.map_or_else(
+            || card.control_timestamp < player.last_turn_started_at,
+            |acquired| acquired.previously_held(player.turns_begun),
+        ))
+    }
+
+    pub(crate) fn begin_player_turn(&mut self, seat: SeatId) -> Result<Vec<ObjectRef>, StateError> {
+        let player = self.player(seat)?;
+        if !player.in_game {
+            return Err(StateError::InvalidMutation(
+                "departed seat cannot begin a turn",
+            ));
+        }
+        let count = player
             .turns_begun
             .checked_add(1)
             .ok_or(StateError::Limit("turn count"))?;
@@ -762,7 +1196,7 @@ impl State {
         player.turns_begun = count;
         player.last_turn_started_at = timestamp;
         player.land_plays_remaining = 1;
-        Ok(())
+        Ok(self.expire_goad_designations(seat, count))
     }
 
     pub(crate) fn eliminate_many(
@@ -804,12 +1238,23 @@ impl State {
             })
             .map(|card| (card.reference(), card.owner))
             .collect();
+        let control_clock_count = if self
+            .rules_profile()
+            .state_modes()
+            .control_history
+            .records_acquisition_timestamps()
+        {
+            released.len()
+        } else {
+            0
+        };
         let count = departing
             .len()
-            .checked_add(released.len())
+            .checked_add(control_clock_count)
             .and_then(|count| count.checked_add(foreign_spells.len()))
             .ok_or(StateError::Limit("timestamps"))?;
-        self.timestamp
+        let mut clock = self
+            .timestamp
             .checked_add(count as u64)
             .ok_or(StateError::Limit("timestamps"))?;
         for reference in departing.iter().chain(&foreign_spells) {
@@ -818,12 +1263,17 @@ impl State {
                 .checked_add(1)
                 .ok_or(StateError::Limit("object incarnation"))?;
         }
-        for (_, owner) in &released {
+        for (reference, owner) in &released {
             if !self.player(*owner)?.in_game {
                 return Err(StateError::InvalidSnapshot(
                     "departing controller has a permanent with an inactive owner",
                 ));
             }
+            object_forms::continued_source(
+                self.object(*reference)?.source_continuity,
+                super::layers::SourceTransition::ControlChanged,
+                &mut clock,
+            )?;
         }
         let mut departures = Vec::with_capacity(departing.len() + foreign_spells.len());
         for reference in departing {
@@ -837,8 +1287,23 @@ impl State {
             let arrival = self.move_object(reference, Zone::Exile, None)?;
             departures.push((reference, arrival));
         }
+        let retired_protectors: Vec<_> = self
+            .cards()
+            .filter(|card| {
+                card.battle_protector
+                    .is_some_and(|protector| cohort.contains(&protector))
+            })
+            .map(Card::reference)
+            .collect();
+        for battle in retired_protectors {
+            self.object_mut(battle)?.battle_protector = None;
+        }
         for seat in seats {
             self.forget_player_play_permissions(*seat);
+            let player_attachments = self.player(*seat)?.attachments.clone();
+            for attachment in player_attachments {
+                self.detach(attachment)?;
+            }
             let player = self.player_mut(*seat)?;
             player.in_game = false;
             player.mana = ManaPool::default();

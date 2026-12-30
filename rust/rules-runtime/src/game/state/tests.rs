@@ -14,6 +14,16 @@ pub(super) fn match_state(seed: u64, seats: usize) -> State {
     .unwrap()
 }
 
+fn capture_state_observations(filename: &str, observations: serde_json::Value) {
+    if let Some(directory) = std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") {
+        std::fs::write(
+            std::path::PathBuf::from(directory).join(filename),
+            serde_json::to_vec_pretty(&observations).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
 fn add(
     state: &mut State,
     owner: SeatId,
@@ -72,16 +82,31 @@ fn commander_choices_are_incarnation_local_and_control_is_not_a_zone_change() {
     assert_eq!(card.controller, a);
     assert_eq!(card.commander, Some(designation));
     assert!(card.commander_zone_pending);
+    assert_eq!(card.commander_zone_choice_occurrence(), None);
     assert!(!card.tapped);
     assert!(!card.deathtouch_damage);
     assert!(card.counters.is_empty());
     state.clear_commander_zone_pending(grave).unwrap();
     assert!(!state.object(grave).unwrap().commander_zone_pending);
+    assert_eq!(
+        state
+            .object(grave)
+            .unwrap()
+            .commander_zone_choice_occurrence(),
+        Some(grave)
+    );
     assert!(state.clear_commander_zone_pending(grave).is_err());
 
     let exile = state.move_object(grave, Zone::Exile, None).unwrap();
     assert_eq!(state.object(exile).unwrap().commander, Some(designation));
     assert!(state.object(exile).unwrap().commander_zone_pending);
+    assert_eq!(
+        state
+            .object(exile)
+            .unwrap()
+            .commander_zone_choice_occurrence(),
+        None
+    );
     let command = state.move_object(exile, Zone::Command, None).unwrap();
     assert!(!state.object(command).unwrap().commander_zone_pending);
     state.record_commander_cast(a, designation).unwrap();
@@ -176,6 +201,213 @@ fn failed_move_and_simultaneous_elimination_leave_exact_liveness_and_custody() {
 }
 
 #[test]
+fn native_concession_freezes_departed_life_and_restores_the_exact_total() {
+    use std::sync::Arc;
+
+    use crate::game::{
+        Game, Viewer,
+        wire::{Action, ChoiceInput, ChoiceValue, Command, Selection},
+    };
+
+    let (catalog, _) = admission_catalogs();
+    let catalog = Arc::new(catalog);
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let fixture = super::Fixture {
+        game_id: "departed-life-concession".into(),
+        seed: 734,
+        first_player: a,
+        config: GameConfig::default(),
+        players: [("A", 31), ("B", 19)]
+            .into_iter()
+            .map(|(label, life)| super::FixturePlayer {
+                label: label.into(),
+                life,
+            })
+            .collect(),
+        cards: Vec::new(),
+    };
+    let mut game = Game::from_checked_fixture(catalog.clone(), fixture).unwrap();
+    let before = game.trusted_state().departed_life(b);
+    assert_eq!(before, None);
+
+    let issue = |game: &Game, seat: SeatId, action: Action, selection: Selection| {
+        let decision = game.observe(Viewer::Seat(seat)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| offer.action == action)
+            .unwrap();
+        Command {
+            pilot: seat,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection,
+        }
+    };
+    let pass = issue(&game, a, Action::Pass, Selection::default());
+    game.submit(&pass).unwrap();
+    let concede = issue(
+        &game,
+        b,
+        Action::Concede,
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: "concede".into(),
+                values: vec![ChoiceValue::Option {
+                    id: "confirm".into(),
+                }],
+            }],
+        },
+    );
+    game.submit(&concede).unwrap();
+    let current = game.trusted_state().departed_life(b);
+    assert_eq!(current, Some(19));
+    assert_eq!(game.trusted_state().departed_life(a), None);
+    let public = game.observe(Viewer::Spectator).unwrap();
+    let projected = public
+        .players
+        .iter()
+        .find(|player| player.seat == b)
+        .unwrap();
+    assert!(projected.eliminated);
+    assert_eq!(projected.life, 19);
+
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let duplicate = game.submit(&concede).unwrap_err();
+    assert_eq!(serde_json::to_vec(&game.snapshot()).unwrap(), saved);
+    let restored = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+    assert_eq!(restored.trusted_state().departed_life(b), Some(19));
+    assert_eq!(serde_json::to_vec(&restored.snapshot()).unwrap(), saved);
+    let mut staged = restored.trusted_state().clone();
+    assert!(staged.add_life(b, 4).is_err());
+    assert_eq!(&staged, restored.trusted_state());
+
+    capture_state_observations(
+        "state-departed-life.json",
+        serde_json::json!({
+            "before": {"departed_life": before},
+            "after": {"departed_life": current, "public_life": projected.life},
+            "outside_scope": {"departed_life": restored.trusted_state().departed_life(a)},
+            "restored": {"departed_life": restored.trusted_state().departed_life(b)},
+            "refused": {"departed_life": staged.departed_life(b), "error": duplicate.code},
+        }),
+    );
+}
+
+#[test]
+fn control_history_uses_the_acquiring_players_turns_and_retires_on_movement() {
+    use super::{AcquiredControlTurnCount, Fixture, FixturePlayer, Snapshot};
+    use crate::game::events::{self, EventKind};
+
+    let (catalog, _) = admission_catalogs();
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let mut state = State::from_fixture(
+        &catalog,
+        Fixture {
+            game_id: "control-acquisition-own-turn".into(),
+            seed: 506,
+            first_player: a,
+            config: GameConfig::default(),
+            players: ["A", "B"]
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .to_vec(),
+            cards: vec![FixtureCard {
+                definition: COMMANDER.into(),
+                owner: b,
+                controller: b,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            }],
+        },
+    )
+    .unwrap();
+    let permanent = state.cards().next().unwrap().reference();
+    state.begin_player_turn(a).unwrap();
+    state.begin_player_turn(b).unwrap();
+    state.begin_player_turn(a).unwrap();
+    state.scheduler.turn.number = 3;
+    let before = state.object(permanent).unwrap();
+    let original_count = before.acquired_control_turn_count();
+    assert_eq!(
+        before.acquired_control_turn_count(),
+        Some(AcquiredControlTurnCount::Count(0))
+    );
+    assert!(state.controlled_since_own_turn_start(before).unwrap());
+
+    let control = events::change_permanent_control(&mut state, permanent, a)
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(events::event_at(&state, control).map(|event| &event.kind),
+        Some(EventKind::ControlChanged { permanent: changed, previous, controller, .. })
+            if (*changed, *previous, *controller) == (permanent, b, a))
+    );
+    let controlled = state.object(permanent).unwrap();
+    let acquired_count = controlled.acquired_control_turn_count();
+    let control_sequence = controlled.control_since;
+    let recently_acquired = !state.controlled_since_own_turn_start(controlled).unwrap();
+    assert_eq!(
+        controlled.acquired_control_turn_count(),
+        Some(AcquiredControlTurnCount::Count(2))
+    );
+    assert!(!state.controlled_since_own_turn_start(controlled).unwrap());
+
+    let bytes = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+    let decoded: Snapshot = serde_json::from_slice(&bytes).unwrap();
+    let mut restored = decoded.restore(&catalog).unwrap();
+    assert_eq!(restored, state);
+    let restored_count = restored
+        .object(permanent)
+        .unwrap()
+        .acquired_control_turn_count();
+    restored.begin_player_turn(b).unwrap();
+    assert!(
+        !restored
+            .controlled_since_own_turn_start(restored.object(permanent).unwrap())
+            .unwrap()
+    );
+    restored.begin_player_turn(a).unwrap();
+    assert!(
+        restored
+            .controlled_since_own_turn_start(restored.object(permanent).unwrap())
+            .unwrap()
+    );
+
+    let gone = restored.move_object(permanent, Zone::Exile, None).unwrap();
+    assert_eq!(
+        restored.object(gone).unwrap().acquired_control_turn_count(),
+        None
+    );
+    let rejected = restored.clone();
+    let error = events::change_permanent_control(&mut restored, permanent, b).unwrap_err();
+    assert_eq!(restored, rejected);
+    capture_state_observations(
+        "state-controller-own-turn.json",
+        serde_json::json!({
+            "before": {"acquired_control_turn_count": original_count},
+            "after": {
+                "acquired_control_turn_count": acquired_count,
+                "global_turn_sequence": control_sequence,
+                "recently_acquired": recently_acquired,
+                "event": control,
+            },
+            "restored": {"acquired_control_turn_count": restored_count},
+            "refused": {
+                "acquired_control_turn_count": restored.object(gone).unwrap().acquired_control_turn_count(),
+                "error": error.to_string(),
+            },
+        }),
+    );
+}
+
+#[test]
 fn archival_unknown_fields_roundtrip_losslessly_and_cannot_execute() {
     let source = r#"  { "schema_version": 3, "kind": "authoritative-checkpoint", "state":
         { "game_id": "historical", "cards": {}, "players": {},
@@ -220,6 +452,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         name: "Isamaru, Hound of Konda".into(),
         card_types: vec![CardType::Creature],
         legendary: true,
+        world: false,
         basic: false,
         token: false,
         subtypes: vec!["Dog".into()],
@@ -241,6 +474,8 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             instructions: Vec::new(),
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         }],
         source: source.clone(),
     };
@@ -249,6 +484,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         name: "Plains".into(),
         card_types: vec![CardType::Land],
         legendary: false,
+        world: false,
         basic: true,
         token: false,
         subtypes: vec!["Plains".into()],
@@ -269,6 +505,8 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             instructions: Vec::new(),
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         }],
         source,
     };
@@ -767,6 +1005,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
         source: predecessor,
         bundle: white,
         snow: false,
+        production_event: None,
         restriction: None,
         reversible: None,
     };
@@ -789,6 +1028,7 @@ fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
                 source,
                 bundle: red,
                 snow: false,
+                production_event: None,
                 restriction: None,
                 reversible: Some(stamp.clone()),
             },
@@ -959,8 +1199,11 @@ fn card_store_preserves_hidden_and_ceased_occurrences_in_sibling_states() {
             .unwrap();
         let departing = state.move_object(token, Zone::Graveyard, None).unwrap();
         let retained = state.clone();
+        assert_eq!(state.retained_object_owner(token.id), Some(owner));
         let last = state.cease_object(departing).unwrap();
         assert_eq!(state.object_lki(departing).unwrap(), last);
+        assert_eq!(state.retained_object_owner(token.id), Some(owner));
+        assert_eq!(state.retained_object_owner(super::ObjectId(u64::MAX)), None);
         assert_eq!(
             state.object(departing),
             Err(StateError::UnknownObject(departing.id))
@@ -986,6 +1229,7 @@ fn restricted_mana_pays_only_the_named_tier_and_failed_spends_leave_rows_unchang
         source,
         bundle: red,
         snow: false,
+        production_event: None,
         restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
         reversible: None,
     };
@@ -1070,6 +1314,82 @@ fn upkeep_accepts_a_later_occurrence_in_the_same_turn_and_restores_its_predecess
 }
 
 #[test]
+fn permanent_counter_stamp_reflects_latest_placement_and_survives_partial_removal() {
+    use crate::game::{
+        artifacts::{CounterKind, instruction::CounterKeyword},
+        events::{
+            CounterDirection, ResolvedCounterLeg, commit_counters, prepare_resolved_counters,
+        },
+        rules_profile::RulesProfile,
+    };
+
+    let mut state = match_state(840, 2);
+    state.config.rules_profile = RulesProfile::for_catalog_schema(6);
+    let seat = SeatId(0);
+    let permanent = add(&mut state, seat, seat, Zone::Battlefield, false);
+    let flying = CounterKind::Keyword(CounterKeyword::Flying);
+    let outcome = |state: &mut State, operands: &[(CounterDirection, u32)]| {
+        let prepared = prepare_resolved_counters(
+            state,
+            operands
+                .iter()
+                .map(|&(direction, amount)| ResolvedCounterLeg {
+                    object: permanent,
+                    counter: flying,
+                    direction,
+                    amount,
+                    cause: None,
+                })
+                .collect(),
+        )
+        .unwrap();
+        commit_counters(state, prepared).unwrap()
+    };
+    assert_eq!(state.counter_timestamp(permanent, flying).unwrap(), None);
+    outcome(&mut state, &[(CounterDirection::Place, 1)]);
+    let first = state.counter_timestamp(permanent, flying).unwrap().unwrap();
+    let repeated = outcome(
+        &mut state,
+        &[(CounterDirection::Place, 1), (CounterDirection::Remove, 1)],
+    );
+    assert_eq!(repeated.len(), 2);
+    assert_eq!(state.object(permanent).unwrap().counters["flying"], 1);
+    let latest = state.counter_timestamp(permanent, flying).unwrap().unwrap();
+    assert!(latest > first);
+    let before = state.clone();
+    assert!(
+        state
+            .commit_ordered_counter_amounts(&[crate::game::events::CounterAmountUpdate {
+                object: permanent,
+                counter: flying,
+                before: 0,
+                after: 1,
+            }])
+            .is_err()
+    );
+    assert_eq!(state, before);
+
+    let bytes = serde_json::to_vec(&state).unwrap();
+    let mut restored: State = serde_json::from_slice(&bytes).unwrap();
+    restored
+        .validate_permanent_counter_timestamps(restored.object(permanent).unwrap())
+        .unwrap();
+    assert_eq!(
+        restored.counter_timestamp(permanent, flying).unwrap(),
+        Some(latest)
+    );
+    outcome(&mut restored, &[(CounterDirection::Remove, 1)]);
+    assert_eq!(restored.counter_timestamp(permanent, flying).unwrap(), None);
+    assert!(
+        !restored
+            .object(permanent)
+            .unwrap()
+            .counters
+            .contains_key("flying")
+    );
+}
+
+#[test]
 fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spent() {
     let mut state = match_state(910, 2);
     let actor = SeatId(0);
@@ -1081,6 +1401,7 @@ fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spe
         source: snow,
         bundle: red,
         snow: true,
+        production_event: None,
         restriction: None,
         reversible: None,
     };
@@ -1095,14 +1416,38 @@ fn snow_attribution_survives_a_mixed_ordinary_balance_until_its_exact_lot_is_spe
                 source: ordinary,
                 bundle: white,
                 snow: false,
+                production_event: None,
                 restriction: None,
                 reversible: None,
             }],
         )
         .unwrap();
-    state.spend_mana(actor, white, [0; 6]).unwrap();
+    let before = state.clone();
+    assert!(
+        state
+            .spend_mana_with_receipt(actor, [2, 0, 0, 0, 0, 0], [0; 6])
+            .is_err()
+    );
+    assert_eq!(state, before);
+    let ordinary_payment = state.spend_mana_with_receipt(actor, white, [0; 6]).unwrap();
+    assert_eq!(
+        ordinary_payment,
+        [super::SpentManaPortion {
+            source: ordinary,
+            production_event: None,
+            amounts: white,
+        }]
+    );
     assert_eq!(state.player(actor).unwrap().mana, red);
     assert_eq!(state.mana_source_lots(actor).unwrap(), &[from_snow]);
-    state.spend_mana(actor, red, [0; 6]).unwrap();
+    let snow_colored_payment = state.spend_mana_with_receipt(actor, red, [0; 6]).unwrap();
+    assert_eq!(
+        snow_colored_payment,
+        [super::SpentManaPortion {
+            source: snow,
+            production_event: None,
+            amounts: red,
+        }]
+    );
     assert!(state.mana_source_lots(actor).unwrap().is_empty());
 }

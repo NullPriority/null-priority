@@ -1,13 +1,16 @@
 //! One actual draw attempt, routed through the ordinary zone replacement hold.
 
 use super::{
-    DepartureDemand, DrawMode, EventError, EventId, ZoneArrival, ZoneContinuation, ZoneDraft,
+    DepartureDemand, DepartureReceipt, DrawFacts, DrawMode, Event, EventError, EventId, EventKind,
+    ZoneArrival, ZoneContinuation, ZoneDraft,
     ZoneOptions, ZoneProgress, ZoneProposal, commit_zone_change_with_demands,
     prepare_zone_with_options, validate_zone_continuation,
 };
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{CardId, Catalog};
+use crate::game::scheduler::{SchedulerEvent, Step, turn};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
-use std::collections::BTreeMap;
+use crate::game::wire::Viewer;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DrawProgress {
@@ -28,6 +31,18 @@ pub enum DrawResult {
     Replaced {
         arrival: ZoneArrival,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OpeningDrawReason {
+    OpeningHand,
+    Mulligan,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DrawReason {
+    Opening(OpeningDrawReason),
+    Occurrence(Option<EventId>),
 }
 
 fn requested_draw(state: &State, seat: SeatId) -> Result<Option<ZoneProposal>, EventError> {
@@ -90,6 +105,37 @@ pub fn validate_draw_continuation(
     validate_zone_continuation(state, catalog, saved)
 }
 
+/// Opening hands and mulligan redraws use the same exact hidden movement as an
+/// in-play draw. They retain their setup reason without an in-play ordinal.
+pub fn commit_opening_draw(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    reason: OpeningDrawReason,
+) -> Result<DrawResult, EventError> {
+    if !super::has_event_time(state) || turn(state).step != Step::Opening || state.turn_sequence() != 0 {
+        return Err(EventError::Invalid("opening draws require actual V6 setup"));
+    }
+    let cause = match reason {
+        OpeningDrawReason::OpeningHand if state.revision() == 0 => None,
+        OpeningDrawReason::OpeningHand => return Err(EventError::Invalid("opening hands have already been dealt")),
+        OpeningDrawReason::Mulligan => Some(super::journal(state).iter().rev()
+            .find(|row| matches!(row.kind, EventKind::Scheduler(
+                SchedulerEvent::MulliganDeclared { seat: owner, .. }
+                | SchedulerEvent::MulliganRedrawn { seat: owner, .. }
+            ) if owner == seat))
+            .filter(|row| matches!(row.kind, EventKind::Scheduler(SchedulerEvent::MulliganDeclared { .. })))
+            .map(|row| row.id)
+            .ok_or(EventError::Invalid("mulligan draw lacks its actual declaration"))?),
+    };
+    let draft = match prepare_draw_one(state, catalog, seat, cause)? {
+        DrawProgress::Empty => None,
+        DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+        DrawProgress::Zone(ZoneProgress::Awaiting(_)) => return Err(EventError::Unsupported("opening draw requires an unrepresented replacement choice")),
+    };
+    commit_draw_one(state, catalog, seat, DrawMode::Opening, draft)
+}
+
 pub fn commit_draw_one(
     state: &mut State,
     catalog: &Catalog,
@@ -137,6 +183,112 @@ pub fn commit_draw_one(
         event,
         arrival,
     })
+}
+
+/// Identity and provenance read from the same actual private movement
+/// that supplied the independent public draw count.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PrivateDrawOccurrence {
+    pub event: EventId,
+    pub object: ObjectRef,
+    pub definition: CardId,
+    pub facts: Option<DrawFacts>,
+    pub reason: DrawReason,
+}
+
+pub fn owner_draw_occurrence(
+    state: &State,
+    viewer: &Viewer,
+    event: EventId,
+) -> Option<PrivateDrawOccurrence> {
+    let Viewer::Seat(owner) = *viewer else { return None };
+    let row = super::event_at(state, event)?;
+    let EventKind::CardDrawn { seat, facts } = row.kind else { return None };
+    if owner != seat || !state.player(owner).is_ok_and(|player| player.in_game) {
+        return None;
+    }
+    let movement = super::event_at(state, row.cause?)?;
+    let draw = draw_departure(state, owner, movement.id)?;
+    Some(PrivateDrawOccurrence {
+        event,
+        object: draw.arrival,
+        definition: draw.before.definition.clone(),
+        facts,
+        reason: occurrence_reason(state, owner, facts, movement)?,
+    })
+}
+
+fn occurrence_reason(state: &State, owner: SeatId, facts: Option<DrawFacts>, movement: &Event) -> Option<DrawReason> {
+    if facts.is_some() {
+        return Some(DrawReason::Occurrence(movement.cause));
+    }
+    let reason = match movement.cause {
+        None if super::event_time(state, movement.id)?.revision == 0 => OpeningDrawReason::OpeningHand,
+        Some(cause) if matches!(super::event_at(state, cause)?.kind, EventKind::Scheduler(
+            SchedulerEvent::MulliganDeclared { seat, .. }) if seat == owner) => OpeningDrawReason::Mulligan,
+        _ => return None,
+    };
+    Some(DrawReason::Opening(reason))
+}
+
+fn draw_departure(state: &State, owner: SeatId, movement: EventId) -> Option<&DepartureReceipt> {
+    let previous = state.events.private_zone_links.get(&movement)?.owned_draw_predecessor(owner)?;
+    super::departure(state, previous).filter(|draw| {
+        draw.event == movement && draw.before.owner == owner && draw.before.origin == Zone::Library
+            && draw.destination == Zone::Hand && state.recognized_incarnation(draw.arrival)
+    })
+}
+
+pub(super) fn validate_draw_arrival(
+    state: &State,
+    owner: SeatId,
+    movement: Option<EventId>,
+) -> Result<(), EventError> {
+    let movement = movement.ok_or(EventError::Invalid("draw lacks its actual card movement"))?;
+    let draw = draw_departure(state, owner, movement).ok_or(
+        EventError::Invalid("draw lacks its owner's exact hidden card movement"),
+    )?;
+    if !state.object(draw.arrival).is_ok_and(|card| card.zone == Zone::Hand)
+        || super::events_after(state, movement).iter().any(|row| {
+            row.cause == Some(movement) && matches!(row.kind, EventKind::CardDrawn { .. })
+        })
+    {
+        return Err(EventError::Invalid("draw card movement is stale or already consumed"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_draw_history(state: &State) -> Result<(), EventError> {
+    let mut actual = super::subscriptions::DrawHistory::default();
+    let mut consumed = BTreeSet::new();
+    for Event { id, cause, kind } in super::journal(state) {
+        let EventKind::CardDrawn { seat, facts } = kind else { continue };
+        let time = super::event_time(state, *id)
+            .ok_or(EventError::Invalid("draw history lacks its actual time"))?;
+        if state.player(*seat).is_err() || !cause.is_some_and(|movement| {
+            consumed.insert(movement) && draw_departure(state, *seat, movement).is_some()
+                && super::event_time(state, movement) == Some(time)
+                && super::event_at(state, movement)
+                    .and_then(|row| occurrence_reason(state, *seat, *facts, row)).is_some()
+        }) {
+            return Err(EventError::Invalid("draw history differs from its actual ordered arrivals"));
+        }
+        let Some(facts) = facts else {
+            if time.step != Step::Opening || time.turn_sequence != 0 {
+                return Err(EventError::Invalid("in-game draw has no ordinal"));
+            }
+            continue;
+        };
+        let own_step = time.step == Step::Draw && time.active_player == Some(*seat);
+        let expected = actual.advance(*seat, time.turn_sequence, own_step)?;
+        if *facts != expected || time.turn_sequence == 0 {
+            return Err(EventError::Invalid("draw history differs from its actual ordered arrivals"));
+        }
+    }
+    if actual != state.events.draws {
+        return Err(EventError::Invalid("saved draw counts do not match the committed history"));
+    }
+    Ok(())
 }
 
 /// Validate one exact current hand occurrence against a committed public draw.

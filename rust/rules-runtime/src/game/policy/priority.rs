@@ -31,8 +31,13 @@ pub(super) fn cast_score(
     Some(60 + value - price)
 }
 
-pub(super) fn extended_cast_score(view: &Observation, seat: SeatId, offer: &Offer) -> Option<i32> {
-    extended_grant_value(view, seat, offer)
+pub(super) fn extended_cast_score(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    factorized: bool,
+) -> Option<i32> {
+    extended_grant_value(view, seat, offer, factorized)
         .or_else(|| contextual_cast_score(view, seat, offer))
         .or_else(|| {
             let Action::Cast { source, .. } = offer.action else {
@@ -69,7 +74,12 @@ pub(super) fn extended_cast_score(view: &Observation, seat: SeatId, offer: &Offe
         })
 }
 
-pub(super) fn extended_grant_value(view: &Observation, seat: SeatId, offer: &Offer) -> Option<i32> {
+pub(super) fn extended_grant_value(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    factorized: bool,
+) -> Option<i32> {
     let ordered = view.offer_effects(offer.id)?;
     if !ordered.iter().any(|effect| {
         matches!(
@@ -78,7 +88,11 @@ pub(super) fn extended_grant_value(view: &Observation, seat: SeatId, offer: &Off
                 | Operation::Reanimate { .. }
                 | Operation::TapTarget { .. }
                 | Operation::Regenerate { .. }
-        )
+        ) || factorized
+            && matches!(
+                effect,
+                Operation::CounterUnlessPaid { .. } | Operation::UntapTarget { .. }
+            )
     }) {
         return None;
     }
@@ -90,7 +104,7 @@ pub(super) fn extended_grant_value(view: &Observation, seat: SeatId, offer: &Off
         .flat_map(|(index, slot)| slot.options.iter().map(move |choice| (index, choice)))
         .filter_map(|(index, choice)| match choice {
             ChoiceValue::Target { target } => {
-                extended_target_score(view, seat, offer, index, *target)
+                extended_target_score(view, seat, offer, index, *target, factorized)
             }
             _ => None,
         })
@@ -104,14 +118,61 @@ pub(super) fn extended_target_score(
     offer: &Offer,
     index: usize,
     target: Target,
+    factorized: bool,
 ) -> Option<i32> {
     let operations = view.offer_effects(offer.id)?;
     operations
         .iter()
         .take(super::MAX_ADVICE_OPERATIONS)
         .filter(|operation| operation.target_slot() == Some(index))
-        .filter_map(|operation| score_extended_effect(view, seat, offer, operation, target))
+        .filter_map(|operation| {
+            if factorized {
+                score_factorized_effect(view, seat, offer, operation, target)
+            } else {
+                score_extended_effect(view, seat, offer, operation, target)
+            }
+        })
         .max()
+}
+
+pub(super) fn score_factorized_effect(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    operation: &Operation,
+    target: Target,
+) -> Option<i32> {
+    match operation {
+        Operation::CounterUnlessPaid {
+            target: index,
+            price,
+        } => {
+            let Target::Stack { stack } = target else {
+                return None;
+            };
+            let item = view
+                .stack
+                .iter()
+                .find(|entry| entry.id == stack && entry.controller != seat)?;
+            let opponent = view.player(item.controller)?;
+            let units =
+                u32::from(price.generic) + price.colored.into_iter().map(u32::from).sum::<u32>();
+            let floating = opponent.mana.into_iter().fold(0u32, u32::saturating_add);
+            let baseline = score_effect(
+                view,
+                seat,
+                offer,
+                &Operation::CounterStackTarget { target: *index },
+                target,
+            )?;
+            Some(baseline - if floating >= units { 8 } else { 0 })
+        }
+        Operation::UntapTarget { .. } => {
+            let card = friendly_object(view, seat, target)?;
+            card.tapped.then_some(25 + card_value(card))
+        }
+        _ => score_extended_effect(view, seat, offer, operation, target),
+    }
 }
 
 pub(super) fn score_extended_effect(

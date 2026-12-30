@@ -1,7 +1,7 @@
-use super::{EventError, EventId, EventKind, emit, emit_caused, tail};
+use super::{CounterAmountUpdate, EventError, EventId, EventKind, emit, emit_caused, tail};
 use super::{life, modifiers, occurrences, replacement_order};
 use crate::game::artifacts::protection::ProtectionQuality;
-use crate::game::artifacts::{CardType, Catalog, Keyword, ManaColor};
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword, ManaColor};
 use crate::game::combat::protection::{ProtectionSource, protected_from};
 use crate::game::layers::{CharacteristicFacts, current_characteristics};
 use crate::game::scheduler::apnap_order;
@@ -14,6 +14,91 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub enum DamageTarget {
     Player(SeatId),
     Object(ObjectRef),
+}
+
+/// The assigned recipient and the final committed result can differ through
+/// several ordered redirects. The journal remains the sole replacement record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DamageOutcome {
+    pub assigned: DamageTarget,
+    pub recipient: DamageTarget,
+    pub attempted: u32,
+    pub dealt: u32,
+    pub prevented: u64,
+    pub replacements: Vec<EventId>,
+}
+
+pub fn damage_outcome(state: &State, event: EventId) -> Option<DamageOutcome> {
+    let row = super::event_at(state, event)?;
+    let EventKind::Damage { target, attempted, dealt, assigned_target: Some(assigned), .. } = row.kind else {
+        return None;
+    };
+    let mut recipient = assigned;
+    let mut amount = attempted;
+    let mut prevented = 0_u64;
+    let mut replacements = Vec::new();
+    if attempted == 0 || !damage_recipient_exists(state, assigned) {
+        return None;
+    }
+    for child in super::events_after(state, event)
+        .iter()
+        .take_while(|row| !matches!(row.kind, EventKind::Damage { .. }))
+        .filter(|child| child.cause == Some(event))
+    {
+        match child.kind {
+            EventKind::DamageReplaced { target, previous_amount, resulting_amount, .. } => {
+                if previous_amount != amount || !damage_recipient_exists(state, target) {
+                    return None;
+                }
+                recipient = target;
+                amount = resulting_amount;
+                replacements.push(child.id);
+            }
+            EventKind::DamagePrevented { target, amount: removed, .. } => {
+                if target != recipient || removed == 0 {
+                    return None;
+                }
+                amount = amount.checked_sub(removed)?;
+                prevented = prevented.checked_add(u64::from(removed))?;
+                replacements.push(child.id);
+            }
+            _ => {}
+        }
+    }
+    (recipient == target && amount == dealt).then_some(DamageOutcome {
+        assigned, recipient, attempted, dealt, prevented, replacements,
+    })
+}
+
+fn damage_recipient_exists(state: &State, recipient: DamageTarget) -> bool {
+    match recipient {
+        DamageTarget::Player(seat) => state.player(seat).is_ok(),
+        DamageTarget::Object(object) => state.recognized_incarnation(object),
+    }
+}
+
+pub(super) fn validate_damage_outcomes(state: &State) -> Result<(), EventError> {
+    let mut accounted = BTreeSet::new();
+    for row in super::journal(state) {
+        if matches!(row.kind, EventKind::Damage { .. }) {
+            let outcome = damage_outcome(state, row.id)
+                .ok_or(EventError::Invalid("damage outcome differs from its actual ordered replacements"))?;
+            accounted.extend(outcome.replacements);
+        } else if matches!(row.kind, EventKind::DamageReplaced { .. } | EventKind::DamagePrevented { .. })
+            && !accounted.remove(&row.id)
+        {
+            return Err(EventError::Invalid("damage replacement lacks its exact root outcome"));
+        }
+    }
+    Ok(())
+}
+
+/// Effective actual attacker facts frozen before the simultaneous result applies.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CombatDamageSourceFacts {
+    pub creature: bool,
+    pub subtypes: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -351,6 +436,12 @@ struct ObjectFacts {
     deathtouch_damage: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     protection: Vec<ProtectionQuality>,
+    #[serde(default, skip_serializing_if = "shield_count_is_zero")]
+    shield_counters: u32,
+}
+
+fn shield_count_is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -362,6 +453,8 @@ struct DamageBasis {
     modifiers: ModifierState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     catalog_modifiers: Vec<modifiers::CatalogModifier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    combat_sources: Vec<(ObjectRef, CombatDamageSourceFacts)>,
 }
 
 impl DamageBasis {
@@ -397,6 +490,7 @@ impl DamageBasis {
                 objects: Vec::new(),
                 modifiers,
                 catalog_modifiers: Vec::new(),
+                combat_sources: Vec::new(),
             });
         }
         let mut references = BTreeSet::new();
@@ -438,15 +532,36 @@ impl DamageBasis {
                 marked_damage: card.marked_damage,
                 deathtouch_damage: card.deathtouch_damage,
                 protection,
+                shield_counters: if state.rules_profile().edition()
+                    == crate::game::rules_profile::RulesEdition::StateAuthority
+                {
+                    card.counters.get(CounterKind::Shield.name()).copied().unwrap_or_default()
+                } else {
+                    0
+                },
             });
         }
         let catalog_modifiers = modifiers::gather(state, catalog, proposals, &modifiers.active)?;
+        let combat_sources = if super::has_event_time(state) {
+            let sources: BTreeSet<_> = proposals.iter().filter(|row| row.combat)
+                .filter_map(|row| row.source.object).collect();
+            let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+            sources.into_iter().map(|object| {
+                let facts = read.current(object).map_err(EventError::Dependency)
+                    ?.ok_or(EventError::Invalid("combat damage has no current exact source"))?;
+                let creature = facts.has_type(CardType::Creature);
+                Ok((object, CombatDamageSourceFacts { creature, subtypes: facts.subtypes }))
+            }).collect::<Result<Vec<_>, EventError>>()?
+        } else {
+            Vec::new()
+        };
         let basis = Self {
             apnap,
             life,
             objects,
             modifiers,
             catalog_modifiers,
+            combat_sources,
         };
         for proposal in proposals {
             basis.validate_proposal(proposal)?;
@@ -507,7 +622,56 @@ impl DamageBasis {
                     },
                 }),
         );
+        active.extend(self.objects.iter().enumerate().filter(|(_, recipient)| recipient.shield_counters > 0)
+            .map(|(index, recipient)| DamageModifier {
+                id: CounterShieldBatch::modifier(index),
+                spec: NewDamageModifier {
+                    scope: DamageScope::Target(DamageTarget::Object(recipient.object)),
+                    effect: DamageModifierEffect::Prevent { amount: PreventionAmount::All, aftermath: None },
+                    label: "Remove a shield counter".into(),
+                    expires_after_turn: None,
+                },
+            }));
         active
+    }
+}
+
+/// One actual shield rule applies across a simultaneous cohort. Each nested
+/// reflection starts a new cohort with the earlier counter removals applied.
+struct CounterShieldBatch {
+    remaining: BTreeMap<ModifierId, u32>,
+}
+
+impl CounterShieldBatch {
+    fn modifier(index: usize) -> ModifierId {
+        ModifierId(modifiers::SHIELD_COUNTER_MODIFIER_ID + index as u64)
+    }
+
+    fn from_basis(basis: &DamageBasis) -> Self {
+        Self {
+            remaining: basis.objects.iter().enumerate()
+                .filter(|(_, recipient)| recipient.shield_counters > 0)
+                .map(|(index, recipient)| (Self::modifier(index), recipient.shield_counters))
+                .collect(),
+        }
+    }
+
+    fn charge(&mut self, rows: &mut [DamageRow], modifiers: &mut Vec<DamageModifier>) -> Result<(), EventError> {
+        let mut charged = BTreeSet::new();
+        let mut spent = BTreeSet::new();
+        for application in rows.iter_mut().flat_map(|row| &mut row.applied) {
+            let Some(remaining) = self.remaining.get_mut(&application.modifier) else { continue };
+            if charged.insert(application.modifier) {
+                *remaining = remaining.checked_sub(1)
+                    .ok_or(EventError::Invalid("shield counter already used in an earlier damage batch"))?;
+                application.spends_shield_counter = true;
+                if *remaining == 0 {
+                    spent.insert(application.modifier);
+                }
+            }
+        }
+        modifiers.retain(|modifier| !spent.contains(&modifier.id));
+        Ok(())
     }
 }
 
@@ -520,6 +684,7 @@ struct Application {
     new_amount: u32,
     prevented: u32,
     aftermath: Option<PreventionAftermath>,
+    spends_shield_counter: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -743,6 +908,7 @@ fn apply_selection(
         new_amount: row.amount,
         prevented: 0,
         aftermath: None,
+        spends_shield_counter: false,
     };
     let spent = match effect {
         DamageModifierEffect::Add { amount } => {
@@ -843,6 +1009,7 @@ mod protection_tests {
                 marked_damage: 0,
                 deathtouch_damage: false,
                 protection: vec![ProtectionQuality::Creature],
+                shield_counters: 0,
             }],
             modifiers: ModifierState {
                 active: vec![
@@ -858,6 +1025,7 @@ mod protection_tests {
                 ..Default::default()
             },
             catalog_modifiers: vec![],
+            combat_sources: Vec::new(),
         };
         for prevention_prohibited in [false, true] {
             let proposal = DamageProposal {
@@ -939,6 +1107,7 @@ fn run(
     selections: &[ReplacementSelection],
 ) -> Result<DamageProgress, EventError> {
     let mut modifiers = basis.collect_modifiers();
+    let mut shields = CounterShieldBatch::from_basis(&basis);
     let mut results = proposals
         .iter()
         .copied()
@@ -978,6 +1147,7 @@ fn run(
             };
             apply_selection(&mut results[start..], &mut modifiers, selection)?;
         }
+        shields.charge(&mut results[start..], &mut modifiers)?;
         reflections.extend(reflected_proposals(&results[start..]));
         let next = std::iter::from_fn(|| reflections.pop_front())
             .find(|(_, proposal)| basis.chooser(proposal.target).is_ok());
@@ -1190,6 +1360,23 @@ fn lifelink_gains(rows: &[DamageRow]) -> Result<Vec<LifelinkGain>, EventError> {
     Ok(gains)
 }
 
+fn shield_counter_transitions(state: &State, rows: &[DamageRow]) -> Result<Vec<CounterAmountUpdate>, EventError> {
+    let mut balances = BTreeMap::new();
+    let mut changes = Vec::new();
+    for application in rows.iter().flat_map(|row| &row.applied).filter(|row| row.spends_shield_counter) {
+        let DamageTarget::Object(object) = application.previous_target else {
+            return Err(EventError::Invalid("shield counter prevention lacks its permanent"));
+        };
+        let initial = state.object(object)?.counters.get(CounterKind::Shield.name()).copied().unwrap_or_default();
+        let remaining = balances.entry(object).or_insert(initial);
+        let before = *remaining;
+        let after = before.checked_sub(1).ok_or(EventError::Invalid("shield counter no longer exists"))?;
+        changes.push(CounterAmountUpdate { object, counter: CounterKind::Shield, before, after });
+        *remaining = after;
+    }
+    Ok(changes)
+}
+
 /// Commit validated, catalog-bound damage and publish actual results.
 pub fn commit_damage_with_catalog(
     state: &mut State,
@@ -1240,6 +1427,7 @@ fn commit_damage_transaction(
     if draft.results.is_empty() {
         return Ok(Vec::new());
     }
+    let shields = shield_counter_transitions(state, &draft.results)?;
     let plan = CommitPlan::build(state, &draft)?;
     let gains = lifelink_gains(&draft.results)?;
     let row_count = draft
@@ -1260,6 +1448,7 @@ fn commit_damage_transaction(
         .last_committed
         .checked_add(1)
         .ok_or(EventError::Invalid("damage transaction IDs exhausted"))?;
+    state.commit_ordered_counter_amounts(&shields)?;
     plan.apply(state)?;
     state.events.damage.active = draft.modifiers;
     state.events.damage.last_committed = committed;
@@ -1279,12 +1468,22 @@ fn commit_damage_transaction(
         } else {
             Vec::new()
         };
+        let combat_source = if capture_combat && super::has_event_time(state) && row.proposal.combat {
+            let object = row.proposal.source.object.ok_or(EventError::Invalid("combat damage lacks its actual source"))?;
+            Some(draft.basis.combat_sources.iter().find(|(source, _)| *source == object)
+                .map(|(_, facts)| facts.clone())
+                .ok_or(EventError::Invalid("combat damage lacks its checked source characteristics"))?)
+        } else {
+            None
+        };
         let kind = EventKind::Damage {
             source: row.proposal.source,
             target: row.current,
             attempted: row.proposal.amount,
             dealt: row.amount,
             combat: row.proposal.combat,
+            assigned_target: super::has_event_time(state).then_some(row.proposal.target),
+            combat_source,
             affected: Some(draft.basis.chooser(row.current)?),
             equipment,
         };
@@ -1309,7 +1508,7 @@ fn commit_damage_transaction(
             }
         }
         for application in row.applied {
-            if application.prevented > 0 {
+            let receipt = if application.prevented > 0 {
                 let receipt = emit_caused(
                     state,
                     root,
@@ -1332,6 +1531,7 @@ fn commit_damage_transaction(
                         )?;
                     }
                 }
+                receipt
             } else {
                 emit_caused(
                     state,
@@ -1342,7 +1542,15 @@ fn commit_damage_transaction(
                         previous_amount: application.previous_amount,
                         resulting_amount: application.new_amount,
                     },
-                )?;
+                )?
+            };
+            if application.spends_shield_counter {
+                let DamageTarget::Object(subject) = application.previous_target else {
+                    return Err(EventError::Invalid("shield counter prevention lacks its permanent"));
+                };
+                emit_caused(state, receipt, EventKind::CounterRemoved {
+                    subject, counter: CounterKind::Shield.name().into(), amount: 1, payment: None,
+                })?;
             }
         }
     }

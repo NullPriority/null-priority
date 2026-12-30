@@ -5,12 +5,15 @@
 
 use super::actions::{TargetContext, target_is_legal};
 use super::artifacts::attachment::{AuraEnchant, creature_predicate};
-use super::artifacts::{CardType, Catalog, ControllerRelation, ObjectPredicate, TargetRequirement};
+use super::artifacts::{
+    AbilityId, AbilityKind, CardType, Catalog, ControllerRelation, ObjectPredicate,
+    TargetRequirement,
+};
 use super::combat::protection::{ProtectionSource, protected_from};
 use super::layers::{
     CharacteristicFacts, CharacteristicRead, MatchContext, matches, select_battlefield,
 };
-use super::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
+use super::state::{AttachmentEffect, AttachmentTarget, ObjectRef, SeatId, State, Zone};
 use super::wire::{Error, ErrorCode, Target};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +21,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", tag = "kind", content = "object")]
 pub enum AuraEntry {
     SpellTarget(ObjectRef),
+    SpellTargetPlayer(SeatId),
     EffectRecipient(ObjectRef),
+    EffectPlayer(SeatId),
     Unspecified,
 }
 
@@ -43,7 +48,7 @@ pub struct PreparedAuraAttachment {
     pub source: ObjectRef,
     pub origin: Zone,
     pub controller: SeatId,
-    pub recipient: ObjectRef,
+    pub recipient: AttachmentTarget,
     pub placement: AuraPlacement,
 }
 
@@ -54,6 +59,8 @@ pub struct AuraEntryChoice {
     pub origin: Zone,
     pub controller: SeatId,
     pub candidates: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_candidates: Vec<SeatId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -64,8 +71,15 @@ pub enum AuraEntryProgress {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AttachmentPurpose {
-    Equip { activator: SeatId },
+pub enum AttachmentPurpose<'a> {
+    Equip {
+        activator: SeatId,
+        requirement: &'a TargetRequirement,
+    },
+    ReconfigureAttach {
+        activator: SeatId,
+        requirement: &'a TargetRequirement,
+    },
     Effect,
 }
 
@@ -74,6 +88,7 @@ pub struct PreparedEquipmentAttachment {
     pub source: ObjectRef,
     pub recipient: ObjectRef,
     pub previous: Option<ObjectRef>,
+    pub effect: Option<AttachmentEffect>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,6 +97,8 @@ pub struct AttachmentLink {
     pub source: ObjectRef,
     pub recipient: ObjectRef,
     pub timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<AttachmentEffect>,
 }
 
 pub fn prepare_aura_entry(
@@ -103,8 +120,10 @@ pub fn prepare_aura_entry(
         ));
     }
     if matches!(card.zone, Zone::Battlefield | Zone::Outside)
-        || matches!(entry, AuraEntry::SpellTarget(_))
-            && (card.zone != Zone::Stack || card.controller != controller)
+        || matches!(
+            entry,
+            AuraEntry::SpellTarget(_) | AuraEntry::SpellTargetPlayer(_)
+        ) && (card.zone != Zone::Stack || card.controller != controller)
         || !state.player(controller).is_ok_and(|player| player.in_game)
     {
         return Err(invalid_state(
@@ -135,7 +154,52 @@ pub fn prepare_aura_entry(
             placement,
         })
     };
+    if spec.player.is_some() {
+        return match entry {
+            AuraEntry::SpellTargetPlayer(player) => {
+                let legal = target_is_legal(
+                    state,
+                    catalog,
+                    target_context(controller, source),
+                    &spec.target_requirement(),
+                    &Target::Player { seat: player },
+                )?;
+                Ok(if legal {
+                    prepared(AttachmentTarget::Player(player), AuraPlacement::Spell)
+                } else {
+                    no_aura_entry(origin)
+                })
+            }
+            AuraEntry::EffectPlayer(player) => {
+                Ok(if state.player(player).is_ok_and(|seat| seat.in_game) {
+                    prepared(AttachmentTarget::Player(player), AuraPlacement::Effect)
+                } else {
+                    no_aura_entry(origin)
+                })
+            }
+            AuraEntry::Unspecified => {
+                let player_candidates: Vec<_> = state.live_seats().collect();
+                Ok(if player_candidates.is_empty() {
+                    no_aura_entry(origin)
+                } else {
+                    AuraEntryProgress::Choose(AuraEntryChoice {
+                        source,
+                        origin,
+                        controller,
+                        candidates: Vec::new(),
+                        player_candidates,
+                    })
+                })
+            }
+            AuraEntry::SpellTarget(_) | AuraEntry::EffectRecipient(_) => Ok(no_aura_entry(origin)),
+        };
+    }
+    let predicate = spec
+        .predicate
+        .as_ref()
+        .ok_or_else(|| invalid_state("Aura has no admitted recipient domain"))?;
     match entry {
+        AuraEntry::SpellTargetPlayer(_) | AuraEntry::EffectPlayer(_) => Ok(no_aura_entry(origin)),
         AuraEntry::SpellTarget(recipient) => {
             let legal =
                 target_is_legal(
@@ -146,15 +210,15 @@ pub fn prepare_aura_entry(
                     &Target::Object { object: recipient },
                 )? && attachment_allowed_by_protection(&read, protection_source, recipient)?;
             Ok(if legal {
-                prepared(recipient, AuraPlacement::Spell)
+                prepared(AttachmentTarget::Object(recipient), AuraPlacement::Spell)
             } else {
                 no_aura_entry(origin)
             })
         }
         AuraEntry::EffectRecipient(recipient) => {
-            let legal = eligible_object(&read, &facts, controller, recipient, &spec.predicate)?;
+            let legal = eligible_object(&read, &facts, controller, recipient, predicate)?;
             Ok(if legal {
-                prepared(recipient, AuraPlacement::Effect)
+                prepared(AttachmentTarget::Object(recipient), AuraPlacement::Effect)
             } else {
                 no_aura_entry(origin)
             })
@@ -164,7 +228,7 @@ pub fn prepare_aura_entry(
             for recipient in select_battlefield(
                 state,
                 catalog,
-                &spec.predicate,
+                predicate,
                 MatchContext {
                     controller,
                     source: Some(source),
@@ -185,6 +249,7 @@ pub fn prepare_aura_entry(
                     origin,
                     controller,
                     candidates,
+                    player_candidates: Vec::new(),
                 }))
             }
         }
@@ -198,7 +263,27 @@ pub fn resume_aura_entry(
     choice: &AuraEntryChoice,
     selected: ObjectRef,
 ) -> Result<PreparedAuraAttachment, Error> {
-    if !choice.candidates.contains(&selected) {
+    resume_aura_entry_at(
+        state,
+        catalog,
+        spec,
+        choice,
+        AttachmentTarget::Object(selected),
+    )
+}
+
+pub fn resume_aura_entry_at(
+    state: &State,
+    catalog: &Catalog,
+    spec: &AuraEnchant,
+    choice: &AuraEntryChoice,
+    selected: AttachmentTarget,
+) -> Result<PreparedAuraAttachment, Error> {
+    let offered = match selected {
+        AttachmentTarget::Object(object) => choice.candidates.contains(&object),
+        AttachmentTarget::Player(seat) => choice.player_candidates.contains(&seat),
+    };
+    if !offered {
         return Err(Error::new(
             ErrorCode::InvalidSelection,
             "Attachment recipient was not offered",
@@ -234,9 +319,17 @@ pub fn validate_prepared_aura_attachment(
     spec: &AuraEnchant,
     prepared: &PreparedAuraAttachment,
 ) -> Result<(), Error> {
-    let entry = match prepared.placement {
-        AuraPlacement::Spell => AuraEntry::SpellTarget(prepared.recipient),
-        AuraPlacement::Effect => AuraEntry::EffectRecipient(prepared.recipient),
+    let entry = match (prepared.placement, prepared.recipient) {
+        (AuraPlacement::Spell, AttachmentTarget::Object(object)) => AuraEntry::SpellTarget(object),
+        (AuraPlacement::Effect, AttachmentTarget::Object(object)) => {
+            AuraEntry::EffectRecipient(object)
+        }
+        (AuraPlacement::Spell, AttachmentTarget::Player(player)) => {
+            AuraEntry::SpellTargetPlayer(player)
+        }
+        (AuraPlacement::Effect, AttachmentTarget::Player(player)) => {
+            AuraEntry::EffectPlayer(player)
+        }
     };
     if prepare_aura_entry(
         state,
@@ -275,9 +368,7 @@ pub fn current_object_attachment(
         return Ok(None);
     };
     let AttachmentTarget::Object(recipient) = target else {
-        return Err(unsupported(
-            "Attachment to a player is outside the creature attachment profile",
-        ));
+        return Ok(None);
     };
     let receiver = state.object(recipient)?;
     if !receiver.attachments.contains(&source) {
@@ -296,6 +387,7 @@ pub fn current_object_attachment(
         source,
         recipient,
         timestamp: card.attachment_timestamp,
+        effect: card.attachment_effect,
     }))
 }
 
@@ -342,6 +434,64 @@ pub(crate) fn current_equipment_observer(
     }))
 }
 
+/// A source-local Umbra replacement bound to the live reciprocal Aura relation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UmbraLink {
+    pub aura: ObjectRef,
+    pub wearer: ObjectRef,
+    pub aura_controller: SeatId,
+    pub affected_controller: SeatId,
+    pub attachment_timestamp: u64,
+    pub ability: AbilityId,
+}
+
+pub(crate) fn current_umbra_sources(
+    read: &CharacteristicRead<'_>,
+    wearer: ObjectRef,
+) -> Result<Vec<UmbraLink>, Error> {
+    let state = read.state();
+    let target = state.object(wearer)?;
+    if target.zone != Zone::Battlefield || target.phased_out {
+        return Ok(Vec::new());
+    }
+    let mut protections = Vec::new();
+    for &aura in &target.attachments {
+        let Some(link) = current_object_attachment(state, aura)? else {
+            continue;
+        };
+        if link.recipient != wearer {
+            return Err(invalid_state("Umbra source lost its reciprocal wearer"));
+        }
+        let Some(source) = read
+            .current(aura)?
+            .filter(|facts| has_subtype(facts, "aura"))
+        else {
+            continue;
+        };
+        let source_definition = read
+            .catalog()
+            .card(&state.object(aura)?.definition)
+            .ok_or_else(|| invalid_state("Umbra source has no printed definition"))?;
+        for ability in &source_definition.abilities {
+            if matches!(ability.kind, AbilityKind::UmbraArmor) {
+                protections.push(UmbraLink {
+                    aura,
+                    wearer,
+                    aura_controller: source.controller,
+                    affected_controller: target.controller,
+                    attachment_timestamp: link.timestamp.ok_or_else(|| {
+                        invalid_state("Umbra replacement needs its exact attachment stamp")
+                    })?,
+                    ability: ability.id.clone(),
+                });
+            }
+        }
+    }
+    protections.sort_by(|a, b| (a.aura, a.ability.as_str()).cmp(&(b.aura, b.ability.as_str())));
+    Ok(protections)
+}
+
 /// Check an existing edge without retargeting. Reuse the SBA capture's
 /// immutable characteristics reader and its already-read source facts.
 pub(crate) fn ongoing_attachment_is_legal_in(
@@ -349,6 +499,20 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     facts: &CharacteristicFacts,
 ) -> Result<bool, Error> {
     let state = characteristics.state();
+    let source = state.object(facts.reference)?;
+    if let Some(AttachmentTarget::Player(seat)) = source.attached_to {
+        let Some(player) = state.player(seat).ok().filter(|player| player.in_game) else {
+            return Ok(false);
+        };
+        return Ok(has_subtype(facts, "aura")
+            && aura_can_attach(facts)?
+            && player.attachments().contains(&facts.reference)
+            && characteristics
+                .catalog()
+                .card(&source.definition)
+                .and_then(|definition| definition.aura_enchant.as_ref())
+                .is_some_and(|enchant| enchant.player.is_some()));
+    }
     let Some(link) = current_object_attachment(state, facts.reference)? else {
         return Ok(false);
     };
@@ -373,10 +537,13 @@ pub(crate) fn ongoing_attachment_is_legal_in(
                     "An attached Aura has no admitted Enchant restriction",
                 )
             })?;
+        let Some(predicate) = &spec.predicate else {
+            return Ok(false);
+        };
         return Ok(aura_can_attach(facts)?
             && matches(
                 &recipient,
-                &spec.predicate,
+                predicate,
                 MatchContext {
                     controller: facts.controller,
                     source: Some(link.source),
@@ -398,25 +565,39 @@ pub fn prepare_equipment_attachment(
     catalog: &Catalog,
     source: ObjectRef,
     recipient: ObjectRef,
-    purpose: AttachmentPurpose,
+    purpose: AttachmentPurpose<'_>,
 ) -> Result<Option<PreparedEquipmentAttachment>, Error> {
     let read = CharacteristicRead::new(state, catalog);
     let Some(facts) = read.current(source)? else {
         return Ok(None);
     };
-    if facts.zone != Zone::Battlefield || !equipment_can_attach(&facts)? || source == recipient {
+    if facts.zone != Zone::Battlefield || !equipment_kind_can_attach(&facts)? || source == recipient
+    {
+        return Ok(None);
+    }
+    let reconfigure = current_reconfigure(&read, source)?;
+    if facts.has_type(CardType::Creature) && !reconfigure {
         return Ok(None);
     }
     let legal = match purpose {
-        AttachmentPurpose::Equip { activator } => {
-            let requirement = TargetRequirement::Object {
-                predicate: creature_predicate(ControllerRelation::ContextController, false),
-            };
+        AttachmentPurpose::Equip {
+            activator,
+            requirement,
+        }
+        | AttachmentPurpose::ReconfigureAttach {
+            activator,
+            requirement,
+        } => {
+            if matches!(purpose, AttachmentPurpose::ReconfigureAttach { .. }) {
+                validate_reconfigure_requirement(catalog, requirement)?;
+            } else {
+                validate_equip_requirement(catalog, requirement)?;
+            }
             target_is_legal(
                 state,
                 catalog,
                 target_context(activator, source),
-                &requirement,
+                requirement,
                 &Target::Object { object: recipient },
             )? && attachment_allowed_by_protection(
                 &read,
@@ -443,7 +624,70 @@ pub fn prepare_equipment_attachment(
         source,
         recipient,
         previous,
+        effect: reconfigure.then_some(AttachmentEffect::RemoveCreatureType),
     }))
+}
+
+fn current_reconfigure(read: &CharacteristicRead<'_>, source: ObjectRef) -> Result<bool, Error> {
+    if read.catalog().schema_version() < 6 {
+        return Ok(false);
+    }
+    let card = read.state().object(source)?;
+    let Some(ability) = read
+        .catalog()
+        .card(&card.definition)
+        .and_then(|definition| definition.reconfigure_attach_ability())
+    else {
+        return Ok(false);
+    };
+    read.ability_available(source, &ability.id)
+}
+
+/// Unattachment remains an exact current relationship operation after a
+/// previously valid paid activation. It does not pick a new target.
+pub fn prepare_reconfigure_detach(
+    state: &State,
+    source: ObjectRef,
+) -> Result<Option<AttachmentLink>, Error> {
+    current_object_attachment(state, source)
+}
+
+fn validate_reconfigure_requirement(
+    catalog: &Catalog,
+    requirement: &TargetRequirement,
+) -> Result<(), Error> {
+    let expected = creature_predicate(ControllerRelation::ContextController, true);
+    if catalog.schema_version() >= 6
+        && matches!(requirement, TargetRequirement::Object { predicate } if *predicate == expected)
+    {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Reconfigure attach needs its exact controlled other creature target",
+        ))
+    }
+}
+
+fn validate_equip_requirement(
+    catalog: &Catalog,
+    requirement: &TargetRequirement,
+) -> Result<(), Error> {
+    let ordinary = creature_predicate(ControllerRelation::ContextController, false);
+    let legendary = ObjectPredicate {
+        legendary: Some(true),
+        ..ordinary.clone()
+    };
+    if matches!(requirement, TargetRequirement::Object { predicate } if
+        *predicate == ordinary || catalog.schema_version() >= 6 && *predicate == legendary)
+    {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Equipment activation does not identify its admitted creature target restriction",
+        ))
+    }
 }
 
 fn eligible_object(
@@ -503,6 +747,10 @@ fn aura_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
 }
 
 fn equipment_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
+    Ok(equipment_kind_can_attach(source)? && !source.has_type(CardType::Creature))
+}
+
+fn equipment_kind_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
     if has_subtype(source, "equipment")
         && (has_subtype(source, "aura") || has_subtype(source, "fortification"))
     {
@@ -510,11 +758,8 @@ fn equipment_can_attach(source: &CharacteristicFacts) -> Result<bool, Error> {
             "Equipment with multiple attachment kinds requires a separate profile",
         ));
     }
-    // Reconfigure is outside this profile. An ordinary creature Equipment
-    // cannot change or retain an equipped creature while it is a creature.
     Ok(source.has_type(CardType::Artifact)
         && has_subtype(source, "equipment")
-        && !source.has_type(CardType::Creature)
         && !source.has_type(CardType::Battle))
 }
 

@@ -1,12 +1,11 @@
-use super::definition;
 use super::facts::CharacteristicFacts;
+use super::forms::{EarlyFacts, early_facts};
 use super::modifiers::{StaticSources, current_values};
 use crate::game::artifacts::{
-    CardDefinition, CardType, Catalog, ControllerRelation, Keyword, ManaColor, ObjectPredicate,
-    PowerBound,
+    CardType, Catalog, ControllerRelation, Keyword, ManaColor, ObjectPredicate, PowerBound,
 };
 use crate::game::state::{Card, ObjectKind, ObjectRef, SeatId, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::wire::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MatchContext {
@@ -29,18 +28,33 @@ pub(super) struct PredicateFacts<'a> {
 }
 
 impl<'a> PredicateFacts<'a> {
-    pub(super) fn before_modifiers(card: &Card, printed: &'a CardDefinition) -> Self {
+    pub(super) fn before_modifiers(card: &Card, early: &'a EarlyFacts<'_>) -> Self {
         Self {
             reference: card.reference(),
             zone: card.zone,
             controller: card.controller,
-            types: &printed.card_types,
-            subtypes: &printed.subtypes,
-            legendary: printed.legendary,
+            types: &early.types,
+            subtypes: &early.subtypes,
+            legendary: early.printed.is_some_and(|printed| printed.legendary),
             token: Some(card.kind == ObjectKind::Token),
-            colors: &printed.colors,
+            colors: &early.colors,
             power: None,
             keywords: &[],
+        }
+    }
+
+    fn from_characteristics(facts: &'a CharacteristicFacts) -> Self {
+        Self {
+            reference: facts.reference,
+            zone: facts.zone,
+            controller: facts.controller,
+            types: &facts.types,
+            subtypes: &facts.subtypes,
+            legendary: facts.legendary,
+            token: None,
+            colors: &facts.colors,
+            power: facts.power,
+            keywords: &facts.keywords,
         }
     }
 
@@ -153,19 +167,20 @@ pub fn matches(
     query: &ObjectPredicate,
     context: MatchContext,
 ) -> bool {
-    PredicateFacts {
-        reference: facts.reference,
-        zone: facts.zone,
-        controller: facts.controller,
-        types: &facts.types,
-        subtypes: &facts.subtypes,
-        legendary: facts.legendary,
-        token: None,
-        colors: &facts.colors,
-        power: facts.power,
-        keywords: &facts.keywords,
-    }
-    .matches(query, context)
+    PredicateFacts::from_characteristics(facts).matches(query, context)
+}
+
+/// Match one completed object against several alternative authored forms.
+/// Role, timing and targeting protections stay with the consuming action.
+pub(crate) fn matches_any(
+    facts: &CharacteristicFacts,
+    alternatives: &[ObjectPredicate],
+    context: MatchContext,
+) -> bool {
+    let subject = PredicateFacts::from_characteristics(facts);
+    alternatives
+        .iter()
+        .any(|query| subject.matches(query, context))
 }
 
 /// Determine live qualifying incarnations before a resolution mutates any of them.
@@ -183,19 +198,13 @@ pub fn select_battlefield(
         .transpose()?;
     let mut result = Vec::new();
     for card in state.battlefield().filter(|card| !card.phased_out) {
-        if card.face_down {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "face-down selection requires effective concealed characteristics",
-            ));
-        }
-        let printed = definition(catalog, card)?;
-        let facts = PredicateFacts::before_modifiers(card, printed);
+        let early = early_facts(state, catalog, card)?;
+        let facts = PredicateFacts::before_modifiers(card, &early);
         if !facts.matches_stable(query, context) {
             continue;
         }
         if let Some(sources) = &sources {
-            let completed = current_values(state, card, printed, sources)?;
+            let completed = current_values(state, card, &early, sources)?;
             if !matches_completed(completed.power, &completed.keywords, query) {
                 continue;
             }

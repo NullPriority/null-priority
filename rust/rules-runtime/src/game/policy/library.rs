@@ -158,7 +158,7 @@ pub(super) fn private_selection(
                     let value = draw_card_value(row, hand_lands, board_lands);
                     -value
                 }
-                PrivateOperand::Hand(HandSelection::PutLand)
+                PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped)
                 | PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => {
                     if land {
                         12 - board_lands_named(row).min(10) as i32
@@ -177,7 +177,9 @@ pub(super) fn private_selection(
     // A stable tie keeps the engine's present choice order.
     ranked.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
     let desired = match operand {
-        PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => {
+        PrivateOperand::Library(
+            LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { look: 3 },
+        ) => {
             if usize::from(slot.min) != ranked.len() || slot.min != slot.max {
                 return None;
             }
@@ -185,7 +187,9 @@ pub(super) fn private_selection(
         }
         PrivateOperand::Library(LibrarySelection::TopToHand { .. }) => usize::from(slot.min),
         PrivateOperand::Hand(HandSelection::Discard { .. }) => usize::from(slot.min),
-        PrivateOperand::Hand(HandSelection::PutLand) => ranked.len().min(1),
+        PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
+            ranked.len().min(1)
+        }
         PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
             let useful =
                 if search.placement == LandPlacement::FirstTappedSecondToHand && hand_lands < 5 {

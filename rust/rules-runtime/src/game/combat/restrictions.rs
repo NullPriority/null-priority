@@ -13,7 +13,7 @@ pub struct BlockerRestriction {
 
 impl BlockerRestriction {
     pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
-        if !matches!(schema_version, 4 | 5)
+        if !matches!(schema_version, 4 | 5 | 6)
             || !matches!(self.predicate.power, Some(PowerBound::AtMost(_)))
             || self.predicate
                 != (ObjectPredicate {

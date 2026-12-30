@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::facts::available_card;
+use super::forms::{EarlyFacts, early_facts};
 use super::modifiers::ResultValues;
 use super::predicates::PredicateFacts;
 use super::{CharacteristicRead, MatchContext, definition, effective_creature, matches};
@@ -10,7 +11,7 @@ use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction,
 };
-use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog};
+use crate::game::artifacts::{AbilityKind, CardType, Catalog};
 use crate::game::attachments::current_object_attachment;
 use crate::game::events::{controller_created_token_this_turn, counter_name};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
@@ -90,6 +91,29 @@ pub fn read_quantity_wide(
     }
     let frame = CharacteristicRead::new(state, catalog);
     match quantity.domain {
+        QueryDomain::ControllerDevotion(color) => {
+            quantity.validate()?;
+            let controller = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("devotion requires a known controller"))?;
+            if !controller.in_game {
+                return Ok(None);
+            }
+            state
+                .battlefield()
+                .filter(|card| {
+                    card.controller == controller.id && !card.phased_out && !card.face_down
+                })
+                .try_fold(0i64, |total, card| {
+                    let symbols = definition(catalog, card)?
+                        .mana_cost
+                        .map_or(0, |cost| cost.colored[color.index()]);
+                    total.checked_add(i64::from(symbols)).ok_or_else(|| {
+                        invalid_state("devotion exceeds the supported integer range")
+                    })
+                })
+                .map(Some)
+        }
         QueryDomain::ControllerHandCount => {
             quantity.validate()?;
             let controller = state
@@ -162,13 +186,13 @@ fn reduce<'a>(
                 let Some(card) = battlefield_object(frame.state(), card.reference())? else {
                     continue;
                 };
-                let printed = definition(frame.catalog(), card)?;
-                if !PredicateFacts::before_modifiers(card, printed)
+                let early = early_facts(frame.state(), frame.catalog(), card)?;
+                if !PredicateFacts::before_modifiers(card, &early)
                     .matches(&quantity.predicate, context)
                 {
                     continue;
                 }
-                (None, Some(printed.name.as_str()))
+                (None, Some(early.name()))
             }
             ReadStage::Complete => {
                 let Some(facts) = frame.current(card.reference())? else {
@@ -261,8 +285,8 @@ pub fn public_condition_holds(
             let Some(card) = battlefield_object(state, reference)? else {
                 return Ok(false);
             };
-            let printed = definition(catalog, card)?;
-            Ok(PredicateFacts::before_modifiers(card, printed).matches(predicate, context))
+            let early = early_facts(state, catalog, card)?;
+            Ok(PredicateFacts::before_modifiers(card, &early).matches(predicate, context))
         }
         PublicCondition::QuantityAtLeast {
             subject,
@@ -270,7 +294,9 @@ pub fn public_condition_holds(
             minimum,
         } => {
             let source = match quantity.domain {
-                QueryDomain::Battlefield | QueryDomain::ControllerHandCount => context.source,
+                QueryDomain::Battlefield
+                | QueryDomain::ControllerHandCount
+                | QueryDomain::ControllerDevotion(_) => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -307,15 +333,20 @@ pub(super) fn base_values(
     state: &State,
     catalog: &Catalog,
     card: &Card,
-    printed: &CardDefinition,
+    early: &EarlyFacts<'_>,
     contextual_controller: SeatId,
 ) -> Result<ResultValues, Error> {
-    let mut values = ResultValues::printed(printed);
+    let mut values = ResultValues::printed(early.printed);
     let context = MatchContext {
         controller: contextual_controller,
         source: Some(card.reference()),
     };
-    for ability in &printed.abilities {
+    for ability in early
+        .printed
+        .filter(|_| early.ability_loss_at.is_none())
+        .into_iter()
+        .flat_map(|printed| &printed.abilities)
+    {
         let AbilityKind::StatDefinition { definition } = &ability.kind else {
             continue;
         };
@@ -340,9 +371,14 @@ pub(super) fn base_values(
             ));
         }
     }
-    if printed.has_type(CardType::Creature)
-        && (values.power.is_none() || values.toughness.is_none())
-    {
+    if let Some((power, toughness)) = early.base_override {
+        values.power = Some(power);
+        values.toughness = Some(toughness);
+    }
+    if !early.has_type(CardType::Creature) {
+        values.power = None;
+        values.toughness = None;
+    } else if values.power.is_none() || values.toughness.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "admitted creature lacks a fixed or defined stat",

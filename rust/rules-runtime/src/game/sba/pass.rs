@@ -1,11 +1,12 @@
 use super::choices::validate_prefix;
 use super::{
-    CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaSelection, emit,
+    CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaProgress, SbaSelection, emit,
     invalid_state, unsupported,
 };
 use crate::game::artifacts::recipient::RegenerationPolicy;
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::attachments::ongoing_attachment_is_legal_in;
+use crate::game::combat::rule_modes::CommanderDamageIdentity;
 use crate::game::events::{
     self, DestructionCause, DestructionDraft, DestructionProposal, ZoneDraft, ZoneProgress,
     ZoneProposal,
@@ -53,6 +54,7 @@ pub struct SbaPlan {
     basis: PassBasis,
     transition: Option<PassTransition>,
     commander_declines: Vec<ObjectRef>,
+    battle_protectors: Vec<(ObjectRef, SeatId)>,
     outcomes: Vec<SbaEvent>,
 }
 
@@ -90,15 +92,13 @@ pub(super) fn capture(
         if player.life <= 0
             || player.attempted_empty_draw
             || player.poison >= config.poison_to_lose
-            || player
-                .commander_damage
-                .values()
-                .any(|damage| *damage >= config.commander_damage_to_lose)
+            || commander_damage_defeats(state, player, config.commander_damage_to_lose)?
         {
             basis.defeated.push(seat);
         }
     }
 
+    let mut protector_choices = BTreeMap::<SeatId, Vec<SbaChoice>>::new();
     let mut legends = BTreeMap::<(SeatId, String), Vec<ObjectRef>>::new();
     let mut commanders = BTreeMap::<SeatId, Vec<CommanderZoneDecision>>::new();
     for card in state.battlefield() {
@@ -112,6 +112,20 @@ pub(super) fn capture(
         let Some(facts) = characteristics.current(object)? else {
             continue;
         };
+        if facts.has_type(CardType::Battle)
+            && !card.battle_protector.is_some_and(|protector| {
+                protector != card.controller && state.player(protector).is_ok_and(|player| player.in_game)
+            })
+        {
+            let options: Vec<_> = apnap.iter().copied().filter(|seat| *seat != card.controller).collect();
+            if options.is_empty() {
+                basis.graveyard.insert(object);
+            } else {
+                protector_choices.entry(card.controller).or_default().push(
+                    SbaChoice::BattleProtector { controller: card.controller, object, options },
+                );
+            }
+        }
         if facts.legendary {
             legends
                 .entry((card.controller, facts.name.clone()))
@@ -199,6 +213,13 @@ pub(super) fn capture(
                 });
             }
         }
+        if let Some(mut choices) = protector_choices.remove(&seat) {
+            choices.sort_by_key(|choice| match choice {
+                SbaChoice::BattleProtector { object, .. } => Some(*object),
+                _ => None,
+            });
+            basis.choices.extend(choices);
+        }
         if let Some(eligible) = commanders.remove(&seat) {
             basis
                 .choices
@@ -206,6 +227,30 @@ pub(super) fn capture(
         }
     }
     Ok(basis)
+}
+
+fn commander_damage_defeats(
+    state: &State,
+    player: &crate::game::state::Player,
+    threshold: u32,
+) -> Result<bool, Error> {
+    let hits = &player.commander_damage;
+    if state.rules_profile().combat_modes().commander_damage == CommanderDamageIdentity::Designation
+    {
+        return Ok(hits.values().any(|amount| *amount >= threshold));
+    }
+    let mut by_definition = BTreeMap::<&str, u32>::new();
+    for (&designation, &amount) in hits {
+        let definition = state
+            .commander_definition(designation)
+            .ok_or_else(|| invalid_state("Commander damage lacks its registered card identity"))?;
+        let total = by_definition.entry(definition).or_default();
+        *total = total.saturating_add(amount);
+        if *total >= threshold {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn attachment_outcome(
@@ -225,6 +270,9 @@ fn attachment_outcome(
     let creature_or_battle =
         facts.types.contains(&CardType::Creature) || facts.types.contains(&CardType::Battle);
     let illegal = match card.attached_to {
+        Some(AttachmentTarget::Player(_)) if aura => {
+            !ongoing_attachment_is_legal_in(characteristics, facts)?
+        }
         Some(AttachmentTarget::Player(_)) => true,
         Some(AttachmentTarget::Object(_)) if aura || equipment || fortification => {
             !ongoing_attachment_is_legal_in(characteristics, facts)?
@@ -240,13 +288,34 @@ fn attachment_outcome(
     ))
 }
 
-pub(super) fn plan(
-    catalog: &Catalog,
-    state: &State,
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SbaDestructionContinuation {
     basis: PassBasis,
     accepted: Vec<SbaSelection>,
-) -> Result<SbaPlan, Error> {
-    validate_prefix(&basis, &accepted)?;
+    held: events::DestructionContinuation,
+}
+
+impl SbaDestructionContinuation {
+    pub(super) fn choice(&self) -> &events::DestructionChoice {
+        self.held.choice()
+    }
+}
+
+pub(super) struct PassInputs {
+    destruction: Vec<DestructionProposal>,
+    proposals: Vec<ZoneProposal>,
+    commander_declines: Vec<ObjectRef>,
+    battle_protectors: Vec<(ObjectRef, SeatId)>,
+    outcomes: Vec<SbaEvent>,
+}
+
+fn inputs(
+    state: &State,
+    basis: &PassBasis,
+    accepted: &[SbaSelection],
+) -> Result<PassInputs, Error> {
+    validate_prefix(basis, accepted)?;
     if accepted.len() != basis.choices.len() {
         return Err(invalid_state(
             "State-based plan omitted a mandatory decision",
@@ -258,8 +327,9 @@ pub(super) fn plan(
         .map(|object| (*object, Zone::Graveyard))
         .collect();
     let mut commander_declines = Vec::new();
+    let mut battle_protectors = Vec::new();
     let mut outcomes = Vec::new();
-    for (prompt, response) in basis.choices.iter().zip(accepted) {
+    for (prompt, &response) in basis.choices.iter().zip(accepted) {
         match (prompt, response) {
             (
                 SbaChoice::Legend {
@@ -278,6 +348,9 @@ pub(super) fn plan(
                     controller: *controller,
                     kept: object,
                 });
+            }
+            (SbaChoice::BattleProtector { object, .. }, SbaSelection::BattleProtector { protector }) => {
+                battle_protectors.push((*object, protector));
             }
             (SbaChoice::Commander(request), SbaSelection::CommanderZone { move_to_command }) => {
                 if move_to_command {
@@ -319,17 +392,36 @@ pub(super) fn plan(
             ZoneProposal::for_object(state, object, zone, None).map_err(Error::from)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let transition = if !destruction.is_empty() {
-        Some(PassTransition::Destroy(events::prepare_destructions(
+    Ok(PassInputs {
+        destruction,
+        proposals,
+        commander_declines,
+        battle_protectors,
+        outcomes,
+    })
+}
+
+pub(super) fn plan(
+    catalog: &Catalog,
+    state: &State,
+    basis: PassBasis,
+    accepted: Vec<SbaSelection>,
+) -> Result<SbaProgress, Error> {
+    let inputs = inputs(state, &basis, &accepted)?;
+    if !inputs.destruction.is_empty() {
+        let progress = events::prepare_destruction_progress(
             state,
             catalog,
-            destruction,
-            proposals,
-        )?))
-    } else if proposals.is_empty() {
+            inputs.destruction.clone(),
+            inputs.proposals.clone(),
+        )?;
+        return finish_destruction_plan(state, basis, accepted, inputs, progress);
+    }
+    let transition = if inputs.proposals.is_empty() {
         None
     } else {
-        let ZoneProgress::Complete(draft) = events::prepare_zone_change(state, catalog, proposals)?
+        let ZoneProgress::Complete(draft) =
+            events::prepare_zone_change(state, catalog, inputs.proposals)?
         else {
             return Err(unsupported(
                 "This state-based zone batch requires a replacement response",
@@ -337,13 +429,80 @@ pub(super) fn plan(
         };
         Some(PassTransition::Zone(draft))
     };
-    Ok(SbaPlan {
+    Ok(SbaProgress::Ready(SbaPlan {
         revision: state.revision(),
         basis,
         transition,
-        commander_declines,
-        outcomes,
+        commander_declines: inputs.commander_declines,
+        battle_protectors: inputs.battle_protectors,
+        outcomes: inputs.outcomes,
+    }))
+}
+
+fn finish_destruction_plan(
+    state: &State,
+    basis: PassBasis,
+    accepted: Vec<SbaSelection>,
+    inputs: PassInputs,
+    progress: events::DestructionProgress,
+) -> Result<SbaProgress, Error> {
+    Ok(match progress {
+        events::DestructionProgress::Complete(draft) => SbaProgress::Ready(SbaPlan {
+            revision: state.revision(),
+            basis,
+            transition: Some(PassTransition::Destroy(draft)),
+            commander_declines: inputs.commander_declines,
+        battle_protectors: inputs.battle_protectors,
+            outcomes: inputs.outcomes,
+        }),
+        events::DestructionProgress::Awaiting(held) => {
+            SbaProgress::AwaitingDestruction(Box::new(SbaDestructionContinuation {
+                basis,
+                accepted,
+                held,
+            }))
+        }
     })
+}
+
+pub(super) fn validate_destruction(
+    catalog: &Catalog,
+    state: &State,
+    apnap: &[SeatId],
+    continuation: &SbaDestructionContinuation,
+) -> Result<PassInputs, Error> {
+    if capture(catalog, state, apnap)? != continuation.basis {
+        return Err(invalid_state("State-based destruction candidates changed"));
+    }
+    let inputs = inputs(state, &continuation.basis, &continuation.accepted)?;
+    if inputs.destruction.is_empty()
+        || continuation.held.proposals() != inputs.destruction
+        || continuation.held.companions() != inputs.proposals
+    {
+        return Err(invalid_state(
+            "State-based destruction does not reproduce its held event",
+        ));
+    }
+    events::validate_destruction_continuation(state, catalog, &continuation.held)?;
+    Ok(inputs)
+}
+
+pub(super) fn resume_destruction(
+    catalog: &Catalog,
+    state: &State,
+    apnap: &[SeatId],
+    continuation: SbaDestructionContinuation,
+    selection: events::DestructionSelection,
+) -> Result<SbaProgress, Error> {
+    let inputs = validate_destruction(catalog, state, apnap, &continuation)?;
+    let progress = events::resume_destruction(state, catalog, continuation.held, selection)?;
+    finish_destruction_plan(
+        state,
+        continuation.basis,
+        continuation.accepted,
+        inputs,
+        progress,
+    )
 }
 
 pub(super) fn commit(
@@ -377,35 +536,50 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
     let mut state_changed = !plan.commander_declines.is_empty();
     // This pass only moves cards to the graveyard or command zone. Commit
     // canonical departures against the unmodified, pre-pass characteristics.
-    let (arrivals, regenerated) = match plan.transition {
+    let (arrivals, protected) = match plan.transition {
         Some(PassTransition::Zone(draft)) => (
             events::commit_zone_change(state, catalog, draft)?,
             BTreeSet::new(),
         ),
         Some(PassTransition::Destroy(draft)) => {
             let outcome = events::commit_destructions(state, catalog, draft)?;
-            (outcome.arrivals, outcome.regenerated.into_iter().collect())
+            (
+                outcome.arrivals,
+                outcome
+                    .regenerated
+                    .into_iter()
+                    .chain(outcome.umbra_protected)
+                    .collect(),
+            )
         }
         None => (Vec::new(), BTreeSet::new()),
     };
-    performed |= !arrivals.is_empty() || !regenerated.is_empty();
+    performed |= !arrivals.is_empty() || !protected.is_empty();
     let movers = arrivals
         .iter()
         .map(|row| row.previous)
         .collect::<BTreeSet<_>>();
     let mut non_zone_events = Vec::new();
+    for (object, protector) in plan.battle_protectors {
+        if !movers.contains(&object) {
+            state.set_battle_protector(catalog, object, protector)?;
+            non_zone_events.push(SbaEvent::BattleProtectorAssigned { object, protector });
+        }
+    }
     for object in plan.commander_declines {
         state.clear_commander_zone_pending(object)?;
     }
     for object in plan.basis.deathtouch.difference(&movers) {
-        if regenerated.contains(object) {
+        if protected.contains(object) {
             continue;
         }
         state.clear_deathtouch_damage(*object)?;
         state_changed = true;
     }
     for (object, target) in plan.basis.detach {
-        if !movers.contains(&object) {
+        if !movers.contains(&object)
+            && !matches!(target, AttachmentTarget::Object(recipient) if movers.contains(&recipient))
+        {
             if state.detach(object)? != Some(target) {
                 return Err(invalid_state(
                     "State-based detach endpoint changed before commit",

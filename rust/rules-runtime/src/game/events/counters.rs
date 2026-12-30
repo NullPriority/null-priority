@@ -77,10 +77,7 @@ pub struct CounterReceipt {
 }
 
 pub fn counter_name(kind: CounterKind) -> &'static str {
-    match kind {
-        CounterKind::PlusOnePlusOne => "+1/+1",
-        CounterKind::Page => "page",
-    }
+    kind.name()
 }
 
 fn current_count(state: &State, object: ObjectRef, kind: CounterKind) -> Result<u32, EventError> {
@@ -219,7 +216,8 @@ pub fn commit_counters(
             return Err(EventError::Invalid("prepared counter subjects changed"));
         }
     }
-    state.commit_counter_amounts(&prepared.updates)?;
+    let ordered = prepared.results.iter().map(|row| row.update).collect::<Vec<_>>();
+    state.commit_ordered_counter_amounts(&ordered)?;
     let mut receipts = Vec::with_capacity(prepared.results.len());
     for result in prepared.results {
         let update = result.update;

@@ -1,6 +1,8 @@
 //! Exact combat-start receipts and obligations for created attackers.
 
-use super::{CombatError, invalid_selection, invalid_state};
+use super::{AttackRecipient, CombatError, invalid_selection, invalid_state};
+use super::constraints::{Edge, Requirement};
+use serde::{Deserialize, Serialize};
 use crate::game::artifacts::{CardType, Catalog, Keyword};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers::{Modifier, add_until_end_of_turn_set};
@@ -176,9 +178,83 @@ pub(super) fn required_attack_is_satisfied(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AttackDuty {
+    AttacksIfAble,
+    AttacksPlayerIfAble(SeatId),
+    GoadedBy(SeatId),
+}
+
+pub fn attack_objective(
+    attacker: ObjectRef,
+    choices: &[AttackRecipient],
+    duties: impl IntoIterator<Item = AttackDuty>,
+) -> Vec<Requirement<AttackRecipient>> {
+    let mut result = Vec::new();
+    let edges = || {
+        choices.iter().copied().map(|recipient| Edge {
+            source: attacker,
+            opponent: recipient,
+        })
+    };
+    for duty in duties {
+        match duty {
+            AttackDuty::AttacksIfAble => result.push(Requirement {
+                acceptable: edges().collect(),
+            }),
+            AttackDuty::AttacksPlayerIfAble(required) => result.push(Requirement {
+                acceptable: edges()
+                    .filter(|edge| edge.opponent == AttackRecipient::Player(required))
+                    .collect(),
+            }),
+            AttackDuty::GoadedBy(goader) => {
+                // Each actual goading player contributes the independent
+                // attack and other-player requirements. A protected battle
+                // does not satisfy the requirement to attack a player.
+                result.push(Requirement {
+                    acceptable: edges().collect(),
+                });
+                result.push(Requirement { acceptable: edges().filter(|edge| {
+                    matches!(edge.opponent, AttackRecipient::Player(seat) if seat != goader)
+                }).collect() });
+            }
+        }
+    }
+    result
+}
+
+/// One resolving requirement for either a stated blocker or any legal
+/// blocker of this exact attacker, within this actual combat.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockingRequirement {
+    pub cause: EventId,
+    pub member: u16,
+    pub attacker: ObjectRef,
+    pub blocker: Option<ObjectRef>,
+}
+
+impl BlockingRequirement {
+    pub fn objective(
+        self,
+        legal: impl IntoIterator<Item = Edge<ObjectRef>>,
+    ) -> Requirement<ObjectRef> {
+        Requirement {
+            acceptable: legal
+                .into_iter()
+                .filter(|edge| {
+                    edge.opponent == self.attacker
+                        && self.blocker.is_none_or(|blocker| edge.source == blocker)
+                })
+                .collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::combat::{AttackedObject, AttackedPermanent, AttackedPermanentKind};
     use crate::game::state::ObjectId;
 
     #[test]
@@ -194,5 +270,38 @@ mod tests {
         assert!(required_attack_is_satisfied([], &BTreeSet::new()).is_ok());
         assert!(required_attack_is_satisfied([token], &BTreeSet::from([old])).is_err());
         assert!(required_attack_is_satisfied([token], &BTreeSet::from([token])).is_ok());
+    }
+
+    #[test]
+    fn a_goaded_creature_attacking_a_battle_does_not_attest_a_player_attack() {
+        let source = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 1,
+        };
+        let battle = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: ObjectRef {
+                    id: ObjectId(2),
+                    incarnation: 1,
+                },
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: SeatId(2),
+        });
+        let choices = [
+            AttackRecipient::Player(SeatId(1)),
+            AttackRecipient::Player(SeatId(2)),
+            battle,
+        ];
+        let debts = attack_objective(source, &choices, [AttackDuty::GoadedBy(SeatId(1))]);
+        assert_eq!(debts[0].acceptable.len(), 3);
+        assert_eq!(
+            debts[1]
+                .acceptable
+                .iter()
+                .map(|edge| edge.opponent)
+                .collect::<Vec<_>>(),
+            [AttackRecipient::Player(SeatId(2))]
+        );
     }
 }

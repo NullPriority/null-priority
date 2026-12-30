@@ -1,11 +1,14 @@
+use super::opening::{BOTTOM, bottom_timing, mulligan_penalty, mulligan_reason_slot};
 use super::placement;
+use super::MulliganBottomTiming;
 use super::types::{PendingDecision, PendingKind};
 use super::{EFFECT_CHOICE_OFFER, invalid_state, stack, turn};
 use crate::game::actions::{self, PriorityContext};
 use crate::game::artifacts::Catalog;
 use crate::game::combat;
 use crate::game::events::{
-    ReplacementChoice, ReplacementSelection, TriggerId, TriggerOrder, ZoneSelection,
+    DestructionChoice, DestructionSelection, ReplacementChoice, ReplacementSelection, TriggerId,
+    TriggerOrder, ZoneSelection,
 };
 use crate::game::sba::{self, SbaChoice, SbaSelection};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -23,16 +26,27 @@ pub(super) fn decision_for(
     let offers = match &pending.kind {
         PendingKind::Opening => {
             let penalty = mulligan_penalty(state, seat)?;
-            let choices = if penalty == 0 {
-                Vec::new()
+            let choices = if penalty != 0 && bottom_timing(state) == MulliganBottomTiming::NativeCombinedKeep {
+                vec![hand_slot(state, seat, BOTTOM, penalty)?]
             } else {
-                vec![hand_slot(state, seat, "bottom", penalty)?]
+                Vec::new()
             };
             let mut offers = vec![offer(0, Action::Keep, choices)];
             if penalty < state.config().opening_hand_size {
-                offers.push(offer(1, Action::Mulligan, Vec::new()));
+                let reason = mulligan_reason_slot(catalog, state, seat)?.into_iter().collect();
+                offers.push(offer(1, Action::Mulligan, reason));
             }
             offers
+        }
+        PendingKind::OpeningBottom => {
+            let group = state.scheduler.opening.bottom.as_ref()
+                .ok_or_else(|| invalid_state("Opening bottom grant has no cohort"))?;
+            group.validate(state, seat)?;
+            vec![offer(
+                0,
+                Action::Choose,
+                vec![hand_slot(state, seat, BOTTOM, mulligan_penalty(state, seat)?)?],
+            )]
         }
         PendingKind::Priority => {
             let mut offers = vec![offer(0, Action::Pass, Vec::new())];
@@ -94,7 +108,27 @@ pub(super) fn decision_for(
                     candidates.iter().copied().map(object_option),
                 )],
             )],
+            SbaChoice::BattleProtector { options, .. } => vec![offer(
+                0,
+                Action::Choose,
+                vec![choice_slot(
+                    BATTLE_PROTECTOR_SLOT,
+                    1,
+                    options.iter().map(|&seat| ChoiceValue::Target {
+                        target: Target::Player { seat },
+                    }),
+                )],
+            )],
         },
+        PendingKind::StateBasedDestruction { continuation, .. } => {
+            vec![offer(
+                0,
+                Action::Choose,
+                vec![destruction_replacement_slot(sba::destruction_choice(
+                    continuation,
+                ))],
+            )]
+        }
         PendingKind::TriggerTarget { trigger, .. } => {
             let slots = placement::target_slots(catalog, state, trigger)?
                 .filter(|slots| !slots.is_empty())
@@ -169,14 +203,6 @@ pub(super) fn cleanup_discard_count(
     })
 }
 
-pub(super) fn mulligan_penalty(state: &State, seat: SeatId) -> Result<usize, Error> {
-    let free = state
-        .config()
-        .effective_free_mulligans(state.players().len());
-    let taken = state.player(seat)?.mulligans_taken;
-    usize::try_from(taken.saturating_sub(free)).map_err(invalid_state)
-}
-
 pub(super) fn objects_for(selection: &Selection, id: &str) -> Result<Vec<ObjectRef>, Error> {
     values(selection, id)
         .iter()
@@ -207,6 +233,8 @@ fn object_option(object: ObjectRef) -> ChoiceValue {
     }
 }
 
+const BATTLE_PROTECTOR_SLOT: &str = "battle_protector";
+
 pub(super) fn selected_sba(
     choice: &SbaChoice,
     selection: &Selection,
@@ -218,6 +246,11 @@ pub(super) fn selected_sba(
         SbaChoice::Legend { .. } => match objects_for(selection, "keep_legend")?.as_slice() {
             [object] => Ok(SbaSelection::KeepLegend { object: *object }),
             _ => Err(selection_error("Expected one legendary permanent to keep")),
+        },
+        SbaChoice::BattleProtector { .. } => match single_value(selection, BATTLE_PROTECTOR_SLOT)? {
+            ChoiceValue::Target { target: Target::Player { seat } } =>
+                Ok(SbaSelection::BattleProtector { protector: *seat }),
+            _ => Err(selection_error("Expected one eligible Battle protector")),
         },
     }
 }
@@ -263,7 +296,22 @@ const ZONE_REPLACEMENTS: [(&str, ZoneSelection); 2] = [
 ];
 
 pub(crate) fn damage_replacement_slot(choice: &ReplacementChoice) -> ChoiceSlot {
-    replacement_slot((0..choice.alternatives.len()).map(damage_replacement_id))
+    replacement_slot((0..choice.alternatives.len()).map(indexed_replacement_id))
+}
+
+pub(crate) fn destruction_replacement_slot(choice: &DestructionChoice) -> ChoiceSlot {
+    replacement_slot((0..choice.options.len()).map(indexed_replacement_id))
+}
+
+pub(crate) fn decode_destruction_replacement(
+    choice: &DestructionChoice,
+    reply: &Selection,
+) -> Result<DestructionSelection, Error> {
+    Ok(
+        choice.options[indexed_replacement(choice.options.len(), reply)?]
+            .selection
+            .clone(),
+    )
 }
 
 pub(crate) fn zone_replacement_slot() -> ChoiceSlot {
@@ -274,14 +322,11 @@ pub(crate) fn decode_damage_replacement(
     choice: &ReplacementChoice,
     selection: &Selection,
 ) -> Result<ReplacementSelection, Error> {
-    let id = replacement_id(selection)?;
-    choice
-        .alternatives
-        .iter()
-        .enumerate()
-        .find(|(index, _)| damage_replacement_id(*index) == id)
-        .map(|(_, option)| option.selection.clone())
-        .ok_or_else(|| selection_error("Replacement is no longer offered"))
+    Ok(
+        choice.alternatives[indexed_replacement(choice.alternatives.len(), selection)?]
+            .selection
+            .clone(),
+    )
 }
 
 pub(crate) fn decode_zone_replacement(selection: &Selection) -> Result<ZoneSelection, Error> {
@@ -313,7 +358,14 @@ fn replacement_slot(ids: impl IntoIterator<Item = String>) -> ChoiceSlot {
     )
 }
 
-fn damage_replacement_id(index: usize) -> String {
+fn indexed_replacement(count: usize, selection: &Selection) -> Result<usize, Error> {
+    let id = replacement_id(selection)?;
+    (0..count)
+        .find(|&index| indexed_replacement_id(index) == id)
+        .ok_or_else(|| selection_error("Replacement is no longer offered"))
+}
+
+fn indexed_replacement_id(index: usize) -> String {
     format!("replacement:{index}")
 }
 pub(super) fn selected_trigger_order(

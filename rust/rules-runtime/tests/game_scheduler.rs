@@ -23,6 +23,182 @@ const GRIZZLY_BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
 const ISAMARU: &str = "cfb756dd-6fe1-430a-8f04-8b10cac62a86";
 const LIGHTNING_BOLT: &str = "4457ed35-7c10-48c8-9776-456485fdf070";
 
+#[test]
+#[ignore = "requires the approved V6 trigger mode source"]
+fn tectonic_giant_announces_its_actual_mode_before_priority_and_replays() {
+    use _quorune_rules_native::game::scheduler::stack;
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "tectonic-targeted-mode",
+        &[
+            ("Tectonic Giant", a, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+            ("Unsummon", b, Zone::Hand),
+        ],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    let giant = game
+        .observe(Viewer::Seat(a))
+        .unwrap()
+        .player(a)
+        .unwrap()
+        .battlefield[0]
+        .reference;
+    run(&mut game, |action| *action == Action::Pass);
+    cast_named(
+        &mut game,
+        b,
+        "Unsummon",
+        Some(Target::Object { object: giant }),
+    );
+    let nomination = decision(&game);
+    assert_eq!(a, nomination.actor);
+    assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+    let [offer] = nomination.offers.as_slice() else {
+        panic!("expected one actual triggered nomination")
+    };
+    let Action::ChooseTriggerTargets { ability } = &offer.action else {
+        panic!("expected Tectonic Giant mode")
+    };
+    let definition = catalog.ability(ability).unwrap();
+    let [first, second] = definition.modes.as_slice() else {
+        panic!("expected both authored Tectonic Giant modes")
+    };
+    let slot = offer.choices.iter().find(|slot| slot.id == "mode").unwrap();
+    assert_eq!((1, 1), (slot.min, slot.max));
+    assert_eq!(2, slot.options.len());
+    let chosen = slot.options.iter().find(|value| matches!(value, ChoiceValue::Option { id } if id == &format!("mode_{}", first.id.0))).unwrap().clone();
+    assert!(slot.options.iter().any(|value| matches!(value, ChoiceValue::Option { id } if id == &format!("mode_{}", second.id.0))));
+    let pick = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        vec![ChoiceInput {
+            slot: "mode".into(),
+            values: vec![chosen],
+        }],
+    );
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut forged = pick.clone();
+    forged.pilot = b;
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        game.submit(&forged).unwrap_err().code
+    );
+    assert_eq!(held, serde_json::to_vec(&game.snapshot()).unwrap());
+    let mut restored =
+        Game::restore(catalog.clone(), serde_json::from_slice(&held).unwrap()).unwrap();
+    let accepted = game.submit(&pick).unwrap();
+    assert_eq!(accepted.events, restored.submit(&pick).unwrap().events);
+    assert!(accepted.events.iter().any(|event| matches!(&event.kind,
+        EventKind::Scheduler(SchedulerEvent::TriggerDeclared { controller, modes, targets, .. })
+            if *controller == a && modes == &[first.id] && targets.is_empty())));
+    assert_eq!(2, stack(game.snapshot().state()).len());
+    let holder = game.decision_owner().unwrap();
+    let other = if holder == a { b } else { a };
+    let resolved = pass_round(&mut game, [holder, other]);
+    assert_eq!(
+        resolved.events,
+        pass_round(&mut restored, [holder, other]).events
+    );
+    assert_eq!(37, game.snapshot().state().player(b).unwrap().life);
+    assert_eq!(1, stack(game.snapshot().state()).len());
+    assert_eq!(game.snapshot(), restored.snapshot());
+}
+
+#[test]
+#[ignore = "requires the approved V6 conditional counter source"]
+fn mana_leak_holds_the_targeted_spell_controllers_payment() {
+    use _quorune_rules_native::game::scheduler::stack;
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let mut cards = vec![
+        ("Mana Leak", a, Zone::Hand),
+        ("Island", a, Zone::Battlefield),
+        ("Island", a, Zone::Battlefield),
+        ("Grizzly Bears", b, Zone::Hand),
+    ];
+    cards.extend(std::iter::repeat_n(("Forest", b, Zone::Battlefield), 5));
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "counter-unless-controller-pays",
+        &cards,
+        2,
+        b,
+        GameConfig::default(),
+    );
+    cast_named(&mut game, b, "Grizzly Bears", None);
+    let announced = game.snapshot();
+    let target = stack(announced.state()).last().unwrap();
+    let creature = target.object.source.unwrap();
+    run(&mut game, |action| *action == Action::Pass);
+    cast_named(
+        &mut game,
+        a,
+        "Mana Leak",
+        Some(Target::Stack { stack: target.id }),
+    );
+    pass_round(&mut game, [a, b]);
+    let payment = decision(&game);
+    assert_eq!(b, payment.actor);
+    assert!(game.observe(Viewer::Seat(a)).unwrap().decision.is_none());
+    let [offer] = payment.offers.as_slice() else {
+        panic!("expected only the resolving payment")
+    };
+    assert_eq!(Action::Choose, offer.action);
+    let prefix = PaymentQuoteRequest {
+        decision_id: payment.id,
+        offer_id: offer.id,
+        expected_revision: payment.revision,
+        prefix: Selection::default(),
+    };
+    assert_eq!(
+        ErrorCode::ForeignPilot,
+        game.quote_payment(Viewer::Seat(a), &prefix)
+            .unwrap_err()
+            .code
+    );
+    assert_eq!(
+        "resolution_payment",
+        game.quote_payment(Viewer::Seat(b), &prefix).unwrap().next[0].id
+    );
+    let checkpoint = serde_json::to_vec(&game.snapshot()).unwrap();
+    for (value, zone) in [("decline", Zone::Graveyard), ("pay", Zone::Stack)] {
+        let mut restored = Game::restore(
+            catalog.clone(),
+            serde_json::from_slice(&checkpoint).unwrap(),
+        )
+        .unwrap();
+        let answer = command(
+            &restored,
+            |action| *action == Action::Choose,
+            vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: value.into() }],
+            }],
+        );
+        let applied = restored.submit(&answer).unwrap();
+        assert_eq!(
+            zone,
+            restored.snapshot().state().card(creature.id).unwrap().zone
+        );
+        assert_eq!(value == "decline", applied.events.iter().any(|event| matches!(event.kind,
+            EventKind::Scheduler(SchedulerEvent::StackCountered { stack, .. }) if stack == target.id)));
+        assert_eq!(
+            value == "pay",
+            applied
+                .events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::ResolutionManaPaid { .. }))
+        );
+        assert_eq!(
+            ErrorCode::StaleRevision,
+            restored.submit(&answer).unwrap_err().code
+        );
+    }
+}
+
 // The four rows model these real card definitions. This self-contained suite tests
 // scheduling; the independent frozen-pack tests cover offline compiler/export evidence.
 fn catalog() -> Arc<Catalog> {
@@ -2247,4 +2423,716 @@ fn mogg_echo_uses_the_held_upkeep_payment_and_resumes_both_outcomes() {
             branched.submit(&accepted).unwrap_err().code
         );
     }
+}
+
+#[test]
+fn turn_step_automatic_actions_follow_the_native_config() {
+    use _quorune_rules_native::game::scheduler::{phase_index, step_occurrence, turn, upkeep_completed};
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let catalog = catalog();
+    let mut observations = Vec::new();
+    for enabled in [false, true] {
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: format!("automatic-actions-{enabled}"),
+                seed: 55,
+                first_player: a,
+                config: GameConfig {
+                    auto_draw: enabled,
+                    auto_untap: enabled,
+                    ..GameConfig::default()
+                },
+                players: [a, b].iter().map(|seat| FixturePlayer {
+                    label: format!("Seat {}", seat.0),
+                    life: 40,
+                }).collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: PLAINS.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: PLAINS.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        ).unwrap();
+        let read = |game: &Game| {
+            let view = game.observe(Viewer::Seat(b)).unwrap();
+            let player = view.player(b).unwrap();
+            json!({
+                "turn": turn(game.trusted_state()).number,
+                "step": view.turn.step,
+                "phase_index": phase_index(game.trusted_state()),
+                "step_occurrence": step_occurrence(game.trusted_state()),
+                "auto_untap": game.trusted_state().config().auto_untap,
+                "auto_draw": game.trusted_state().config().auto_draw,
+                "tapped": player.battlefield[0].tapped,
+                "hand": player.hand_count,
+                "library": player.library_count,
+                "upkeep_completed": upkeep_completed(game.trusted_state()),
+                "turns_begun": player.turns_begun,
+            })
+        };
+        let before = read(&game);
+        assert_eq!(true, before["tapped"]);
+        assert_eq!(0, before["hand"]);
+        while step(&game) != Step::Upkeep {
+            pass_round(&mut game, [a, b]);
+        }
+        assert_eq!(2, turn(game.trusted_state()).number);
+        assert_eq!(Some(b), game.decision_owner());
+        let upkeep = read(&game);
+        assert_eq!(!enabled, upkeep["tapped"]);
+        assert_eq!(1, upkeep["phase_index"]);
+        assert!(upkeep["step_occurrence"].as_u64().unwrap() > before["step_occurrence"].as_u64().unwrap());
+        assert_eq!(1, upkeep["turns_begun"]);
+        assert!(upkeep["upkeep_completed"].is_null());
+        let bound = game.snapshot();
+        let reply = command(&game, |a| *a == Action::Pass, Vec::new());
+        let mut foreign = reply.clone();
+        foreign.pilot = a;
+        let denied = game.submit(&foreign).unwrap_err().code;
+        assert_eq!(denied, ErrorCode::ForeignPilot);
+        assert_eq!(bound, game.snapshot());
+        let refused = read(&game);
+        let mut restored = Game::restore(catalog.clone(), serde_json::from_slice(
+            &serde_json::to_vec(&bound).unwrap()
+        ).unwrap()).unwrap();
+        let restore = read(&restored);
+        assert_eq!(upkeep, restore);
+        let draw_result = pass_round(&mut game, [b, a]);
+        assert_eq!(Step::Draw, step(&game));
+        assert_eq!(draw_result.events, pass_round(&mut restored, [b, a]).events);
+        let drew = draw_result.events.iter().any(|event| matches!(event.kind,
+            EventKind::CardDrawn { seat, .. } if seat == b));
+        assert_eq!(enabled, drew);
+        let draw = read(&game);
+        assert_eq!(2, draw["phase_index"]);
+        assert_eq!(upkeep["step_occurrence"].as_u64().unwrap() + 1, draw["step_occurrence"]);
+        assert_eq!(usize::from(enabled), draw["hand"]);
+        assert_eq!(usize::from(!enabled), draw["library"]);
+        assert_eq!(game.snapshot(), restored.snapshot());
+        observations.push(json!({
+            "before": before,
+            "after_untap": upkeep,
+            "after_draw": draw,
+            "drew": drew,
+            "restored": restore,
+            "refused": refused,
+            "error": denied,
+        }));
+    }
+    write_scheduler_observation("turn-step-automatic-actions.json", &json!(observations));
+}
+
+#[test]
+#[ignore = "requires the approved V6 native source with Plains and Isamaru"]
+fn paid_london_mulligan_uses_actual_guard_then_a_separate_keeper_choice() {
+    use _quorune_rules_native::game::scheduler::{
+        MulliganStatus, OpeningDecisionKind, mulligan_penalty, mulligan_round, mulligan_status,
+        opening_decision_scope, upkeep_completed,
+    };
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("approved V6 native pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let mut observations = Vec::new();
+    for guard in [false, true] {
+        let mut game = Game::create(catalog.clone(), DeckSetup {
+            game_id: format!("paid-london-{guard}"),
+            players: [a, b].iter().map(|seat| PlayerSetup {
+                label: format!("Seat {}", seat.0),
+                library: vec![PLAINS.into(); 99],
+                commanders: vec![ISAMARU.into()],
+            }).collect(),
+            seed: 903,
+            first_player: a,
+            config: GameConfig {
+                opening_hand_size: 3,
+                free_mulligans: Some(0),
+                first_player_draws_on_turn_one: Some(true),
+                realistic_mulligan_guard: guard,
+                ..GameConfig::default()
+            },
+        }).unwrap();
+        let read = |game: &Game| {
+            let state = game.trusted_state();
+            let view = game.observe(Viewer::Seat(a)).unwrap();
+            let player = view.player(a).unwrap();
+            let other = game.observe(Viewer::Seat(b)).unwrap();
+            json!({
+                "opening_hand_size": state.config().opening_hand_size,
+                "free_mulligans": state.config().free_mulligans,
+                "first_player_draws": state.config().first_player_draws_on_turn_one,
+                "guard": state.config().realistic_mulligan_guard,
+                "round": mulligan_round(state),
+                "penalty": mulligan_penalty(state, a).unwrap(),
+                "status": mulligan_status(state, a).unwrap(),
+                "taken": state.player(a).unwrap().mulligans_taken,
+                "kept": state.player(a).unwrap().kept_hand,
+                "own_hand": player.hand_count,
+                "foreign_visible_hand": other.player(a).unwrap().hand.len(),
+                "scope": opening_decision_scope(state, a).unwrap(),
+                "foreign_scope": opening_decision_scope(state, b).unwrap(),
+                "decision": game.decision_owner(),
+                "decision_id": view.decision.as_ref().map(|decision| decision.id),
+                "step": view.turn.step,
+                "upkeep_completed": upkeep_completed(state),
+            })
+        };
+        let before = read(&game);
+        let missing = command(&game, |action| *action == Action::Mulligan, Vec::new());
+        let unauthorized = game.snapshot();
+        let denial = if guard {
+            let error = game.submit(&missing).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidSelection);
+            let blank = command(&game, |action| *action == Action::Mulligan, vec![
+                ChoiceInput { slot: "override_reason".into(), values: vec![
+                    ChoiceValue::Text { text: "  ".into() }
+                ]},
+            ]);
+            assert_eq!(game.submit(&blank).unwrap_err().code, ErrorCode::InvalidSelection);
+            assert_eq!(unauthorized, game.snapshot());
+            Some(error.code)
+        } else {
+            None
+        };
+        let refused = read(&game);
+        let reasons = if guard {
+            vec![ChoiceInput { slot: "override_reason".into(), values: vec![
+                ChoiceValue::Text { text: "Exercise the paid redraw".into() }
+            ]}]
+        } else {
+            Vec::new()
+        };
+        let request = command(&game, |action| *action == Action::Mulligan, reasons);
+        game.submit(&request).unwrap();
+        assert_eq!(mulligan_penalty(game.trusted_state(), a).unwrap(), 0);
+        assert_eq!(mulligan_round(game.trusted_state()), 1);
+        let declaration_wait = read(&game);
+        assert_eq!(Some(b), game.decision_owner());
+        run(&mut game, |action| *action == Action::Keep);
+        assert_eq!(mulligan_round(game.trusted_state()), 2);
+        assert_eq!(mulligan_penalty(game.trusted_state(), a).unwrap(), 1);
+        assert_eq!(mulligan_status(game.trusted_state(), a).unwrap(), MulliganStatus::Pending);
+        assert_eq!(3, game.observe(Viewer::Seat(a)).unwrap().player(a).unwrap().hand_count);
+        let redrawn = read(&game);
+        run(&mut game, |action| *action == Action::Keep);
+        assert_eq!(mulligan_status(game.trusted_state(), a).unwrap(), MulliganStatus::Bottoming);
+        let scope = opening_decision_scope(game.trusted_state(), a).unwrap().unwrap();
+        assert_eq!(OpeningDecisionKind::Bottom, scope.kind);
+        assert!(!scope.simultaneous);
+        assert_eq!(1, scope.penalty);
+        assert_eq!(None, opening_decision_scope(game.trusted_state(), b).unwrap());
+        assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+        let held = read(&game);
+        let frozen = game.snapshot();
+        assert_eq!(game.submit(&request).unwrap_err().code, ErrorCode::StaleRevision);
+        assert_eq!(frozen, game.snapshot());
+        let bottom = decision(&game).offers[0].choices[0].options[0].clone();
+        let reply = command(&game, |action| *action == Action::Choose, vec![
+            ChoiceInput { slot: "bottom".into(), values: vec![bottom] },
+        ]);
+        let mut restored = Game::restore(catalog.clone(), serde_json::from_slice(
+            &serde_json::to_vec(&frozen).unwrap()
+        ).unwrap()).unwrap();
+        let replayed = read(&restored);
+        assert_eq!(held, replayed);
+        assert_eq!(game.submit(&reply).unwrap().events, restored.submit(&reply).unwrap().events);
+        assert_eq!(game.snapshot(), restored.snapshot());
+        let kept = read(&game);
+        assert_eq!(MulliganStatus::Kept, mulligan_status(game.trusted_state(), a).unwrap());
+        assert_eq!(2, kept["own_hand"]);
+        assert_eq!(Step::Upkeep, step(&game));
+        assert_eq!(Some(false), upkeep_completed(game.trusted_state()));
+        let draw_result = pass_round(&mut game, [a, b]);
+        assert_eq!(Some(true), upkeep_completed(game.trusted_state()));
+        assert_eq!(Step::Draw, step(&game));
+        assert!(draw_result.events.iter().any(|event| matches!(event.kind,
+            EventKind::CardDrawn { seat, .. } if seat == a)));
+        let after_upkeep = read(&game);
+        while step(&game) != Step::Upkeep {
+            pass_round(&mut game, [a, b]);
+        }
+        let next_turn = read(&game);
+        assert_eq!(Some(false), upkeep_completed(game.trusted_state()));
+        observations.push(json!({
+            "before": before,
+            "refused": refused,
+            "guard_error": denial,
+            "declared": declaration_wait,
+            "redrawn": redrawn,
+            "held": held,
+            "restored": replayed,
+            "kept": kept,
+            "after_upkeep": after_upkeep,
+            "next_turn": next_turn,
+        }));
+    }
+    write_scheduler_observation("paid-london-mulligan.json", &json!(observations));
+}
+
+fn write_scheduler_observation(name: &str, observed: &Value) {
+    if let Some(directory) = std::env::var_os("NP_NATIVE_SCHEDULER_EVIDENCE") {
+        let out = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join(name), serde_json::to_vec_pretty(observed).unwrap()).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires the approved V6 native Lightning Bolt source"]
+fn cast_note_is_owned_by_the_authentic_stack_author_and_reopens_privately() {
+    use _quorune_rules_native::game::events::{EventScope, event_scope};
+    use _quorune_rules_native::game::scheduler::{stack, stack_note};
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "lightning-bolt-private-note",
+        &[("Mountain", a, Zone::Battlefield), ("Lightning Bolt", a, Zone::Hand)],
+        2,
+        a,
+        GameConfig::default(),
+    );
+    let read = |game: &Game| {
+        let state = game.trusted_state();
+        let entry = stack(state).last();
+        json!({
+            "stack": entry.map(|entry| entry.id),
+            "note_receipt": entry.and_then(|entry| entry.note),
+            "author": entry.and_then(|entry| stack_note(state, entry, a)).map(|note| note.author),
+            "other_seat_can_read": entry.and_then(|entry| stack_note(state, entry, b)).is_some(),
+        })
+    };
+    let before = read(&game);
+    let accepted_text = "Resolve when my opponent confirms this priority pass";
+    let cast = command(&game, |action| matches!(action, Action::Cast { .. }), vec![
+        ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: b } }],
+        },
+        ChoiceInput {
+            slot: "note".into(),
+            values: vec![ChoiceValue::Text { text: accepted_text.into() }],
+        },
+    ]);
+    let mut foreign = cast.clone();
+    foreign.pilot = b;
+    let before_forged = game.snapshot();
+    let denied = game.submit(&foreign).unwrap_err().code;
+    assert_eq!(ErrorCode::ForeignPilot, denied);
+    assert_eq!(before_forged, game.snapshot());
+    let refused = read(&game);
+    let cast = game.submit(&cast).unwrap();
+    let [entry] = stack(game.trusted_state()) else {
+        panic!("the actual cast places a physical spell")
+    };
+    let note = stack_note(game.trusted_state(), entry, a).unwrap();
+    assert_eq!(a, note.author);
+    assert_eq!(accepted_text, note.text);
+    assert_eq!(None, stack_note(game.trusted_state(), entry, b));
+    let receipt = cast.events.iter().find(|event| Some(event.id) == entry.note).unwrap();
+    assert_eq!(EventScope::Seat(a), event_scope(receipt));
+    assert_eq!(entry.action_announcement, receipt.cause);
+    let held = read(&game);
+    let snapshot = game.snapshot();
+    let mut lost: Value = serde_json::to_value(&snapshot).unwrap();
+    lost["state"]["scheduler"]["stack"][0].as_object_mut().unwrap().remove("note");
+    let missing = Game::restore(catalog.clone(), serde_json::from_value(lost).unwrap())
+        .err().unwrap().code;
+    assert_eq!(ErrorCode::InvalidState, missing);
+    let mut restored = Game::restore(catalog, serde_json::from_slice(
+        &serde_json::to_vec(&snapshot).unwrap()
+    ).unwrap()).unwrap();
+    let reopened = read(&restored);
+    assert_eq!(held, reopened);
+    let saved = stack(restored.trusted_state())[0].clone();
+    assert_eq!(accepted_text, stack_note(restored.trusted_state(), &saved, a).unwrap().text);
+    assert_eq!(
+        pass_round(&mut game, [a, b]).events,
+        pass_round(&mut restored, [a, b]).events,
+    );
+    assert_eq!(game.snapshot(), restored.snapshot());
+    assert_eq!(None, stack_note(game.trusted_state(), &saved, a));
+    assert_eq!(37, game.trusted_state().player(b).unwrap().life);
+    write_scheduler_observation("cast-private-stack-note.json", &json!({
+        "before": before, "refused": refused, "foreign_error": denied, "held": held,
+        "restored": reopened, "tampered_error": missing, "terminal": read(&game),
+    }));
+}
+
+#[test]
+#[ignore = "requires the approved V6 Lightning Bolt and commander source"]
+fn resolved_spell_holds_actual_post_resolution_priority_during_commander_choice() {
+    use _quorune_rules_native::game::scheduler::{
+        post_resolution_priority_seat, priority_concession_resume_from,
+    };
+    let [a, b, c] = [SeatId(0), SeatId(1), SeatId(2)];
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("approved V6 native pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+        game_id: "post-resolution-commander".into(),
+        seed: 73,
+        first_player: a,
+        config: GameConfig::default(),
+        players: [a, b, c].iter().map(|seat| FixturePlayer {
+            label: format!("Seat {}", seat.0),
+            life: 40,
+        }).collect(),
+        cards: [
+            (MOUNTAIN, a, Zone::Battlefield, false),
+            (LIGHTNING_BOLT, a, Zone::Hand, false),
+            (ISAMARU, b, Zone::Battlefield, true),
+        ].into_iter().map(|(definition, owner, zone, commander)| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone,
+            tapped: false, commander,
+        }).collect(),
+    }).unwrap();
+    let isamaru = game.observe(Viewer::Seat(a)).unwrap().player(b).unwrap().battlefield[0].reference;
+    let read = |game: &Game| {
+        let state = game.trusted_state();
+        json!({
+            "concession_resume": priority_concession_resume_from(state),
+            "post_resolution": post_resolution_priority_seat(state),
+            "pilot": game.decision_owner(),
+            "stack_items": _quorune_rules_native::game::scheduler::stack(state).len(),
+        })
+    };
+    let before = read(&game);
+    assert!(before["post_resolution"].is_null());
+    run(&mut game, |action| matches!(action, Action::Activate { .. }));
+    cast_named(&mut game, a, "Lightning Bolt", Some(Target::Object { object: isamaru }));
+    let cast = read(&game);
+    assert_eq!(1, cast["stack_items"]);
+    assert!(cast["post_resolution"].is_null());
+    let resolved = pass_round(&mut game, [a, b, c]);
+    let terminal = resolved.events.iter().find(|event| matches!(
+        event.kind, EventKind::Scheduler(SchedulerEvent::StackResolved { .. })
+    )).expect("the granted spell actually resolved").id;
+    let held = read(&game);
+    assert_eq!(Some(a), post_resolution_priority_seat(game.trusted_state()));
+    assert_eq!(Some(b), game.decision_owner());
+    assert_eq!(0, held["stack_items"]);
+    let grant = command(&game, |action| matches!(action, Action::CommanderZone { .. }), vec![
+        ChoiceInput { slot: "commander_zone".into(), values: vec![
+            ChoiceValue::Option { id: "remain".into() }
+        ]},
+    ]);
+    let snapshot = game.snapshot();
+    let mut foreign = grant.clone();
+    foreign.pilot = c;
+    let error = game.submit(&foreign).unwrap_err().code;
+    assert_eq!(ErrorCode::ForeignPilot, error);
+    let refused = read(&game);
+    assert_eq!(held, refused);
+    assert_eq!(snapshot, game.snapshot());
+    let mut restored = Game::restore(catalog.clone(), serde_json::from_slice(
+        &serde_json::to_vec(&snapshot).unwrap()
+    ).unwrap()).unwrap();
+    let reopened = read(&restored);
+    assert_eq!(held, reopened);
+    assert_eq!(game.submit(&grant).unwrap().events, restored.submit(&grant).unwrap().events);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    let resumed = read(&game);
+    assert_eq!(None, post_resolution_priority_seat(game.trusted_state()));
+    assert_eq!(Some(a), game.decision_owner());
+    write_scheduler_observation("post-resolution-priority.json", &json!({
+        "before":before, "cast":cast, "held":held, "terminal":terminal, "refused":refused,
+        "error": error, "restored":reopened, "resumed":resumed,
+    }));
+}
+#[test]
+#[ignore = "requires the approved V6 StateAuthority source"]
+fn explicit_native_yield_binds_terms_to_the_actual_pass_and_expires_after_restore() {
+    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _quorune_rules_native::game::view::browser;
+    use _quorune_rules_native::priority::yield_policy::YieldInvalidation;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "native-explicit-yield-lifetime",
+        &[("Forest", a, Zone::Library), ("Forest", b, Zone::Library)],
+        2,
+        a,
+        GameConfig {
+            priority_controls: true,
+            auto_pass_empty_priority: Some(false),
+            manual_active_main_phase: Some(false),
+            ..GameConfig::default()
+        },
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    let first = run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    assert!(first.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            seat,
+            outcome: PriorityWindowOutcome::Issued,
+            facts: Some(facts), ..
+        }) if *seat == b && facts.meaningful_offers.is_empty()
+    )));
+
+    fn option(slot: &str, id: &str) -> ChoiceInput {
+        ChoiceInput {
+            slot: slot.into(),
+            values: vec![ChoiceValue::Option { id: id.into() }],
+        }
+    }
+    let proposed = command(&game, |action| *action == Action::Pass, vec![
+        option("yield", "auto_if_no_response"),
+        option("yield_expire_on_stack_change", "no"),
+        option("yield_expire_on_hand_change", "yes"),
+        option("yield_expire_on_battlefield_change", "no"),
+        option("yield_stop_phase", "combat"),
+        option("yield_stop_step", "beginning_combat"),
+        ChoiceInput {
+            slot: "yield_expires_turn_sequence".into(),
+            values: vec![ChoiceValue::WideNumber { value: 4 }],
+        },
+        ChoiceInput {
+            slot: "yield_note".into(),
+            values: vec![ChoiceValue::Text { text: "Seat B combat stop".into() }],
+        },
+    ]);
+    let before = game.snapshot();
+    let mut foreign = proposed.clone();
+    foreign.pilot = a;
+    assert_eq!(ErrorCode::ForeignPilot, game.submit(&foreign).unwrap_err().code);
+    assert_eq!(before, game.snapshot());
+
+    let pass_id = proposed.offer_id;
+    let response = json!({
+        "expected_revision": proposed.expected_revision,
+        "decision_id": proposed.decision_id,
+        "offer_id": pass_id,
+        "choices": {
+            "yield": "auto_if_no_response",
+            "yield_expires_turn_sequence": "4",
+            "yield_expire_on_stack_change": "no",
+            "yield_expire_on_hand_change": "yes",
+            "yield_expire_on_battlefield_change": "no",
+            "yield_stop_phase": "combat",
+            "yield_stop_step": "beginning_combat",
+            "yield_note": "Seat B combat stop",
+        },
+    });
+    let own_offer = browser::capture(&game.observe(Viewer::Seat(b)).unwrap()).unwrap();
+    assert!(own_offer.to_string().contains("\"maximum\":\"18446744073709551615\""));
+    assert!(!browser::capture(&game.observe(Viewer::Seat(a)).unwrap()).unwrap()
+        .to_string().contains("yield_lifetime"));
+    assert_eq!(ErrorCode::ForeignPilot, browser::submit(
+        &mut game, a, &serde_json::to_vec(&response).unwrap()
+    ).unwrap_err().code);
+    let mut malformed = response.clone();
+    malformed["choices"]["yield_expires_turn_sequence"] = json!(4);
+    assert_eq!(ErrorCode::InvalidSelection, browser::submit(
+        &mut game, b, &serde_json::to_vec(&malformed).unwrap()
+    ).unwrap_err().code);
+    malformed["choices"]["yield_expires_turn_sequence"] = json!("04");
+    assert_eq!(ErrorCode::InvalidSelection, browser::submit(
+        &mut game, b, &serde_json::to_vec(&malformed).unwrap()
+    ).unwrap_err().code);
+    malformed["choices"]["yield_expires_turn_sequence"] = json!("1");
+    assert_eq!(ErrorCode::InvalidSelection, browser::submit(
+        &mut game, b, &serde_json::to_vec(&malformed).unwrap()
+    ).unwrap_err().code);
+    malformed["choices"]["yield_expires_turn_sequence"] = json!("4");
+    malformed["choices"]["yield_stop_phase"] = json!("ending");
+    assert_eq!(ErrorCode::InvalidSelection, browser::submit(
+        &mut game, b, &serde_json::to_vec(&malformed).unwrap()
+    ).unwrap_err().code);
+    assert_eq!(before, game.snapshot());
+
+    let mut browser_game = Game::restore(catalog.clone(), before).unwrap();
+    let submitted = browser::submit(&mut browser_game, b, &serde_json::to_vec(&response).unwrap())
+        .unwrap();
+    let accepted = game.submit(&proposed).unwrap();
+    assert_eq!(accepted.revision, submitted["revision"]);
+    assert_eq!(game.snapshot(), browser_game.snapshot());
+    assert_eq!(Some(a), game.decision_owner());
+    assert_eq!(Step::BeginningCombat, step(&game));
+    let installed = game.snapshot();
+    let raw = serde_json::to_value(&installed).unwrap();
+    let policy = raw.pointer("/state/scheduler/priority_controls/seats/1/yielded/policy").unwrap();
+    assert_eq!(policy["mode"], "auto_if_no_response");
+    assert_eq!(policy["created_revision"], accepted.revision);
+    assert_eq!(policy["created_active_player"], 0);
+    assert_eq!(policy["created_phase"], "precombat_main");
+    assert_eq!(policy["created_step"], "precombat_main");
+    assert_eq!(policy["expires_turn_sequence"], 4);
+    assert_eq!(policy["expires_on_stack_change"], false);
+    assert_eq!(policy["expires_on_hand_change"], true);
+    assert_eq!(policy["expires_on_battlefield_change"], false);
+    assert_eq!(policy["stop_phase"], "combat");
+    assert_eq!(policy["stop_step"]["exact"], "beginning_combat");
+    assert_eq!(policy["note"], "Seat B combat stop");
+
+    let own_view = browser::capture(&game.observe(Viewer::Seat(b)).unwrap()).unwrap();
+    assert_eq!("Seat B combat stop", own_view["lifecycle"]["active_yield"]["note"]);
+    assert_eq!("4", own_view["lifecycle"]["active_yield"]["expires_turn_sequence"]);
+    let mut corrupted = raw.clone();
+    *corrupted.pointer_mut("/state/scheduler/priority_controls/seats/1/yielded/policy/note").unwrap()
+        = json!("Unauthorized alteration");
+    let corrupted = serde_json::from_value::<Snapshot>(corrupted).unwrap();
+    assert!(Game::restore(catalog.clone(), corrupted).is_err());
+
+    for viewer in [Viewer::Seat(a), Viewer::Spectator] {
+        let view = browser::capture(&game.observe(viewer).unwrap()).unwrap();
+        assert!(!view.to_string().contains("Seat B combat stop"));
+    }
+
+    let mut reopened = Game::restore(catalog, installed.clone()).unwrap();
+    assert_eq!(installed, reopened.snapshot());
+    assert_eq!(ErrorCode::StaleRevision, reopened.submit(&proposed).unwrap_err().code);
+    assert_eq!(installed, reopened.snapshot());
+    let pass = command(&game, |action| *action == Action::Pass, Vec::new());
+    let original = game.submit(&pass).unwrap();
+    let resumed = reopened.submit(&pass).unwrap();
+    assert_eq!(original.events, resumed.events);
+    assert_eq!(reopened.snapshot(), game.snapshot());
+    assert!(resumed.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            seat,
+            outcome: PriorityWindowOutcome::Issued,
+            yield_invalidation: Some(YieldInvalidation::Phase), ..
+        }) if *seat == b
+    )));
+    assert_eq!(Some(b), reopened.decision_owner());
+    let restored = serde_json::to_value(reopened.snapshot()).unwrap();
+    assert!(restored.pointer("/state/scheduler/priority_controls/seats/1/yielded").unwrap().is_null());
+    write_scheduler_observation("priority-explicit-lifetime.json", &json!({
+        "issued": first.events,
+        "accepted": accepted.events,
+        "consent": policy,
+        "visible_to_owner": own_view["lifecycle"]["active_yield"],
+        "resumed": resumed.events,
+        "retired": restored.pointer("/state/scheduler/priority_controls/seats/1/yielded").unwrap(),
+    }));
+}
+
+
+#[test]
+#[ignore = "requires the approved V6 StateAuthority source"]
+fn explicit_native_yield_deadline_issues_a_grant_with_empty_auto_pass_enabled() {
+    use _quorune_rules_native::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityWindowOutcome};
+    use _quorune_rules_native::priority::{
+        window::HoldStop,
+        yield_policy::{Step as PolicyStep, YieldInvalidation},
+    };
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "native-explicit-yield-deadline",
+        &[("Forest", a, Zone::Library), ("Forest", b, Zone::Library)],
+        2,
+        a,
+        GameConfig {
+            priority_controls: true,
+            auto_pass_empty_priority: Some(true),
+            manual_active_main_phase: Some(true),
+            ..GameConfig::default()
+        },
+    );
+    assert_eq!(Some(a), game.decision_owner());
+    assert!(game.priority_status(Viewer::Seat(a)).unwrap().manual_active_main);
+    game.edit_priority(Viewer::Seat(b), &PriorityEdit {
+        expected_policy_revision: 0,
+        request_id: "e".repeat(32),
+        holds: PriorityHoldView {
+            preserve_empty: false,
+            steps: vec![HoldStop::Step(PolicyStep::PrecombatMain)],
+            seat_steps: vec![],
+            resume_turn_after: None,
+            concede_on_return: false,
+        },
+    }).unwrap();
+    run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    let choice = command(&game, |action| *action == Action::Pass, vec![
+        ChoiceInput {
+            slot: "yield".into(),
+            values: vec![ChoiceValue::Option { id: "until_public_change".into() }],
+        },
+        ChoiceInput {
+            slot: "yield_expires_turn_sequence".into(),
+            values: vec![ChoiceValue::WideNumber { value: 2 }],
+        },
+    ]);
+    let accepted = game.submit(&choice).unwrap();
+    assert_eq!(Some(a), game.decision_owner());
+    assert_eq!(Step::PostcombatMain, step(&game));
+    assert!(accepted.events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            seat,
+            outcome: PriorityWindowOutcome::AutoEmpty,
+            ..
+        }) if seat == b
+    )));
+    let saved = game.snapshot();
+    let mut reopened = Game::restore(catalog, saved).unwrap();
+    let ordinary = command(&game, |action| *action == Action::Pass, vec![]);
+    let released = game.submit(&ordinary).unwrap();
+    assert_eq!(released.events, reopened.submit(&ordinary).unwrap().events);
+    assert_eq!(game.snapshot(), reopened.snapshot());
+    assert_eq!(Some(b), game.decision_owner());
+    assert_eq!(Step::Upkeep, step(&game));
+    let deadline = released.events.iter().find(|event| matches!(
+        &event.kind,
+        EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            seat,
+            outcome: PriorityWindowOutcome::Issued,
+            yield_invalidation: Some(YieldInvalidation::TurnExpired),
+            facts: Some(facts),
+            ..
+        }) if *seat == b && facts.time.turn.turn_sequence == 2 && facts.meaningful_offers.is_empty()
+    )).unwrap();
+    write_scheduler_observation("priority-explicit-deadline.json", &json!({
+        "installed": accepted.events,
+        "deadline": deadline,
+        "resumed": released.events,
+        "config": game.trusted_state().config(),
+    }));
+}
+
+#[test]
+fn native_wide_priority_values_round_trip_without_json_number_coercion() {
+    use _quorune_rules_native::game::wire::ChoiceSlot;
+    let large = ChoiceValue::WideNumber { value: u64::MAX };
+    let wire = json!({"kind": "wide_number", "value": "18446744073709551615"});
+    assert_eq!(wire, serde_json::to_value(&large).unwrap());
+    assert_eq!(large, serde_json::from_value(wire).unwrap());
+    for invalid in [json!(4), json!("01"), json!("+4"), json!("18446744073709551616")] {
+        assert!(serde_json::from_value::<ChoiceValue>(json!({
+            "kind": "wide_number", "value": invalid
+        })).is_err());
+    }
+    let range = ChoiceValue::WideNumberRange {
+        minimum: 2,
+        maximum: u64::MAX,
+        suggested: Some(2),
+    };
+    let advertised = serde_json::to_value(&range).unwrap();
+    assert_eq!("18446744073709551615", advertised["maximum"]);
+    assert_eq!("2", advertised["suggested"]);
+    let slot = ChoiceSlot { id: "yield_expires_turn_sequence".into(), min: 0, max: 1, options: vec![range.clone()] };
+    assert!(slot.accepts(&large));
+    assert!(!slot.accepts(&range));
+    assert!(!slot.accepts(&ChoiceValue::WideNumber { value: 1 }));
 }

@@ -139,6 +139,7 @@ export interface PublicGameEvent {
   cards?: JsonValue[];
   detail?: string;
   source?: PublicActivitySource;
+  time?: { revision: number; turn: number; active?: string; phase: string; step: string };
 }
 
 export interface PublicEventPage {

@@ -25,7 +25,7 @@ def lower(context, ability):
     prefix = f"{context.record.oracle_id}:static:front:n"
     number = ability.key.removeprefix(prefix)
     if (
-        context.schema_version not in {4, 5}
+        context.schema_version not in {4, 5, 6}
         or not ability.key.startswith(prefix)
         or not number.isascii()
         or not number.isdecimal()

@@ -23,12 +23,15 @@ STARTER_INPUTS = (
     Path("server/campaign_data/starter_decks.json"),
     Path("server/campaign_data/starter_cards.json"),
 )
+REGISTRATION_INPUTS = (Path("quorune/deck.py"), Path("quorune/carddb.py"))
 RULES = Path("rust/rules-runtime")
 RECORD = Path("rust/game-api")
 RECEIPT_KIND = "null-priority-game-profiles"
 
 BASE_ROSTERS = ("interaction-roster.json", "mechanic-roster.json", "stateful-roster.json")
 V4_ROSTERS = ("continuation-roster.json", "continuation-controls.json")
+V5_ROSTER = "registered-roster.json"
+POWDER_CREW = "The Powder Crew"
 SCRY_DECKS = ASSETS / "interaction-decks.json"
 SCRY_REFERENCE_DECK = "Jedit Board Control"
 PROFILE_NAMES = ("traditional", "commander_duel", "commander_review")
@@ -62,6 +65,9 @@ TRANSCRIPT_ENV = {
     "NP_NATIVE_M2_1_CERT_RECEIPT_DIR": "v3-transcripts",
     "NP_NATIVE_M2_2_CERT_RECEIPT_DIR": "v4-transcripts",
     "NP_NATIVE_M2_3_CERT_RECEIPT_DIR": "v5-transcripts",
+    "NP_NATIVE_M2_4_CERT_RECEIPT_DIR": "v6-transcripts",
+    "NP_NATIVE_COST_POWER_RECEIPT_DIR": "cost-power-transcripts",
+    "NP_NATIVE_FIELD_EVIDENCE_DIR": "state-field-transcripts",
 }
 ADAPTER_TESTS = (
     "tests.test_native_game_app.NativeApplicationTests",
@@ -175,7 +181,13 @@ def run_stage(repo: Path, out: Path, label: str, command: list[str], env: dict[s
     return result.returncode
 
 
-def freeze_plan(args: argparse.Namespace, repo: Path, supplement: Path | None) -> list:
+def freeze_plan(
+    args: argparse.Namespace,
+    repo: Path,
+    supplement: Path | None,
+    registrations: Path | None,
+    prior_powder: Path | None,
+) -> list:
     plans = [(label, version, profile, tuple(repo / ASSETS / name for name in rosters))
              for label, version, profile, rosters in PACKS]
     if args.review_schema is not None or args.review_roster is not None or supplement is not None:
@@ -190,9 +202,21 @@ def freeze_plan(args: argparse.Namespace, repo: Path, supplement: Path | None) -
                 ("stateful-v4-witnesses", 4, "commander_review", (*baseline, prior_roster, prior_supplement)),
             ))
             baseline = (*baseline, prior_roster, prior_supplement)
-        rosters = (*baseline, extra)
+        if args.review_schema >= 6:
+            retained_v5 = (*baseline, repo / ASSETS / V5_ROSTER)
+            if prior_powder is None:
+                raise ValueError("V6 testing requires the retained V5 Powder Crew witness")
+            plans.extend((
+                ("stateful-v5", 5, "commander_review", retained_v5),
+                ("stateful-v5-witnesses", 5, "commander_review", (*retained_v5, prior_powder)),
+            ))
+            rosters = (*retained_v5, prior_powder, extra)
+            if registrations is not None:
+                rosters = (*rosters, registrations)
+        else:
+            rosters = (*baseline, extra)
         plans.append((f"stateful-v{args.review_schema}", args.review_schema, "commander_review", rosters))
-        if supplement is not None:
+        if supplement is not None and supplement not in rosters:
             supplement = supplement if supplement.is_absolute() else repo / supplement
             plans.append((f"stateful-v{args.review_schema}-witnesses", args.review_schema,
                           "commander_review", (*rosters, supplement)))
@@ -200,7 +224,89 @@ def freeze_plan(args: argparse.Namespace, repo: Path, supplement: Path | None) -
         plans.append(("constructed-v5", 5, "commander_review", (repo / args.constructed_roster,)))
     if args.snow_roster is not None:
         plans.append(("snow-v5", 5, "commander_review", (repo / args.snow_roster,)))
+    if args.cost_power_roster is not None:
+        plans.append(("cost-power-v5", 5, "commander_review", (repo / args.cost_power_roster,)))
     return plans
+
+
+def roster_selection(
+    repo: Path, output: Path, env: dict, mode: str, names: list[str], label: str, path: Path,
+    *, db: Path | None = None,
+) -> int:
+    command = [sys.executable, "-B", str(repo / STARTERS), mode, "--output", str(path)]
+    if db is not None:
+        command.extend(("--db", str(db)))
+    for name in names:
+        command.extend(("--deck", name))
+    return run_stage(repo, output, label, command, env)
+
+
+def emit_pack(repo: Path, output: Path, env: dict, db: Path, stock: dict, plan: tuple) -> tuple[int, dict | None]:
+    label, version, profile, rosters = plan
+    pack = output / f"{label}.json"
+    published = output / f"{label}-receipt.json"
+    command = [sys.executable, "-B", str(repo / EXPORTER), "--pack-version", str(version), "--db", str(db),
+               "--input", str(rosters[0]), "--output", str(pack), "--receipt", str(published)]
+    for roster in rosters[1:]:
+        command.extend(("--include-input", str(roster)))
+    if profile:
+        command.extend(("--profile", profile))
+    if status := run_stage(repo, output, label, command, env):
+        return status, None
+    metadata = json.loads(published.read_bytes())
+    pack_input = seal(pack)
+    if metadata["extension_sha256"] != stock["sha256"] or metadata["output_sha256"] != pack_input["sha256"]:
+        raise ValueError(f"Published evidence does not match the requested extension and output for {label}")
+    return 0, {"artifact": pack_input, "producer": seal(published), "fingerprint": metadata["fingerprint"]}
+
+
+def verify_registered_roster(pack: Path, rows: list[dict]) -> None:
+    payload = json.loads(pack.read_bytes())
+    if payload["schema_version"] != 6 or payload["provenance"]["profile"] != "commander_review":
+        raise ValueError("Registered review requires the selected V6 Commander Review profile")
+    ids = {card["name"]: card["id"] for card in payload["cards"]}
+    expected = [
+        {"name": row["name"], "scope": row["scope"], "entries": [
+            {**entry, "card": ids[entry["card"]], "slot": position}
+            for position, entry in enumerate(row["entries"])
+        ]} for row in rows
+    ]
+    registrations = payload["registered_decks"]
+    actual = [{key: value for key, value in row.items() if key != "id"} for row in registrations]
+    if actual != expected or len({row["id"] for row in registrations}) != len(rows):
+        raise ValueError("Issued pack changed an ordered registration or its physical entries")
+
+
+def prepare_registration_checks(
+    repo: Path, output: Path, env: dict, db: Path, stock: dict, registrations: Path,
+    names: list[str], source_inputs: list[dict], source_commit: str,
+) -> int:
+    selected = json.loads(registrations.read_bytes())
+    rows = selected["registrations"]
+    if (selected["cards"] or selected["decks"] or [row["name"] for row in rows] != names
+            or any(row["scope"] != "commander" for row in rows)):
+        raise ValueError("Registration selector changed the requested ordered Commander scope")
+    checks = []
+    for index, row in enumerate(rows, 1):
+        label = f"registration-{index}"
+        roster = output / f"{label}-scope.json"
+        write_json(roster, {"cards": [], "decks": [], "registrations": [row]})
+        scope = seal(roster)
+        plan = (label, 6, "commander_review", (roster,))
+        code, pack = emit_pack(repo, output, env, db, stock, plan)
+        checked_path(scope)
+        if pack is not None:
+            verify_registered_roster(Path(pack["artifact"]["path"]), [row])
+        checks.append({"registration": row["name"], "scope": scope, "returncode": code,
+                       "pack": pack, "log": seal(output / f"{label}.log")})
+    check_head(repo, source_commit)
+    for entry in source_inputs:
+        checked_path(entry)
+    write_json(output / "registration-checks.json", {
+        "schema_version": 1, "source_commit": source_commit,
+        "source_inputs": source_inputs, "checks": checks,
+    })
+    return int(any(check["returncode"] for check in checks))
 
 
 def scry_reference_roster(repo: Path, path: Path) -> dict:
@@ -277,38 +383,55 @@ def prepare(args: argparse.Namespace) -> int:
     py = [sys.executable, "-B"]
     supplement = args.review_supplement
     source_selections = []
-    if args.starter_deck:
+    registrations = None
+    prior_powder = None
+    retain_v5_powder = args.review_schema is not None and args.review_schema >= 6 and not args.registration_checks_only
+    if args.starter_deck or args.registration_deck or retain_v5_powder:
         source_selections = [seal(repo / path) for path in STARTER_INPUTS]
+    if args.registration_deck:
+        source_selections.extend(seal(repo / path) for path in REGISTRATION_INPUTS)
+    if args.starter_deck:
         supplement = output / "selected-starter.json"
-        command = [*py, str(repo / STARTERS), "starters", "--deck", args.starter_deck, "--output", str(supplement)]
-        if status := run_stage(repo, output, "starter-selector", command, command_env):
+        status = roster_selection(repo, output, command_env, "starters", [args.starter_deck], "starter-selector", supplement)
+        if status:
             return status
-        for entry in source_selections:
-            checked_path(entry)
-    plans = freeze_plan(args, repo, supplement)
+    if retain_v5_powder:
+        if args.starter_deck == POWDER_CREW:
+            prior_powder = supplement
+        else:
+            prior_powder = output / "prior-v5-powder.json"
+            status = roster_selection(repo, output, command_env, "starters", [POWDER_CREW], "prior-v5-powder", prior_powder)
+            if status:
+                return status
+    if args.registration_deck:
+        registrations = output / "selected-registrations.json"
+        status = roster_selection(repo, output, command_env, "registrations", args.registration_deck,
+                                  "registration-selector", registrations, db=db)
+        if status:
+            return status
+    for entry in source_selections:
+        checked_path(entry)
+    if args.registration_checks_only:
+        source_inputs = [db_input, stock_input, *source_selections,
+                         *(seal(path) for path in producer_sources(repo, [])), seal(registrations)]
+        return prepare_registration_checks(repo, output, command_env, db, stock_input, registrations,
+                                           args.registration_deck, source_inputs, args.source_commit)
+    plans = freeze_plan(args, repo, supplement, registrations, prior_powder)
     if args.review_schema is not None and args.review_schema >= 5:
         original_roster = output / "scry-reference-deck.json"
         source_selections.append(scry_reference_roster(repo, original_roster))
         plans.append(("scry-fork-v4", 4, "commander_review", (original_roster,)))
     producer_inputs = [*source_selections, *(seal(path) for path in producer_sources(repo, plans))]
     packs = {}
-    for label, version, profile, rosters in plans:
-        pack = output / f"{label}.json"
-        published = output / f"{label}-receipt.json"
-        command = [*py, str(repo / EXPORTER), "--pack-version", str(version), "--db", str(db),
-                   "--input", str(rosters[0]), "--output", str(pack), "--receipt", str(published)]
-        for roster in rosters[1:]:
-            command.extend(("--include-input", str(roster)))
-        if profile:
-            command.extend(("--profile", profile))
-        if status := run_stage(repo, output, label, command, command_env):
+    for plan in plans:
+        status, pack = emit_pack(repo, output, command_env, db, stock_input, plan)
+        if status:
             return status
-        metadata = json.loads(published.read_bytes())
-        pack_input = seal(pack)
-        if metadata["extension_sha256"] != stock_input["sha256"] or metadata["output_sha256"] != pack_input["sha256"]:
-            raise ValueError(f"Published evidence does not match the requested extension and output for {label}")
-        packs[label] = {"artifact": pack_input, "producer": seal(published),
-                        "fingerprint": metadata["fingerprint"]}
+        packs[plan[0]] = pack
+
+    if registrations is not None:
+        selected = json.loads(registrations.read_bytes())["registrations"]
+        verify_registered_roster(output / "stateful-v6.json", selected)
 
     for label in packs:
         if label.endswith("-witnesses"):
@@ -365,7 +488,7 @@ def game_env(paths: dict[str, Path], schema: int | None = None) -> dict[str, str
     if (schema is not None and schema >= 5
             and not {"scry-fork-v4", "legacy-scry-fork"}.issubset(paths)):
         raise ValueError("Prepared V5 inputs require the exact paired older held-Scry reference")
-    for version in sorted({4, 5} | ({schema} if schema is not None else set())):
+    for version in sorted({4, 5, 6} | ({schema} if schema is not None else set())):
         label = f"stateful-v{version}"
         if label not in paths:
             if f"{label}-witnesses" in paths:
@@ -377,7 +500,8 @@ def game_env(paths: dict[str, Path], schema: int | None = None) -> dict[str, str
         env[f"NP_NATIVE_GAME_PACK_V{version}_PRIMARY"] = str(primary)
         env[f"NP_NATIVE_GAME_PACK_V{version}"] = str(witnesses)
     for label, variable in (("constructed-v5", "NP_NATIVE_CONSTRUCTED_PACK_V5"),
-                            ("snow-v5", "NP_NATIVE_SNOW_PACK_V5")):
+                            ("snow-v5", "NP_NATIVE_SNOW_PACK_V5"),
+                            ("cost-power-v5", "NP_NATIVE_COST_POWER_PACK")):
         if (control := paths.get(label)) is not None:
             verify_review_subset(control, control, expected_schema=5)
             env[variable] = str(control)
@@ -387,7 +511,8 @@ def game_env(paths: dict[str, Path], schema: int | None = None) -> dict[str, str
 
 def existing_inputs(pairs: list[str], repo: Path, suite: str) -> dict[str, dict]:
     names = {*PACK_ENV.values(), *RECORD_ENV.values(), "card-database", "stateful-v4", "stateful-v4-witnesses",
-             "stateful-v5", "stateful-v5-witnesses", "constructed-v5", "snow-v5"}
+             "stateful-v5", "stateful-v5-witnesses", "stateful-v6", "stateful-v6-witnesses",
+             "constructed-v5", "snow-v5", "cost-power-v5"}
     inputs = {}
     for pair in pairs:
         name, separator, location = pair.partition("=")
@@ -457,6 +582,7 @@ def test(args: argparse.Namespace) -> int:
         directory = output / name
         directory.mkdir()
         env[key] = str(directory)
+    env["NP_NATIVE_STATE_EVIDENCE_DIR"] = env["NP_NATIVE_FIELD_EVIDENCE_DIR"]
     env["CARGO_TARGET_DIR"] = str(args.cargo_target_dir.resolve())
     env["CARGO_BUILD_JOBS"] = str(args.jobs)
     env["PYO3_PYTHON"] = sys.executable
@@ -504,8 +630,11 @@ def main() -> int:
     supplemental = first.add_mutually_exclusive_group()
     supplemental.add_argument("--review-supplement", type=Path)
     supplemental.add_argument("--starter-deck", help="Exact original published list for the wider review pack")
+    first.add_argument("--registration-deck", action="append", default=[], help="Exact published Commander deck in role order")
+    first.add_argument("--registration-checks-only", action="store_true", help="Issue each selected registration independently")
     first.add_argument("--constructed-roster", type=Path, help="Exact private registered Constructed control")
     first.add_argument("--snow-roster", type=Path, help="Exact Snow mana and source controls")
+    first.add_argument("--cost-power-roster", type=Path, help="Exact V5 live power and cast-price controls")
     first.set_defaults(run=prepare)
     second = commands.add_parser("test", help="Verify prepared inputs and run selected native gates")
     for name in ("repo", "evidence", "cargo-target-dir"):
@@ -521,8 +650,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "test" and args.jobs < 1:
         parser.error("--jobs must be at least one")
-    if args.command == "prepare" and args.starter_deck and not (args.review_schema and args.review_roster):
-        parser.error("--starter-deck requires --review-schema and --review-roster")
+    if args.command == "prepare":
+        if args.starter_deck and not (args.review_schema and args.review_roster):
+            parser.error("--starter-deck requires --review-schema and --review-roster")
+        if args.registration_deck and args.review_schema != 6:
+            parser.error("--registration-deck requires --review-schema 6")
+        if args.registration_checks_only and not args.registration_deck:
+            parser.error("--registration-checks-only requires at least one --registration-deck")
+        if args.registration_deck and not args.registration_checks_only and not args.review_roster:
+            parser.error("The combined registered review requires an explicit --review-roster")
     if args.command == "test":
         if args.suite == "adapter" and not (args.profiles and args.adapter_receipt):
             parser.error("The adapter suite requires --profiles and --adapter-receipt")

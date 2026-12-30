@@ -1,13 +1,16 @@
 //! Combat declarations and assignment state. The scheduler owns turn timing.
 
+mod aims;
 mod attack_events;
 mod attack_obligations;
+mod constraints;
 pub mod creature_damage;
 mod damage;
 pub mod declaration_rules;
 mod declarations;
 pub mod protection;
 pub mod restrictions;
+pub mod rule_modes;
 mod stabilization;
 
 use super::artifacts::Catalog;
@@ -20,20 +23,27 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use super::sba::CommanderZoneDecision;
-pub use attack_events::{
-    AttackDeclaration, AttackRecipient, DeclaredAttack, DeclaredCommander, attack_recipient,
-    attack_recipient_for_declaration, declaration_id, mentor_eligible_target,
-    publish_unblocked_attackers,
+pub use aims::{
+    AttackRecipient, AttackedObject, AttackedPermanent, AttackedPermanentKind, CheckedEnteringAttack,
+    EnteringAttack, EntryAim, PaidUnblockedDeparture, commit_attacking_entry, prepare_attacking_entry,
 };
-pub use attack_obligations::install_created_attack_grants;
+pub use attack_events::{
+    AttackDeclaration, DeclaredAttack, DeclaredBlockPair, DeclaredCommander, DeclaredPlayerAttack, NinjutsuReturnCandidate,
+    attack_recipient, attack_recipient_for_declaration, attack_scope_receipt, beginning_combat_receipt, ninjutsu_return_candidates, current_attackers, declaration_id,
+    declared_attacked_players, declared_player_attacks, finalized_block_pairs, last_declared_attacks,
+    token_attack_performed, mentor_eligible_target,
+    publish_blocking_outcome, publish_unblocked_attackers,
+};
+pub use attack_obligations::{BlockingRequirement, install_created_attack_grants};
+pub use declaration_rules::bands::{AttackBand, BandQuality};
 pub use damage::{
-    DamageAssignment, DamageAssignmentOption, assign_damage, automatic_damage, begin_damage_step,
-    damage_actors, damage_offers, damage_proposals, finish_damage_step,
-    finish_damage_step_with_receipt, has_second_damage_step, in_first_strike_step,
-    pending_damage_actor, public_damage_step,
+    DamageAssignment, DamageAssignmentOption, DamageStageFacts, assign_damage, automatic_damage,
+    begin_damage_step, damage_actors, damage_offers, damage_proposals, damage_stage_facts,
+    finish_damage_step, finish_damage_step_with_receipt, has_second_damage_step,
+    in_first_strike_step, pending_damage_actor, public_damage_step,
 };
 pub use declarations::{
-    AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers,
+    AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers, enlist_candidates,
 };
 pub use stabilization::reconcile_after_departure;
 
@@ -52,6 +62,8 @@ pub enum CombatPrompt {
 pub struct AttackAssignment {
     pub attacker: ObjectRef,
     pub defender: SeatId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permanent: Option<AttackedPermanent>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -66,6 +78,10 @@ pub struct BlockAssignment {
 struct Attack {
     assignment: AttackAssignment,
     was_blocked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recipient_removed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entry_receipt: Option<events::EventId>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -83,14 +99,22 @@ pub struct CombatState {
     beginning: Option<events::EventId>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     required_attackers: BTreeSet<ObjectRef>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    declared_required_attackers: BTreeSet<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocking_requirements: Vec<BlockingRequirement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     declaration: Option<events::EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unblocked: Option<events::EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocking: Option<events::EventId>,
     attackers_declared: bool,
     had_attackers: bool,
     blockers_declared: BTreeSet<SeatId>,
     attacks: Vec<Attack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attack_bands: Vec<AttackBand>,
     blocks: Vec<Block>,
     ordinary_second_damage: BTreeSet<ObjectRef>,
     damage: Option<damage::DamageStepState>,
@@ -104,11 +128,91 @@ impl CombatState {
     pub fn blocks(&self) -> impl Iterator<Item = BlockAssignment> + '_ {
         self.blocks.iter().map(|block| block.assignment)
     }
+
+    pub fn attackers_declared(&self) -> bool {
+        self.attackers_declared
+    }
+
+    pub fn attack_bands(&self) -> &[AttackBand] {
+        &self.attack_bands
+    }
+
+    /// The actual blocker relationships include members joined by the
+    /// authoritative declared band, separately from submitted block rows.
+    pub fn effective_blocks(&self) -> Vec<BlockAssignment> {
+        if self.attack_bands.is_empty() {
+            return self.blocks().collect();
+        }
+        let live = self.attacks().map(|row| row.attacker).collect();
+        declaration_rules::bands::expand_block_edges(
+            &self.blocks().collect::<Vec<_>>(),
+            &self.attack_bands,
+            &live,
+        )
+    }
+
+    pub fn blockers_declared(&self) -> &BTreeSet<SeatId> {
+        &self.blockers_declared
+    }
+
+    /// Existing rule declarations are frozen when attackers are declared.
+    /// An unable creature can still have been required by an actual effect.
+    pub fn required_attackers_at_declaration(&self) -> &BTreeSet<ObjectRef> {
+        &self.declared_required_attackers
+    }
+
+    pub fn had_to_attack(&self, creature: ObjectRef) -> bool {
+        self.attacks_were_required_for(creature)
+    }
+
+    fn attacks_were_required_for(&self, creature: ObjectRef) -> bool {
+        self.attackers_declared && self.declared_required_attackers.contains(&creature)
+    }
+
+    pub fn attack_requirements(&self) -> &BTreeSet<ObjectRef> {
+        &self.required_attackers
+    }
+
+    pub fn blocking_requirements(&self) -> &[BlockingRequirement] {
+        &self.blocking_requirements
+    }
+
+    pub fn had_attacking_creature(&self) -> bool {
+        self.had_attackers
+    }
+
+    /// Exact currently participating Board identities. A retained detached
+    /// blocker remains blocking until combat ends.
+    pub fn is_attacking(&self, object: ObjectRef) -> bool {
+        self.attacks().any(|attack| attack.attacker == object)
+    }
+
+    pub fn is_blocking(&self, object: ObjectRef) -> bool {
+        self.blocks().any(|block| block.blocker == object)
+    }
+
+    pub fn detached_blockers(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        let attached: BTreeSet<_> = self.effective_blocks().iter()
+            .filter(|pair| self.is_attacking(pair.attacker)).map(|pair| pair.blocker).collect();
+        self.blocks().filter(move |pair| !attached.contains(&pair.blocker)).map(|pair| pair.blocker)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CombatEvent {
+    AttackBandsDeclared {
+        declaration: events::EventId,
+        bands: Vec<AttackBand>,
+    },
+    AttackBandsCleared {
+        entry: events::EventId,
+    },
+    EnteredAttacking {
+        assignment: AttackAssignment,
+        arrival: events::EventId,
+        publication: rule_modes::AttackingEntryPublication,
+    },
     AttackersDeclared {
         player: SeatId,
         attackers: Vec<AttackAssignment>,
@@ -124,11 +228,19 @@ pub enum CombatEvent {
         blockers: Vec<BlockAssignment>,
         automatic: bool,
     },
+    DamageAssignmentSuppressed {
+        source: ObjectRef,
+        turn: u64,
+    },
     DamageCommitted {
         turn: u64,
         step: u8,
         first_strike: bool,
         damage: Vec<events::EventId>,
+    },
+    BlockingPairs {
+        declaration: events::EventId,
+        pairs: Vec<DeclaredBlockPair>,
     },
     AttackersUnblocked {
         declaration: events::EventId,
@@ -202,6 +314,80 @@ fn removal_status(state: &State, object: ObjectRef) -> Result<bool, CombatError>
     Ok(present)
 }
 
+/// Commit a source-bound instruction which suppresses damage assignment.
+/// The caller supplies the admitted exact ability resolution cause.
+pub fn suppress_combat_damage(
+    state: &mut State,
+    source: ObjectRef,
+    cause: events::EventId,
+) -> Result<bool, CombatError> {
+    let Ok(card) = state.object(source) else {
+        return Ok(false);
+    };
+    if card.zone != super::state::Zone::Battlefield {
+        return Ok(false);
+    }
+    if events::event_at(state, cause).is_none() {
+        return Err(invalid_state("Damage assignment suppression lost its authorized occurrence"));
+    }
+    if damage_suppression_this_turn(state).contains(&source) {
+        return Ok(false);
+    }
+    let turn = state.turn_sequence();
+    events::emit_caused(
+        state,
+        cause,
+        EventKind::Combat(CombatEvent::DamageAssignmentSuppressed { source, turn }),
+    )?;
+    Ok(true)
+}
+
+/// Only the current named turn supplies assignment suppression. No state
+/// mirrors a second damage-prevention store and no prevented hit is created.
+pub fn damage_suppression_this_turn(state: &State) -> BTreeSet<ObjectRef> {
+    let current = state.turn_sequence();
+    events::journal(state).iter().rev().take_while(|event| {
+        !matches!(event.kind, EventKind::Scheduler(
+            super::scheduler::SchedulerEvent::TurnBegan { number, .. }
+        ) if number == current)
+    }).filter_map(|event| match event.kind {
+        EventKind::Combat(CombatEvent::DamageAssignmentSuppressed { source, turn })
+            if turn == current => Some(source),
+        _ => None,
+    }).collect()
+}
+
+pub fn no_combat_damage_attackers(state: &State) -> BTreeSet<ObjectRef> {
+    let suppressed = damage_suppression_this_turn(state);
+    state.combat.attacks()
+        .map(|attack| attack.attacker)
+        .filter(|source| suppressed.contains(source))
+        .collect()
+}
+
+/// Record the exact binding from a resolving, authorized block requirement.
+/// A departed attacker has no new requirement to apply.
+pub fn require_blocking_this_combat(
+    state: &mut State,
+    requirement: BlockingRequirement,
+) -> Result<bool, CombatError> {
+    if events::event_at(state, requirement.cause).is_none() {
+        return Err(invalid_state("Block requirement lacks its authorized effect occurrence"));
+    }
+    if !state.combat.is_attacking(requirement.attacker) {
+        return Ok(false);
+    }
+    if requirement.blocker == Some(requirement.attacker)
+        || state.combat.blocking_requirements.iter().any(|row| {
+            row.cause == requirement.cause && row.member == requirement.member
+        })
+    {
+        return Err(invalid_state("Block requirement repeats or mismatches its exact subject"));
+    }
+    state.combat.blocking_requirements.push(requirement);
+    Ok(true)
+}
+
 pub fn end_combat(state: &mut State) -> Result<(), CombatError> {
     let event = CombatEvent::Ended {
         attackers: state.combat.attacks.len(),
@@ -216,8 +402,24 @@ pub fn has_attackers(state: &State) -> bool {
     state.combat.had_attackers
 }
 
-pub fn defenders(state: &State) -> Vec<SeatId> {
+/// Ordered potential defending players in this combat. An unchosen defender
+/// is still a rules-defined defender but receives no blocker declaration.
+pub fn defending_players(state: &State) -> Vec<SeatId> {
     super::scheduler::apnap_order(state)
+        .into_iter()
+        .filter(|seat| Some(*seat) != state.combat.attacking_player)
+        .collect()
+}
+
+pub fn blocker_cursor(state: &State) -> usize {
+    defenders(state)
+        .into_iter()
+        .take_while(|seat| state.combat.blockers_declared.contains(seat))
+        .count()
+}
+
+pub fn defenders(state: &State) -> Vec<SeatId> {
+    defending_players(state)
         .into_iter()
         .filter(|seat| {
             state
@@ -242,7 +444,6 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
     };
     if active != state.active_player()
         || (catalog.schema_version() >= 5) != combat.beginning.is_some()
-        || (!combat.attackers_declared && combat.had_attackers)
         || (!combat.had_attackers && (!combat.attacks.is_empty() || !combat.blocks.is_empty()))
     {
         return Err(invalid_state(
@@ -251,11 +452,22 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
     }
     attack_obligations::validate_grants(state, active)?;
     attack_events::validate_unblocked(state)?;
+    attack_events::validate_blocking(state, catalog)?;
     let mut attacks = BTreeMap::new();
     for attack in &combat.attacks {
-        let AttackAssignment { attacker, defender } = attack.assignment;
+        let AttackAssignment {
+            attacker, defender, ..
+        } = attack.assignment;
+        let aim_valid = match attack.assignment.recipient() {
+            AttackRecipient::Player(seat) => {
+                !attack.recipient_removed && state.player(seat).is_ok_and(|player| player.in_game)
+            }
+            AttackRecipient::Object(aim) => {
+                attack.recipient_removed || aims::object_aim_is_current(state, catalog, aim)?
+            }
+        };
         if defender == active
-            || !state.player(defender).is_ok_and(|player| player.in_game)
+            || !aim_valid
             || !stabilization::live_combatant(catalog, state, attacker, active)?
             || attacks
                 .insert(attacker, (defender, attack.was_blocked))
@@ -278,7 +490,9 @@ pub fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<(), Comba
             return Err(invalid_state("Invalid restored blocker or counterpart"));
         }
     }
+    attack_events::validate_declared_entries(state)?;
     attack_events::validate_declaration(state)?;
+    declarations::validate_saved_bands(state)?;
     damage::validate_checkpoint(catalog, state)
 }
 
@@ -310,23 +524,19 @@ pub fn offer(
     #[cfg(feature = "native-profile")]
     let _profile = super::profile::scope("combat.offer");
     let (action, choices) = match prompt {
-        CombatPrompt::Attackers => (
-            Action::DeclareAttackers,
-            attacker_offers(catalog, state, actor)?
-                .into_iter()
-                .map(|option| {
-                    let mut slot = optional_target_slot(
-                        option.attacker,
-                        option
-                            .defenders
-                            .into_iter()
-                            .map(|seat| Target::Player { seat }),
-                    );
-                    slot.min = u16::from(option.required);
-                    slot
-                })
-                .collect(),
-        ),
+        CombatPrompt::Attackers => {
+            let options = attacker_offers(catalog, state, actor)?;
+            let mut slots = options.iter().map(|option| {
+                let mut slot = optional_target_slot(
+                    option.attacker,
+                    option.aims.iter().copied().map(AttackRecipient::target),
+                );
+                slot.min = u16::from(option.required);
+                slot
+            }).collect::<Vec<_>>();
+            slots.extend(declarations::attack_band_slots(&options));
+            (Action::DeclareAttackers, slots)
+        }
         CombatPrompt::Blockers => (
             Action::DeclareBlockers,
             blocker_offers(catalog, state, actor)?
@@ -361,21 +571,28 @@ pub fn submit(
     prompt: CombatPrompt,
     selection: &Selection,
 ) -> Result<(), CombatError> {
-    let inputs = selection_inputs(selection)?;
+    let mut inputs = selection_inputs(selection)?;
     match prompt {
         CombatPrompt::Attackers => {
             let options = attacker_offers(catalog, state, actor)?;
+            let bands = declarations::take_attack_band_choices(&options, &mut inputs)?;
             let assignments = declaration_targets(
                 inputs,
                 options.iter().map(|option| option.attacker),
-                |attacker, target| match target {
-                    Target::Player { seat: defender } => {
-                        Some(AttackAssignment { attacker, defender })
-                    }
-                    _ => None,
+                |attacker, target| {
+                    let offer = options.iter().find(|option| option.attacker == attacker)?;
+                    let mut aims = offer
+                        .aims
+                        .iter()
+                        .copied()
+                        .filter(|aim| aim.target() == target);
+                    let selected = aims.next()?;
+                    aims.next()
+                        .is_none()
+                        .then(|| AttackAssignment::for_recipient(attacker, selected))
                 },
             )?;
-            declarations::commit_attackers(catalog, state, actor, &options, assignments)
+            declarations::commit_attackers(catalog, state, actor, &options, assignments, bands)
         }
         CombatPrompt::Blockers => {
             let options = blocker_offers(catalog, state, actor)?;

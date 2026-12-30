@@ -61,9 +61,19 @@ pub(super) fn attach_source(
         .object
         .source
         .ok_or_else(|| invalid_state("equip resolution lost its source"))?;
+    let requirements;
     let purpose = if entry.object.kind == StackKind::ActivatedAbility {
+        let ability = super::resolution_ability(catalog, entry)?;
+        requirements = super::target_bindings(ability, entry)?;
+        let slot = entry.object.targets.iter()
+            .position(|candidate| matches!(candidate, crate::game::wire::Target::Object {object} if *object == target))
+            .ok_or_else(|| invalid_state("equip resolution lost its exact target role"))?;
+        let requirement = requirements.get(slot).copied().ok_or_else(|| {
+            invalid_state("equip resolution lost its authored target requirement")
+        })?;
         AttachmentPurpose::Equip {
             activator: entry.object.controller,
+            requirement,
         }
     } else {
         AttachmentPurpose::Effect

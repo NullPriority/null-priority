@@ -15,12 +15,22 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
     combat::validate_checkpoint(catalog, state)?;
     super::policies::validate_restored(state)?;
     super::turn::validate_restored_agenda(catalog, state)?;
+    if catalog.schema_version() >= 6 {
+        super::turn::validate_step_clock(state)?;
+        super::opening::validate_round_history(state)?;
+    }
+    super::phase_insertion::validate_restored_beginning(catalog, state)?;
     events::validate_waiting_trigger_receipts(state, catalog)?;
     let scheduler = &state.scheduler;
     let turn = turn(state);
     state.player(turn.active)?;
     if !scheduler.initialized || (turn.number == 0) != (turn.step == Step::Opening) {
         return Err(invalid_state("Invalid saved turn boundary"));
+    }
+    if scheduler.opening.bottom.is_some()
+        != scheduler.pending.as_ref().is_some_and(|pending| matches!(pending.kind, PendingKind::OpeningBottom))
+    {
+        return Err(invalid_state("Saved opening bottom frame has no matching grant"));
     }
     let mut ids = BTreeSet::new();
     let mut occurrences = BTreeSet::new();
@@ -37,6 +47,8 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             ));
         }
         validate_stack_entry(catalog, state, entry)?;
+        placement::validate_stack_note(catalog, state, entry)?;
+        placement::validate_trigger_declaration(catalog, state, entry)?;
         effects::validate_previous_result(state, catalog, entry)?;
         placement::validate_public_announcement(state, entry)?;
     }
@@ -77,15 +89,19 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         return Err(invalid_state("Nonpriority request has an open pass round"));
     }
     match &pending.kind {
-        PendingKind::Opening => {
+        PendingKind::Opening | PendingKind::OpeningBottom => {
             if turn.step != Step::Opening
                 || scheduler.opening.number == 0
-                || scheduler.opening.remaining.first() != Some(&pending.actor)
                 || !stack(state).is_empty()
             {
                 return Err(invalid_state("Opening decision does not match its round"));
             }
             let opening = &scheduler.opening;
+            if let Some(cohort) = &opening.bottom {
+                cohort.validate(state, pending.actor)?;
+            } else if opening.remaining.first() != Some(&pending.actor) {
+                return Err(invalid_state("Opening decision does not match the next seat"));
+            }
             let mut seen = BTreeSet::new();
             for actor in opening.remaining.iter().chain(&opening.redrawing) {
                 let player = state.player(*actor)?;
@@ -125,6 +141,23 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
                 return Err(invalid_state("State-based decision actor changed"));
             }
             sba::validate_continuation(catalog, state, &apnap_order(state), continuation)?;
+        }
+        PendingKind::StateBasedDestruction {
+            continuation,
+            resume,
+        } => {
+            validate_check_resume(state, resume)?;
+            if sba::destruction_choice(continuation).actor != pending.actor {
+                return Err(invalid_state(
+                    "State-based destruction choice changed its actor",
+                ));
+            }
+            sba::validate_destruction_continuation(
+                catalog,
+                state,
+                &apnap_order(state),
+                continuation,
+            )?;
         }
         PendingKind::CombatReplacement(continuation) => {
             if turn.step != Step::CombatDamage || continuation.choice().actor != pending.actor {
@@ -184,6 +217,8 @@ fn validate_check_resume(state: &State, resume: &AfterChecks) -> Result<(), Erro
             state.player(*anchor)?;
             Ok(())
         }
+        AfterChecks::ConcessionPriority { .. } | AfterChecks::ResolutionPriority { .. } =>
+            super::stabilization::validate_priority_fence(state, resume),
         AfterChecks::Cleanup { .. } if turn(state).step == Step::Cleanup => Ok(()),
         _ => Err(invalid_state(
             "Suspended mandatory work changed its turn boundary",
@@ -275,13 +310,25 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
                 ),
             };
-            let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
-            if !matches || body.targets.len() != object.targets.len() {
+            if !matches {
                 return Err(invalid_state("Stack operation does not match its artifact"));
             }
+            crate::game::actions::validate_stack_declaration(entry, ability)?;
+            let parts = crate::game::actions::bound_mode_parts(
+                ability,
+                crate::game::actions::stack_mode_ids(entry),
+            )?;
+            let source_damage = parts
+                .iter()
+                .flat_map(|part| part.instructions)
+                .any(crate::game::artifacts::Operation::uses_damage_source);
             placement::validate_stack_receipt(catalog, state, entry, ability)?;
-            validate_paid_action(catalog, state, entry, ability, body.instructions)?;
-            body.instructions.len()
+            validate_paid_action(catalog, state, entry, ability, source_damage)?;
+            parts.iter().try_fold(0usize, |count, part| {
+                count
+                    .checked_add(part.instructions.len())
+                    .ok_or_else(|| invalid_state("Announced instruction count overflow"))
+            })?
         }
         None => return Err(invalid_state("Stack object has no executable ability")),
     };
@@ -296,10 +343,10 @@ fn validate_paid_action(
     state: &State,
     entry: &StackEntry,
     ability: &crate::game::artifacts::AbilityDefinition,
-    instructions: &[crate::game::artifacts::Operation],
+    source_damage: bool,
 ) -> Result<(), Error> {
     use crate::game::artifacts::{
-        ActivationAccess, Operation,
+        ActivationAccess,
         cost::{CostSlotId, ObjectCost},
     };
     use crate::game::events::{EventKind, PaidCounterRemoval, PaidDepartureKind};
@@ -312,8 +359,8 @@ fn validate_paid_action(
                 .ok_or_else(|| invalid_state("Stack action lost its committed announcement"))
         })
         .transpose()?;
-    let activated_damage = entry.object.kind == StackKind::ActivatedAbility
-        && instructions.iter().any(Operation::uses_damage_source);
+    crate::game::actions::validate_paid_activation_price(state, entry, ability)?;
+    let activated_damage = entry.object.kind == StackKind::ActivatedAbility && source_damage;
     let source_cost = match &ability.kind {
         AbilityKind::Activated { activation }
             if activation.access == ActivationAccess::CyclingHand =>

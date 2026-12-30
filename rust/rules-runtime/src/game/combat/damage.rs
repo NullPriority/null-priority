@@ -1,7 +1,7 @@
 use super::{CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state};
 use crate::game::artifacts::{Catalog, Keyword};
 use crate::game::events::{self, DamageProposal, DamageSource, DamageTarget, EventId, EventKind};
-use crate::game::layers::{EffectiveCreature, current_characteristics, effective_creature};
+use crate::game::layers::{CharacteristicRead, EffectiveCreature, current_characteristics, effective_creature};
 use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ pub struct DamageAssignmentOption {
     pub amount: u32,
     pub targets: Vec<DamageTarget>,
     pub suggested: Vec<DamageAssignment>,
+    spill_target: Option<DamageTarget>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -39,6 +40,8 @@ pub(super) struct DamageStepState {
     cursor: usize,
     assignments: Vec<DamageAssignment>,
     finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receipt: Option<EventId>,
 }
 
 pub(super) fn has_unfinished_assignments(state: &State) -> bool {
@@ -59,7 +62,7 @@ fn current_combatants(
     let participants = state
         .combat
         .attacks()
-        .filter(|attack| live.contains(&attack.defender))
+        .filter(|attack| attack.permanent.is_some() || live.contains(&attack.defender))
         .filter_map(|attack| attacking_player.map(|actor| (attack.attacker, actor)))
         .chain(
             state
@@ -112,7 +115,7 @@ pub fn begin_damage_step(catalog: &Catalog, state: &mut State) -> Result<(), Com
     };
     let mut actors = Vec::new();
     for seat in crate::game::scheduler::apnap_order(state) {
-        if !build_options(state, &creatures, seat, step).is_empty() {
+        if !build_options(catalog, state, &creatures, seat, step)?.is_empty() {
             actors.push(seat);
         }
     }
@@ -122,6 +125,7 @@ pub fn begin_damage_step(catalog: &Catalog, state: &mut State) -> Result<(), Com
         cursor: 0,
         assignments: Vec::new(),
         finished: false,
+        receipt: None,
     });
     Ok(())
 }
@@ -145,6 +149,53 @@ pub fn public_damage_step(state: &State) -> (u8, bool) {
         Some(DamageStep::OrdinaryAfterFirstStrike) => (2, false),
         None => (0, false),
     }
+}
+
+/// Current damage state from its original combat epoch and the one assignment
+/// store. The first/ordinary occurrence can change without renumbering combat.
+pub struct DamageStageFacts<'a> {
+    pub sequence: Option<EventId>,
+    pub index: u8,
+    pub first_strike: bool,
+    pub finished: bool,
+    pub receipt: Option<EventId>,
+    pub assignments: &'a [DamageAssignment],
+    pub ordinary_second_damage: &'a BTreeSet<ObjectRef>,
+}
+
+pub fn damage_stage_facts(state: &State) -> Option<DamageStageFacts<'_>> {
+    let combat = &state.combat;
+    let current = combat.damage.as_ref()?;
+    let (index, first_strike) = match current.step {
+        DamageStep::FirstStrike => (1, true),
+        DamageStep::Ordinary => (1, false),
+        DamageStep::OrdinaryAfterFirstStrike => (2, false),
+    };
+    let sequence = combat.beginning.or_else(|| {
+        // A verified old native combat has no separate save field for the
+        // epoch. Its actual beginning-step event is already authoritative.
+        events::journal(state)
+            .iter()
+            .rev()
+            .find(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::StepBegan {
+                        active, step: crate::game::scheduler::Step::BeginningCombat,
+                    }) if Some(active) == combat.attacking_player
+                )
+            })
+            .map(|event| event.id)
+    });
+    Some(DamageStageFacts {
+        sequence,
+        index,
+        first_strike,
+        finished: current.finished,
+        receipt: current.receipt,
+        assignments: &current.assignments,
+        ordinary_second_damage: &combat.ordinary_second_damage,
+    })
 }
 
 pub fn in_first_strike_step(state: &State) -> bool {
@@ -184,7 +235,7 @@ pub fn damage_offers(
         ));
     };
     let creatures = current_combatants(catalog, state)?;
-    let mut options = build_options(state, &creatures, actor, step.step);
+    let mut options = build_options(catalog, state, &creatures, actor, step.step)?;
     for option in &mut options {
         if let Some(primary) = option.targets.first() {
             // Assigning all damage to one blocker is a legal default even with trample.
@@ -199,42 +250,70 @@ pub fn damage_offers(
 }
 
 fn build_options(
+    catalog: &Catalog,
     state: &State,
     creatures: &BTreeMap<ObjectRef, EffectiveCreature>,
     actor: SeatId,
     step: DamageStep,
-) -> Vec<DamageAssignmentOption> {
-    let mut targets_by_source = BTreeMap::<ObjectRef, Vec<DamageTarget>>::new();
-    for attack in &state.combat.attacks {
-        let super::AttackAssignment { attacker, defender } = attack.assignment;
-        let Some(creature) = creatures.get(&attacker) else {
-            continue;
-        };
-        let blocking: Vec<ObjectRef> = state
-            .combat
-            .blocks()
-            .filter(|block| block.attacker == attacker && creatures.contains_key(&block.blocker))
-            .map(|block| block.blocker)
-            .collect();
-        if state.combat.attacking_player == Some(actor) {
-            let mut targets: Vec<DamageTarget> =
-                blocking.iter().copied().map(DamageTarget::Object).collect();
-            if !attack.was_blocked || creature.has_keyword(Keyword::Trample) {
-                targets.push(DamageTarget::Player(defender));
-            }
-            targets_by_source.insert(attacker, targets);
+) -> Result<Vec<DamageAssignmentOption>, CombatError> {
+    let Some(active) = state.combat.attacking_player else {
+        return Ok(Vec::new());
+    };
+    let mut targets_by_source = BTreeMap::<ObjectRef, (Vec<DamageTarget>, Option<DamageTarget>)>::new();
+    let mut blocked_by = BTreeMap::<ObjectRef, Vec<ObjectRef>>::new();
+    let mut blocking = BTreeMap::<ObjectRef, Vec<ObjectRef>>::new();
+    for edge in state.combat.effective_blocks() {
+        if creatures.contains_key(&edge.attacker) && creatures.contains_key(&edge.blocker) {
+            blocked_by.entry(edge.attacker).or_default().push(edge.blocker);
+            blocking.entry(edge.blocker).or_default().push(edge.attacker);
         }
-        if defender == actor {
-            targets_by_source.extend(
-                blocking
-                    .into_iter()
-                    .map(|blocker| (blocker, vec![DamageTarget::Object(attacker)])),
-            );
+    }
+
+    let mut bands = BTreeMap::new();
+    if !state.rules_profile().is_established() && !blocked_by.is_empty() {
+        let read = CharacteristicRead::new(state, catalog);
+        for &object in creatures.keys() {
+            if let Some(facts) = read.current(object)? {
+                bands.insert(object, super::declarations::current_band_facts(&facts));
+            }
+        }
+    }
+    for attack in &state.combat.attacks {
+        let super::AttackAssignment { attacker, defender, .. } = attack.assignment;
+        let Some(creature) = creatures.get(&attacker) else { continue; };
+        let blockers = blocked_by.get(&attacker).map_or(&[][..], Vec::as_slice);
+        let chooser = super::declaration_rules::bands::damage_assignment_actor(
+            active, defender, blockers.iter().copied(), &bands,
+        );
+        if chooser != actor {
+            continue;
+        }
+        let mut targets: Vec<_> = blockers.iter().copied().map(DamageTarget::Object).collect();
+        let spill_target = if !attack.was_blocked || creature.has_keyword(Keyword::Trample) {
+            super::attack_recipient(state, attacker).map(super::AttackRecipient::damage_target)
+                .filter(|target| !targets.contains(target))
+        } else {
+            None
+        };
+        targets.extend(spill_target);
+        targets_by_source.insert(attacker, (targets, spill_target));
+    }
+    for (blocker, attackers) in blocking {
+        let controller = state.object(blocker)?.controller;
+        let chooser = super::declaration_rules::bands::damage_assignment_actor(
+            controller, active, attackers.iter().copied(), &bands,
+        );
+        if chooser == actor {
+            targets_by_source.insert(blocker, (attackers.into_iter().map(DamageTarget::Object).collect(), None));
         }
     }
 
     let mut options = Vec::new();
-    for (source, targets) in targets_by_source {
+    let suppressed = super::damage_suppression_this_turn(state);
+    for (source, (targets, spill_target)) in targets_by_source {
+        if suppressed.contains(&source) {
+            continue;
+        }
         let creature = &creatures[&source];
         let power = creature.power.max(0) as u32;
         let eligible = match step {
@@ -251,10 +330,11 @@ fn build_options(
                 amount: power,
                 targets,
                 suggested: Vec::new(),
+                spill_target,
             });
         }
     }
-    options
+    Ok(options)
 }
 
 pub fn automatic_damage(
@@ -407,20 +487,21 @@ fn validate_assignments(
         }
     }
 
-    let spill_sources: BTreeSet<ObjectRef> = assignments
-        .iter()
-        .filter(|row| matches!(row.target, DamageTarget::Player(_)))
-        .map(|row| row.source)
-        .collect();
-    for option in options
-        .iter()
-        .filter(|option| spill_sources.contains(&option.source))
-    {
-        for object in option.targets.iter().filter_map(|target| match target {
-            DamageTarget::Object(object) => Some(*object),
-            DamageTarget::Player(_) => None,
-        }) {
-            validate_trample(catalog, state, object, earlier.iter().chain(assignments))?;
+    for option in options {
+        let Some(spill) = option.spill_target else {
+            continue;
+        };
+        if assignments
+            .iter()
+            .any(|row| row.source == option.source && row.target == spill)
+        {
+            for &target in &option.targets {
+                if let DamageTarget::Object(object) = target
+                    && target != spill
+                {
+                    validate_trample(catalog, state, object, earlier.iter().chain(assignments))?;
+                }
+            }
         }
     }
 
@@ -445,6 +526,19 @@ pub(super) fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<()
     {
         return Err(invalid_state("Invalid recorded combat damage cursor"));
     }
+    if let Some(id) = step.receipt {
+        let stage = damage_stage_facts(state).ok_or_else(|| invalid_state("Damage receipt lacks its checked stage"))?;
+        let matched = events::event_at(state, id).is_some_and(|event| matches!(
+            &event.kind,
+            EventKind::Combat(super::CombatEvent::DamageCommitted { turn, step, first_strike, damage })
+                if *turn == state.turn_sequence() && *step == stage.index
+                    && *first_strike == stage.first_strike && !damage.is_empty()
+                    && damage.iter().all(|member| *member < id)
+        ));
+        if !step.finished || !matched {
+            return Err(invalid_state("Saved damage receipt differs from its checked stage"));
+        }
+    }
     if step.finished {
         return Ok(());
     }
@@ -453,7 +547,7 @@ pub(super) fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<()
     let mut inspected = Vec::new();
     let mut actors_seen = 0;
     for actor in crate::game::scheduler::apnap_order(state) {
-        let options = build_options(state, &creatures, actor, step.step);
+        let options = build_options(catalog, state, &creatures, actor, step.step)?;
         if options.is_empty() {
             continue;
         }
@@ -466,11 +560,7 @@ pub(super) fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<()
             let saved = &step.assignments[inspected.len()..];
             let count = saved
                 .iter()
-                .take_while(|assignment| {
-                    state
-                        .object(assignment.source)
-                        .is_ok_and(|card| card.controller == actor)
-                })
+                .take_while(|assignment| options.iter().any(|option| option.source == assignment.source))
                 .count();
             let announced = &saved[..count];
             if announced
@@ -495,6 +585,17 @@ pub(super) fn validate_checkpoint(catalog: &Catalog, state: &State) -> Result<()
     Ok(())
 }
 
+/// Creature lethal threshold before prevention and replacement. Trample
+/// combat assignment and a trample-excess effect share this creature term.
+pub(super) fn remaining_creature_lethal(toughness: i32, marked: u32, deathtouch: bool) -> u32 {
+    let remaining = (toughness.max(0) as u32).saturating_sub(marked);
+    if deathtouch {
+        remaining.min(1)
+    } else {
+        remaining
+    }
+}
+
 fn validate_trample<'a>(
     catalog: &Catalog,
     state: &State,
@@ -504,14 +605,20 @@ fn validate_trample<'a>(
     let card = state.object(target)?;
     let creature = effective_creature(state, catalog, target)?
         .ok_or_else(|| invalid_state("A combat damage blocker is no longer present"))?;
-    let mut total = u64::from(card.marked_damage);
+    let mut assigned = 0_u64;
     let mut deathtouch = false;
     for row in assignments.filter(|row| row.target == DamageTarget::Object(target)) {
-        total += u64::from(row.amount);
+        assigned += u64::from(row.amount);
         deathtouch |= effective_creature(state, catalog, row.source)?
             .is_some_and(|source| source.has_keyword(Keyword::Deathtouch));
     }
-    if total < u64::from(creature.toughness.max(0) as u32) && !deathtouch {
+    if assigned
+        < u64::from(remaining_creature_lethal(
+            creature.toughness,
+            card.marked_damage,
+            deathtouch,
+        ))
+    {
         return Err(invalid_selection(
             "Trample requires lethal damage assigned to every blocker",
         ));
@@ -557,12 +664,13 @@ pub fn damage_proposals(
 pub fn finish_damage_step_with_receipt(
     state: &mut State,
     damage: Vec<EventId>,
-) -> Result<(), CombatError> {
+) -> Result<Option<EventId>, CombatError> {
     if state.combat.beginning.is_none() || damage.is_empty() {
-        return finish_damage_step(state);
+        finish_damage_step(state)?;
+        return Ok(None);
     }
-    if fully_assigned(state)?.finished
-        || damage.windows(2).any(|pair| pair[0] >= pair[1])
+    fully_assigned(state)?;
+    if damage.windows(2).any(|pair| pair[0] >= pair[1])
         || damage.iter().any(|id| {
             !matches!(
                 events::event_at(state, *id).map(|event| &event.kind),
@@ -574,8 +682,8 @@ pub fn finish_damage_step_with_receipt(
             "Combat damage receipt does not match its actual damage rows",
         ));
     }
-    let declaration = state.combat.declaration.ok_or_else(|| {
-        invalid_state("Positive combat damage needs its exact current attack declaration")
+    let declaration = super::attack_scope_receipt(state).ok_or_else(|| {
+        invalid_state("Positive combat damage needs its exact current combat occurrence")
     })?;
     if damage[0] <= declaration {
         return Err(invalid_state(
@@ -594,8 +702,14 @@ pub fn finish_damage_step_with_receipt(
         first_strike,
         damage,
     });
-    events::emit_caused(state, declaration, event)?;
-    finish_damage_step(state)
+    let id = events::emit_caused(state, declaration, event)?;
+    finish_damage_step(state)?;
+    if !state.rules_profile().is_established() {
+        let stage = state.combat.damage.as_mut()
+            .ok_or_else(|| invalid_state("Committed combat damage lost its stage"))?;
+        stage.receipt = Some(id);
+    }
+    Ok(Some(id))
 }
 
 pub fn finish_damage_step(state: &mut State) -> Result<(), CombatError> {

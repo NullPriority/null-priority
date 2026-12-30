@@ -43,6 +43,111 @@ fn observed_shuffles(game: &Game, seat: crate::game::state::SeatId) -> usize {
 }
 
 #[test]
+#[ignore = "requires the exact native spell-ledger field witness"]
+fn current_spell_name_ledger_separates_casts_and_held_resolutions() {
+    use crate::game::scheduler;
+
+    let path = std::env::var_os("NP_NATIVE_SPELL_LEDGER_PACK_V6")
+        .expect("exact V6 spell-ledger field pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let mut fixtures = vec![
+        fixture_card(&catalog, "Ponder", A, A, Zone::Hand),
+        fixture_card(&catalog, "Ponder", A, A, Zone::Hand),
+        fixture_card(&catalog, "Island", A, A, Zone::Battlefield),
+        fixture_card(&catalog, "Island", A, A, Zone::Battlefield),
+    ];
+    fixtures.extend((0..4).map(|_| fixture_card(&catalog, "Island", A, A, Zone::Library)));
+    let mut game = game(&catalog, 2, fixtures);
+    let lands: Vec<_> = game.state.objects_in(A, Zone::Battlefield).iter()
+        .map(|id| game.state.card(*id).unwrap().reference())
+        .collect();
+
+    for (index, land) in lands.into_iter().enumerate() {
+        let ponder = object(&game, &catalog, A, Zone::Hand, "Ponder");
+        tap(&mut game, A, land);
+        cast(&mut game, A, ponder, None);
+        let stack = scheduler::stack(&game.state).last().unwrap().id;
+        let ledger = game.state.spell_name_ledger().unwrap();
+        assert_eq!(ledger.casts_of(A, "Ponder"), Some(index as u32 + 1));
+        assert_eq!(ledger.casts_of(B, "Ponder"), Some(0));
+        assert!(ledger.resolving(stack).is_none());
+
+        pass_round(&mut game);
+        let fact = game.state.spell_name_ledger().unwrap().resolving(stack).unwrap();
+        assert_eq!(fact.first_named_resolution(), index == 0);
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        let held = game.snapshot();
+        let mut invalid = serde_json::to_value(&held).unwrap();
+        invalid["state"]["spell_name_ledger"]["pending"][stack.0.to_string()]
+            ["first_named_resolution"] = serde_json::Value::Bool(index != 0);
+        assert!(Game::restore(catalog.clone(), serde_json::from_value(invalid).unwrap()).is_err());
+        game = Game::restore(catalog.clone(), held).unwrap();
+        let top = game.state.scry_candidates(A, 3).unwrap();
+        let reorder = choose_cards(&game, &top);
+        game.submit(&reorder).unwrap();
+        assert!(game.state.spell_name_ledger().unwrap().resolving(stack).is_some());
+        let decline = command(
+            &game,
+            A,
+            |action| *action == Action::Choose,
+            named_option("optional_effect", "decline"),
+        );
+        game.submit(&decline).unwrap();
+        let ledger = game.state.spell_name_ledger().unwrap();
+        assert!(ledger.resolving(stack).is_none());
+        assert_eq!(ledger.casts_of(A, "Ponder"), Some(index as u32 + 1));
+    }
+}
+
+#[test]
+#[ignore = "requires the exact native spell-ledger field witness"]
+fn current_spell_name_ledger_excludes_a_spell_with_no_surviving_target() {
+    use super::stateful_tests::pass;
+    use crate::game::scheduler::{self, SchedulerEvent};
+
+    let path = std::env::var_os("NP_NATIVE_SPELL_LEDGER_PACK_V6")
+        .expect("exact V6 spell-ledger field pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+    let mut game = game(
+        &catalog,
+        2,
+        vec![
+            fixture_card(&catalog, "Unsummon", A, A, Zone::Hand),
+            fixture_card(&catalog, "Unsummon", B, B, Zone::Hand),
+            fixture_card(&catalog, "Island", A, A, Zone::Battlefield),
+            fixture_card(&catalog, "Island", B, B, Zone::Battlefield),
+            fixture_card(&catalog, "Grizzly Bears", B, B, Zone::Battlefield),
+        ],
+    );
+    let bear = object(&game, &catalog, B, Zone::Battlefield, "Grizzly Bears");
+    let a_island = object(&game, &catalog, A, Zone::Battlefield, "Island");
+    let a_spell = object(&game, &catalog, A, Zone::Hand, "Unsummon");
+    tap(&mut game, A, a_island);
+    cast(&mut game, A, a_spell, Some(Target::Object { object: bear }));
+    let first_stack = scheduler::stack(&game.state).last().unwrap().id;
+    if game.decision_owner() == Some(A) {
+        pass(&mut game);
+    }
+    let b_island = object(&game, &catalog, B, Zone::Battlefield, "Island");
+    let b_spell = object(&game, &catalog, B, Zone::Hand, "Unsummon");
+    tap(&mut game, B, b_island);
+    cast(&mut game, B, b_spell, Some(Target::Object { object: bear }));
+    pass_round(&mut game);
+    assert!(game.state.object(bear).is_err());
+
+    let result = pass_round(&mut game);
+    assert!(result.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::Scheduler(SchedulerEvent::StackFizzled { stack }) if stack == first_stack
+    )));
+    let ledger = game.state.spell_name_ledger().unwrap();
+    assert_eq!(ledger.casts_of(A, "Unsummon"), Some(1));
+    assert_eq!(ledger.casts_of(B, "Unsummon"), Some(1));
+    assert!(!ledger.has_resolved(A, "Unsummon"));
+    assert!(ledger.has_resolved(B, "Unsummon"));
+}
+
+#[test]
 #[ignore = "requires real Ponder in the exact M2.3 pack"]
 fn real_ponder_retains_order_before_authorized_shuffle_decline_and_draws_once() {
     let catalog = pack();

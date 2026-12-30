@@ -92,10 +92,10 @@ fn publish(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    actor: SeatId,
     owner: SeatId,
     kind: LibraryActionKind,
 ) -> Result<(), Error> {
-    let actor = entry.object.controller;
     events::publish_library_result(
         state,
         catalog,
@@ -116,6 +116,7 @@ pub(super) fn finish_search(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    actor: SeatId,
     owner: SeatId,
     moved: usize,
 ) -> Result<(), Error> {
@@ -131,6 +132,7 @@ pub(super) fn finish_search(
         state,
         catalog,
         entry,
+        actor,
         owner,
         LibraryActionKind::Search {
             searched: true,
@@ -159,6 +161,7 @@ pub(super) fn begin(
                 state,
                 catalog,
                 entry,
+                entry.object.controller,
                 entry.object.controller,
                 LibraryActionKind::Scry {
                     requested: u32::from(count),
@@ -333,6 +336,7 @@ impl LibraryRequest {
                     catalog,
                     entry,
                     self.actor,
+                    self.actor,
                     LibraryActionKind::Scry {
                         requested: u32::from(count),
                         looked: self.inspected.len() as u32,
@@ -369,7 +373,7 @@ impl LibraryRequest {
                     )
                     .map_err(|error| effect_error(entry, error))?;
                 }
-                finish_search(state, catalog, entry, self.actor, chosen.len())
+                finish_search(state, catalog, entry, self.actor, self.actor, chosen.len())
             }
             _ => Err(invalid_state(
                 "current library instruction has no legacy reply",

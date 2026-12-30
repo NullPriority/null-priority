@@ -204,7 +204,8 @@ jobs:
             --review-schema 5 --review-roster .agents/skills/native-migration/assets/registered-roster.json \
             --starter-deck "The Powder Crew" \
             --constructed-roster .agents/skills/native-migration/assets/constructed-city-roster.json \
-            --snow-roster .agents/skills/native-migration/assets/snow-mana-controls.json
+            --snow-roster .agents/skills/native-migration/assets/snow-mana-controls.json \
+            --cost-power-roster .agents/skills/native-migration/assets/cost-power-controls.json
           python -B "$helper" test \
             --repo . --profiles "$proof/game-profiles.json" --evidence "$proof/strict-tests" \
             --cargo-target-dir "$CARGO_TARGET_DIR" --jobs "$CARGO_BUILD_JOBS" --suite strict

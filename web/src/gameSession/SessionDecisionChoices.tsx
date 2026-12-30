@@ -110,7 +110,7 @@ export function renderSessionStagedChoice({
   dismissChoice: () => void;
   stageChoices: (values: ChoiceValues) => void;
   startManualPayment: () => void;
-  submitChoice: (event: FormEvent) => void;
+  submitChoice: (event: FormEvent, quotedChoices?: ChoiceValues) => void;
 }) {
   if (!selectedAction || !showStagedForm) return null;
   const sourceCard = visibleCards.get(String(selectedAction.card ?? selectedAction.source ?? ""));

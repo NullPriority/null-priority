@@ -1,5 +1,6 @@
 //! Bind scoped operands and pass proposed changes to their canonical owner.
 
+pub(super) mod allocated;
 pub(super) mod canonical;
 
 use super::{bindings, effect_error, invalid_state};
@@ -217,4 +218,10 @@ pub(super) fn token_controller(
         entry,
     }
     .controller(recipient)
+}
+
+pub(super) fn bound_player(
+    state:&State,catalog:&Catalog,entry:&StackEntry,recipient:&RecipientRef,
+) -> Result<Option<SeatId>,Error> {
+    Binding {state,catalog,entry}.controller(recipient)
 }

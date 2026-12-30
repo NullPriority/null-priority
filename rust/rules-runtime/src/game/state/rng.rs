@@ -5,7 +5,14 @@ use std::collections::BTreeMap;
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 
-use super::{ObjectId, SeatId, State, StateError, Zone};
+use super::{ObjectId, SeatId, State, StateError, StockImportOrigin, Zone};
+
+mod stock_library_shuffle;
+mod stock_opening;
+
+use stock_library_shuffle::{StockLibraryShuffle, StockShuffleEvidence};
+pub use stock_opening::StockOpeningProof;
+use stock_opening::{StockLibraryOccurrence, StockOpeningLineage};
 
 const NATIVE_RNG_VERSION: u32 = 1;
 const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -17,6 +24,8 @@ pub(super) struct RngState {
     seed: u64,
     position: u64,
     streams: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stock_opening: Option<StockOpeningLineage>,
 }
 
 impl RngState {
@@ -26,10 +35,16 @@ impl RngState {
             seed,
             position: 0,
             streams: BTreeMap::new(),
+            stock_opening: None,
         }
     }
 
     pub(super) fn validate(&self) -> Result<(), StateError> {
+        if self.stock_opening.is_some() && (self.position != 0 || !self.streams.is_empty()) {
+            return Err(StateError::InvalidSnapshot(
+                "stock replay used an unverified native stream",
+            ));
+        }
         if self.version != NATIVE_RNG_VERSION {
             return Err(StateError::Unsupported("native random stream version"));
         }
@@ -41,6 +56,29 @@ impl RngState {
             return Err(StateError::InvalidSnapshot("invalid named random stream"));
         }
         Ok(())
+    }
+
+    pub(super) fn install_stock_opening(
+        &mut self,
+        origin: StockImportOrigin,
+        proof: StockOpeningProof,
+    ) -> Result<(), StateError> {
+        origin.validate()?;
+        if origin.origin_revision != 0 || self != &Self::new(self.seed) {
+            return Err(StateError::InvalidSetup(
+                "stock opening must start before the initial deal",
+            ));
+        }
+        self.stock_opening = Some(StockOpeningLineage { origin, proof });
+        Ok(())
+    }
+
+    pub(super) fn has_stock_opening(&self) -> bool {
+        self.stock_opening.is_some()
+    }
+
+    pub(super) fn same_stock_opening(&self, anchor: &Self) -> bool {
+        self.seed == anchor.seed && self.stock_opening == anchor.stock_opening
     }
 
     pub(super) fn reference_alias(&self, game_id: &str, timestamp: u64) -> String {
@@ -120,6 +158,11 @@ impl State {
         stream: Option<&str>,
         upper: u64,
     ) -> Result<u64, StateError> {
+        if self.rng.has_stock_opening() {
+            return Err(StateError::Unsupported(
+                "unverified random consumer in stock opening replay",
+            ));
+        }
         self.rng.below(stream, upper)
     }
 
@@ -141,6 +184,108 @@ impl State {
             .checked_add(1)
             .ok_or(StateError::Limit("shuffle count"))?;
         self.permute_library(seat, &format!("library-shuffles:{}", seat.0), Some(count))
+    }
+
+    /// Deny a committed move that failed to reach its recorded chance branch.
+    pub(in crate::game) fn verify_stock_chance_progress(&self) -> Result<(), StateError> {
+        if let Some(opening) = &self.rng.stock_opening {
+            opening
+                .proof
+                .verify_progress(self.revision(), self.stock_shuffle_counts()?)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::game) fn verify_stock_opening_dealt(&self) -> Result<(), StateError> {
+        let opening = self
+            .rng
+            .stock_opening
+            .as_ref()
+            .ok_or(StateError::InvalidSetup(
+                "missing verified stock opening chance tape",
+            ))?;
+        for seat in [SeatId(0), SeatId(1)] {
+            let recorded = opening.proof.seat(seat)?;
+            for (zone, expected) in [
+                (Zone::Hand, &recorded.hand),
+                (Zone::Library, &recorded.library),
+                (Zone::Command, &recorded.command),
+            ] {
+                let actual = self
+                    .objects_in(seat, zone)
+                    .iter()
+                    .map(|id| self.card(*id).and_then(|card| card.registered_copy));
+                if actual.ne(expected.iter().copied().map(Some)) {
+                    return Err(StateError::InvalidSnapshot(
+                        "dealt stock opening order differs",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn stock_shuffle_counts(&self) -> Result<[u64; 2], StateError> {
+        Ok([
+            self.player(SeatId(0))?.shuffle_count,
+            self.player(SeatId(1))?.shuffle_count,
+        ])
+    }
+
+    fn stock_library_permutation(
+        &self,
+        seat: SeatId,
+        cards: &[ObjectId],
+        shuffle_count: Option<u64>,
+    ) -> Result<Option<Vec<u32>>, StateError> {
+        let Some(opening) = &self.rng.stock_opening else {
+            return Ok(None);
+        };
+        let proof = &opening.proof;
+        let recorded_seat = proof.seat(seat)?;
+        let live = cards
+            .iter()
+            .map(|id| {
+                let card = self.card(*id).ok_or(StateError::UnknownObject(*id))?;
+                let copy = card.registered_copy.ok_or(StateError::InvalidSnapshot(
+                    "stock shuffle requires a registered library occurrence",
+                ))?;
+                Ok(StockLibraryOccurrence {
+                    copy,
+                    incarnation: card.incarnation,
+                })
+            })
+            .collect::<Result<Vec<_>, StateError>>()?;
+        let after = if let Some(occurrence) = shuffle_count {
+            let recorded = proof.search(
+                self.stock_shuffle_counts()?,
+                seat,
+                occurrence,
+                self.revision(),
+                self.turn_sequence(),
+            )?;
+            StockLibraryShuffle::Library { occurrence }.checked_permutation(
+                &live,
+                self.rng.seed,
+                &recorded_seat.key,
+                StockShuffleEvidence {
+                    before: &recorded.before,
+                    after_ordinals: &recorded.after_ordinals,
+                },
+            )?
+        } else {
+            let copies: Vec<_> = live.iter().map(|entry| entry.copy).collect();
+            StockLibraryShuffle::Initial.checked_permutation(
+                &copies,
+                self.rng.seed,
+                &recorded_seat.key,
+                StockShuffleEvidence {
+                    before: &recorded_seat.library_before_shuffle,
+                    after_ordinals: &recorded_seat.after_ordinals,
+                },
+            )?
+        };
+        Ok(Some(after))
     }
 
     fn permute_library(
@@ -171,13 +316,20 @@ impl State {
             }
         }
         self.check_zone_timestamps(revealed_count)?;
-        let prior_rng = self.rng.clone();
-        for index in (1..cards.len()).rev() {
-            match self.random_below(Some(stream), (index + 1) as u64) {
-                Ok(sample) => cards.swap(index, sample as usize),
-                Err(error) => {
-                    self.rng = prior_rng;
-                    return Err(error);
+        if let Some(ordinals) = self.stock_library_permutation(seat, &cards, shuffle_count)? {
+            cards = ordinals
+                .into_iter()
+                .map(|index| cards[index as usize])
+                .collect();
+        } else {
+            let prior_rng = self.rng.clone();
+            for index in (1..cards.len()).rev() {
+                match self.random_below(Some(stream), (index + 1) as u64) {
+                    Ok(sample) => cards.swap(index, sample as usize),
+                    Err(error) => {
+                        self.rng = prior_rng;
+                        return Err(error);
+                    }
                 }
             }
         }

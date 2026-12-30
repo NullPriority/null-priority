@@ -1,6 +1,7 @@
 use super::execution::Work;
 use super::turn::directed_from;
 use super::types::{AfterChecks, PendingKind};
+use super::turn;
 use super::{
     SchedulerEvent, StackKind, active_player, apnap_order, invalid_state, live, record, stack,
 };
@@ -15,6 +16,68 @@ pub(super) fn check_priority(anchor: SeatId) -> Work {
     Work::Check(AfterChecks::Priority { anchor })
 }
 
+pub(super) fn check_resolution_priority(state: &State, terminal: events::EventId) -> Work {
+    let anchor = active_player(state);
+    if state.rules_profile().scheduler_modes().tracks_post_resolution_priority() {
+        Work::Check(AfterChecks::ResolutionPriority { anchor, terminal })
+    } else {
+        check_priority(anchor)
+    }
+}
+
+pub fn priority_concession_resume_from(state: &State) -> Option<SeatId> {
+    let pending = state.scheduler.pending.as_ref()?;
+    match pending.kind.after_checks()? {
+        AfterChecks::ConcessionPriority { departed, .. } => Some(*departed),
+        _ => None,
+    }
+}
+
+pub fn post_resolution_priority_seat(state: &State) -> Option<SeatId> {
+    let pending = state.scheduler.pending.as_ref()?;
+    match pending.kind.after_checks()? {
+        AfterChecks::ResolutionPriority { anchor, .. } => Some(*anchor),
+        _ => None,
+    }
+}
+
+pub(super) fn validate_priority_fence(state: &State, resume: &AfterChecks) -> Result<(), Error> {
+    let modes = state.rules_profile().scheduler_modes();
+    let (event, valid) = match *resume {
+        AfterChecks::ConcessionPriority { departed, departure } => {
+            state.player(departed)?;
+            (departure, modes.stabilizes_priority_concessions() && !live(state, departed)
+                && matches!(events::event_at(state, departure).map(|event| &event.kind),
+                    Some(EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat }))
+                        if departed == *seat))
+        }
+        AfterChecks::ResolutionPriority { anchor, terminal } => {
+            let committed = match events::event_at(state, terminal).map(|event| &event.kind) {
+                    Some(EventKind::Scheduler(
+                        SchedulerEvent::StackResolved { .. }
+                        | SchedulerEvent::StackFizzled { .. }
+                        | SchedulerEvent::StackTriggerConditionFailed { .. }
+                    )) => true,
+                    Some(EventKind::Combat(combat::CombatEvent::DamageCommitted { turn: sequence, .. })) => {
+                        *sequence == turn(state).number
+                            && combat::damage_stage_facts(state).is_some_and(|facts| facts.receipt == Some(terminal))
+                    }
+                    _ => false,
+            };
+            (terminal, modes.tracks_post_resolution_priority()
+                && active_player(state) == anchor && committed)
+        }
+        _ => return Ok(()),
+    };
+    if !valid || !events::event_time(state, event).is_some_and(|time| {
+        time.turn_sequence == turn(state).number
+            && time.step_occurrence == state.scheduler.step_occurrence
+    }) {
+        return Err(invalid_state("Saved priority fence differs from its exact committed boundary"));
+    }
+    Ok(())
+}
+
 pub(super) fn settle(
     catalog: &Catalog,
     state: &mut State,
@@ -23,6 +86,7 @@ pub(super) fn settle(
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("scheduler.settle");
     combat::reconcile_after_departure(catalog, state)?;
+    state.reconcile_soulbond(catalog)?;
     let progress = sba::prepare(catalog, state, &apnap_order(state))?;
     continue_sba(catalog, state, resume, progress)
 }
@@ -48,6 +112,13 @@ pub(super) fn continue_sba(
                 },
             ))
         }
+        SbaProgress::AwaitingDestruction(continuation) => Ok(Work::Issue(
+            sba::destruction_choice(&continuation).actor,
+            PendingKind::StateBasedDestruction {
+                continuation,
+                resume,
+            },
+        )),
         SbaProgress::Ready(plan) => {
             let committed = sba::commit(catalog, state, plan)?;
             after_commit(catalog, state, resume, committed)
@@ -88,7 +159,10 @@ pub(super) fn require_cleanup_priority(resume: &mut AfterChecks) {
 pub(super) fn finish_checks(state: &mut State, resume: AfterChecks) -> Result<Work, Error> {
     let retained = matches!(resume, AfterChecks::RetainedPriority { .. });
     let anchor = match resume {
-        AfterChecks::Priority { anchor } | AfterChecks::RetainedPriority { anchor } => anchor,
+        AfterChecks::Priority { anchor }
+        | AfterChecks::RetainedPriority { anchor }
+        | AfterChecks::ResolutionPriority { anchor, .. } => anchor,
+        AfterChecks::ConcessionPriority { departed, .. } => departed,
         AfterChecks::Cleanup {
             force_priority: false,
         } if stack(state).is_empty() => {
@@ -136,11 +210,15 @@ pub(super) fn eliminate(
     retire_priority(state);
     let mut eliminated = Vec::with_capacity(seats.len());
     for seat in seats {
+        super::policies::retire_native_yield(state, *seat);
         let event = events::emit(
             state,
             EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: *seat }),
         )?;
         eliminated.push((*seat, event));
+        if catalog.schema_version() >= 6 {
+            super::departed_turns::retire_on_elimination(state, *seat, event)?;
+        }
     }
     events::publish_elimination_departures(state, departures, &actual, &eliminated)?;
     let result = match apnap_order(state).as_slice() {
@@ -149,6 +227,9 @@ pub(super) fn eliminate(
         _ => return Ok(false),
     };
     state.set_result(result);
+    for seat in apnap_order(state) {
+        super::policies::retire_native_yield(state, seat);
+    }
     record(state, SchedulerEvent::GameEnded { result })?;
     Ok(true)
 }

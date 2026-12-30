@@ -73,6 +73,8 @@ impl<'a> LibraryForm<'a> {
             }),
             LibraryInstruction::Selection { .. }
             | LibraryInstruction::Shuffle
+            | LibraryInstruction::SearchTargetControllerBasic { .. }
+            | LibraryInstruction::RevealLandOrHand
             | LibraryInstruction::ExileTopAndPermit { .. } => Err(unscoped_candidate()),
         }
     }

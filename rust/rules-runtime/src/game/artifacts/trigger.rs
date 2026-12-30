@@ -14,6 +14,7 @@ pub enum TriggerEvent {
     SpellCast {
         predicate: ObjectPredicate,
     },
+    SelfSpellCast,
     SelfAttacked,
     Attacked {
         predicate: ObjectPredicate,
@@ -57,7 +58,19 @@ pub enum LifeDirection {
     Loss,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SoulbondRole {
+    OwnEntry,
+    OtherEntry,
+}
+
 impl TriggerEvent {
+    pub fn soulbond_role(&self) -> Option<SoulbondRole> {
+        let Self::Subscription(subscription) = self else { return None };
+        subscription.intervening.as_ref()?.soulbond_other_entry()
+            .map(|other| if other { SoulbondRole::OtherEntry } else { SoulbondRole::OwnEntry })
+    }
+
     pub fn subscriptions(&self) -> &[crate::game::events::Subscription] {
         match self {
             Self::Subscription(subscription) => std::slice::from_ref(subscription),
@@ -74,6 +87,11 @@ impl TriggerEvent {
                 .any(crate::game::events::Subscription::requires_v5)
     }
 
+    pub fn requires_v6(&self) -> bool {
+        matches!(self, Self::SelfSpellCast)
+            || self.subscriptions().iter().any(crate::game::events::Subscription::requires_v6)
+    }
+
     pub fn requires_equipment(&self) -> bool {
         use crate::game::events::{AttackSubject, Timing};
         self.subscriptions().iter().any(|subscription| {
@@ -81,7 +99,7 @@ impl TriggerEvent {
                 subscription.timing,
                 Timing::Attack {
                     subject: AttackSubject::EquippedCreature
-                } | Timing::EquippedCombatDamageToPlayer
+                } | Timing::EquippedCombatDamageToPlayer | Timing::EquippedBlockedByCreature
             )
         })
     }
@@ -120,6 +138,7 @@ impl TriggerEvent {
                         subscription.cardinality == Cardinality::EachMember
                             && subscription.limit.is_none()
                             && subscription.validate().is_ok()
+                            && !subscription.requires_v6()
                             && seen.insert(stage)
                     })
             }

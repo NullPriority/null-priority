@@ -16,6 +16,8 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "game_interactions/cda_pricing.rs"]
+mod cda_pricing;
 #[path = "game_interactions/cohort_interactions.rs"]
 mod cohort_interactions;
 #[path = "game_interactions/registered_constructed.rs"]

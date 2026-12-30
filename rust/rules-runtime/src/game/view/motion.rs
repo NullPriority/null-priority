@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 
 use super::Observation;
 use crate::game::combat::CombatEvent;
-use crate::game::events::{DamageTarget, Event, EventId, EventKind};
+use crate::game::events::{
+    self, DamageTarget, Event, EventId, EventKind, event_at_rows as receipt,
+};
 use crate::game::scheduler::{self, SchedulerEvent, StackConclusion, StackKind};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::Viewer;
@@ -72,7 +74,6 @@ impl VisibleBoundary {
                 }
             }
         }
-        let journal = crate::game::events::journal(state);
         let stack = view
             .stack
             .iter()
@@ -85,7 +86,7 @@ impl VisibleBoundary {
                     stack,
                     controller,
                     disclosure: Some(disclosure),
-                }) = &receipt(journal, announcement)?.kind
+                }) = &events::event_at(state, announcement)?.kind
                 else {
                     return None;
                 };
@@ -323,11 +324,6 @@ pub(super) fn cues(
     resolution_credits(previous, current, retained, events, projected)
 }
 
-fn receipt(journal: &[Event], id: EventId) -> Option<&Event> {
-    let index = usize::try_from(id.0.checked_sub(1)?).ok()?;
-    journal.get(index).filter(|event| event.id == id)
-}
-
 fn public_conclusion(journal: &[Event], completion: &StackConclusion) -> bool {
     let Some(announcement) = completion.announcement.and_then(|id| receipt(journal, id)) else {
         return false;
@@ -543,14 +539,17 @@ pub(crate) fn attach(
             && let Some(player) = view.player(actor)
             && let Some(motion) = annotation.motion.as_mut()
         {
-            let mut found = player.hand.iter().filter(|card| {
-                card.definition.is_some()
-                    && crate::game::events::drawn_card_matches(
-                        state,
-                        actor,
-                        card.reference,
-                        annotation.id,
-                    )
+            let receipt = events::owner_draw_occurrence(state, &view.viewer, annotation.id);
+            let mut found = player.hand.iter().filter(|card| match receipt.as_ref() {
+                Some(draw) => {
+                    card.reference == draw.object
+                        && card.definition.as_ref() == Some(&draw.definition)
+                }
+                None => {
+                    view.catalog_schema < 6
+                        && card.definition.is_some()
+                        && events::drawn_card_matches(state, actor, card.reference, annotation.id)
+                }
             });
             if let Some(card) = found.next()
                 && found.next().is_none()

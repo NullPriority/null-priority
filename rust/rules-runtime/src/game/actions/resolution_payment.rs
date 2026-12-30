@@ -24,6 +24,8 @@ pub(crate) struct ResolutionManaRequest {
     pub(crate) resolving: StackId,
     pub(crate) payer: SeatId,
     pub(crate) price: ManaCost,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_spell: Option<StackId>,
 }
 
 pub(crate) enum ResolutionPaymentAnswer {
@@ -74,6 +76,7 @@ pub(crate) fn resolution_mana_quote(
                 return Err(invalid("Declining cannot submit a mana payment"));
             }
             Ok(PaymentQuote {
+                updates: Vec::new(),
                 next: Vec::new(),
                 can_finish: true,
                 price: None,
@@ -92,6 +95,7 @@ pub(crate) fn resolution_mana_quote(
             }
             let payable = with_window(state, catalog, request, |window| Ok(window.payable()))?;
             Ok(PaymentQuote {
+                updates: Vec::new(),
                 next: vec![answer_slot(payable)],
                 can_finish: false,
                 price: None,
@@ -150,11 +154,34 @@ fn answer(selection: &Selection) -> Result<Option<&str>, Error> {
 }
 
 fn validate_resolving(state: &State, request: &ResolutionManaRequest) -> Result<(), Error> {
-    if stack(state)
-        .last()
-        .is_none_or(|entry| entry.id != request.resolving)
-    {
+    let Some((top, lower)) = stack(state)
+        .split_last()
+        .filter(|(entry, _)| entry.id == request.resolving)
+    else {
         return Err(invalid("Resolution payment lost its exact stack item"));
+    };
+    let payer = if let Some(target) = request.target_spell {
+        if !top
+            .object
+            .targets
+            .contains(&crate::game::wire::Target::Stack { stack: target })
+        {
+            return Err(invalid("Resolution payment names a different spell target"));
+        }
+        lower
+            .iter()
+            .find(|entry| {
+                entry.id == target
+                    && matches!(entry.object.kind, crate::game::scheduler::StackKind::Spell)
+            })
+            .map(|entry| entry.object.controller)
+    } else {
+        Some(top.object.controller)
+    };
+    if payer != Some(request.payer) {
+        return Err(invalid(
+            "Resolution payment belongs to a different live payer",
+        ));
     }
     Ok(())
 }

@@ -72,7 +72,7 @@ impl LibrarySelection {
             // Counts are the exact initial source cohort. A short library
             // reduces the domain, never the authored operand.
             Self::OrderTop { count } => count == 3,
-            Self::TopToHand { look } => look == 2,
+            Self::TopToHand { look } => matches!(look, 2 | 3),
             Self::SearchLand { search } => search.is_closed(),
         }
     }
@@ -83,13 +83,14 @@ impl LibrarySelection {
 pub enum HandSelection {
     Discard { count: u16 },
     PutLand,
+    PutLandTapped,
 }
 
 impl HandSelection {
     pub(crate) fn is_closed(self) -> bool {
         match self {
             Self::Discard { count } => matches!(count, 1 | 2),
-            Self::PutLand => true,
+            Self::PutLand | Self::PutLandTapped => true,
         }
     }
 }

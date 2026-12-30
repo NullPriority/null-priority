@@ -47,6 +47,41 @@ def selected_starters(names):
     return {"cards": [], "decks": [lookup[name] for name in names]}
 
 
+def registered_starters(names, db):
+    """Preserve the host's mainboard and Commander copy order before opening shuffles."""
+    from quorune import DeckLoader, parse_deck_text
+    from quorune.carddb import CardDatabase
+    from server.duel_decks import practice_lists
+
+    requested = selected_starters(names)["decks"]
+    entries_by_name = {row["name"]: row for row in practice_lists()}
+    require(db.is_file(), "An existing pinned card database is required")
+    registrations = []
+    with CardDatabase(db) as database, database.pinned_reads():
+        loader = DeckLoader(database)
+        for basis in requested:
+            row = entries_by_name[basis["name"]]
+            deck = parse_deck_text(row["list"], commander=row["commander"], name=row["name"], card_db=database)
+            loader.resolve_names(deck)
+            require(not loader.validate_commander_deck(deck), f"Registration denied for {deck.name}")
+            entries = []
+            actual = Counter()
+            for entry in deck.entries:
+                require(entry.board in ("mainboard", "commander") and not entry.circled,
+                        "Starter requires additional registration semantics")
+                role = {"kind": "main"} if entry.board == "mainboard" else {"kind": "commander", "ordinal": 0}
+                item = {"card": entry.name, "quantity": entry.quantity, "role": role}
+                if entry.printing is not None:
+                    item["printing"] = entry.printing.to_dict()
+                entries.append(item)
+                actual[entry.board, entry.name] += entry.quantity
+            prior = {("mainboard", value["card"]): value["quantity"] for value in basis["main"]}
+            prior["commander", basis["commander"]] = 1
+            require(actual == prior and actual.total() == 100, f"Published starter differs from {deck.name}")
+            registrations.append({"name": deck.name, "scope": "commander", "entries": entries})
+    return {"cards": [], "decks": [], "registrations": registrations}
+
+
 def load(path):
     return json.loads(path.read_bytes())
 
@@ -269,6 +304,10 @@ def summarize(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="mode", required=True)
+    registration = sub.add_parser("registrations", help="Ordered stock registration for issued gameplay trials")
+    registration.add_argument("--db", required=True, type=Path)
+    registration.add_argument("--output", required=True, type=Path)
+    registration.add_argument("--deck", required=True, action="append", help="Exact published name, in seat order")
     starters = sub.add_parser("starters")
     starters.add_argument("--output", type=Path, required=True)
     starters.add_argument("--deck", action="append",
@@ -282,7 +321,12 @@ def main():
     report.add_argument("--verification-log", type=Path)
     report.add_argument("--suite-receipt", type=Path)
     args = cli.parse_args()
-    result = selected_starters(args.deck) if args.mode == "starters" else summarize(args)
+    if args.mode == "registrations":
+        result = registered_starters(args.deck, args.db)
+    elif args.mode == "starters":
+        result = selected_starters(args.deck)
+    else:
+        result = summarize(args)
     with args.output.open("x", encoding="utf8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2)
         stream.write("\n")

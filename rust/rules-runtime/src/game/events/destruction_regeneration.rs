@@ -12,7 +12,7 @@ use super::{
 use crate::game::artifacts::recipient::RegenerationPolicy;
 use crate::game::artifacts::{CardType, Catalog, Keyword, Operation};
 use crate::game::combat;
-use crate::game::layers::current_characteristics;
+use crate::game::layers::{CharacteristicRead, current_characteristics};
 use crate::game::scheduler::{StackEntry, StackKind, apnap_order, stack};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Target;
@@ -267,10 +267,11 @@ pub fn grant_regeneration_shield(
     Ok(event)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Replaced {
     proposal: DestructionProposal,
-    shield: Shield,
+    replacement: DestructionReplacement,
     controller: SeatId,
     was_tapped: bool,
     marked_damage: u32,
@@ -284,6 +285,7 @@ pub struct DestructionDraft {
     apnap: Vec<SeatId>,
     proposals: Vec<DestructionProposal>,
     companions: Vec<ZoneProposal>,
+    selections: Vec<DestructionSelection>,
     zone: Option<ZoneDraft>,
     replaced: Vec<Replaced>,
 }
@@ -292,185 +294,269 @@ pub struct DestructionDraft {
 pub struct DestructionOutcome {
     pub arrivals: Vec<ZoneArrival>,
     pub regenerated: Vec<ObjectRef>,
+    pub umbra_protected: Vec<ObjectRef>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DestructionReplacement {
+    Regeneration { shield: EventId },
+    UmbraArmor { aura: ObjectRef, stamp: u64 },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestructionSelection {
+    pub subject: ObjectRef,
+    pub replacement: DestructionReplacement,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestructionOption {
+    pub label: String,
+    pub selection: DestructionSelection,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestructionChoice {
+    pub actor: SeatId,
+    pub options: Vec<DestructionOption>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestructionContinuation {
+    proposals: Vec<DestructionProposal>,
+    companions: Vec<ZoneProposal>,
+    selections: Vec<DestructionSelection>,
+    choice: DestructionChoice,
+    before: Vec<Replaced>,
+}
+
+impl DestructionContinuation {
+    pub fn choice(&self) -> &DestructionChoice { &self.choice }
+    pub fn proposals(&self) -> &[DestructionProposal] { &self.proposals }
+    pub fn companions(&self) -> &[ZoneProposal] { &self.companions }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DestructionProgress {
+    Complete(DestructionDraft),
+    Awaiting(DestructionContinuation),
+}
+
+struct DestructionLane {
+    proposal: DestructionProposal,
+    path: EventPath,
+    inherited: BTreeSet<RuleOccurrence>,
 }
 
 pub fn prepare_destructions(
-    state: &State,
-    catalog: &Catalog,
-    proposals: Vec<DestructionProposal>,
+    state: &State, catalog: &Catalog, proposals: Vec<DestructionProposal>,
     companions: Vec<ZoneProposal>,
 ) -> Result<DestructionDraft, EventError> {
-    let turn = state.turn_sequence();
-    let turn_order = apnap_order(state);
-    let mut companion_subjects = BTreeSet::new();
+    let DestructionProgress::Complete(draft) = prepare_destruction_progress(state, catalog, proposals, companions)? else {
+        return Err(EventError::Unsupported("destruction requires its exact replacement selection"));
+    };
+    Ok(draft)
+}
+
+pub fn prepare_destruction_progress(
+    state: &State, catalog: &Catalog, proposals: Vec<DestructionProposal>,
+    companions: Vec<ZoneProposal>,
+) -> Result<DestructionProgress, EventError> {
+    plan_destruction(state,catalog,proposals,companions,Vec::new())
+}
+
+pub fn validate_destruction_continuation(
+    state:&State,catalog:&Catalog,held:&DestructionContinuation,
+) -> Result<(),EventError> {
+    let expected=plan_destruction(state,catalog,held.proposals.clone(),held.companions.clone(),held.selections.clone())?;
+    if !matches!(expected,DestructionProgress::Awaiting(actual) if actual==*held) {
+        return Err(EventError::Invalid("destruction replacement continuation is stale"));
+    }
+    Ok(())
+}
+
+pub fn resume_destruction(
+    state:&State,catalog:&Catalog,mut held:DestructionContinuation, selection:DestructionSelection,
+) -> Result<DestructionProgress,EventError> {
+    validate_destruction_continuation(state,catalog,&held)?;
+    if !held.choice.options.iter().any(|option| option.selection==selection) {
+        return Err(EventError::Invalid("destruction replacement choice was not offered"));
+    }
+    held.selections.push(selection);
+    plan_destruction(state,catalog,held.proposals,held.companions,held.selections)
+}
+
+fn plan_destruction(
+    state:&State,catalog:&Catalog,proposals:Vec<DestructionProposal>,
+    companions:Vec<ZoneProposal>, selections:Vec<DestructionSelection>,
+) -> Result<DestructionProgress,EventError> {
+    let turn=state.turn_sequence();
+    let apnap=apnap_order(state);
+    let read=CharacteristicRead::new(state,catalog);
+    let mut companion_subjects=BTreeSet::new();
     for movement in &companions {
-        if !matches!(movement.destination, Zone::Graveyard | Zone::Command)
-            || !companion_subjects.insert(movement.object)
-        {
-            return Err(EventError::Invalid(
-                "destruction companion must have one unconditional destination",
-            ));
+        if !matches!(movement.destination,Zone::Graveyard | Zone::Command)
+            || !companion_subjects.insert(movement.object) {
+            return Err(EventError::Invalid("destruction companion must have one unconditional destination"));
         }
     }
-    let mut seen = BTreeSet::new();
-    let mut moves = Vec::new();
-    let mut candidates = Vec::new();
-    let mut replacements = BTreeMap::new();
-    for (index, &proposal) in proposals.iter().enumerate() {
-        if !seen.insert(proposal.subject)
-            || proposal
-                .cause
-                .event()
-                .is_some_and(|event| event_at(state, event).is_none())
-        {
-            return Err(EventError::Invalid(
-                "unexpected duplicate destruction subject or missing cause",
-            ));
+    let mut seen=BTreeSet::new();
+    let mut lanes=Vec::new();
+    for (index,&proposal) in proposals.iter().enumerate() {
+        if !seen.insert(proposal.subject) || proposal.cause.event().is_some_and(|event| event_at(state,event).is_none()) {
+            return Err(EventError::Invalid("unexpected duplicate destruction subject or missing cause"));
         }
-        if companion_subjects.contains(&proposal.subject) {
-            // A genuine non-destruction SBA already moves this exact subject.
-            continue;
-        }
-        let card = state.object(proposal.subject)?;
-        let facts = current_characteristics(state, catalog, proposal.subject)
-            .map_err(EventError::Dependency)?
-            .filter(|facts| facts.zone == Zone::Battlefield)
-            .ok_or(EventError::Invalid("destruction lacks a current permanent"))?;
-        let is_lethal_sba = match proposal.cause {
-            DestructionCause::Effect { .. } => true,
-            DestructionCause::LethalDamage => facts.toughness.is_some_and(|value| {
-                value > 0 && i64::from(value) <= i64::from(card.marked_damage)
-            }),
-            DestructionCause::Deathtouch => {
-                facts.toughness.is_some_and(|value| value > 0) && card.deathtouch_damage
-            }
-        };
-        if !is_lethal_sba {
-            return Err(EventError::Invalid(
-                "destruction SBA does not match its actual lethal state",
-            ));
-        }
-        if facts.has_keyword(Keyword::Indestructible) {
-            continue;
-        }
-        if matches!(proposal.cause, DestructionCause::Effect { .. })
-            && card
-                .counters
-                .get("shield")
-                .is_some_and(|&amount| amount > 0)
-        {
-            return Err(EventError::Unsupported(
-                "shield counter destruction replacement is not admitted",
-            ));
-        }
-        let shield = if proposal.regeneration == RegenerationPolicy::Allowed {
-            state.events.regeneration.first_for(proposal.subject, turn)
-        } else {
-            None
-        };
-        if let Some(shield) = shield {
-            // Stock counts equivalent shields created in the same turn. A
-            // deterministic first exact receipt consumes exactly one of them.
-            let rule = RuleOccurrence::Receipt {
-                event: shield.created,
-            };
-            let application = Application {
-                event: EventPath {
-                    root: EventId(index as u64 + 1),
-                    members: Vec::new(),
-                },
-                rule,
-            };
-            candidates.push(Candidate {
-                application: application.clone(),
-                affected: card.controller,
-                class: ReplacementClass::Other,
-                optional: false,
-                shared_use: None,
-            });
-            replacements.insert(
-                application,
-                Replaced {
-                    proposal,
-                    shield,
-                    controller: card.controller,
-                    was_tapped: card.tapped,
-                    marked_damage: card.marked_damage,
-                    deathtouch_damage: card.deathtouch_damage,
-                },
-            );
-        } else {
-            moves.push(ZoneProposal::for_object(
-                state,
-                proposal.subject,
-                Zone::Graveyard,
-                None,
-            )?);
-        }
+        lanes.push(DestructionLane {
+            proposal,
+            path: EventPath{root:EventId(index as u64+1),members:Vec::new()},
+            inherited:BTreeSet::new(),
+        });
     }
 
-    let mut applied = BTreeSet::new();
-    let mut replaced = Vec::new();
-    while applied.len() < candidates.len() {
-        let offer =
-            replacement_order::next_offer(candidates.iter().cloned(), &turn_order, &applied)?
-                .ok_or(EventError::Invalid(
-                    "regeneration candidate lost its affected player",
-                ))?;
-        let selected = offer.forced().ok_or(EventError::Unsupported(
-            "competing destruction replacement choices",
-        ))?;
-        replaced.push(
-            *replacements
-                .get(&selected.application)
-                .ok_or(EventError::Invalid(
-                    "regeneration choice lacks its affected occurrence",
-                ))?,
-        );
-        applied.insert(selected.application.clone());
-    }
-    moves.extend(companions.iter().copied());
-    if proposals
-        .iter()
-        .all(|proposal| !matches!(proposal.cause, DestructionCause::Effect { .. }))
-    {
-        // The ordinary SBA plan already publishes its merged members in
-        // exact object order. Effect batches keep their supplied row order.
-        moves.sort_by_key(|movement| movement.object);
-    }
-    let zone = if moves.is_empty() {
-        None
-    } else {
-        let cause = if catalog.schema_version() >= 5 {
-            proposals.iter().find_map(|proposal| proposal.cause.event())
+    let mut moved=BTreeSet::new();
+    let mut moves=Vec::new();
+    let mut used_shields=BTreeSet::new();
+    let mut replaced=Vec::new();
+    let mut replay=selections.iter().copied();
+    while !lanes.is_empty() {
+        let mut waiting=Vec::new();
+        let mut candidates=Vec::new();
+        let mut replacements=BTreeMap::new();
+        for lane in lanes {
+            let proposal=lane.proposal;
+            if companion_subjects.contains(&proposal.subject) || moved.contains(&proposal.subject) {
+                continue;
+            }
+            let card=state.object(proposal.subject)?;
+            let facts=read.current(proposal.subject).map_err(EventError::Dependency)?
+                .filter(|facts|facts.zone==Zone::Battlefield)
+                .ok_or(EventError::Invalid("destruction lacks a current permanent"))?;
+            let actual=match proposal.cause {
+                DestructionCause::Effect{..}=>true,
+                DestructionCause::LethalDamage=>facts.toughness.is_some_and(|value|value>0 && i64::from(value)<=i64::from(card.marked_damage)),
+                DestructionCause::Deathtouch=>facts.toughness.is_some_and(|value|value>0) && card.deathtouch_damage,
+            };
+            if !actual {return Err(EventError::Invalid("destruction SBA does not match actual lethal state"));}
+            if facts.has_keyword(Keyword::Indestructible) {continue;}
+            if matches!(proposal.cause,DestructionCause::Effect{..})
+              && card.counters.get("shield").is_some_and(|&amount|amount>0) {
+                return Err(EventError::Unsupported("shield counter destruction replacement is not admitted"));
+            }
+
+            let mut options=Vec::new();
+            if proposal.regeneration==RegenerationPolicy::Allowed
+                && let Some(shield)=state.events.regeneration.0.iter().find(|shield| {
+                    shield.subject==proposal.subject && shield.expires_in_turn==turn
+                        && !used_shields.contains(&shield.created)
+                })
+            {
+                options.push((RuleOccurrence::Receipt{event:shield.created},DestructionReplacement::Regeneration{shield:shield.created}));
+            }
+            if catalog.schema_version()>=6 {
+                for link in crate::game::attachments::current_umbra_sources(&read,proposal.subject)
+                    .map_err(EventError::Dependency)? {
+                    let rule=RuleOccurrence::Artifact{provider:link.aura,ability:link.ability};
+                    if link.wearer!=proposal.subject || link.affected_controller!=card.controller {
+                        return Err(EventError::Invalid("Umbra replacement belongs to a foreign wearer"));
+                    }
+                    if !lane.inherited.contains(&rule) {
+                        options.push((rule,DestructionReplacement::UmbraArmor{aura:link.aura,stamp:link.attachment_timestamp}));
+                    }
+                }
+            }
+            if options.is_empty() {
+                moved.insert(proposal.subject);
+                moves.push(ZoneProposal::for_object(state,proposal.subject,Zone::Graveyard,None)?);
+                continue;
+            }
+            for (rule,replacement) in options {
+                let application=Application{event:lane.path.clone(),rule};
+                candidates.push(Candidate {
+                    application:application.clone(), affected:card.controller,class:ReplacementClass::Other,
+                    optional:false, shared_use:None,
+                });
+                replacements.insert(application,Replaced {
+                    proposal,replacement,controller:card.controller,was_tapped:card.tapped,
+                    marked_damage:card.marked_damage,deathtouch_damage:card.deathtouch_damage,
+                });
+            }
+            waiting.push(lane);
+        }
+        if waiting.is_empty() {
+            break;
+        }
+        let offer=replacement_order::next_offer(candidates,&apnap,&BTreeSet::new())?
+            .ok_or(EventError::Invalid("destruction replacement lost its exact affected player"))?;
+        let selected=if let Some(forced)=offer.forced() {
+            forced.clone()
         } else {
-            None
+            let choice = DestructionChoice { actor:offer.actor, options:offer.choices.iter().map(|offered| {
+                let actual=replacements.get(&offered.application).ok_or(EventError::Invalid("destruction choice is not on its exact member"))?;
+                let selection=DestructionSelection{subject:actual.proposal.subject,replacement:actual.replacement};
+                let label=match actual.replacement {
+                    DestructionReplacement::Regeneration{..}=>"Use a regeneration shield".into(),
+                    DestructionReplacement::UmbraArmor{aura,..}=>{
+                        let card=state.object(aura)?;
+                        let definition=catalog.card(&card.definition).ok_or(EventError::Invalid("Umbra source definition is absent"))?;
+                        format!("Use umbra armor from {}",definition.name)
+                    }
+                };
+                Ok(DestructionOption{label,selection})
+            }).collect::<Result<Vec<_>,EventError>>()? };
+            let Some(answer)=replay.next() else {
+                return Ok(DestructionProgress::Awaiting(DestructionContinuation{
+                    proposals,companions,selections,choice,before:replacements.into_values().collect(),
+                }));
+            };
+            let Some(index)=choice.options.iter().position(|option|option.selection==answer) else {
+                return Err(EventError::Invalid("supplied destruction replacement is not the current offer"));
+            };
+            offer.choices[index].clone()
         };
-        let ZoneProgress::Complete(draft) = prepare_zone_with_options(
-            state,
-            catalog,
-            moves,
-            ZoneOptions {
-                cause,
-                ..ZoneOptions::default()
-            },
-        )?
-        else {
-            return Err(EventError::Unsupported(
-                "destruction has an additional destination replacement choice",
-            ));
+        let actual=replacements.remove(&selected.application)
+            .ok_or(EventError::Invalid("destruction selection lost its exact member"))?;
+        let index=waiting.iter().position(|lane|lane.path==selected.application.event)
+            .ok_or(EventError::Invalid("destruction selection lost its staged lane"))?;
+        let mut lane=waiting.remove(index);
+        match actual.replacement {
+            DestructionReplacement::Regeneration{shield} => { used_shields.insert(shield); }
+            DestructionReplacement::UmbraArmor{aura,..} => {
+                // An already doomed Aura has one physical departure. Its
+                // existing simultaneous destruction or departure retains its authority.
+                if !moved.contains(&aura) && !companion_subjects.contains(&aura)
+                    && !waiting.iter().any(|other|other.proposal.subject==aura) {
+                    lane.inherited.insert(selected.application.rule);
+                    lane.path.members.push(0);
+                    lane.proposal=DestructionProposal{subject:aura,
+                        cause:DestructionCause::Effect{event:actual.proposal.cause.event()},
+                        regeneration:RegenerationPolicy::Allowed};
+                    waiting.push(lane);
+                }
+            }
+        }
+        replaced.push(actual);
+        lanes=waiting;
+    }
+    if replay.next().is_some() {return Err(EventError::Invalid("unused destruction replacement selection"));}
+    moves.extend(companions.iter().copied());
+    if proposals.iter().all(|proposal|!matches!(proposal.cause,DestructionCause::Effect{..})) {
+        moves.sort_by_key(|movement|movement.object);
+    }
+    let zone=if moves.is_empty(){None}else{
+        let cause=if catalog.schema_version()>=5 {proposals.iter().find_map(|proposal|proposal.cause.event())}else{None};
+        let ZoneProgress::Complete(draft)=prepare_zone_with_options(state,catalog,moves,ZoneOptions{cause,..ZoneOptions::default()})? else {
+            return Err(EventError::Unsupported("destruction has a separate destination replacement choice"));
         };
         Some(draft)
     };
-    Ok(DestructionDraft {
-        revision: state.revision(),
-        turn,
-        apnap: turn_order,
-        proposals,
-        companions,
-        zone,
-        replaced,
-    })
+    Ok(DestructionProgress::Complete(DestructionDraft{
+        revision:state.revision(),turn,apnap,proposals,companions,selections,zone,replaced,
+    }))
 }
 
 pub fn commit_destructions(
@@ -478,25 +564,26 @@ pub fn commit_destructions(
     catalog: &Catalog,
     draft: DestructionDraft,
 ) -> Result<DestructionOutcome, EventError> {
-    if prepare_destructions(
+    let expected = plan_destruction(
         state,
         catalog,
         draft.proposals.clone(),
         draft.companions.clone(),
-    )? != draft
-    {
+        draft.selections.clone(),
+    )?;
+    if !matches!(expected, DestructionProgress::Complete(actual) if actual == draft) {
         return Err(EventError::Invalid("destruction draft is stale"));
     }
     let mut taps = Vec::with_capacity(draft.replaced.len());
     for row in &draft.replaced {
-        taps.push(TapPlan::prepare(
-            state,
-            catalog,
-            row.proposal.subject,
-            true,
-        )?);
-        combat::validate_removal_from_combat(state, row.proposal.subject)
-            .map_err(EventError::Dependency)?;
+        let tap = if matches!(row.replacement, DestructionReplacement::Regeneration { .. }) {
+            combat::validate_removal_from_combat(state, row.proposal.subject)
+                .map_err(EventError::Dependency)?;
+            TapPlan::prepare(state, catalog, row.proposal.subject, true)?
+        } else {
+            None
+        };
+        taps.push(tap);
     }
     if draft
         .replaced
@@ -513,13 +600,14 @@ pub fn commit_destructions(
     let mut apply_regeneration = |state: &mut State| {
         for (row, tap) in draft.replaced.iter().zip(&taps) {
             let subject = row.proposal.subject;
-            state.events.regeneration.consume(row.shield)?;
-            if tap.is_some() {
-                state.set_tapped(subject, true)?;
-            }
+            let removed = if let DestructionReplacement::Regeneration { shield } = row.replacement {
+                state.events.regeneration.consume(Shield {created:shield,subject,expires_in_turn:draft.turn})?;
+                if tap.is_some() {
+                    state.set_tapped(subject, true)?;
+                }
+                combat::remove_from_combat(state, subject).map_err(EventError::Dependency)?
+            } else { false };
             state.clear_regeneration_damage(subject)?;
-            let removed =
-                combat::remove_from_combat(state, subject).map_err(EventError::Dependency)?;
             applied.push(removed);
         }
         Ok(())
@@ -532,15 +620,25 @@ pub fn commit_destructions(
     };
 
     let mut regenerated = Vec::new();
+    let mut umbra_protected = Vec::new();
     for ((row, tap), removed_from_combat) in draft.replaced.iter().zip(taps).zip(applied) {
         let subject = row.proposal.subject;
-        let kind = EventKind::RegenerationApplied {
-            subject,
-            shield: row.shield.created,
-            cause: row.proposal.cause,
-            marked_damage: row.marked_damage,
-            deathtouch_damage: row.deathtouch_damage,
-            removed_from_combat,
+        let kind = match row.replacement {
+            DestructionReplacement::Regeneration { shield } => {
+                regenerated.push(subject);
+                EventKind::RegenerationApplied {
+                    subject, shield, cause: row.proposal.cause, marked_damage: row.marked_damage,
+                    deathtouch_damage: row.deathtouch_damage, removed_from_combat,
+                }
+            }
+            DestructionReplacement::UmbraArmor { aura, stamp } => {
+                umbra_protected.push(subject);
+                EventKind::UmbraArmorApplied {
+                    subject, aura, stamp, cause: row.proposal.cause, marked_damage: row.marked_damage,
+                    deathtouch_damage: row.deathtouch_damage,
+                    aura_departure: arrivals.iter().find(|arrival| arrival.previous == aura).map(|arrival| arrival.event),
+                }
+            }
         };
         let consumed = if let Some(cause) = row.proposal.cause.event() {
             emit_caused(state, cause, kind)?
@@ -552,10 +650,10 @@ pub fn commit_destructions(
             let event = append_committed_tap(state, &tap, cause)?;
             publish_tap_observers(state, catalog, event, &tap, cause)?;
         }
-        regenerated.push(subject);
     }
     Ok(DestructionOutcome {
         arrivals,
         regenerated,
+        umbra_protected,
     })
 }

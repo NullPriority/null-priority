@@ -1,11 +1,11 @@
 //! Bind legal source origins and their alternative base prices to issued offers.
 
 use super::PriorityContext;
-use crate::game::artifacts::cast_permissions::{CastMethod, CastPermission};
+use crate::game::artifacts::cast_permissions::{CastMethod, CastPermission, CastRestriction};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, ManaCost,
 };
-use crate::game::scheduler::{StackEntry, StackKind};
+use crate::game::scheduler::{StackEntry, StackKind, Step, active_player, turn, upkeep_completed};
 use crate::game::state::{
     Card, CommanderDesignationId, PermittedPlayPrice, PlayPermissionId, Player, State, Zone,
 };
@@ -154,7 +154,14 @@ pub(super) fn source_paths<'a>(
                 _ => None,
             })
     };
-    if !context.sorcery_timing()
+    if permissions().any(|permission| {
+        matches!(permission,CastPermission::RestrictedWindow{window}
+        if !restricted_window_permits(state, player.id, *window))
+    }) {
+        return Ok(Vec::new());
+    }
+    if state.config().strict_timing
+        && !context.sorcery_timing()
         && !definition.has_type(CardType::Instant)
         && !permissions().any(|rule| matches!(rule, CastPermission::PrintedFlash))
     {
@@ -246,6 +253,28 @@ pub(super) fn source_paths<'a>(
     Ok(paths)
 }
 
+pub(crate) fn restricted_window_permits(
+    state: &State,
+    actor: crate::game::state::SeatId,
+    window: CastRestriction,
+) -> bool {
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return false;
+    }
+    let active = active_player(state);
+    let opponent = active != actor && state.player(active).is_ok_and(|player| player.in_game);
+    match window {
+        CastRestriction::DeclareAttackers { require_attacked } => {
+            turn(state).step == Step::DeclareAttackers
+                && crate::game::combat::declared_attacked_players(state)
+                    .is_some_and(|seats| !require_attacked || seats.contains(&actor))
+        }
+        CastRestriction::OpponentTurn => opponent,
+        CastRestriction::DuringOpponentUpkeep => opponent && turn(state).step == Step::Upkeep,
+        CastRestriction::AfterOpponentUpkeep => opponent && upkeep_completed(state) == Some(true),
+    }
+}
+
 pub(crate) fn validate_cast_method_receipt(
     state: &State,
     catalog: &Catalog,
@@ -267,6 +296,27 @@ pub(crate) fn validate_cast_method_receipt(
         .card(&card.definition)
         .ok_or_else(|| invalid("Cast source lost its printed program"))?;
     let paid = entry.paid_cost.as_ref();
+    if state.rules_profile().edition() == crate::game::rules_profile::RulesEdition::StateAuthority {
+        if paid.is_some_and(|receipt| receipt.intrinsic_counter_prohibition)
+            != printed_counter_prohibition(printed)
+        {
+            return Err(invalid(
+                "Stack spell changed its printed counter prohibition",
+            ));
+        }
+        let destination = paid
+            .and_then(|receipt| receipt.default_destination)
+            .ok_or_else(|| invalid("Cast lost its actual successful resolution destination"))?;
+        let occurrence = entry
+            .action_announcement
+            .and_then(|event| crate::game::events::event_at(state, event));
+        if !occurrence.is_some_and(|event| matches!(&event.kind,
+            crate::game::events::EventKind::SpellCast {source: announced, default_destination: Some(recorded), ..}
+            if *announced==source && *recorded==destination))
+        {
+            return Err(invalid("Stack spell changed its committed default destination"));
+        }
+    }
     let method = paid.map_or(CastMethod::Printed, |receipt| {
         receipt.declaration.cast_method
     });
@@ -337,4 +387,43 @@ pub(crate) fn validate_cast_method_receipt(
     valid
         .then_some(())
         .ok_or_else(|| invalid("Cast method does not authorize its committed origin"))
+}
+
+pub(super) fn printed_counter_prohibition(card: &CardDefinition) -> bool {
+    card.abilities.iter().any(|ability| {
+        matches!(
+            ability.kind,
+            AbilityKind::CastPermission {
+                permission: CastPermission::CannotBeCountered
+            }
+        )
+    })
+}
+
+/// Countering is an effect result, not a targeting restriction. A protected
+/// spell remains a legal target and retains its exact stack entry when a
+/// counter attempt reaches this committed prohibition.
+pub(crate) fn sealed_counter_prohibition(entry: &StackEntry) -> bool {
+    entry.object.kind == StackKind::Spell
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| paid.intrinsic_counter_prohibition)
+}
+
+/// The actual six-color final cast payment, scoped to the original physical
+/// spell incarnation. A copy or an ability has no original cast payment.
+pub fn spell_mana_spent(
+    entry: &StackEntry,
+) -> Option<(crate::game::state::ObjectRef, crate::game::state::ManaPool)> {
+    if entry.object.kind != StackKind::Spell {
+        return None;
+    }
+    let source = entry.object.source?;
+    let payment = entry.paid_cost.as_ref()?;
+    (payment.announced_source.id == source.id
+        && payment.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+        && payment.payer == entry.object.controller
+        && entry.object.program.ability.as_deref() == Some(payment.ability.as_str()))
+    .then_some((source, payment.mana_spent))
 }

@@ -15,7 +15,7 @@ KEYWORDS = {
     "flying": "flying", "reach": "reach", "vigilance": "vigilance", "haste": "haste", "defender": "defender",
     "first strike": "first_strike", "double strike": "double_strike", "trample": "trample",
     "deathtouch": "deathtouch", "lifelink": "lifelink", "menace": "menace", "hexproof": "hexproof", "shroud": "shroud",
-    "indestructible": "indestructible",
+    "indestructible": "indestructible", "phasing": "phasing", "banding": "banding",
 }
 
 
@@ -90,6 +90,8 @@ class LoweringContext:
     token_definitions: dict = field(default_factory=dict)
     aura_enchant: dict | None = None
     implicit_spell_cost: dict | None = None
+    admitted_addons: dict | None = None
+    qualified_keyword_tags: tuple[str, ...] = ()
     _source_faces: dict[str, VerifiedSourceFace] | None = field(default=None, init=False, repr=False)
     _source_face_error: str | None = field(default=None, init=False, repr=False)
 
@@ -118,7 +120,22 @@ class LoweringContext:
             raise PackError("ability has no unambiguous verified original printed face")
         return replace(self, current_ability=ability, current_face=face, current_instruction_index=None, instruction_children=(),
                        current_mode=None, source_link=None, token_definitions={}, aura_enchant=None,
-                       implicit_spell_cost=None)
+                       implicit_spell_cost=None, admitted_addons=None, qualified_keyword_tags=())
+
+    def repeatable_addons(self):
+        if self.schema_version < 6:
+            return {}
+        if self.admitted_addons is None:
+            from .costs import verified_repeatable_addons
+
+            self.admitted_addons = verified_repeatable_addons(self)
+        return self.admitted_addons
+
+    def addon_slot(self, instance_id):
+        binding = self.repeatable_addons().get(instance_id)
+        if binding is None:
+            raise PackError("repeatable price operand lacks its exact authored source slot")
+        return binding["slot"]
 
     def for_instruction(self, index):
         return replace(self, current_instruction_index=index, instruction_children=())

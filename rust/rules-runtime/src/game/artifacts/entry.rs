@@ -21,6 +21,7 @@ pub enum EntryRule {
         basic_land_types: [BasicLandType; 2],
     },
     ChooseColor,
+    ChooseSiegeMode,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -28,6 +29,7 @@ pub enum EntryAxis {
     Tapped,
     Counters,
     Color,
+    SiegeMode,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -60,6 +62,7 @@ impl EntryRule {
             | Self::TappedUnlessControlledBasicType { .. } => EntryAxis::Tapped,
             Self::PlusOneCounters { .. } | Self::Counters { .. } => EntryAxis::Counters,
             Self::ChooseColor => EntryAxis::Color,
+            Self::ChooseSiegeMode => EntryAxis::SiegeMode,
         }
     }
 
@@ -80,6 +83,8 @@ impl EntryRule {
                 Ok(())
             }
             Self::ChooseColor => Ok(()),
+            Self::ChooseSiegeMode => Err(Error::new(ErrorCode::UnsupportedCapability,
+                "named siege entry choice is not implemented in this executable source")),
             Self::TappedUnlessLifePaid { .. } | Self::TappedUnlessControlledBasicType { .. } => {
                 Err(Error::new(
                     ErrorCode::InvalidArtifact,

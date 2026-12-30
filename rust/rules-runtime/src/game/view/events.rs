@@ -2,10 +2,12 @@
 
 use crate::game::artifacts::{AbilityKind, Catalog};
 use crate::game::combat::CombatEvent;
-use crate::game::events::{self, DamageTarget, Event, EventKind};
+use crate::game::events::{self, DamageTarget, Event, EventId, EventKind};
 use crate::game::sba::{SbaEvent, SbaPublicChoice};
 use crate::game::scheduler::SchedulerEvent;
-use crate::game::state::{AttachmentTarget, GameResult, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{
+    AttachmentTarget, GameResult, ObjectRef, SeatId, State, TraceLevel, Zone,
+};
 use crate::game::wire::{Error, ErrorCode, Viewer};
 use serde::Serialize;
 #[cfg(feature = "python")]
@@ -36,15 +38,54 @@ struct Activity {
     source_ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<PublicEventTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    own_draw_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct PublicEventTime {
+    revision: u64,
+    turn: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active: Option<String>,
+    phase: &'static str,
+    step: &'static str,
+}
+
+fn public_event_time(state: &State, event: EventId) -> Option<PublicEventTime> {
+    const MAX_WIRE_INTEGER: u64 = (1 << 53) - 1;
+    let time = events::event_time(state, event)?;
+    if time.revision > MAX_WIRE_INTEGER || time.turn_sequence > MAX_WIRE_INTEGER {
+        return None;
+    }
+    let active = match time.active_player {
+        Some(seat) => Some(label(state, seat)?.to_owned()),
+        None => None,
+    };
+    let (phase, step) = super::browser::step_name(time.step);
+    Some(PublicEventTime {
+        revision: time.revision,
+        turn: time.turn_sequence,
+        active,
+        phase,
+        step,
+    })
 }
 
 impl EventPage {
     #[cfg(feature = "python")]
     pub(crate) fn packet_tail(self, after: u64) -> Vec<Value> {
         self.events.into_iter().rev().filter(|item| item.id > after).map(|item| {
-            let mut packet = json!({"id": item.id, "c": item.code, "a": item.actor, "s": item.summary, "pub": true});
+            let mut packet = json!({"id": item.id, "c": item.code, "a": item.actor, "s": item.summary, "pub": item.private.is_none()});
             if let Some(source) = item.source_ref { packet["source_ref"] = json!(source); }
             if let Some(target) = item.target_ref { packet["target_ref"] = json!(target); }
+            if let Some(time) = item.time { packet["time"] = json!(time); }
             packet
         }).collect()
     }
@@ -61,14 +102,34 @@ pub fn page(
     newest: bool,
     before: Option<u64>,
 ) -> Result<EventPage, Error> {
-    if let Viewer::Seat(seat) = viewer {
-        state.player(seat).map_err(|_| {
-            Error::new(
-                ErrorCode::ForeignPilot,
-                "The observed seat is outside this match",
-            )
-        })?;
-    }
+    project_page(catalog, state, viewer, after, limit, newest, before, false)
+}
+
+/// A configured, principal-scoped journal. Live activity does not change when a
+/// trusted caller requests a thinner or more detailed trace.
+pub fn trace_page(
+    catalog: &Catalog,
+    state: &State,
+    viewer: Viewer,
+    after: u64,
+    limit: usize,
+    newest: bool,
+    before: Option<u64>,
+) -> Result<EventPage, Error> {
+    project_page(catalog, state, viewer, after, limit, newest, before, true)
+}
+
+fn project_page(
+    catalog: &Catalog,
+    state: &State,
+    viewer: Viewer,
+    after: u64,
+    limit: usize,
+    newest: bool,
+    before: Option<u64>,
+    trace: bool,
+) -> Result<EventPage, Error> {
+    let viewer = super::scoped_viewer(state, viewer)?;
     if !(1..=200).contains(&limit) {
         return Err(Error::new(
             ErrorCode::InvalidSelection,
@@ -76,6 +137,13 @@ pub fn page(
         ));
     }
     let journal = events::journal(state);
+    let project = |event| {
+        if trace {
+            trace_activity(catalog, state, viewer, event)
+        } else {
+            activity(catalog, state, event)
+        }
+    };
     let mut visible = if newest {
         let end = before.map_or(journal.len(), |before| {
             journal.partition_point(|event| event.id.0 < before)
@@ -83,14 +151,14 @@ pub fn page(
         journal[..end]
             .iter()
             .rev()
-            .filter_map(|event| activity(catalog, state, event))
+            .filter_map(project)
             .take(limit + 1)
             .collect::<Vec<_>>()
     } else {
         let start = journal.partition_point(|event| event.id.0 <= after);
         journal[start..]
             .iter()
-            .filter_map(|event| activity(catalog, state, event))
+            .filter_map(project)
             .take(limit + 1)
             .collect::<Vec<_>>()
     };
@@ -99,15 +167,102 @@ pub fn page(
     let last = visible.last().map(|event| event.id);
     Ok(EventPage {
         events: visible,
-        next_after: (!newest).then(|| {
-            last.unwrap_or_else(|| journal.last().map_or(0, |event| event.id.0).max(after))
-        }),
+        next_after: (!newest).then(|| last.unwrap_or_else(|| events::tail(state).0.max(after))),
         next_before: newest.then_some(last),
         has_more,
     })
 }
 
+fn trace_activity(
+    catalog: &Catalog,
+    state: &State,
+    viewer: Viewer,
+    event: &Event,
+) -> Option<Activity> {
+    let level = state.config().trace_level;
+    match events::event_scope(event) {
+        events::EventScope::Public => {
+            let mut row = activity(catalog, state, event)?;
+            let bookkeeping = matches!(
+                event.kind,
+                EventKind::Scheduler(
+                    SchedulerEvent::PriorityPassed { .. } | SchedulerEvent::StepBegan { .. }
+                ) | EventKind::TapChanged { tapped: false, .. }
+            );
+            if level != TraceLevel::Debug && bookkeeping
+                || level == TraceLevel::Minimal
+                    && (row.importance == 0
+                        || matches!(
+                            event.kind,
+                            EventKind::CardDrawn { .. }
+                                | EventKind::LibraryShuffled { .. }
+                                | EventKind::ZoneChanged { .. }
+                        ))
+            {
+                return None;
+            }
+            if let Some(draw) = events::owner_draw_occurrence(state, &viewer, event.id)
+                && let Ok(card) = state.object(draw.object)
+                && card.zone == Zone::Hand
+                && !card.face_down
+                && card.definition == draw.definition
+            {
+                row.own_draw_ref = Some(card.public_ref.clone());
+            }
+            Some(row)
+        }
+        events::EventScope::Seat(actor) if viewer == Viewer::Seat(actor) => {
+            let note = match &event.kind {
+                EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { note, .. })
+                    if level != TraceLevel::Minimal && note.author == actor => Some(note.text.clone()),
+                _ => None,
+            };
+            if note.is_none() && level != TraceLevel::Debug {
+                return None;
+            }
+            let (code, summary) = match event.kind {
+                EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { .. }) if note.is_some() =>
+                    ("decision.note", "You added a stack note."),
+                EventKind::Scheduler(SchedulerEvent::PriorityControlEdited { .. }) => {
+                    ("priority.settings", "You changed your priority settings.")
+                }
+                EventKind::Scheduler(SchedulerEvent::PriorityOpportunity { .. }) => (
+                    "priority.opportunity",
+                    "You received a priority opportunity.",
+                ),
+                EventKind::Scheduler(SchedulerEvent::LandEntryAccepted { .. }) => {
+                    ("land.entry_choice", "Your entry choice was accepted.")
+                }
+                EventKind::Scheduler(
+                    SchedulerEvent::EffectChoiceAccepted { .. }
+                    | SchedulerEvent::EffectObjectsAccepted { .. },
+                ) => ("decision.response", "Your choice was accepted."),
+                _ => return None,
+            };
+            Some(Activity {
+                id: event.id.0,
+                code,
+                actor: label(state, actor).map(str::to_owned),
+                summary: summary.into(),
+                importance: 0,
+                public_ref: None,
+                selection: None,
+                source_ref: None,
+                target_ref: None,
+                time: public_event_time(state, event.id),
+                private: Some(true),
+                own_draw_ref: None,
+                note,
+            })
+        }
+        _ => None,
+    }
+}
+
 fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity> {
+    if events::event_scope(event) != events::EventScope::Public {
+        return None;
+    }
     let player = |seat| format!("Seat {}", label(state, seat).unwrap_or("unknown"));
     let actor = |seat| label(state, seat).map(str::to_owned);
     if let EventKind::StateBased(SbaEvent::ChoiceAnnounced {
@@ -136,16 +291,26 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             selection: Some(*selection),
             source_ref: None,
             target_ref: None,
+            time: public_event_time(state, event.id),
+            private: None,
+            own_draw_ref: None,
+            note: None,
         });
     }
     let (code, actor, summary, importance) = match &event.kind {
         EventKind::Scheduler(kind) => match kind {
             SchedulerEvent::PriorityControlEdited { .. }
             | SchedulerEvent::PriorityOpportunity { .. }
+            | SchedulerEvent::PriorityYieldAccepted { .. }
             | SchedulerEvent::LandEntryAccepted { .. }
             | SchedulerEvent::EffectChoiceAccepted { .. }
             | SchedulerEvent::EffectObjectsAccepted { .. }
             | SchedulerEvent::StackConcluded { .. }
+            | SchedulerEvent::StackNoteAuthored { .. }
+            | SchedulerEvent::TriggerDeclared { .. }
+            | SchedulerEvent::TurnDepartureReconciled { .. }
+            | SchedulerEvent::DepartedTurnVisited { .. }
+            | SchedulerEvent::BeginningPhaseAdvanced { .. }
             | SchedulerEvent::TurnAgendaInitialized { .. }
             | SchedulerEvent::ExtraTurnDeparted { .. }
             | SchedulerEvent::TurnEntryBegan { .. } => return None,
@@ -153,6 +318,15 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 "turn.extra",
                 actor(entry.player),
                 format!("{} gained an extra turn.", player(entry.player)),
+                1,
+            ),
+            SchedulerEvent::BeginningPhaseScheduled { after_main, .. } => (
+                "turn.beginning_scheduled",
+                actor(after_main.actor),
+                format!(
+                    "{} will get an additional beginning phase.",
+                    player(after_main.actor)
+                ),
                 1,
             ),
             SchedulerEvent::TurnSkipped { entry, .. } => (
@@ -281,7 +455,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 format!("{} declared {} blockers.", player(*seat), blockers.len()),
                 1,
             ),
-            CombatEvent::Ended { .. } | CombatEvent::CreatedAttackersGranted { .. } => return None,
+            CombatEvent::Ended { .. }
+            | CombatEvent::AttackBandsDeclared { .. }
+            | CombatEvent::AttackBandsCleared { .. }
+            | CombatEvent::CreatedAttackersGranted { .. }
+            | CombatEvent::BlockingPairs { .. }
+            | CombatEvent::DamageAssignmentSuppressed { .. } => return None,
             CombatEvent::AttackersUnblocked { attackers, .. } => (
                 "combat.unblocked",
                 None,
@@ -291,6 +470,17 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             CombatEvent::DamageCommitted { .. } => {
                 ("combat.damage", None, "Combat damage was dealt.".into(), 1)
             }
+            CombatEvent::EnteredAttacking { assignment, .. }
+                if public_alias(state, assignment.attacker).is_some() =>
+            {
+                (
+                    "combat.entered_attacking",
+                    None,
+                    "A permanent entered attacking.".into(),
+                    1,
+                )
+            }
+            CombatEvent::EnteredAttacking { .. } => return None,
         },
         EventKind::LandPlayed { seat, .. } => (
             "land.play",
@@ -358,8 +548,35 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             0,
         ),
         EventKind::ResolutionManaPaid { payer, spent, .. } => (
-            "mana.resolve_payment", actor(*payer), format!("{} paid {} mana for a resolving ability.",
-                player(*payer), spent.iter().copied().map(u64::from).sum::<u64>()), 1,
+            "mana.resolve_payment",
+            actor(*payer),
+            format!(
+                "{} paid {} mana for a resolving ability.",
+                player(*payer),
+                spent.iter().copied().map(u64::from).sum::<u64>()
+            ),
+            1,
+        ),
+        EventKind::ActivationLifePaid { seat, amount, .. } => (
+            "cost.activation_life",
+            actor(*seat),
+            format!(
+                "{} paid {amount} life to activate an ability.",
+                player(*seat)
+            ),
+            1,
+        ),
+        EventKind::ObjectManifested { controller, .. } => (
+            "permanent.manifest",
+            actor(*controller),
+            format!("{} manifested a card.", player(*controller)),
+            1,
+        ),
+        EventKind::AdditionalLandPlayGranted { seat, .. } => (
+            "land.extra_play",
+            actor(*seat),
+            format!("{} gained an additional land play.", player(*seat)),
+            1,
         ),
         EventKind::SpellCast { seat, .. } => (
             "stack.cast",
@@ -425,6 +642,14 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 1,
             )
         }
+        EventKind::UmbraArmorApplied { subject, .. } if public_alias(state, *subject).is_some() => {
+            (
+                "permanent.umbra_armor",
+                None,
+                "Umbra armor protected a permanent.".into(),
+                1,
+            )
+        }
         EventKind::LifeChanged { seat, delta } => {
             let particular = if *delta < 0 { "lost" } else { "gained" };
             (
@@ -450,10 +675,36 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} lost {amount} life.", player(*seat)),
             1,
         ),
+        EventKind::PermanentGoaded { goader, .. } => (
+            "permanent.goaded",
+            actor(*goader),
+            format!("{} goaded a permanent.", player(*goader)),
+            1,
+        ),
+        EventKind::PermanentPhased {
+            active,
+            phased_in,
+            phased_out,
+        } => (
+            "permanent.phase",
+            actor(*active),
+            format!(
+                "{} permanents phased in and {} phased out.",
+                phased_in.len(),
+                phased_out.len()
+            ),
+            1,
+        ),
         EventKind::AttachmentChanged { .. } => (
             "attachment.changed",
             None,
             "A permanent became attached.".into(),
+            1,
+        ),
+        EventKind::SoulbondPaired { controller, .. } => (
+            "permanent.soulbond",
+            actor(*controller),
+            format!("{} paired two creatures.", player(*controller)),
             1,
         ),
         EventKind::ZoneChanged { from, to, .. } if from.is_some() || to.is_some() => {
@@ -467,6 +718,30 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} moved a commander to the command zone.", player(*owner)),
             1,
         ),
+        EventKind::StateBased(SbaEvent::BattleProtectorAnnounced {
+            actor: chooser,
+            protector,
+            ..
+        }) => (
+            "battle.protector_announced",
+            actor(*chooser),
+            format!(
+                "{} chose {} to protect a battle.",
+                player(*chooser),
+                player(*protector)
+            ),
+            1,
+        ),
+        EventKind::StateBased(SbaEvent::BattleProtectorAssigned { object, protector })
+            if public_alias(state, *object).is_some() =>
+        {
+            (
+                "battle.protector_assigned",
+                None,
+                format!("{} is protecting a battle.", player(*protector)),
+                1,
+            )
+        }
         EventKind::StateBased(SbaEvent::LegendKept { controller, .. }) => (
             "legend.choice",
             actor(*controller),
@@ -528,6 +803,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::RegenerationShieldCreated { .. }
         | EventKind::RegenerationApplied { .. }
+        | EventKind::UmbraArmorApplied { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
         | EventKind::CounterPlaced { .. }
@@ -537,11 +813,13 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::DelayedTriggerFired { .. } => return None,
     };
     let (source, target) = match &event.kind {
+        EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),
         EventKind::TapChanged { before, .. } => (Some(before.reference), None),
         EventKind::AttachmentChanged { source, target, .. } => (Some(*source), Some(*target)),
+        EventKind::SoulbondPaired { first, second, .. } => (Some(*first), Some(*second)),
         EventKind::StateBased(SbaEvent::Detached {
             object,
             target: AttachmentTarget::Object(target),
@@ -559,6 +837,14 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         } => (source.object, Some(*target)),
         _ => (None, None),
     };
+    let projected_ref = |reference| match event.kind {
+        EventKind::SoulbondPaired { .. } => state
+            .object(reference)
+            .ok()
+            .filter(|card| card.zone == Zone::Battlefield && !card.phased_out)
+            .map(|card| card.public_ref.clone()),
+        _ => public_alias(state, reference),
+    };
     Some(Activity {
         id: event.id.0,
         code,
@@ -567,8 +853,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         importance,
         public_ref: None,
         selection: None,
-        source_ref: source.and_then(|reference| public_alias(state, reference)),
-        target_ref: target.and_then(|reference| public_alias(state, reference)),
+        source_ref: source.and_then(projected_ref),
+        target_ref: target.and_then(projected_ref),
+        time: public_event_time(state, event.id),
+        private: None,
+        own_draw_ref: None,
+        note: None,
     })
 }
 
@@ -584,4 +874,97 @@ fn public_alias(state: &State, reference: ObjectRef) -> Option<String> {
 
 fn label(state: &State, seat: SeatId) -> Option<&str> {
     state.player(seat).ok().map(|player| player.label.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::Game;
+    use crate::game::artifacts::fixture_catalog;
+    use crate::game::state::{Fixture, FixturePlayer, GameConfig};
+    use crate::game::wire::{Action, Command, Selection};
+    use std::sync::Arc;
+
+    #[test]
+    fn configured_trace_filters_accepted_priority_bookkeeping_without_changing_live_activity() {
+        let catalog = Arc::new(fixture_catalog(Vec::new()).expect("valid empty trace catalog"));
+        for level in [TraceLevel::Minimal, TraceLevel::Standard, TraceLevel::Debug] {
+            let mut game = Game::from_checked_fixture(
+                Arc::clone(&catalog),
+                Fixture {
+                    game_id: "view-trace".into(),
+                    seed: 11,
+                    first_player: SeatId(0),
+                    config: GameConfig {
+                        trace_level: level,
+                        ..GameConfig::default()
+                    },
+                    players: ["A", "B"]
+                        .into_iter()
+                        .map(|label| FixturePlayer {
+                            label: label.into(),
+                            life: 40,
+                        })
+                        .collect(),
+                    cards: Vec::new(),
+                },
+            )
+            .unwrap();
+            let actor = game.decision_owner().unwrap();
+            let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+            let pass = decision
+                .offers
+                .iter()
+                .find(|offer| offer.action == Action::Pass)
+                .unwrap();
+            game.submit(&Command {
+                pilot: actor,
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: pass.id,
+                selection: Selection::default(),
+            })
+            .unwrap();
+            let live = page(
+                &catalog,
+                game.trusted_state(),
+                Viewer::Spectator,
+                0,
+                40,
+                false,
+                None,
+            )
+            .unwrap();
+            assert!(live.events.iter().any(|row| row.code == "priority.pass"));
+            let trace = trace_page(
+                &catalog,
+                game.trusted_state(),
+                Viewer::Spectator,
+                0,
+                40,
+                false,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                trace.events.iter().any(|row| row.code == "priority.pass"),
+                level == TraceLevel::Debug
+            );
+            let reopened = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+            let restored = trace_page(
+                &catalog,
+                reopened.trusted_state(),
+                Viewer::Spectator,
+                0,
+                40,
+                false,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                serde_json::to_vec(&trace).unwrap(),
+                serde_json::to_vec(&restored).unwrap()
+            );
+        }
+    }
 }

@@ -41,6 +41,12 @@ pub struct TurnEntry {
     pub grant_event: Option<EventId>,
 }
 
+impl TurnEntry {
+    pub fn is_extra(&self) -> bool {
+        matches!(self.id, TurnEntryId::Extra(_))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TurnSkip {
@@ -109,6 +115,58 @@ impl TurnAgenda {
 
     pub(super) fn last_normal(&self) -> SeatId {
         self.last_normal
+    }
+
+    pub(super) fn reversals(&self) -> u64 {
+        self.reversals
+    }
+
+    pub(super) fn extra_turns(&self) -> impl Iterator<Item = &TurnEntry> {
+        self.extra.iter().rev()
+    }
+
+    pub(super) fn skipped_turns(&self) -> impl Iterator<Item = (SeatId, u32)> + '_ {
+        self.skips.iter().map(|(&seat, skip)| (seat, skip.remaining))
+    }
+
+    pub(super) fn normal_cursor(&self) -> u64 {
+        self.next_normal
+    }
+
+    pub(super) fn has_queued_extra(&self) -> bool {
+        !self.extra.is_empty()
+    }
+
+    pub(super) fn has_owner_grants(&self, owner: SeatId) -> bool {
+        self.skips.contains_key(&owner) || self.extra.iter().any(|entry| entry.player == owner)
+    }
+
+    pub(super) fn retire_owner(&mut self, owner: SeatId) -> (Vec<TurnEntryId>, Option<u64>) {
+        let mut retired = Vec::new();
+        self.extra.retain(|entry| {
+            if entry.player != owner {
+                return true;
+            }
+            retired.push(entry.id);
+            false
+        });
+        retired.reverse();
+        (retired, self.skips.remove(&owner).map(|grant| grant.id))
+    }
+
+    pub(super) fn consume_skip_for(&mut self, owner: SeatId) -> Result<Option<u64>, Error> {
+        let Some(skip) = self.skips.get_mut(&owner) else {
+            return Ok(None);
+        };
+        skip.remaining = skip
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| invalid_state("Empty whole-turn skip escaped restoration"))?;
+        let grant = skip.id;
+        if skip.remaining == 0 {
+            self.skips.remove(&owner);
+        }
+        Ok(Some(grant))
     }
 
     pub(super) fn reversal_count(&self) -> u64 {
@@ -241,13 +299,7 @@ impl TurnAgenda {
             self.extra.pop();
             return Ok(TurnBoundary::Departed(entry));
         }
-        if self
-            .skips
-            .get(&entry.player)
-            .is_some_and(|skip| skip.remaining == 0)
-        {
-            return Err(invalid_state("Empty whole-turn skip escaped restoration"));
-        }
+        let skip = self.consume_skip_for(entry.player)?;
         match entry.id {
             TurnEntryId::Extra(_) => {
                 self.extra.pop();
@@ -257,12 +309,7 @@ impl TurnAgenda {
                 self.last_normal = normal;
             }
         }
-        if let Some(skip) = self.skips.get_mut(&entry.player) {
-            let grant = skip.id;
-            skip.remaining -= 1;
-            if skip.remaining == 0 {
-                self.skips.remove(&entry.player);
-            }
+        if let Some(grant) = skip {
             return Ok(TurnBoundary::Skipped { entry, grant });
         }
         self.current = entry.clone();

@@ -8,7 +8,7 @@ from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpe
 from quorune.self_cast_reductions import CastReductionObjectQuery, CastReductionQueryScope
 from quorune.semantic_runtime.attached_continuous import AttachedFixedCharacteristicsHandler
 
-from .context import KEYWORDS, PackError
+from .context import COLORS, KEYWORDS, PackError
 from .predicates import lower_object_predicate
 
 
@@ -52,6 +52,8 @@ def _predicate(query, *, controller=None, exclude_source=None, schema_version=3,
 
 
 def lower_public_query(raw, *, schema_version=3):
+    if isinstance(raw, dict) and raw.get("reduction") == "devotion":
+        return _lower_devotion(raw, schema_version)
     if (not _fields(raw, _COUNT) or not _one(raw["schema_version"]) or raw["counter_name"] is not None
             or raw["exclude_attached_object"] is not False or type(raw["exclude_source"]) is not bool):
         raise PackError("unsupported public object-count envelope")
@@ -83,6 +85,25 @@ def lower_public_query(raw, *, schema_version=3):
             typed.query, controller="context_controller" if scope == "controller_zone" else None,
             exclude_source=typed.exclude_source, schema_version=schema_version,
         ),
+        "reduction": "count",
+    }
+
+
+def _lower_devotion(raw, schema_version):
+    if (schema_version < 6 or not _fields(raw, _COUNT | {"reduction", "mana_colors", "multiplier", "offset"})
+            or type(raw["schema_version"]) is not int or raw["schema_version"] != 2
+            or raw["scope"] != "controller_zone" or raw["counter_name"] is not None
+            or raw["exclude_source"] is not False or raw["exclude_attached_object"] is not False
+            or not _one(raw["multiplier"]) or type(raw["offset"]) is not int or raw["offset"] != 0
+            or type(raw["mana_colors"]) is not list or len(raw["mana_colors"]) != 1
+            or type(raw["mana_colors"][0]) is not str or raw["mana_colors"][0] not in ("W", "U", "B", "R", "G")):
+        raise PackError("devotion needs its exact single-color controller quantity")
+    query = _query(raw["query"])
+    if query != ObjectQuerySpec(zones=("battlefield",)):
+        raise PackError("devotion considers all permanents controlled by the effect's actor")
+    return {
+        "domain": {"controller_devotion": COLORS[raw["mana_colors"][0]]},
+        "predicate": _predicate(query, schema_version=schema_version),
         "reduction": "count",
     }
 
@@ -152,7 +173,22 @@ def _scalar_amount(value, paid_slot, schema_version):
     raise PackError("unsupported scalar amount origin or authority")
 
 
-def lower_amount(value, *, paid_slot=None, schema_version=3):
+def _paid_addon_amount(value, paid_addon, schema_version):
+    if (schema_version < 6 or not _fields(value, _SCALAR | {"multikicker"})
+            or type(value["schema_version"]) is not int or value["schema_version"] != 5
+            or not _one(value["coefficient"])
+            or any(value[key] is not None for key in ("characteristic", "binding_id", "history_fact"))
+            or not isinstance(paid_addon, tuple) or len(paid_addon) != 2):
+        raise PackError("multi-paid amount requires its exact authorized cast add-on")
+    slot, declared = paid_addon
+    if (type(slot) is not int or not 0 <= slot < 65535
+            or not _fields(declared, ("instance_id", "requirements", "schema_version"))
+            or value["multikicker"] != declared):
+        raise PackError("multi-paid amount must bind its same authored casting term")
+    return {"captured": {"paid_addon_count": {"slot": slot}}}
+
+
+def lower_amount(value, *, paid_slot=None, paid_addon=None, schema_version=3):
     """Lower one exact operand; the instruction owner binds its authority and timing."""
     if _i32(value):
         return {"fixed": value}
@@ -162,6 +198,8 @@ def lower_amount(value, *, paid_slot=None, schema_version=3):
     if kind == "public_query_effect_amount":
         return _public_amount(value, schema_version)
     if kind == "scalar_effect_amount":
+        if value.get("origin") == "multikicker_count":
+            return _paid_addon_amount(value, paid_addon, schema_version)
         return _scalar_amount(value, paid_slot, schema_version)
     if (kind == "cast_x_effect_amount" and _fields(value, {"coefficient", "kind", "schema_version"})
             and _one(value["coefficient"]) and _one(value["schema_version"])):
@@ -322,7 +360,7 @@ def lower_conditional_receiver(raw, *, controller=None, exclude_source=None, sch
     return predicate, condition
 
 
-def lower_public_condition(raw, *, schema_version=3):
+def lower_public_condition(raw, *, schema_version=3, attached_recipient=False):
     if (schema_version >= 4 and _fields(raw, {"amount", "counter_name", "kind", "schema_version"})
             and raw["kind"] == "source_counter_at_least" and _one(raw["schema_version"])
             and type(raw["amount"]) is int and 0 < raw["amount"] < 2**32):
@@ -346,6 +384,12 @@ def lower_public_condition(raw, *, schema_version=3):
         if not _i32(raw["amount"]) or raw["amount"] < 0 or quantity["predicate"]["power"] is not None:
             raise PackError("public count threshold needs stable, bounded facts")
         return {"kind": "quantity_at_least", "subject": "source", "quantity": quantity, "minimum": raw["amount"]}
+    if (schema_version >= 5 and attached_recipient and raw["kind"] == "attached_matches_query"
+            and raw["amount"] is None and raw["quantity"] is None):
+        predicate = _predicate(_query(raw["predicate"]), schema_version=schema_version)
+        if predicate.get("power") is not None or predicate.get("keywords_all"):
+            raise PackError("attached condition requires earlier characteristic facts")
+        return {"kind": "object_matches", "subject": "recipient", "predicate": predicate}
     if raw["kind"] == "source_matches_query" and raw["amount"] is None and raw["quantity"] is None:
         query = _query(raw["predicate"])
         if query == ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(equipped=True)):

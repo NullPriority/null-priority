@@ -19,6 +19,11 @@ pub enum SbaChoice {
         candidates: Vec<ObjectRef>,
     },
     Commander(CommanderZoneDecision),
+    BattleProtector {
+        controller: SeatId,
+        object: ObjectRef,
+        options: Vec<SeatId>,
+    },
 }
 
 impl SbaChoice {
@@ -26,6 +31,7 @@ impl SbaChoice {
         match self {
             Self::Legend { controller, .. } => *controller,
             Self::Commander(decision) => decision.owner,
+            Self::BattleProtector { controller, .. } => *controller,
         }
     }
 
@@ -35,6 +41,9 @@ impl SbaChoice {
                 candidates.contains(object)
             }
             (Self::Commander(_), SbaSelection::CommanderZone { .. }) => true,
+            (Self::BattleProtector { options, .. }, SbaSelection::BattleProtector { protector }) => {
+                options.contains(protector)
+            }
             _ => false,
         }
     }
@@ -45,6 +54,7 @@ impl SbaChoice {
 pub enum SbaSelection {
     KeepLegend { object: ObjectRef },
     CommanderZone { move_to_command: bool },
+    BattleProtector { protector: SeatId },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

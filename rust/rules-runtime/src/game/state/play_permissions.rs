@@ -18,6 +18,21 @@ pub enum PermittedPlayPrice {
     PrintedOrWithoutBaseManaCost,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayPermissionDuration {
+    #[default]
+    ThroughNextOwnTurn,
+    ThisTurn,
+    WhileExiled,
+}
+
+impl PlayPermissionDuration {
+    pub fn is_default(&self) -> bool {
+        *self == Self::ThroughNextOwnTurn
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PlayPermissionView {
     pub id: PlayPermissionId,
@@ -32,6 +47,10 @@ struct Permission {
     cause: EventId,
     issued_own_turn: u64,
     price: PermittedPlayPrice,
+    #[serde(default, skip_serializing_if = "PlayPermissionDuration::is_default")]
+    duration: PlayPermissionDuration,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    issued_turn: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -97,7 +116,13 @@ impl State {
             ));
         }
         let issued_own_turn = proof.issued_own_turn();
+        let duration = proof.duration();
+        let issued_turn = proof.issued_turn();
         if issued_own_turn != player.turns_begun
+            || match duration {
+                PlayPermissionDuration::ThroughNextOwnTurn => issued_turn.is_some(),
+                _ => issued_turn != Some(self.turn_sequence()) || self.turn_sequence() == 0,
+            }
             || self
                 .play_permissions
                 .last_issued_event
@@ -107,9 +132,11 @@ impl State {
                 "exile permission issuance was not the current committed occurrence",
             ));
         }
-        issued_own_turn
-            .checked_add(1)
-            .ok_or(StateError::Limit("play permission expiry"))?;
+        if duration == PlayPermissionDuration::ThroughNextOwnTurn {
+            issued_own_turn
+                .checked_add(1)
+                .ok_or(StateError::Limit("play permission expiry"))?;
+        }
         let arrivals = proof.arrivals();
         if arrivals.is_empty() {
             return Ok(Vec::new());
@@ -130,13 +157,15 @@ impl State {
             if card.zone != Zone::Exile
                 || card.face_down
                 || self.play_permission(actor, object).is_some()
-                || !events::face_up_exile_proof_matches(
+                || !events::face_up_exile_proof_matches_timing(
                     self,
                     proof.event(),
                     actor,
                     object,
                     proof.price(),
                     issued_own_turn,
+                    duration,
+                    issued_turn,
                 )
             {
                 return Err(StateError::InvalidMutation(
@@ -154,6 +183,8 @@ impl State {
                 cause: proof.event(),
                 issued_own_turn,
                 price: proof.price(),
+                duration,
+                issued_turn,
             };
             self.play_permissions.active.insert(id, row);
             issued.push(id);
@@ -247,13 +278,15 @@ impl State {
         receipt.id().0 != 0
             && receipt.id().0 <= self.play_permissions.next_id
             && !self.play_permissions.active.contains_key(&receipt.id())
-            && events::face_up_exile_proof_matches(
+            && events::face_up_exile_proof_matches_timing(
                 self,
                 receipt.cause(),
                 receipt.actor(),
                 receipt.object(),
                 receipt.price(),
                 receipt.permission.issued_own_turn,
+                receipt.permission.duration,
+                receipt.permission.issued_turn,
             )
     }
 
@@ -286,10 +319,21 @@ impl State {
         self.player(permission.actor).is_ok_and(|actor| {
             actor.in_game
                 && actor.turns_begun >= permission.issued_own_turn
-                && permission
-                    .issued_own_turn
-                    .checked_add(1)
-                    .is_some_and(|expiry| actor.turns_begun <= expiry)
+                && match permission.duration {
+                    PlayPermissionDuration::ThroughNextOwnTurn => {
+                        permission.issued_turn.is_none()
+                            && permission
+                                .issued_own_turn
+                                .checked_add(1)
+                                .is_some_and(|expiry| actor.turns_begun <= expiry)
+                    }
+                    PlayPermissionDuration::ThisTurn => {
+                        permission.issued_turn == Some(self.turn_sequence())
+                    }
+                    PlayPermissionDuration::WhileExiled => permission
+                        .issued_turn
+                        .is_some_and(|turn| turn > 0 && turn <= self.turn_sequence()),
+                }
         }) && self
             .object(permission.object)
             .is_ok_and(|card| card.zone == Zone::Exile && !card.face_down)
@@ -298,13 +342,22 @@ impl State {
     /// Called after actual completed cleanup, after any required repeat. An
     /// extra or skipped turn is interpreted only by the owning turn scheduler.
     pub(crate) fn expire_play_permissions_at_cleanup(&mut self, seat: SeatId, own_turn: u64) {
-        self.play_permissions.active.retain(|_, grant| {
-            grant.actor != seat
-                || grant
-                    .issued_own_turn
-                    .checked_add(1)
-                    .is_some_and(|expiry| expiry > own_turn)
-        });
+        let turn = self.turn_sequence();
+        self.play_permissions
+            .active
+            .retain(|_, grant| match grant.duration {
+                PlayPermissionDuration::ThroughNextOwnTurn => {
+                    grant.actor != seat
+                        || grant
+                            .issued_own_turn
+                            .checked_add(1)
+                            .is_some_and(|expiry| expiry > own_turn)
+                }
+                PlayPermissionDuration::ThisTurn => {
+                    grant.issued_turn.is_some_and(|issued| issued > turn)
+                }
+                PlayPermissionDuration::WhileExiled => true,
+            });
     }
 
     pub(super) fn forget_object_play_permissions(&mut self, id: ObjectId) {
@@ -335,13 +388,15 @@ impl State {
                 || last.is_none_or(|event| grant.cause > event)
                 || !seen.insert((grant.actor, grant.object))
                 || !self.permission_is_live(grant)
-                || !events::face_up_exile_proof_matches(
+                || !events::face_up_exile_proof_matches_timing(
                     self,
                     grant.cause,
                     grant.actor,
                     grant.object,
                     grant.price,
                     grant.issued_own_turn,
+                    grant.duration,
+                    grant.issued_turn,
                 )
             {
                 return Err(StateError::InvalidSnapshot(

@@ -113,6 +113,7 @@ import { countOpponentTargets, deriveCombatAndDetachedState } from "./gameSessio
 import { renderSessionRailPanel, renderSessionStackPanel } from "./gameSession/SessionRightRail.tsx";
 import { SessionDetachBoardsControl, SessionPriorityTools, SessionToolbar } from "./gameSession/SessionToolbar.tsx";
 import { renderSessionContextualChoice, renderSessionStagedChoice } from "./gameSession/SessionDecisionChoices.tsx";
+import type { ChoiceValues } from "./choices.ts";
 import { SessionDecisionTray } from "./gameSession/SessionDecisionTray.tsx";
 import { TabletopStageView } from "./gameSession/TabletopStageView.tsx";
 import { ClassicTableWorkspace } from "./gameSession/ClassicTableWorkspace.tsx";
@@ -498,9 +499,10 @@ export function GameSessionHost({ review, gameId, guest, accountTable, system, o
     resizeHandWidth, toggleHandWidthFit, resetTablePreferences } = useSessionSettings(guest.guest_id,
       tablePreferences, setTablePreferences, priorityAutomation, setHandManuallyCollapsed, tabletop ? changeStops : undefined);
 
-  function submitChoice(event: FormEvent) {
+  function submitChoice(event: FormEvent, quotedChoices?: ChoiceValues) {
     event.preventDefault();
-    submitDraft();
+    if (quotedChoices === undefined) submitDraft();
+    else if (selectedAction?.native_action === true) act(selectedAction, quotedChoices);
   }
 
   function startManualPayment() {

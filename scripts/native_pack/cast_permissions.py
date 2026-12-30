@@ -1,6 +1,7 @@
 """Authenticated single-face cast timing and fixed graveyard-price authoring."""
 
 from quorune.compiler.oracle_source_text import without_parenthetical_reminder
+from quorune.compiler.counter_templates import is_intrinsically_uncounterable_spell
 from quorune.compiler.casting_activation_metadata_templates import static_self_zone_cast_permission_handler
 from quorune.flashback import FLASHBACK_HANDLER_ID, FixedManaFlashbackSpec
 from quorune.overload_model import OVERLOAD_CAPABILITY, FixedManaOverloadSpec, overload_body_fingerprint
@@ -11,6 +12,8 @@ from quorune.semantic_runtime.casting_activation_metadata import (
     SELF_ZONE_CAST_PERMISSION_EVENT,
     SelfPublicZoneCastPermissionHandler,
 )
+
+from quorune.stack_resolution_authority_model import INTRINSIC_COUNTER_PROHIBITION_TEMPLATE
 
 from .context import COLORS, PackError
 
@@ -32,6 +35,9 @@ def lower(context, ability):
     """Return one source-verified permission or defer unrelated components."""
     if context.schema_version < 5:
         return None
+    if (context.schema_version >= 6
+            and ability.provenance.get("template_id") == INTRINSIC_COUNTER_PROHIBITION_TEMPLATE):
+        return _intrinsic_counter_prohibition(context, ability)
     rows = [row for row in ability.handlers if row.get("handler_id") in CAST_PERMISSION_HANDLERS]
     if not rows:
         return None
@@ -49,6 +55,35 @@ def lower(context, ability):
     if descriptor["handler_id"] == SELF_PUBLIC_ZONE_CAST_PERMISSION_HANDLER_ID:
         return _self_public_cast(context, ability, descriptor)
     return _fixed_flashback(context, ability, descriptor)
+
+
+def _intrinsic_counter_prohibition(context, ability):
+    face = context.current_face
+    span = ability.provenance.get("source_span") or {}
+    start, end, line = span.get("start"), span.get("end"), span.get("line")
+    if (face is None or face.face_id != "front" or context.record.layout != "normal"
+            or context.record.faces or not context.is_current_face(ability)
+            or type(start) is not int or type(end) is not int or type(line) is not int
+            or not 0 <= start < end <= len(face.oracle_text)
+            or line != face.oracle_text.count("\n", 0, start) + 1
+            or ability.ability_id != f"static:front:n{line}"
+            or ability.key != f"{context.record.oracle_id}:{ability.ability_id}"
+            or ability.event != "continuous" or ability.active_zone != "stack"
+            or ability.trust_level != "trusted" or ability.requires_arbiter
+            or ability.effects or ability.handlers or ability.target_schema is not None
+            or ability.cost_schema is not None or ability.event_condition is not None
+            or ability.destination is not None or ability.trigger_limit is not None
+            or set(ability.capability_dependencies) != {"stack.counter.prohibition.intrinsic"}
+            or set(ability.coverage) != {"generated_oracle_ir", "activated_ability", "counter"}):
+        raise PackError("Intrinsic counter prohibition requires its exact face-local stack declaration")
+    text = face.oracle_text
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", start)
+    line_end = len(text) if line_end < 0 else line_end
+    if (start != line_start or end != line_end
+            or not is_intrinsically_uncounterable_spell(without_parenthetical_reminder(text[start:end]))):
+        raise PackError("Intrinsic counter prohibition does not match the complete printed line")
+    return {"kind": "cast_permission", "permission": {"kind": "cannot_be_countered"}}
 
 
 def _printed_flash(context, ability, descriptor):

@@ -14,7 +14,7 @@ def _version_one(value):
 
 
 def _native_source(context, ability, role):
-    if (context.schema_version != 5 or context.current_face is None
+    if (context.schema_version not in {5, 6} or context.current_face is None
             or context.current_face.face_id != "front" or not context.is_current_face(ability)):
         return False
     prefix = f"{context.record.oracle_id}:{role}:front:n"

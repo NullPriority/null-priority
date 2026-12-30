@@ -1,5 +1,6 @@
 //! Closed operands for the one native instruction executor.
 
+use super::allocated_damage::AllocatedDamage;
 use super::instruction_path::EffectCondition;
 use super::library::LibraryInstruction;
 use super::private_selection::HandSelection;
@@ -8,7 +9,7 @@ pub use super::recipient::RecipientRef;
 use super::recipient::{
     CompanionGain, DamageBatch, DestructionBatch, LifeBatch, OptionalControlled,
 };
-use super::{CardId, CardType, ObjectPredicate};
+use super::{CardId, CardType, Keyword, ObjectPredicate};
 use crate::game::combat::creature_damage::CreatureDamageMode;
 use crate::game::layers::Modifier;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,74 @@ use serde::{Deserialize, Serialize};
 pub enum CounterKind {
     PlusOnePlusOne,
     Page,
+    Shield,
+    Keyword(CounterKeyword),
+}
+
+impl CounterKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PlusOnePlusOne => "+1/+1",
+            Self::Page => "page",
+            Self::Shield => "shield",
+            Self::Keyword(keyword) => keyword.name(),
+        }
+    }
+
+    pub fn for_name(name: &str) -> Option<Self> {
+        match name {
+            "+1/+1" => Some(Self::PlusOnePlusOne),
+            "page" => Some(Self::Page),
+            "shield" => Some(Self::Shield),
+            _ => CounterKeyword::from_name(name).map(Self::Keyword),
+        }
+    }
+
+    pub fn keyword_for_counter_name(name: &str) -> Option<Keyword> {
+        CounterKeyword::from_name(name).map(CounterKeyword::keyword)
+    }
+}
+
+macro_rules! counter_keywords {
+    ($($keyword:ident => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum CounterKeyword {
+            $($keyword),+
+        }
+
+        impl CounterKeyword {
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$keyword => $name),+ }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$keyword),)+
+                    _ => None,
+                }
+            }
+
+            pub fn keyword(self) -> Keyword {
+                match self { $(Self::$keyword => Keyword::$keyword),+ }
+            }
+        }
+    };
+}
+
+counter_keywords! {
+    Flying => "flying",
+    FirstStrike => "first strike",
+    DoubleStrike => "double strike",
+    Deathtouch => "deathtouch",
+    Haste => "haste",
+    Hexproof => "hexproof",
+    Indestructible => "indestructible",
+    Lifelink => "lifelink",
+    Menace => "menace",
+    Reach => "reach",
+    Trample => "trample",
+    Vigilance => "vigilance",
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -31,6 +100,22 @@ pub struct EntryCounterOperand {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    SoulbondChoice,
+    AllocatedDamage {
+        allocation: AllocatedDamage,
+    },
+    CounterUnlessPaid {
+        target: u8,
+        price: super::ManaCost,
+    },
+    UntapTarget {
+        target: u8,
+    },
+    AdditionalLandPlay,
+    AddOneMana,
+    MovePublicZoneSet {
+        selection: PublicZoneSelection,
+    },
     Damage {
         amount: u32,
         target: u8,
@@ -98,6 +183,9 @@ pub enum Operation {
         recipient: Option<RecipientRef>,
     },
     CreateTokenAttackThisCombat {
+        token: CardId,
+    },
+    CreateTokenThenAttachSource {
         token: CardId,
     },
     CreateTokenAmount {
@@ -173,7 +261,52 @@ pub enum Operation {
     },
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicZoneSelection {
+    BattlefieldCreaturesToHand,
+    OpponentsGraveyardsToExile,
+}
+
 impl Operation {
+    pub(crate) fn requires_v6(&self) -> bool {
+        match self {
+            Self::SoulbondChoice
+            | Self::AddCounters {
+                kind: CounterKind::Shield | CounterKind::Keyword(_),
+                ..
+            }
+            | Self::AddSourceCounters {
+                kind: CounterKind::Shield | CounterKind::Keyword(_),
+                ..
+            }
+            | Self::AllocatedDamage { .. }
+            | Self::CounterUnlessPaid { .. }
+            | Self::UntapTarget { .. }
+            | Self::AdditionalLandPlay
+            | Self::AddOneMana
+            | Self::MovePublicZoneSet { .. }
+            | Self::CreateTokenThenAttachSource { .. } => true,
+            Self::SelectFromHand {
+                instruction: HandSelection::PutLandTapped,
+            } => true,
+            Self::Library {
+                instruction:
+                    LibraryInstruction::Selection {
+                        selection: super::private_selection::LibrarySelection::TopToHand { look: 3 },
+                    },
+            } => true,
+            Self::Library {
+                instruction:
+                    LibraryInstruction::SearchTargetControllerBasic { .. }
+                    | LibraryInstruction::RevealLandOrHand,
+            } => true,
+            Self::OptionalControlled { optional } => {
+                matches!(optional.actor, RecipientRef::TargetController { .. })
+            }
+            _ => false,
+        }
+    }
     /// Inspect the versioned instruction envelope before executable use.
     pub(crate) fn requires_v4(&self) -> bool {
         let has_new_operand = match self {
@@ -257,6 +390,8 @@ impl Operation {
             | Self::ShuffleTargetIntoOwnerLibrary { target }
             | Self::Reanimate { target, .. }
             | Self::TapTarget { target }
+            | Self::UntapTarget { target }
+            | Self::CounterUnlessPaid { target, .. }
             | Self::Regenerate { target }
             | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
@@ -283,7 +418,8 @@ impl Operation {
         match self {
             Self::CreateToken { token, .. }
             | Self::CreateTokenAmount { token, .. }
-            | Self::CreateTokenAttackThisCombat { token } => Some(token),
+            | Self::CreateTokenAttackThisCombat { token }
+            | Self::CreateTokenThenAttachSource { token } => Some(token),
             _ => None,
         }
     }

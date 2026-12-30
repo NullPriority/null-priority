@@ -471,5 +471,6 @@ def _native_quote_response(body: ManaPreviewRequest, quote: dict[str, Any]) -> d
         "native_quote": {
             "can_finish": quote["can_finish"], "fields": quote["fields"],
             **({"price": quote["price"]} if "price" in quote else {}),
+            **({"updates": quote["updates"]} if "updates" in quote else {}),
         },
     }

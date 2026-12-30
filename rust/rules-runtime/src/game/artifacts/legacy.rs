@@ -204,6 +204,8 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
             instructions,
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         });
     }
     if statics.next().is_some() {
@@ -218,6 +220,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         legendary: card.legendary,
         basic: card.basic,
         snow: false,
+        world: false,
         token: false,
         subtypes: card.subtypes,
         power: card.power,

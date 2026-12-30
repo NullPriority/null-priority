@@ -19,9 +19,10 @@ pub(super) fn prepare(
 ) -> Result<Option<canonical::PreparedCanonicalEffect>, Error> {
     let ability = super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("normalized instruction has no exact ability identity"))?;
-    let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
+    let current = super::current_instruction(catalog, entry)?
+        .ok_or_else(|| invalid_state("normalized instruction has no exact selected body"))?;
     let ability = &ability.id;
-    let mode = body.mode;
+    let mode = current.mode;
     let effect = match mode {
         Some(mode) => catalog.normalized_effect_in_mode(ability, mode, path),
         None => catalog.normalized_effect(ability, path),

@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Catalog, FixtureCard, GameConfig, GameFormat, ObjectKind, ObjectRef, SeatId, State, StateError,
-    Zone,
+    CardId, Catalog, FixtureCard, GameConfig, GameFormat, ObjectKind, ObjectRef, SeatId, State,
+    StateError, StockImportOrigin, StockOpeningProof, Zone,
 };
 use crate::game::artifacts::{
-    CapabilityProfile, CardPrinting, RegisteredDeck, RegistrationRole, RegistrationScope,
+    CapabilityProfile, CardPrinting, RegisteredDeck, RegisteredDeckEntry, RegistrationRole,
+    RegistrationScope,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -29,6 +30,66 @@ pub struct RegisteredSeatSetup {
     pub registration_id: String,
 }
 
+/// Trusted setup request retaining the exact physical slots of each authorized
+/// list while the Catalog resolves its unique immutable registration.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderedMatchSetup {
+    pub game_id: String,
+    pub first_player: SeatId,
+    pub seed: u64,
+    pub config: GameConfig,
+    pub players: Vec<OrderedSeatSetup>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderedSeatSetup {
+    pub label: String,
+    pub entries: Vec<RegisteredDeckEntry>,
+}
+
+pub fn resolve_ordered_setup(
+    catalog: &Catalog,
+    setup: OrderedMatchSetup,
+) -> Result<RegisteredMatchSetup, StateError> {
+    let OrderedMatchSetup {
+        game_id,
+        first_player,
+        seed,
+        config,
+        players,
+    } = setup;
+    let scope = match config.format {
+        GameFormat::Commander => RegistrationScope::Commander,
+        GameFormat::Constructed => RegistrationScope::ConstructedPrivate,
+        GameFormat::Traditional => {
+            return Err(StateError::Unsupported(
+                "Traditional has no native setup and turn contract",
+            ));
+        }
+    };
+    let players = players
+        .into_iter()
+        .map(|player| {
+            let registration = catalog
+                .lookup_registered_deck(scope, config.review_profile, &player.entries)
+                .map_err(StateError::Deck)?;
+            Ok(RegisteredSeatSetup {
+                label: player.label,
+                registration_id: registration.id.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, StateError>>()?;
+    Ok(RegisteredMatchSetup {
+        game_id,
+        first_player,
+        seed,
+        config,
+        players,
+    })
+}
+
 /// Position of one immutable physical copy in its original seat's registration.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -43,18 +104,83 @@ pub(super) struct MatchRegistration {
     seats: Vec<String>,
 }
 
+pub(super) struct OpeningCard {
+    pub(super) definition: CardId,
+    pub(super) commander: bool,
+    pub(super) registered_copy: Option<RegisteredCopy>,
+}
+
 impl State {
+    pub(super) fn insert_opening_inventory(
+        &mut self,
+        seat: SeatId,
+        cards: impl IntoIterator<Item = OpeningCard>,
+    ) -> Result<(), StateError> {
+        for OpeningCard {
+            definition,
+            commander,
+            registered_copy,
+        } in cards
+        {
+            let object = self.insert_card(
+                FixtureCard {
+                    definition,
+                    owner: seat,
+                    controller: seat,
+                    zone: if commander {
+                        Zone::Command
+                    } else {
+                        Zone::Library
+                    },
+                    tapped: false,
+                    commander,
+                },
+                ObjectKind::Card,
+            )?;
+            if let Some(copy) = registered_copy {
+                self.object_mut(object)?.registered_copy = Some(copy);
+            }
+        }
+        self.shuffle_opening(seat)
+    }
+
     pub fn new_registered(
         catalog: &Catalog,
         setup: RegisteredMatchSetup,
+    ) -> Result<Self, StateError> {
+        Self::build_registered(catalog, setup, None)
+    }
+
+    pub(in crate::game) fn new_verified_stock_registered(
+        catalog: &Catalog,
+        setup: RegisteredMatchSetup,
+        origin: StockImportOrigin,
+        proof: StockOpeningProof,
+    ) -> Result<Self, StateError> {
+        if catalog.schema_version() < 6
+            || setup.players.len() != 2
+            || setup.config.format != GameFormat::Commander
+        {
+            return Err(StateError::Unsupported(
+                "verified stock fresh Commander opening",
+            ));
+        }
+        Self::build_registered(catalog, setup, Some((origin, proof)))
+    }
+
+    fn build_registered(
+        catalog: &Catalog,
+        setup: RegisteredMatchSetup,
+        stock: Option<(StockImportOrigin, StockOpeningProof)>,
     ) -> Result<Self, StateError> {
         let RegisteredMatchSetup {
             game_id,
             first_player,
             seed,
-            config,
+            mut config,
             players,
         } = setup;
+        config.select_catalog_rules(catalog)?;
         let format = config.format;
         if format == GameFormat::Constructed && players.len() != 2 {
             return Err(StateError::Unsupported(
@@ -75,6 +201,9 @@ impl State {
             .iter()
             .map(|player| (player.label.clone(), config.starting_life));
         let mut state = Self::empty(game_id, seed, first_player, config.clone(), state_players)?;
+        if let Some((origin, proof)) = stock {
+            state.rng.install_stock_opening(origin, proof)?;
+        }
         state.registration = Some(MatchRegistration {
             seats: players
                 .into_iter()
@@ -83,32 +212,17 @@ impl State {
         });
         for (index, registration) in registrations.into_iter().enumerate() {
             let seat = SeatId(index as u16);
-            for entry in &registration.entries {
-                let commander = matches!(entry.role, RegistrationRole::Commander { .. });
-                let zone = if commander {
-                    Zone::Command
-                } else {
-                    Zone::Library
-                };
-                for copy in 0..entry.quantity {
-                    let object = state.insert_card(
-                        FixtureCard {
-                            definition: entry.card.clone(),
-                            owner: seat,
-                            controller: seat,
-                            zone,
-                            commander,
-                            tapped: false,
-                        },
-                        ObjectKind::Card,
-                    )?;
-                    state.object_mut(object)?.registered_copy = Some(RegisteredCopy {
+            let cards = registration.entries.iter().flat_map(|entry| {
+                (0..entry.quantity).map(move |copy| OpeningCard {
+                    definition: entry.card.clone(),
+                    commander: matches!(entry.role, RegistrationRole::Commander { .. }),
+                    registered_copy: Some(RegisteredCopy {
                         slot: entry.slot,
                         copy,
-                    });
-                }
-            }
-            state.shuffle_opening(seat)?;
+                    }),
+                })
+            });
+            state.insert_opening_inventory(seat, cards)?;
         }
         state.validate(catalog)?;
         Ok(state)
@@ -120,6 +234,19 @@ impl State {
             .seats
             .get(usize::from(seat.0))
             .map(String::as_str)
+    }
+
+    pub fn deck_name<'a>(&'a self, catalog: &'a Catalog, seat: SeatId) -> Option<&'a str> {
+        let player = self.player(seat).ok()?;
+        if let Some(id) = self.registration_id(seat) {
+            return catalog.registered_deck(id).map(|deck| deck.name.as_str());
+        }
+        player.imported_deck_name.as_deref()
+    }
+
+    /// Resolves the immutable registered slot of a live occurrence for a trusted codec.
+    pub fn registered_copy(&self, object: ObjectRef) -> Result<Option<RegisteredCopy>, StateError> {
+        Ok(self.object(object)?.registered_copy)
     }
 
     /// Trusted callers expose printing only under the ordinary visibility rules.

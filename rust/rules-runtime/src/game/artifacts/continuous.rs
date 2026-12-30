@@ -2,10 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::CardType;
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::protection::ProtectionQuality;
-use super::quantity::{PublicCondition, QuantityModifier};
+use super::quantity::{ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryReduction};
+use super::{AbilityId, CardType, ManaColor};
 use crate::game::combat::declaration_rules::DeclarationRestriction;
 use crate::game::layers::{Modifier, RecipientSelector, StaticModifier};
 use crate::game::state::Zone;
@@ -18,6 +18,47 @@ pub enum RecipientBinding {
     BattlefieldOfChosenColor { predicate: ObjectPredicate },
     AttachedObject { predicate: ObjectPredicate },
     SourceObject { predicate: ObjectPredicate },
+    SoulbondPair { predicate: ObjectPredicate },
+}
+
+/// An exact attachment's earlier type, color, ability, and base-stat edit.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AttachedFormChange {
+    CreatureForm {
+        subtype: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<ManaColor>,
+        base_power: i32,
+        base_toughness: i32,
+    },
+    AddCreatureSubtype {
+        subtype: String,
+    },
+}
+
+impl AttachedFormChange {
+    fn validate(&self) -> Result<(), Error> {
+        let subtype = match self {
+            Self::CreatureForm { subtype, color, .. } if *color != Some(ManaColor::Colorless) => {
+                subtype
+            }
+            Self::AddCreatureSubtype { subtype } => subtype,
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "invalid attached color setting",
+                ));
+            }
+        };
+        if subtype.trim().is_empty() || subtype != &subtype.to_ascii_lowercase() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "invalid attached creature subtype",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl RecipientBinding {
@@ -26,8 +67,42 @@ impl RecipientBinding {
             Self::Battlefield { predicate }
             | Self::BattlefieldOfChosenColor { predicate }
             | Self::AttachedObject { predicate }
-            | Self::SourceObject { predicate } => predicate,
+            | Self::SourceObject { predicate }
+            | Self::SoulbondPair { predicate } => predicate,
         }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EquipGrant {
+    pub recipients: ObjectPredicate,
+    pub condition: PublicCondition,
+    pub ability: AbilityId,
+}
+
+impl EquipGrant {
+    pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        let controlled_artifacts = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        };
+        let controlled_equipment = ObjectPredicate {
+            subtypes_any: vec!["equipment".into()],
+            ..controlled_artifacts.clone()
+        };
+        self.condition.validate()?;
+        if schema_version < 6 || self.ability.is_empty() || self.recipients != controlled_equipment
+            || !matches!(&self.condition, PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source, quantity, minimum
+            } if *minimum > 0 && quantity.domain == QueryDomain::Battlefield
+                && quantity.reduction == QueryReduction::Count && quantity.predicate == controlled_artifacts)
+        {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "unsupported current Equipment grant scope"));
+        }
+        Ok(())
     }
 }
 
@@ -50,7 +125,24 @@ impl ContinuousModifier {
         ) || self.recipients.predicate().requires_v5()
     }
 
+    pub fn requires_v6(&self) -> bool {
+        self.modifier.requires_v6() || matches!(self.recipients, RecipientBinding::SoulbondPair { .. })
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
+        if let RecipientBinding::SoulbondPair { predicate } = &self.recipients {
+            let exact = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            if predicate != &exact {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "paired characteristic grant must address both exact creatures",
+                ));
+            }
+        }
         if matches!(self.recipients, RecipientBinding::SourceObject { .. }) {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
@@ -110,6 +202,10 @@ pub struct QualifiedContinuousModifier {
     pub protection: Vec<ProtectionQuality>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declaration_rules: Vec<DeclarationRestriction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<AttachedFormChange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hexproof_from: Vec<ManaColor>,
 }
 
 impl QualifiedContinuousModifier {
@@ -139,11 +235,33 @@ impl QualifiedContinuousModifier {
                 .is_some_and(|modifier| modifier.quantity.requires_v5())
     }
 
+    pub fn requires_v6(&self) -> bool {
+        self.base.requires_v6()
+            || self.form.is_some()
+            || !self.hexproof_from.is_empty()
+            || self
+                .condition
+                .as_ref()
+                .is_some_and(PublicCondition::requires_v6)
+            || self
+                .quantity
+                .as_ref()
+                .is_some_and(|modifier| modifier.quantity.requires_v6())
+    }
+
     pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        if matches!(self.base.recipients, RecipientBinding::SoulbondPair { .. }) {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "paired modifiers admit only fixed stats and keyword grants",
+            ));
+        }
         if self.condition.is_none()
             && self.quantity.is_none()
             && self.protection.is_empty()
             && self.declaration_rules.is_empty()
+            && self.form.is_none()
+            && self.hexproof_from.is_empty()
         {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -152,9 +270,37 @@ impl QualifiedContinuousModifier {
         }
         self.base.validate_inner(
             self.quantity.is_some(),
-            !self.protection.is_empty(),
-            !self.declaration_rules.is_empty(),
+            !self.protection.is_empty() || !self.hexproof_from.is_empty(),
+            !self.declaration_rules.is_empty() || self.form.is_some(),
         )?;
+        if self.requires_v6() && schema_version < 6 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "qualified effect requires schema-v6",
+            ));
+        }
+        if let Some(form) = &self.form {
+            if !matches!(
+                self.base.recipients,
+                RecipientBinding::AttachedObject { .. }
+            ) || self.condition.is_some()
+                || self.quantity.is_some()
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "earlier form needs an unconditional exact attachment",
+                ));
+            }
+            form.validate()?;
+        }
+        for (index, color) in self.hexproof_from.iter().enumerate() {
+            if *color == ManaColor::Colorless || self.hexproof_from[..index].contains(color) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "invalid color-qualified hexproof grant",
+                ));
+            }
+        }
         if let Some(condition) = &self.condition {
             condition.validate()?;
         }

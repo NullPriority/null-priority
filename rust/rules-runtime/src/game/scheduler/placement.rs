@@ -2,14 +2,15 @@ use super::execution::Work;
 use super::stabilization::{finish_checks, require_cleanup_priority};
 use super::types::{AfterChecks, PendingKind, PublicStackAnnouncement, StackDisclosureBasis};
 use super::{
-    ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, increment,
+    IdenticalTriggerOrder, ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, increment,
     invalid_state, live, stack,
 };
 use crate::game::actions;
 use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
 use crate::game::effects;
 use crate::game::events::{
-    self, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress, TriggerReceiptId,
+    self, EventKind, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress,
+    TriggerReceiptId,
 };
 use crate::game::state::{SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -36,7 +37,7 @@ pub(super) fn place_waiting(
         }
         TriggerProgress::Awaiting(request) => {
             require_cleanup_priority(&mut resume);
-            if interchangeable(catalog, &request.triggers) {
+            if interchangeable(catalog, state, &request.triggers) {
                 let refs = request
                     .triggers
                     .iter()
@@ -83,7 +84,7 @@ pub(super) fn place_batch(
                     }),
                 )?;
             }
-            Some(slots) if slots.is_empty() => place_trigger(state, trigger, Vec::new())?,
+            Some(slots) if slots.is_empty() => place_trigger(catalog, state, trigger, None)?,
             Some(_) => {
                 return Ok(Work::Issue(
                     trigger.controller,
@@ -111,8 +112,9 @@ pub(super) fn resume_target(
     selection: &Selection,
 ) -> Result<Work, Error> {
     let ability = trigger_ability(catalog, &trigger)?;
-    let targets = actions::announced_trigger_targets(state, catalog, &trigger, ability, selection)?;
-    place_trigger(state, trigger, targets)?;
+    let declaration =
+        actions::announced_trigger_declaration(state, catalog, &trigger, ability, selection)?;
+    place_trigger(catalog, state, trigger, Some(declaration))?;
     Ok(Work::PlaceBatch {
         triggers: remaining,
         resume,
@@ -128,7 +130,7 @@ pub(super) fn target_slots(
     actions::trigger_target_slots(state, catalog, trigger, ability)
 }
 
-fn trigger_ability<'a>(
+pub(super) fn trigger_ability<'a>(
     catalog: &'a Catalog,
     trigger: &Trigger,
 ) -> Result<&'a AbilityDefinition, Error> {
@@ -148,7 +150,11 @@ fn trigger_ability<'a>(
         })
 }
 
-fn interchangeable(catalog: &Catalog, group: &[Trigger]) -> bool {
+fn interchangeable(catalog: &Catalog, state: &State, group: &[Trigger]) -> bool {
+    let order = state.rules_profile().scheduler_modes().identical_trigger_order();
+    if order == IdenticalTriggerOrder::AskController {
+        return false;
+    }
     let Some(first) = group.first() else {
         return false;
     };
@@ -159,6 +165,8 @@ fn interchangeable(catalog: &Catalog, group: &[Trigger]) -> bool {
     // causal source order when the same controller and source produce them.
     // A different occurrence binding remains significant if the rules read it.
     ability.targets.is_empty()
+        && ability.modes.is_empty()
+        && ability.target_groups.is_empty()
         && !ability.instructions.is_empty()
         && ability.instructions.iter().all(|operation| {
             matches!(
@@ -172,11 +180,34 @@ fn interchangeable(catalog: &Catalog, group: &[Trigger]) -> bool {
                 && next.card == first.card
                 && next.ability == first.ability
                 && next.source_damage == first.source_damage
-                && (!effects::uses_trigger_context(ability) || next.context == first.context)
+                && match order {
+                    IdenticalTriggerOrder::NativeEstablished => {
+                        !effects::uses_trigger_context(ability) || next.context == first.context
+                    }
+                    IdenticalTriggerOrder::ExactOccurrences
+                    | IdenticalTriggerOrder::IgnoreUnusedDrawOrdinals => {
+                        next.context == first.context && next.cause == first.cause
+                    }
+                    IdenticalTriggerOrder::AskController => false,
+                }
         })
 }
 
-fn place_trigger(state: &mut State, trigger: Trigger, targets: Vec<Target>) -> Result<(), Error> {
+fn place_trigger(
+    catalog: &Catalog,
+    state: &mut State,
+    trigger: Trigger,
+    declaration: Option<actions::DeclaredTriggerTargets>,
+) -> Result<(), Error> {
+    let (targets, modes, groups) = declaration.map_or_else(
+        || (Vec::new(), Vec::new(), Vec::new()),
+        |value| (value.targets, value.modes, value.target_groups),
+    );
+    if catalog.schema_version() < 6 && (!modes.is_empty() || !groups.is_empty()) {
+        return Err(invalid_state(
+            "Earlier native format cannot declare factored triggers",
+        ));
+    }
     let object = StackObject {
         controller: trigger.controller,
         kind: StackKind::TriggeredAbility,
@@ -200,7 +231,66 @@ fn place_trigger(state: &mut State, trigger: Trigger, targets: Vec<Target>) -> R
         Some(receipt),
         None,
     )?;
+    if !modes.is_empty() || !groups.is_empty() {
+        let entry = state
+            .scheduler
+            .stack
+            .last_mut()
+            .filter(|entry| entry.id == stack.0)
+            .ok_or_else(|| invalid_state("Announced trigger lost its current stack item"))?;
+        entry.triggered_modes = modes;
+        entry.triggered_target_groups = groups;
+        let event = SchedulerEvent::TriggerDeclared {
+            stack: stack.0,
+            controller: stack.1,
+            occurrence: receipt,
+            modes: entry.triggered_modes.clone(),
+            target_groups: entry.triggered_target_groups.clone(),
+            targets: entry.object.targets.clone(),
+        };
+        let declaration = events::emit_caused(state, receipt.cause, EventKind::Scheduler(event))?;
+        state
+            .scheduler
+            .stack
+            .last_mut()
+            .filter(|entry| entry.id == stack.0)
+            .ok_or_else(|| invalid_state("Trigger declaration lost its matching stack item"))?
+            .trigger_declaration = Some(declaration);
+    }
     report_stack_added(state, stack, Some(receipt.cause), None)
+}
+
+pub(super) fn validate_trigger_declaration(
+    catalog: &Catalog,
+    state: &State,
+    entry: &StackEntry,
+) -> Result<(), Error> {
+    let Some(id) = entry.trigger_declaration else {
+        if entry.triggered_modes.is_empty() && entry.triggered_target_groups.is_empty() {
+            return Ok(());
+        }
+        return Err(invalid_state(
+            "Saved trigger lost its original mode or target declaration",
+        ));
+    };
+    let Some(occurrence) = entry.trigger_occurrence else {
+        return Err(invalid_state("Trigger declaration lost its occurrence"));
+    };
+    let event = events::event_at(state, id);
+    if catalog.schema_version() < 6
+        || entry.object.kind != StackKind::TriggeredAbility
+        || entry.public_announcement.is_some_and(|added| id >= added)
+        || !matches!(event, Some(row) if row.cause == Some(occurrence.cause) && matches!(&row.kind,
+            EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, controller, occurrence: recorded, modes, target_groups, targets })
+                if (*stack, *controller, *recorded) == (entry.id, entry.object.controller, occurrence)
+                    && modes == &entry.triggered_modes && target_groups == &entry.triggered_target_groups
+                    && targets == &entry.object.targets))
+    {
+        return Err(invalid_state(
+            "Saved trigger declaration differs from its committed receipt",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn publish_action(
@@ -209,12 +299,16 @@ pub(super) fn publish_action(
     object: Option<StackObject>,
     action_events: Vec<events::EventKind>,
     paid_cost: Option<crate::game::actions::PaidCostReceipt>,
+    note: Option<actions::StackNote>,
 ) -> Result<(), Error> {
     // The committed cast event observes its own real stack occurrence.
     // Preserve journal ordering: publish the cast before reporting the push.
     let stacked = object
         .map(|object| insert_stack(state, object, TriggerContext::None, None, None, paid_cost))
         .transpose()?;
+    if note.is_some() && (stacked.is_none() || catalog.schema_version() < 6) {
+        return Err(invalid_state("A stack note requires an admitted authored stack action"));
+    }
     let mut announced = None;
     for event in action_events {
         let matches = stacked.is_some_and(|(id, _)| {
@@ -246,6 +340,19 @@ pub(super) fn publish_action(
         } else {
             None
         };
+        if let Some(note) = note {
+            let action = announced
+                .filter(|_| note.author == stacked.1 && !note.text.trim().is_empty())
+                .ok_or_else(|| invalid_state("Stack note changed its actual author or announcement"))?;
+            let receipt = events::emit_caused(
+                state,
+                action,
+                EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { stack: stacked.0, note }),
+            )?;
+            state.scheduler.stack.last_mut()
+                .ok_or_else(|| invalid_state("Authored note lost its stack entry"))?
+                .note = Some(receipt);
+        }
         report_stack_added(state, stacked, None, public_activation)?;
     }
     Ok(())
@@ -274,9 +381,60 @@ fn insert_stack(
         public_announcement: None,
         paid_cost,
         action_announcement: None,
+        note: None,
         previous_effect_result: None,
+        triggered_modes: Vec::new(),
+        triggered_target_groups: Vec::new(),
+        trigger_declaration: None,
     });
     Ok((id, controller))
+}
+
+fn verified_stack_note<'a>(state: &'a State, entry: &StackEntry) -> Option<&'a actions::StackNote> {
+    let event = events::event_at(state, entry.note?)?;
+    let EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { stack, note }) = &event.kind else {
+        return None;
+    };
+    let announcement = events::event_at(state, entry.action_announcement?)?;
+    let author = match announcement.kind {
+        EventKind::SpellCast { seat, .. } | EventKind::AbilityActivated { seat, .. } => seat,
+        _ => return None,
+    };
+    if *stack != entry.id
+        || event.cause != Some(announcement.id)
+        || note.author != author
+        || note.text.trim().is_empty()
+    {
+        return None;
+    }
+    Some(note)
+}
+
+pub(super) fn validate_stack_note(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return if entry.note.is_none() {
+            Ok(())
+        } else {
+            Err(invalid_state("Established stack action retained an unadmitted note"))
+        };
+    }
+    let mut authored = events::journal(state).iter().filter(|event| {
+        matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackNoteAuthored { stack, .. }) if stack == entry.id)
+    });
+    if authored.next().map(|event| event.id) != entry.note
+        || authored.next().is_some()
+        || (entry.note.is_some() && verified_stack_note(state, entry).is_none())
+    {
+        return Err(invalid_state("Saved stack note differs from its exact authored occurrence"));
+    }
+    Ok(())
+}
+
+/// Read an active private note only for the original pilot who authored it.
+pub fn stack_note<'a>(state: &'a State, entry: &StackEntry, author: SeatId) -> Option<&'a actions::StackNote> {
+    let note = verified_stack_note(state, entry)?;
+    (note.author == author && live(state, author) && stack(state).iter().any(|live| live == entry))
+        .then_some(note)
 }
 
 fn report_stack_added(
@@ -570,6 +728,8 @@ pub(crate) fn equivalent_trigger_order(
             event: crate::game::artifacts::TriggerEvent::Attacked { .. },
         }
     ) || !ability.targets.is_empty()
+        || !ability.modes.is_empty()
+        || !ability.target_groups.is_empty()
         || !matches!(ability.instructions.as_slice(),
             [Operation::DamageTo { amount, recipient: crate::game::artifacts::RecipientRef::DeclaredAttack }] if *amount > 0)
     {

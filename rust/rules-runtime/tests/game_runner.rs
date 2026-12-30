@@ -1311,8 +1311,10 @@ fn cli_constructed_requires_registered_seats_without_commander_setup_arguments()
                 "left",
                 "--registration",
                 "right",
+                "--deck",
+                "ineligible-mixed-input",
             ][..],
-            "--registration requires --format constructed",
+            "--deck and --registration cannot be combined",
         ),
         (
             &[
@@ -1671,6 +1673,218 @@ fn v5_only_pays_kicked_entry_for_a_visible_early_attack_benefit() {
                 .find(|card| card.name.as_deref() == Some("Raging Goblin"))
                 .unwrap();
             assert_eq!(attacker.power, Some(2));
+        }
+    }
+}
+
+fn combinations_v6(seat: SeatId) -> Policy {
+    Policy::with_version(seat, 17, PolicyVersion::V6)
+}
+
+#[test]
+#[ignore = "requires the real V6 Arc Lightning fixture in NP_NATIVE_GAME_PACK_V6"]
+fn v6_pilot_commits_one_exact_ordered_damage_division() {
+    let mut game = fixture_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        &[
+            ("Mountain", A, Zone::Battlefield),
+            ("Mountain", A, Zone::Battlefield),
+            ("Mountain", A, Zone::Battlefield),
+            ("Arc Lightning", A, Zone::Hand),
+            ("Grizzly Bears", B, Zone::Battlefield),
+            ("Raging Goblin", B, Zone::Battlefield),
+        ],
+    );
+    let start = pending(&game);
+    let expected = cast_named(&start, A, "Arc Lightning");
+    let (cast, _) = game
+        .submit_pilot_with_command(A, &mut combinations_v6(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(cast.offer_id, expected.offer_id);
+    let selections = &cast.selection.choices;
+    let group = selections
+        .iter()
+        .find(|input| input.slot == "target_group_0")
+        .unwrap();
+    assert_eq!(group.values.len(), 2);
+    assert_ne!(group.values[0], group.values[1]);
+    let shares: Vec<_> = selections
+        .iter()
+        .filter(|input| input.slot.starts_with("share_0_"))
+        .map(|input| {
+            let [ChoiceValue::Number { value }] = input.values.as_slice() else {
+                panic!("expected exact positive share")
+            };
+            *value
+        })
+        .collect();
+    assert_eq!(shares.len(), 2);
+    assert!(shares.contains(&1) && shares.contains(&2));
+    let resolved = advance_to(&mut game, |view| view.stack.is_empty());
+    assert!(resolved.player(B).unwrap().battlefield.is_empty());
+}
+
+#[test]
+#[ignore = "requires the real V6 Comet Storm fixture in NP_NATIVE_GAME_PACK_V6"]
+fn v6_pilot_binds_x_and_paid_kicker_to_both_genuine_targets() {
+    let mut cards = vec![("Mountain", A, Zone::Battlefield); 5];
+    cards.extend([
+        ("Comet Storm", A, Zone::Hand),
+        ("Grizzly Bears", B, Zone::Battlefield),
+        ("Raging Goblin", B, Zone::Battlefield),
+    ]);
+    let mut game = fixture_game("NP_NATIVE_GAME_PACK_V6", &cards);
+    let start = pending(&game);
+    let expected = cast_named(&start, A, "Comet Storm");
+    let (cast, _) = game
+        .submit_pilot_with_command(A, &mut combinations_v6(A))
+        .unwrap()
+        .unwrap();
+    assert_eq!(cast.offer_id, expected.offer_id);
+    assert!(
+        cast.selection
+            .choices
+            .iter()
+            .any(|input| input.slot == "x" && input.values == [ChoiceValue::Number { value: 2 }])
+    );
+    assert!(
+        cast.selection
+            .choices
+            .iter()
+            .any(|input| input.slot.starts_with("addon_")
+                && input.values == [ChoiceValue::Number { value: 1 }])
+    );
+    let group = cast
+        .selection
+        .choices
+        .iter()
+        .find(|input| input.slot == "target_group_0")
+        .unwrap();
+    assert_eq!(group.values.len(), 2);
+    assert_ne!(group.values[0], group.values[1]);
+    let resolved = advance_to(&mut game, |view| view.stack.is_empty());
+    assert!(resolved.player(B).unwrap().battlefield.is_empty());
+}
+
+#[test]
+#[ignore = "requires the exact V6 pack with all four ordered original Commander registrations"]
+fn registered_commander_cli_retains_actual_stock_role_order_and_opening_seats() {
+    use _quorune_rules_native::game::artifacts::{RegistrationRole, RegistrationScope};
+    use _quorune_rules_native::game::state::Snapshot;
+    use std::collections::BTreeSet;
+
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("set exact ordered V6 pack");
+    let catalog = Arc::new(Catalog::from_json(&std::fs::read(&path).unwrap()).unwrap());
+    let seat_labels = ["A", "B", "C", "D"];
+    let names = [
+        "The Runebinder",
+        "The Wild Stampede",
+        "The Cinder Choir",
+        "The Living Tide",
+    ];
+    let registrations: Vec<_> = names
+        .iter()
+        .map(|name| {
+            catalog
+                .registered_decks()
+                .iter()
+                .find(|deck| deck.scope == RegistrationScope::Commander && deck.name == *name)
+                .expect("exact authored stock registration")
+        })
+        .collect();
+
+    for (format, seats, seed) in [("duel", 2, "6173001"), ("pod", 4, "6173002")] {
+        let output = std::env::temp_dir().join(format!(
+            "np-registered-commander-{}-{format}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        let mut spawn = Command::new(env!("CARGO_BIN_EXE_np_native"));
+        spawn
+            .args(["checkpoint", "--artifact"])
+            .arg(&path)
+            .args([
+                "--format",
+                format,
+                "--seed",
+                seed,
+                "--first",
+                "0",
+                "--life",
+                "40",
+                "--review-profile",
+                "commander_review",
+                "--output",
+            ])
+            .arg(&output);
+        for (deck, label) in registrations[..seats].iter().zip(&seat_labels[..seats]) {
+            spawn.args(["--registration", deck.id.as_str(), "--label", label]);
+        }
+        let result = spawn.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        let payload = std::fs::read(&output).unwrap();
+        std::fs::remove_file(&output).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        let cards = match &value["state"]["cards"] {
+            serde_json::Value::Object(rows) => rows.values().collect::<Vec<_>>(),
+            serde_json::Value::Array(rows) => rows.iter().collect::<Vec<_>>(),
+            _ => panic!("canonical snapshot did not include physical registrations"),
+        };
+        assert_eq!(cards.len(), 100 * seats);
+        let snapshot: Snapshot = serde_json::from_slice(&payload).unwrap();
+        let game = Game::restore(catalog.clone(), snapshot).unwrap();
+        let view = game.observe(Viewer::Spectator).unwrap();
+        assert_eq!(view.players.len(), seats);
+        assert_eq!(view.turn.active, A);
+        for (index, (deck, label)) in registrations[..seats]
+            .iter()
+            .zip(&seat_labels[..seats])
+            .enumerate()
+        {
+            assert_eq!(view.players[index].label, *label);
+            assert_eq!(view.players[index].life, 40);
+            assert_eq!(
+                game.trusted_state().registration_id(SeatId(index as u16)),
+                Some(deck.id.as_str())
+            );
+            let own: Vec<_> = cards
+                .iter()
+                .filter(|card| card["owner"].as_u64() == Some(index as u64))
+                .collect();
+            assert_eq!(own.len(), 100);
+            let mut copies = BTreeSet::new();
+            for card in own {
+                let slot = card["registered_copy"]["slot"].as_u64().unwrap() as usize;
+                let copy = card["registered_copy"]["copy"].as_u64().unwrap();
+                let entry = &deck.entries[slot];
+                assert_eq!(usize::from(entry.slot), slot);
+                assert!(copy < u64::from(entry.quantity));
+                assert!(copies.insert((slot, copy)));
+                assert_eq!(card["definition"], entry.card);
+                assert!(!card["physical"].is_null());
+                match entry.role {
+                    RegistrationRole::Commander { ordinal } => {
+                        assert_eq!(ordinal, 0);
+                        assert_eq!(slot + 1, deck.entries.len());
+                        assert_eq!(copy, 0);
+                        assert_eq!(card["zone"], "command");
+                        assert!(!card["commander"].is_null());
+                    }
+                    RegistrationRole::Main => {
+                        assert!(matches!(card["zone"].as_str(), Some("hand" | "library")));
+                        assert!(card["commander"].is_null());
+                    }
+                }
+            }
+            assert_eq!(copies.len(), 100);
         }
     }
 }

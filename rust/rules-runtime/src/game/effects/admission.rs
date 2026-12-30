@@ -79,6 +79,34 @@ pub(crate) fn admit_ability_body(
                     "effect operand requires artifact schema 4",
                 ));
             }
+            if matches!(
+                operation,
+                Operation::AdditionalLandPlay
+                    | Operation::Library {
+                        instruction: LibraryInstruction::RevealLandOrHand
+                    }
+            ) {
+                return Err(invalid_artifact(
+                    "effect requires authoritative land-play or library-disclosure support",
+                ));
+            }
+            if catalog.schema_version() < 6 && operation.requires_v6() {
+                return Err(invalid_artifact(
+                    "effect operand requires artifact schema 6",
+                ));
+            }
+            if matches!(operation, Operation::SoulbondChoice)
+                && (mode.is_some()
+                    || !path.children().is_empty()
+                    || instructions != [Operation::SoulbondChoice]
+                    || !targets.is_empty()
+                    || ability.costs.is_some()
+                    || !matches!(&ability.kind, AbilityKind::Triggered { event } if event.soulbond_role().is_some()))
+            {
+                return Err(invalid_artifact(
+                    "soulbond requires its exact untargeted entry trigger and one choice",
+                ));
+            }
             if catalog.schema_version() < 5 && operation.requires_v5() {
                 return Err(invalid_artifact(
                     "effect operand requires artifact schema 5",
@@ -482,6 +510,19 @@ fn validate_behavior(
             return Err(invalid_artifact("destruction lacks a closed permanent set"));
         }
         Operation::OptionalControlled { optional }
+            if matches!(optional.actor, RecipientRef::TargetController { .. }) =>
+        {
+            if !optional.has_closed_body()
+                || !matches!(ability.kind, AbilityKind::Spell)
+                || targets.len() != 1
+                || catalog.schema_version() < 6
+            {
+                return Err(invalid_artifact(
+                    "affected optional search needs its exact departed controller",
+                ));
+            }
+        }
+        Operation::OptionalControlled { optional }
             if !optional.has_closed_body()
                 || (optional.body[0].target_slot().is_some() != !targets.is_empty())
                 || (!targets.is_empty()
@@ -595,6 +636,76 @@ fn validate_result_operands(
     use crate::game::combat::creature_damage::CreatureDamageMode;
     let source = matches!(ability.kind, AbilityKind::Spell);
     let supported = match operation {
+        Operation::OptionalControlled { optional }
+            if matches!(optional.actor, RecipientRef::TargetController { .. }) =>
+        {
+            source
+                && matches!(instructions, [Operation::Exile {target:0}, Operation::OptionalControlled {optional: actual}] if actual == optional)
+        }
+        Operation::CounterUnlessPaid { price, .. } => {
+            source && price.generic > 0 && price.colored == [0; 6]
+        }
+        Operation::AddOneMana => {
+            targets.is_empty() && matches!(ability.kind, AbilityKind::Triggered { .. })
+        }
+        Operation::AllocatedDamage { allocation } => {
+            use crate::game::artifacts::action_targets::TargetCount;
+            use crate::game::artifacts::allocated_damage::AllocatedDamage;
+            if !source || !targets.is_empty() || instructions.len() != 1 {
+                return Err(invalid_artifact(
+                    "allocated damage needs one exact resolving spell group",
+                ));
+            }
+            let [group] = ability.target_groups.as_slice() else {
+                return Err(invalid_artifact(
+                    "allocated damage needs its one authored damageable group",
+                ));
+            };
+            group.id == allocation.group()
+                && group.requirement == TargetRequirement::AnyTarget
+                && match allocation {
+                    AllocatedDamage::Split { total, .. } => {
+                        group.division == Some(*total)
+                            && matches!(group.count, TargetCount::Range {minimum:1, maximum} if u32::from(maximum) == *total)
+                    }
+                    AllocatedDamage::MultiKickerEach {
+                        kicker_slot,
+                        amount,
+                        ..
+                    } => {
+                        group.division.is_none()
+                            && group.count
+                                == TargetCount::PaidAddon {
+                                    slot: *kicker_slot,
+                                    base: 1,
+                                }
+                            && matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                            && ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0)
+                    }
+                }
+        }
+        Operation::MovePublicZoneSet {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::BattlefieldCreaturesToHand,
+        } => source && targets.is_empty(),
+        Operation::MovePublicZoneSet {
+            selection:
+                crate::game::artifacts::instruction::PublicZoneSelection::OpponentsGraveyardsToExile,
+        } => targets.is_empty() && stack_activation(&ability.kind),
+        Operation::UntapTarget { .. } => stack_activation(&ability.kind),
+        Operation::CreateTokenThenAttachSource { token } => {
+            targets.is_empty()
+                && catalog.token(token).is_some()
+                && catalog
+                    .card_for_ability(&ability.id)
+                    .is_some_and(|card| card.subtypes.iter().any(|subtype| subtype == "equipment"))
+                && matches!(
+                    ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::SelfEnteredBattlefield
+                    }
+                )
+        }
         Operation::Sequence { .. } if super::zone_results::is_creature_exile_body(operation) => {
             stack_activation(&ability.kind)
                 && matches!(targets, [TargetRequirement::Object { predicate }]
@@ -724,6 +835,7 @@ fn validate_result_operands(
                 && match mode {
                     CreatureDamageMode::OneSided => to.types_any == [CardType::Creature, CardType::Planeswalker],
                     CreatureDamageMode::Fight => battlefield_creature(to),
+                    CreatureDamageMode::TrampleExcess => false,
                 })
         }
         _ => return Ok(()),
@@ -790,6 +902,10 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
     let creature = matches!(requirement, TargetRequirement::Creature)
         || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
     match operation {
+        Operation::UntapTarget { .. } => {
+            matches!(requirement, TargetRequirement::Object { predicate }
+            if predicate.zones == [Zone::Battlefield] && predicate.subtypes_any == [String::from("forest")])
+        }
         Operation::TapTarget { .. } => {
             matches!(requirement, TargetRequirement::Object { predicate }
             if battlefield_creature(predicate) && predicate.controller == ControllerRelation::Opponent)
@@ -828,6 +944,13 @@ fn operation_target_is_supported(operation: &Operation, requirement: &TargetRequ
                 if predicate.zones == [Zone::Battlefield] || predicate.zones == [Zone::Graveyard])
         }
         Operation::ExtraTurn { .. } => matches!(requirement, TargetRequirement::Player),
+        Operation::CounterUnlessPaid { .. } => matches!(
+            requirement,
+            TargetRequirement::StackSpell {
+                exclude_self: true,
+                ..
+            }
+        ),
         Operation::ReturnToHand { .. } => {
             creature
                 || matches!(requirement, TargetRequirement::OwnGraveyard { .. })

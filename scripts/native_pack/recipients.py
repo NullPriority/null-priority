@@ -187,10 +187,24 @@ def _lower_controller_token(context, effect, targets):
     return {**token, "recipient": {"target_controller": {"slot": 0}}}
 
 
+def _admitted_optional_draw_source(context, ability):
+    from .triggers import lower as lower_trigger
+
+    if (context.schema_version < 6 or ability.active_zone != "battlefield"
+            or ability.target_schema is not None):
+        return False
+    # Use the same checked producer that supplied the ability envelope.
+    # A free draw uses the controller frozen on that actual trigger occurrence.
+    header = lower_trigger(context, ability)
+    return header is not None and header["kind"] == "triggered"
+
+
 def _lower_optional(context, effect, targets):
     from .instructions import lower as lower_instruction
 
-    ability = _resolving_source(context, self_entry=True)
+    ability = context.current_ability
+    if ability is None:
+        raise PackError("scoped effect lost its declared source ability")
     if (set(effect) != {"op", "player", "effects"} or effect["player"] != "$controller"
             or "effect.choice.optional_fixed" not in ability.capability_dependencies):
         raise PackError("optional instruction needs a proved controller and free offered body")
@@ -198,6 +212,9 @@ def _lower_optional(context, effect, targets):
     if not isinstance(children, list) or len(children) != 1 or not isinstance(children[0], dict):
         raise PackError("optional instruction needs exactly one closed child")
     child_op = children[0].get("op")
+    trigger_draw = not targets and child_op == "draw" and _admitted_optional_draw_source(context, ability)
+    if not trigger_draw:
+        _resolving_source(context, self_entry=True)
     if targets:
         if (context.schema_version < 4 or (ability.event, ability.active_zone) != ("permanent.enter.self", "battlefield")
                 or ability.target_schema != {"categories": ["permanent"], "count": 1,

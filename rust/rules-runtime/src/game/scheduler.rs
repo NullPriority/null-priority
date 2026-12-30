@@ -5,16 +5,33 @@
 
 mod choices;
 mod continuation;
+mod departed_turns;
 mod entry;
 mod execution;
+pub(crate) mod locked_allocation;
+mod opening;
+mod phase_insertion;
 mod placement;
 mod policies;
 pub(crate) mod replies;
+mod rule_modes;
 mod stabilization;
 mod turn;
 mod turn_agenda;
 mod types;
+mod yield_lifetime;
+pub use yield_lifetime::PriorityOpportunityFacts;
+pub(crate) use yield_lifetime::LIMIT_SLOTS as YIELD_LIMIT_SLOTS;
+pub(crate) use policies::{ActiveYieldView, active_yield_for_seat, priority_auto_pass_empty};
 
+pub use departed_turns::{DepartedTurnBoundary, TurnDeparture, has_departed_turn_visit_after};
+pub use opening::{
+    MulliganStatus, OpeningDecisionKind, OpeningDecisionScope, mulligan_penalty, mulligan_round,
+    mulligan_status, opening_decision_scope,
+};
+pub use phase_insertion::PhaseBoundary;
+pub use rule_modes::{IdenticalTriggerOrder, MulliganBottomTiming, SchedulerRuleModes};
+pub(crate) use phase_insertion::{in_inserted_beginning, schedule_additional_beginning};
 pub use policies::{
     PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus,
     PriorityWindowOutcome,
@@ -22,25 +39,30 @@ pub use policies::{
 pub(crate) use policies::{
     edit_priority, fork_timeline, manual_active_main, priority_status, priority_window_clock,
 };
-pub use turn::{active_player, apnap_order, current_turn_entry, turn};
-pub(crate) use turn::{schedule_extra_turn, schedule_turn_skip};
+pub use stabilization::{post_resolution_priority_seat, priority_concession_resume_from};
+pub use turn::{
+    active_player, apnap_order, current_turn_entry, extra_turns, last_normal_turn_player,
+    phase_index, scheduled_turn_skips, step_occurrence, turn, turn_reversal_count, upkeep_completed,
+};
+pub(crate) use turn::{reverse_turn_order, schedule_extra_turn, schedule_turn_skip};
 pub use turn_agenda::{TurnEntry, TurnEntryId, TurnGrantSource};
 pub use types::{
-    Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
+    DecisionRole, Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
     StackConclusion, StackDisclosureBasis, StackEntry, StackKind, StackObject, Step, TurnState,
 };
 
 pub(crate) use super::events::TriggerReceiptId;
 use choices::decision_for;
 pub(crate) use choices::{
-    damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
-    optional_effect_slot, priority_context,
+    damage_replacement_slot, decode_damage_replacement, decode_destruction_replacement,
+    decode_optional_effect, destruction_replacement_slot, optional_effect_slot, priority_context,
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::counter_stack;
 use execution::{Work, drive, run_response};
 pub(crate) use placement::{equivalent_trigger_order, public_stack_card, trigger_order_previews};
+pub use placement::stack_note;
 use replies::{ReplyCompleteness, validate_reply};
 use std::fmt::Display;
 pub(crate) use types::{PendingDecision, PendingKind};
@@ -61,7 +83,13 @@ pub(crate) fn initialize(catalog: &Catalog, state: &mut State) -> Result<(), Err
     initialize_anchor(state);
     let hand_size = state.config().opening_hand_size;
     for seat in apnap_order(state) {
-        draw(catalog, state, seat, hand_size, events::DrawMode::Opening)?;
+        draw_opening(
+            catalog,
+            state,
+            seat,
+            hand_size,
+            events::OpeningDrawReason::OpeningHand,
+        )?;
     }
     drive(catalog, state, Work::OpenRound)
 }
@@ -385,6 +413,14 @@ pub fn decision_owner(state: &State) -> Option<SeatId> {
         .map(|pending| pending.actor)
 }
 
+pub fn decision_role(state: &State, viewer: SeatId) -> Result<Option<DecisionRole>, Error> {
+    let Some(pending) = state.scheduler.pending.as_ref().filter(|pending| pending.actor == viewer && live(state, viewer)) else {
+        return Ok(None);
+    };
+    validate_pending_header(state, pending)?;
+    Ok(Some(pending.kind.decision_role()))
+}
+
 pub fn priority_pass_count(state: &State) -> usize {
     state.scheduler.passes.len()
 }
@@ -476,6 +512,14 @@ pub(crate) fn quote_payment(
     request: &PaymentQuoteRequest,
 ) -> Result<actions::PaymentQuote, Error> {
     let pending = authorize_header(state, actor, request.expected_revision, request.decision_id)?;
+    if catalog.schema_version() >= 6
+        && let PendingKind::TriggerTarget { trigger, .. } = &pending.kind
+    {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        let ability = placement::trigger_ability(catalog, trigger)?;
+        return actions::quote_trigger_targets(state, catalog, trigger, ability, &request.prefix);
+    }
     let resolution = match &pending.kind {
         PendingKind::Priority => None,
         PendingKind::Effect(effect) => {
@@ -654,6 +698,24 @@ fn increment(counter: u64, label: &str) -> Result<u64, Error> {
 
 fn record(state: &mut State, kind: SchedulerEvent) -> Result<(), Error> {
     events::emit(state, EventKind::Scheduler(kind))?;
+    Ok(())
+}
+
+fn draw_opening(
+    catalog: &Catalog,
+    state: &mut State,
+    seat: SeatId,
+    count: usize,
+    reason: events::OpeningDrawReason,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return draw(catalog, state, seat, count, events::DrawMode::Opening);
+    }
+    for _ in 0..count {
+        if events::commit_opening_draw(state, catalog, seat, reason)? == events::DrawResult::Empty {
+            break;
+        }
+    }
     Ok(())
 }
 

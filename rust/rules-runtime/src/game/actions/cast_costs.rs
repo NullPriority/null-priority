@@ -6,9 +6,11 @@ use super::resources::SpendScope;
 use super::{PriorityContext, definition};
 use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog};
 use crate::game::layers::{
-    CastingSubject, MatchContext, ReadStage, casting_characteristics, matches, read_quantity_wide,
+    CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics, matches,
+    read_quantity_wide,
 };
-use crate::game::state::{Card, Player, State};
+use crate::game::scheduler::{StackEntry, StackKind};
+use crate::game::state::{Card, Player, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Offer};
 
 pub(super) struct CastQuote<'a> {
@@ -17,6 +19,7 @@ pub(super) struct CastQuote<'a> {
     pub before_reduction: Price,
     pub reduction: i64,
     pub spend_scope: SpendScope,
+    pub default_destination: Zone,
     pub path: CastPath<'a>,
 }
 
@@ -32,10 +35,19 @@ pub(super) fn cast_quotes<'a>(
     if paths.is_empty() {
         return Ok(Vec::new());
     }
+    if state.rules_profile().action_modes().legendary_sorcery()
+        == super::LegendarySorceryRule::ControlledLegendaryEnabler
+        && printed.legendary
+        && printed.has_type(CardType::Sorcery)
+        && !controls_legendary_spell_enabler(state, catalog, player)?
+    {
+        return Ok(Vec::new());
+    }
     let normal = printed
         .spell_ability()
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
-    let (reduction, spend_scope) = generic_reduction(state, catalog, card, player)?;
+    let (reduction, spend_scope, default_destination) =
+        generic_reduction(state, catalog, card, player)?;
     paths
         .into_iter()
         .map(|path| {
@@ -73,6 +85,7 @@ pub(super) fn cast_quotes<'a>(
                 before_reduction,
                 reduction,
                 spend_scope,
+                default_destination,
                 path,
             })
         })
@@ -108,7 +121,7 @@ fn generic_reduction(
     catalog: &Catalog,
     card: &Card,
     player: &Player,
-) -> Result<(i64, SpendScope), Error> {
+) -> Result<(i64, SpendScope, Zone), Error> {
     let casting = || {
         casting_characteristics(
             state,
@@ -121,6 +134,13 @@ fn generic_reduction(
         )
     };
     let mut subject = (catalog.schema_version() >= 4).then(casting).transpose()?;
+    let default_destination = match subject.as_ref() {
+        Some(facts) => spell_destination(|kind| facts.has_type(kind)),
+        None => {
+            let printed = definition(catalog, card)?;
+            spell_destination(|kind| printed.has_type(kind))
+        }
+    };
     let spend_scope = if subject
         .as_ref()
         .is_some_and(|facts| facts.has_type(CardType::Creature))
@@ -175,5 +195,61 @@ fn generic_reduction(
             }
         }
     }
-    Ok((total, spend_scope))
+    Ok((total, spend_scope, default_destination))
+}
+
+fn controls_legendary_spell_enabler(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    for permanent in state
+        .battlefield()
+        .filter(|card| card.controller == player.id && !card.phased_out)
+    {
+        if frame.current(permanent.reference())?.is_some_and(|facts| {
+            facts.legendary
+                && (facts.has_type(CardType::Creature) || facts.has_type(CardType::Planeswalker))
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn spell_destination(has_type: impl Fn(CardType) -> bool) -> Zone {
+    if has_type(CardType::Instant) || has_type(CardType::Sorcery) {
+        Zone::Graveyard
+    } else {
+        Zone::Battlefield
+    }
+}
+
+/// The successful resolution destination sealed by the actual cast. This
+/// does not decide fizzles, counters or replacement effects such as flashback.
+pub(crate) fn spell_default_destination(
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Zone, Error> {
+    if entry.object.kind != StackKind::Spell {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Only a physical spell has a cast destination",
+        ));
+    }
+    if let Some(destination) = entry
+        .paid_cost
+        .as_ref()
+        .and_then(|paid| paid.default_destination)
+    {
+        return Ok(destination);
+    }
+    let printed = catalog.card(&entry.object.program.card).ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidArtifact,
+            "Resolving card definition is missing",
+        )
+    })?;
+    Ok(spell_destination(|kind| printed.has_type(kind)))
 }

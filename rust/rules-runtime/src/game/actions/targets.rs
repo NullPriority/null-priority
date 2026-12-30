@@ -92,14 +92,20 @@ fn target_is_legal_in(
     let state = frame.state();
     let context = query.context;
     match target {
-        Target::Player { seat } => Ok(matches!(
-            requirement,
-            TargetRequirement::AnyTarget | TargetRequirement::Player
-        ) && state.player(*seat).is_ok_and(|player| player.in_game)),
+        Target::Player { seat } => {
+            Ok((matches!(
+                requirement,
+                TargetRequirement::AnyTarget | TargetRequirement::Player
+            ) || matches!(requirement, TargetRequirement::OpponentPlayer)
+                && *seat != context.actor)
+                && state.player(*seat).is_ok_and(|player| player.in_game))
+        }
         Target::Object { object } => {
             if matches!(
                 requirement,
-                TargetRequirement::Player | TargetRequirement::StackSpell { .. }
+                TargetRequirement::Player
+                    | TargetRequirement::OpponentPlayer
+                    | TargetRequirement::StackSpell { .. }
             ) {
                 return Ok(false);
             }
@@ -193,6 +199,16 @@ fn target_is_legal_in(
                         source: context.source,
                     },
                 ),
+                TargetRequirement::ObjectAlternatives { predicates } => {
+                    crate::game::layers::matches_any(
+                        &facts,
+                        predicates,
+                        MatchContext {
+                            controller: context.actor,
+                            source: context.source,
+                        },
+                    )
+                }
                 _ => false,
             })
         }
@@ -259,7 +275,7 @@ fn candidates<'a>(
         })
     };
     match requirement {
-        TargetRequirement::Player => Box::new(players()),
+        TargetRequirement::Player | TargetRequirement::OpponentPlayer => Box::new(players()),
         TargetRequirement::Creature | TargetRequirement::MentorAttackingCreature => {
             Box::new(battlefield())
         }
@@ -268,6 +284,18 @@ fn candidates<'a>(
             state
                 .cards()
                 .filter(|card| predicate.zones.contains(&card.zone))
+                .map(|card| Target::Object {
+                    object: card.reference(),
+                }),
+        ),
+        TargetRequirement::ObjectAlternatives { predicates } => Box::new(
+            state
+                .cards()
+                .filter(|card| {
+                    predicates
+                        .iter()
+                        .any(|predicate| predicate.zones.contains(&card.zone))
+                })
                 .map(|card| Target::Object {
                     object: card.reference(),
                 }),
@@ -303,6 +331,16 @@ fn legal_candidates<'a>(
     })
 }
 
+pub(super) fn group_candidates(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    requirement: &TargetRequirement,
+) -> Result<Vec<Target>, Error> {
+    let query = trigger.map_or_else(|| TargetQuery::current(context), TargetQuery::for_trigger);
+    legal_candidates(frame, query, requirement).collect()
+}
+
 /// Counts the current legal resolution domain without disclosing its members.
 pub(crate) fn count_legal_targets(
     state: &State,
@@ -328,7 +366,17 @@ pub(super) fn requirement_slots_in(
     context: TargetContext,
     requirements: &[TargetRequirement],
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    scoped_slots(frame, TargetQuery::current(context), requirements)
+    scoped_requirements_in(frame, context, None, requirements)
+}
+
+pub(super) fn scoped_requirements_in(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    requirements: &[TargetRequirement],
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    let query = trigger.map_or_else(|| TargetQuery::current(context), TargetQuery::for_trigger);
+    scoped_slots(frame, query, requirements)
 }
 
 pub(crate) fn trigger_target_slots(
@@ -337,11 +385,7 @@ pub(crate) fn trigger_target_slots(
     trigger: &Trigger,
     ability: &AbilityDefinition,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
-    scoped_slots(
-        &CharacteristicRead::new(state, catalog),
-        TargetQuery::for_trigger(trigger),
-        &ability.targets,
-    )
+    super::modal_targets::trigger_declaration_slots(state, catalog, trigger, ability)
 }
 
 fn scoped_slots(
@@ -386,13 +430,19 @@ pub(super) fn announced_requirements(
     requirements: &[TargetRequirement],
     selection: &Selection,
 ) -> Result<Vec<Target>, Error> {
-    announced_in(
-        state,
-        catalog,
-        TargetQuery::current(context),
-        requirements,
-        selection,
-    )
+    announced_scoped_requirements(state, catalog, context, None, requirements, selection)
+}
+
+pub(super) fn announced_scoped_requirements(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    requirements: &[TargetRequirement],
+    selection: &Selection,
+) -> Result<Vec<Target>, Error> {
+    let query = trigger.map_or_else(|| TargetQuery::current(context), TargetQuery::for_trigger);
+    announced_in(state, catalog, query, requirements, selection)
 }
 
 pub(crate) fn announced_trigger_targets(

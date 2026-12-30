@@ -1,6 +1,6 @@
 //! Bind authored zone-result operands without another zone mutation path.
 
-use super::{effect_error, invalid_state, resolution_ability};
+use super::{effect_error, invalid_state};
 use crate::game::artifacts::instruction_path::{
     EffectCondition, InstructionBranch, InstructionPath,
 };
@@ -35,11 +35,10 @@ pub(super) fn departure_demands(
     if !path.children().is_empty() {
         return Ok(BTreeMap::new());
     }
-    let Some(ability) = resolution_ability(catalog, entry)? else {
+    let Some(current) = super::current_instruction(catalog, entry)? else {
         return Ok(BTreeMap::new());
     };
-    let body = crate::game::actions::bound_ability_body(ability, entry.paid_cost.as_ref())?;
-    let (target, quantities) = match body.instructions.get(path.root()..).unwrap_or_default() {
+    let (target, quantities) = match current.body.get(path.root()..).unwrap_or_default() {
         [
             Operation::Exile { target },
             Operation::GainLifeAmount {
@@ -69,6 +68,11 @@ pub(super) fn departure_demands(
             },
             ..,
         ] if target == slot => (*target, Vec::new()),
+        [Operation::Exile { target }, Operation::OptionalControlled { optional }, ..]
+            if optional.actor == (RecipientRef::TargetController { slot: *target }) =>
+            (*target, Vec::new()),
+        [Operation::Exile { target }, Operation::CreateToken { recipient: Some(RecipientRef::TargetController { slot }), .. }, ..]
+            if target == slot => (*target, Vec::new()),
         _ => return Ok(BTreeMap::new()),
     };
     let Some(Target::Object { object }) = entry.object.targets.get(usize::from(target)) else {
@@ -195,4 +199,56 @@ pub(super) fn is_creature_exile_body(operation: &Operation) -> bool {
         Operation::AddSourceCounters {kind: crate::game::artifacts::CounterKind::PlusOnePlusOne, count:1},
         Operation::GainLife {amount: 1},
     ]))
+}
+
+/// Select the printed public scope once and send every exact proposal through
+/// the ordinary replacement batch. There is no per-recipient mutation loop.
+pub(super) fn public_moves(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    selection: crate::game::artifacts::instruction::PublicZoneSelection,
+) -> Result<Vec<ZoneProposal>, Error> {
+    use crate::game::artifacts::{ObjectPredicate, instruction::PublicZoneSelection};
+    let actor = entry.object.controller;
+    let (objects, destination) = match selection {
+        PublicZoneSelection::BattlefieldCreaturesToHand => {
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            let objects = crate::game::layers::select_battlefield(
+                state,
+                catalog,
+                &predicate,
+                crate::game::layers::MatchContext {
+                    controller: actor,
+                    source: entry.object.source,
+                },
+            )?;
+            (objects, Zone::Hand)
+        }
+        PublicZoneSelection::OpponentsGraveyardsToExile => {
+            let objects = crate::game::scheduler::apnap_order(state)
+                .into_iter()
+                .filter(|seat| *seat != actor)
+                .flat_map(|seat| state.objects_in(seat, Zone::Graveyard))
+                .map(|id| {
+                    state
+                        .card(*id)
+                        .ok_or_else(|| invalid_state("public graveyard lost its checked object"))
+                        .map(|card| card.reference())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            (objects, Zone::Exile)
+        }
+    };
+    objects
+        .into_iter()
+        .map(|object| {
+            ZoneProposal::for_object(state, object, destination, None)
+                .map_err(|error| effect_error(entry, error))
+        })
+        .collect()
 }

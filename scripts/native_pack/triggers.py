@@ -4,6 +4,7 @@ The common exporter verifies trust and orders occurrence-bound instructions.
 This module only recognizes conditions the native event owner can evaluate.
 """
 
+from . import combat_trigger_extensions, entry_trigger_extensions
 from .context import CARD_TYPES
 
 
@@ -225,6 +226,61 @@ def _v5_multi_event(ability):
     return {"kind": "triggered", "event": {"subscriptions": subscriptions}}
 
 
+def soulbond_role(kind):
+    if not isinstance(kind, dict) or kind.get("kind") != "triggered":
+        return None
+    event = kind.get("event")
+    if not isinstance(event, dict) or set(event) != {"subscription"}:
+        return None
+    subscription = event["subscription"]
+    if not isinstance(subscription, dict):
+        return None
+    condition = subscription.get("intervening")
+    if condition == {"kind": "soulbond_own_entry"}:
+        return "own_entry"
+    if condition == {"kind": "soulbond_other_entry"}:
+        return "other_entry"
+    return None
+
+
+def _soulbond_timing(ability):
+    from quorune.soulbond_model import (
+        SOULBOND_CHOICE_OPERATION, SOULBOND_COVERAGE, SOULBOND_OTHER_CONDITION, SOULBOND_SELF_CONDITION,
+    )
+
+    if (ability.active_zone != "battlefield" or ability.target_schema is not None
+            or ability.trigger_limit is not None or SOULBOND_COVERAGE not in ability.coverage
+            or "intervening_condition" not in ability.coverage or len(ability.effects) != 1):
+        return None
+    if ability.event == "permanent.enter.self":
+        other = False
+        expected = [{"field": SOULBOND_SELF_CONDITION, "op": "truthy"}]
+    elif ability.event == "permanent.enter":
+        other = True
+        expected = [
+            {"field": SOULBOND_OTHER_CONDITION, "op": "truthy"},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+            _CONTROLLER,
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]
+    else:
+        return None
+    if ability.event_condition != {"all": expected} or ability.effects[0] != {
+        "op": SOULBOND_CHOICE_OPERATION, "player": "$controller", "source_ref": "$source",
+        "source_identity": "$context.source_logical_object_id",
+        "mode": "other_entry" if other else "source_entry",
+        "entered_ref": "$context.card" if other else None,
+        "entered_identity": "$context.card_object_identity" if other else None,
+    }:
+        return None
+    return _subscription("battlefield", {
+        "kind": "zone", "transition": "enter", "subject": "other" if other else "source",
+        "predicate": {"zones": ["battlefield"], "types_all": ["creature"],
+                      "controller": "context_controller" if other else "any"},
+        "token": None,
+    }, intervening={"kind": "soulbond_other_entry" if other else "soulbond_own_entry"})
+
+
 def _v5_timing(ability):
     if ability.active_zone != "battlefield" or ability.target_schema is not None or ability.trigger_limit is not None:
         return None
@@ -391,6 +447,13 @@ def lower(context, ability):
     ):
         return None
     condition = ability.event_condition
+    if context is not None and context.schema_version >= 6:
+        if timing := (
+            _soulbond_timing(ability)
+            or entry_trigger_extensions.lower(ability)
+            or combat_trigger_extensions.lower(ability)
+        ):
+            return timing
     if context is not None and context.schema_version >= 5:
         if timing := _v5_timing(ability):
             return timing

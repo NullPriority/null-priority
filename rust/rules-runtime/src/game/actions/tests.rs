@@ -35,6 +35,7 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
         basic: land,
         token: false,
         snow: false,
+        world: false,
         subtypes: land.then(|| vec![name.into()]).unwrap_or_default(),
         power: creature.then_some(2),
         toughness: creature.then_some(2),
@@ -67,6 +68,8 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
             instructions: Vec::new(),
             costs: None,
             modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
         }],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
@@ -127,6 +130,8 @@ fn setup_with(seats: u16, cards: Vec<FixtureCard>, more: Vec<CardDefinition>) ->
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     let mut definitions = vec![
         card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
@@ -430,7 +435,28 @@ fn commander_tax_from_command_and_ordered_manual_funding() {
     );
     reject_unchanged(&mut game, &fraudulent, ErrorCode::InvalidSelection);
     let cast = command(&game, A, cast, manual(sources));
-    let transition = game.submit(&cast).unwrap();
+    let before_declared = serde_json::to_vec(&game.snapshot()).unwrap();
+    let base_only = QuotedManaPrice {
+        generic: 0,
+        colored: [1, 0, 0, 0, 0, 0],
+    };
+    assert_eq!(
+        game.submit_with_declared_price(&cast, Some(base_only))
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidSelection
+    );
+    assert_eq!(
+        serde_json::to_vec(&game.snapshot()).unwrap(),
+        before_declared
+    );
+    let with_tax = QuotedManaPrice {
+        generic: 2,
+        ..base_only
+    };
+    let transition = game
+        .submit_with_declared_price(&cast, Some(with_tax))
+        .unwrap();
     let produced: Vec<_> = transition
         .events
         .iter()
@@ -512,6 +538,8 @@ fn activated(
         instructions,
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     }
 }
 
@@ -933,6 +961,8 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
         instructions: vec![],
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     let mut big = card(BIG, "Rumbling Baloth", CardType::Creature, ManaColor::Green);
     big.power = Some(4);
@@ -1067,6 +1097,8 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
         instructions: Vec::new(),
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     axe.abilities.push(AbilityDefinition {
         id: format!("{AXE}:equip"),
@@ -1093,6 +1125,8 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
         instructions: vec![Operation::AttachSource { target: 0 }],
         costs: None,
         modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
     });
     let mut game = setup_with(
         2,

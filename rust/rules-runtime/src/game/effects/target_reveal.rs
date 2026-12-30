@@ -184,23 +184,39 @@ pub(crate) fn validate_revealed_entry(
     receipt: &LibraryRevealReceipt,
     continuation: &events::ZoneContinuation,
 ) -> Result<(), Error> {
-    let prior = entry
-        .previous_effect_result
-        .as_ref()
-        .ok_or_else(|| invalid_state("held reveal lost its committed shuffle"))?;
-    let (owner, shuffle) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
+    let (owner, cause, destination) = match path::operation_at(catalog, entry, authored)? {
+        Operation::Library {
+            instruction: crate::game::artifacts::library::LibraryInstruction::RevealLandOrHand,
+        } => (
+            entry.object.controller,
+            super::cause(entry),
+            land_or_hand_destination(catalog, receipt)?,
+        ),
+        _ => {
+            let prior = entry
+                .previous_effect_result
+                .as_ref()
+                .ok_or_else(|| invalid_state("held reveal lost its committed shuffle"))?;
+            let (owner, shuffle) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
+            (owner, Some(shuffle), Zone::Battlefield)
+        }
+    };
     if receipt.owner() != owner
-        || events::event_at(state, receipt.event()).and_then(|row| row.cause) != Some(shuffle)
+        || events::event_at(state, receipt.event()).and_then(|row| row.cause) != cause
     {
         return Err(invalid_state(
-            "held entry reveal belongs to a different owner or shuffle",
+            "held reveal belongs to a different owner or event",
         ));
     }
     events::validate_held_public_library_reveal(state, receipt)
         .map_err(|error| effect_error(entry, error))?;
-    let expected =
-        ZoneProposal::for_object(state, receipt.object(), Zone::Battlefield, Some(owner))
-            .map_err(|error| effect_error(entry, error))?;
+    let expected = ZoneProposal::for_object(
+        state,
+        receipt.object(),
+        destination,
+        (destination == Zone::Battlefield).then_some(owner),
+    )
+    .map_err(|error| effect_error(entry, error))?;
     if continuation.proposals() != [expected]
         || !continuation.options().enters_tapped.is_empty()
         || continuation.options().cause != Some(receipt.event())
@@ -279,9 +295,10 @@ pub(crate) fn prepare_revealed_entry(
     let Some(proposal) = proposal else {
         return Ok(completed(true));
     };
-    if catalog
-        .card(receipt.card())
-        .is_some_and(|card| card.aura_enchant.is_some())
+    if proposal.destination == Zone::Battlefield
+        && catalog
+            .card(receipt.card())
+            .is_some_and(|card| card.aura_enchant.is_some())
     {
         return match aura_choice(state, catalog, &receipt)? {
             AuraEntryProgress::Choose(choice) => Ok(pending_effect(
@@ -435,4 +452,18 @@ pub(crate) fn finish_revealed_entry(
             },
         )),
     }
+}
+
+fn land_or_hand_destination(
+    catalog: &Catalog,
+    receipt: &LibraryRevealReceipt,
+) -> Result<Zone, Error> {
+    let revealed = catalog
+        .card(receipt.card())
+        .ok_or_else(|| invalid_state("revealed top has no actual definition"))?;
+    Ok(if revealed.has_type(CardType::Land) {
+        Zone::Battlefield
+    } else {
+        Zone::Hand
+    })
 }

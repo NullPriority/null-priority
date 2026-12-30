@@ -26,6 +26,123 @@ fn load_fixture() -> (Fixture, Arc<Catalog>) {
     (row, catalog)
 }
 
+#[test]
+#[ignore = "requires verified original Game Record and its real native Catalog"]
+fn explicit_stock_profile_requires_the_verified_anchor_after_actual_priority_handoff() {
+    use _quorune_rules_native::game::{
+        Game, Viewer,
+        rules_profile::RulesEdition,
+        state::{SeatId, Snapshot},
+        wire::{Action, Command, Selection},
+    };
+    use null_priority_game_api::native_record::{
+        open_verified_stock_priority, restore_verified_stock_priority_snapshot,
+    };
+
+    let (fixture, catalog) = load_fixture();
+    let directory =
+        GameRecordDirectory::open(fixture.before.parent().unwrap(), &fixture.id).unwrap();
+    let verified = directory.read_verified_checkpoint().unwrap();
+    let revision = verified.revision();
+    let stock_bytes = fs::read(fixture.before.join("checkpoint.json")).unwrap();
+    let foreign = open_verified_stock_priority(&directory, catalog.clone(), "B", revision)
+        .err()
+        .unwrap();
+    assert_eq!(foreign.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        fs::read(fixture.before.join("checkpoint.json")).unwrap(),
+        stock_bytes
+    );
+
+    let mut game =
+        open_verified_stock_priority(&directory, catalog.clone(), "A", revision).unwrap();
+    assert_eq!(
+        game.trusted_state().rules_profile().edition(),
+        RulesEdition::VerifiedStockV3
+    );
+    assert!(game.observe(Viewer::Spectator).unwrap().decision.is_none());
+    let decision = game
+        .observe(Viewer::Seat(SeatId(0)))
+        .unwrap()
+        .decision
+        .unwrap();
+    let pass = decision
+        .offers
+        .iter()
+        .find(|offer| offer.action == Action::Pass)
+        .unwrap();
+    game.submit(&Command {
+        pilot: SeatId(0),
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: pass.id,
+        selection: Selection::default(),
+    })
+    .unwrap();
+    assert_eq!(game.decision_owner(), Some(SeatId(1)));
+
+    let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+    let decoded = || serde_json::from_slice::<Snapshot>(&saved).unwrap();
+    assert!(Game::restore(catalog.clone(), decoded()).is_err());
+    let reopened =
+        restore_verified_stock_priority_snapshot(&directory, catalog, "A", revision, decoded())
+            .unwrap();
+    assert_eq!(reopened.decision_owner(), Some(SeatId(1)));
+    assert_eq!(serde_json::to_vec(&reopened.snapshot()).unwrap(), saved);
+    assert_eq!(
+        fs::read(fixture.before.join("checkpoint.json")).unwrap(),
+        stock_bytes
+    );
+}
+
+#[test]
+#[ignore = "requires verified original Game Record and its real native Catalog"]
+fn stock_priority_rejects_disagreement_on_state_modes_and_registration() {
+    use null_priority_game_api::native_record::open_verified_stock_priority;
+
+    let (fixture, catalog) = load_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let directory = copy_record(&fixture.before, temp.path(), &fixture.id);
+    let copy = temp.path().join(&fixture.id);
+    let checkpoint_path = copy.join("checkpoint.json");
+    let checkpoint_bytes = fs::read(&checkpoint_path).unwrap();
+    let revision = directory.read_verified_checkpoint().unwrap().revision();
+    open_verified_stock_priority(&directory, catalog.clone(), "A", revision).unwrap();
+
+    let manifest_path = copy.join("manifest.json");
+    let original: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    for (key, expected) in [
+        ("control_history_version", 2),
+        ("library_selection_knowledge_version", 1),
+        ("permanent_entry_identity_version", 1),
+        ("keyword_counter_timestamp_version", 2),
+        ("registered_identity_version", 1),
+    ] {
+        assert_eq!(original["format"][key], expected);
+        for replacement in [None, Some(Value::Null), Some(Value::from(0))] {
+            let mut altered = original.clone();
+            let format = altered["format"].as_object_mut().unwrap();
+            match replacement {
+                Some(value) => {
+                    format.insert(key.into(), value);
+                }
+                None => {
+                    format.remove(key);
+                }
+            }
+            let manifest_bytes = serde_json::to_vec(&altered).unwrap();
+            fs::write(&manifest_path, &manifest_bytes).unwrap();
+            let error = open_verified_stock_priority(&directory, catalog.clone(), "A", revision)
+                .err()
+                .expect("misbound stock state mode");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(error.to_string().contains(key), "{error}");
+            assert_eq!(fs::read(&manifest_path).unwrap(), manifest_bytes);
+            assert_eq!(fs::read(&checkpoint_path).unwrap(), checkpoint_bytes);
+        }
+    }
+}
+
 /// Keep a failure actionable without printing private zone contents.
 fn first_difference(actual: &Value, reference: &Value, path: &str) -> Option<String> {
     if actual == reference {
@@ -611,4 +728,79 @@ fn verified_stock_scry_forks_to_a_fresh_native_only_private_continuation() {
     );
     assert_eq!(read_frame("held", "checkpoint.json"), held_bytes);
     assert_eq!(read_frame("held", "commands.jsonl"), held_commands);
+}
+
+#[test]
+#[ignore = "requires verified original Game Record and its real native Catalog"]
+fn stock_priority_rejects_unbound_commander_and_printing_after_checkpoint_verification() {
+    use null_priority_game_api::native_record::open_verified_stock_priority;
+    use serde_json::json;
+
+    let (fixture, catalog) = load_fixture();
+    for (key, replacement, kind) in [
+        ("initial_identity", None, io::ErrorKind::InvalidData),
+        (
+            "commander_designation_id",
+            Some(json!("commander:B:1")),
+            io::ErrorKind::InvalidData,
+        ),
+        (
+            "printing",
+            Some(json!({"set_code": "lea", "collector_number": "1"})),
+            io::ErrorKind::Unsupported,
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let mut directory = copy_record(&fixture.before, temp.path(), &fixture.id);
+        let copy = temp.path().join(&fixture.id);
+        let verified = directory.read_verified_checkpoint().unwrap();
+        let mut cards: Value =
+            serde_json::from_str(verified.state_member("cards").unwrap().get()).unwrap();
+        let (_, commander) = cards
+            .as_object_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(_, card)| card["owner"] == "A" && card["is_commander"] == true)
+            .unwrap();
+        let row = commander.as_object_mut().unwrap();
+        match replacement {
+            Some(value) => {
+                row.insert(key.into(), value);
+            }
+            None => {
+                assert!(row.remove(key).is_some());
+            }
+        }
+        let mut draft = verified.draft();
+        draft.set("cards", &cards).unwrap();
+        let encoded = draft.encode().unwrap();
+        let manifest_path = copy.join("manifest.json");
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["final_state_hash"] = json!(encoded.state_hash);
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        directory
+            .commit(RecordUpdate {
+                previous_state_hash: verified.state_hash(),
+                manifest: &manifest_bytes,
+                checkpoint: &encoded.bytes,
+                journals: std::array::from_fn(|_| JournalUpdate::Unchanged),
+            })
+            .unwrap();
+        assert_eq!(
+            directory.read_verified_checkpoint().unwrap().state_hash(),
+            encoded.state_hash,
+        );
+        let error =
+            open_verified_stock_priority(&directory, catalog.clone(), "A", verified.revision())
+                .err()
+                .expect("unbound physical registration");
+        assert_eq!(error.kind(), kind);
+        assert!(error.to_string().contains(key), "{error}");
+        assert_eq!(fs::read(&manifest_path).unwrap(), manifest_bytes);
+        assert_eq!(
+            fs::read(copy.join("checkpoint.json")).unwrap(),
+            encoded.bytes,
+        );
+    }
 }

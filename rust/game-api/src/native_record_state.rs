@@ -19,7 +19,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 
 use crate::native_record::{
-    dialect::LegacyDialect,
+    dialect::{LegacyDialect, MarkerPresence, StateMarker},
     fixed_basic_source,
     stack::{self, HistoricPriorityBoundary, StackSource},
 };
@@ -60,6 +60,8 @@ const TOP_LEVEL: &[&str] = &[
     "phase",
     "phase_index",
     "players",
+    "post_resolution_priority_seat",
+    "priority_concession_resume_from",
     "priority_epoch",
     "priority_passes",
     "priority_player",
@@ -333,6 +335,21 @@ pub(crate) fn decode(
     verified: &VerifiedCheckpoint,
     catalog: &Catalog,
 ) -> io::Result<(LegacyPriorityCandidate, LegacyDialect, Value)> {
+    decode_in_scope(verified, catalog, false)
+}
+
+pub(crate) fn decode_verified_control_history(
+    verified: &VerifiedCheckpoint,
+    catalog: &Catalog,
+) -> io::Result<(LegacyPriorityCandidate, LegacyDialect, Value)> {
+    decode_in_scope(verified, catalog, true)
+}
+
+fn decode_in_scope(
+    verified: &VerifiedCheckpoint,
+    catalog: &Catalog,
+    verified_control_history: bool,
+) -> io::Result<(LegacyPriorityCandidate, LegacyDialect, Value)> {
     for key in verified.state_member_names() {
         if !TOP_LEVEL.contains(&key) && !LegacyDialect::knows_state_marker(key) {
             return Err(unsupported(&format!("state.{key}")));
@@ -342,7 +359,11 @@ pub(crate) fn decode(
         return Err(unsupported("the verified historical match is terminal"));
     }
     let config_markers = raw_member::<BTreeMap<String, Box<RawValue>>>(verified, "config")?;
-    let dialect = LegacyDialect::decode(verified, &config_markers)?;
+    let dialect = if verified_control_history {
+        LegacyDialect::decode_for_verified_control_history(verified, &config_markers)?
+    } else {
+        LegacyDialect::decode(verified, &config_markers)?
+    };
     for key in [
         "annotations",
         "capabilities",
@@ -373,6 +394,7 @@ pub(crate) fn decode(
     {
         return Err(malformed("turn_order"));
     }
+    reject_unconverted_priority_anchors(verified, &seats)?;
     let active: String = raw_member(verified, "active_player")?;
     let priority: String = raw_member(verified, "priority_player")?;
     let passes: Vec<String> = raw_member(verified, "priority_passes")?;
@@ -433,11 +455,13 @@ pub(crate) fn decode(
             "vanguard_modifiers",
         ],
     )?;
+    let strict_mana: bool = field(config, "strict_mana")?;
+    let strict_timing: bool = field(config, "strict_timing")?;
     if field::<String>(config, "format_name")? != "commander"
         || field::<String>(config, "review_profile")? != "commander_review"
         || field::<bool>(config, "auto_pass_empty_priority")?
-        || !field::<bool>(config, "strict_mana")?
-        || !field::<bool>(config, "strict_timing")?
+        || !strict_mana
+        || !strict_timing
     {
         return Err(unsupported("state.config ordinary priority profile"));
     }
@@ -450,17 +474,44 @@ pub(crate) fn decode(
         first_player_draws_on_turn_one: optional(config, "first_player_draws_on_turn_one")?,
         poison_to_lose: field(config, "poison_to_lose")?,
         commander_damage_to_lose: field(config, "commander_damage_to_lose")?,
+        hidden_information_mode: optional(config, "hidden_information_mode")?.unwrap_or_default(),
+        trace_level: optional(config, "trace_level")?.unwrap_or_default(),
+        auto_resolve_registered_semantics: match config.get("auto_resolve_registered_semantics") {
+            None => true,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(malformed("config.auto_resolve_registered_semantics")),
+        },
+        auto_untap: optional(config, "auto_untap")?.unwrap_or(true),
+        auto_draw: optional(config, "auto_draw")?.unwrap_or(true),
+        realistic_mulligan_guard: optional(config, "realistic_mulligan_guard")?.unwrap_or(true),
+        auto_pass_empty_priority: Some(false),
+        manual_active_main_phase: optional(config, "manual_active_main_phase")?,
+        max_players: config
+            .get("max_players")
+            .map(|_| field(config, "max_players"))
+            .transpose()?
+            .unwrap_or(6),
+        setup_profile: config
+            .get("profile")
+            .map(|_| field(config, "profile"))
+            .transpose()?
+            .unwrap_or_default(),
+        strict_mana,
+        strict_timing,
         priority_controls: false,
         format: _quorune_rules_native::game::state::GameFormat::Commander,
         review_profile: _quorune_rules_native::game::artifacts::CapabilityProfile::CommanderReview,
+        ..GameConfig::default()
     };
     let game_id: String = raw_member(verified, "game_id")?;
     let shared_rooms =
         optional_member::<u64>(verified, "split_permanent_face_values_version")? == Some(2);
+    let registered_identity =
+        dialect.state_marker(StateMarker::RegisteredIdentityVersion) == MarkerPresence::Version(1);
     let mut raw_cards = raw_member::<BTreeMap<String, Value>>(verified, "cards")?
         .into_iter()
         .map(|(key, raw)| {
-            let card = decode_card(raw, &key, &seats)?;
+            let card = decode_card(raw, &key, &seats, catalog, registered_identity)?;
             Ok((key, card))
         })
         .collect::<io::Result<BTreeMap<_, _>>>()?;
@@ -525,13 +576,14 @@ pub(crate) fn decode(
         &stack_input.stack,
     )?;
     let mut raw_players: BTreeMap<String, Value> = raw_member(verified, "players")?;
+    let mut deck_names: BTreeMap<String, String> = raw_member(verified, "deck_names")?;
     let mut players = Vec::with_capacity(seats.len());
     let mut cards = Vec::with_capacity(raw_cards.len());
     for seat in &seats {
         let row = raw_players
             .remove(seat)
             .ok_or_else(|| malformed("players"))?;
-        players.push(decode_player(&row, seat)?);
+        players.push(decode_player(&row, seat, deck_names.remove(seat))?);
         let zones = field::<BTreeMap<String, Vec<String>>>(&row, "zones")?;
         for (name, members) in zones {
             let zone = match name.as_str() {
@@ -562,6 +614,9 @@ pub(crate) fn decode(
             }
         }
     }
+    if !deck_names.is_empty() {
+        return Err(malformed("deck_names contains an unknown seat"));
+    }
     for key in stack_input.physical_cards {
         cards.push(
             raw_cards
@@ -577,21 +632,24 @@ pub(crate) fn decode(
         return Err(malformed("commander_oracle_ids"));
     }
     for (index, seat) in seats.iter().enumerate() {
-        let expected = cards
-            .iter()
-            .filter(|card| {
-                card.owner == SeatId(index as u16) && card.commander_designation.is_some()
-            })
-            .map(|card| card.definition.as_str())
-            .collect::<Vec<_>>();
-        if registered
-            .get(seat)
-            .map(|ids| ids.iter().map(String::as_str).collect::<Vec<_>>())
-            != Some(expected)
-        {
-            return Err(malformed(
-                "registered physical commander does not match legacy declaration",
-            ));
+        let path = format!("commander_oracle_ids.{seat}");
+        let declared = registered.get(seat).ok_or_else(|| malformed(&path))?;
+        let mut physical = cards.iter().filter(|card| {
+            card.owner == SeatId(index as u16) && card.commander_designation.is_some()
+        });
+        let first = match (declared.as_slice(), physical.next(), physical.next()) {
+            ([definition], Some(card), None) if definition == &card.definition => card,
+            ([_, _], Some(_), Some(_)) => {
+                return Err(unsupported(&format!("{path} paired physical commanders")));
+            }
+            _ => return Err(malformed(&path)),
+        };
+        let expected = format!("commander:{seat}:1");
+        if first.commander_designation.as_deref() != Some(expected.as_str()) {
+            return Err(malformed(&format!(
+                "cards.{}.commander_designation_id",
+                first.historical_object_id,
+            )));
         }
     }
     bind_reversible_sources(&mut players, &cards, &authority, catalog)?;
@@ -950,7 +1008,11 @@ struct WireLandPlayAccounting {
     played: u32,
 }
 
-fn decode_player(row: &Value, seat: &str) -> io::Result<LegacyPriorityPlayer> {
+fn decode_player(
+    row: &Value,
+    seat: &str,
+    deck_name: Option<String>,
+) -> io::Result<LegacyPriorityPlayer> {
     let path = format!("players.{seat}");
     allow_keys(row, &path, PLAYER_KEYS)?;
     require_neutral(
@@ -1007,13 +1069,14 @@ fn decode_player(row: &Value, seat: &str) -> io::Result<LegacyPriorityPlayer> {
     let mana_sources = parse_mana_sources(&row["stats"], mana)?;
     Ok(LegacyPriorityPlayer {
         label: seat.into(),
+        deck_name,
         life: field(row, "life")?,
         poison: field(row, "poison")?,
         energy: field(row, "energy")?,
         mana,
         mana_sources,
         turns_begun: field(row, "turns_begun")?,
-        last_upkeep_timestamp: optional(row, "last_upkeep_timestamp")?.unwrap_or(0),
+        last_upkeep_timestamp: optional(row, "last_upkeep_timestamp")?,
         land_plays_remaining,
         max_hand_size: field(row, "max_hand_size")?,
         mulligans_taken: field(row, "mulligans_taken")?,
@@ -1023,9 +1086,16 @@ fn decode_player(row: &Value, seat: &str) -> io::Result<LegacyPriorityPlayer> {
     })
 }
 
-fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPriorityCard> {
+fn decode_card(
+    row: Value,
+    key: &str,
+    seats: &[String],
+    catalog: &Catalog,
+    registered_identity: bool,
+) -> io::Result<LegacyPriorityCard> {
     let path = format!("cards.{key}");
     allow_keys(&row, &path, CARD_KEYS)?;
+    validate_physical_object_kind(&row, &path)?;
     require_neutral(
         &row,
         &path,
@@ -1057,12 +1127,7 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
             "world_supertype_timestamp",
         ],
     )?;
-    if field::<String>(&row, "object_id")? != key
-        || optional::<String>(&row, "object_kind")?
-            .as_deref()
-            .unwrap_or("card")
-            != "card"
-    {
+    if field::<String>(&row, "object_id")? != key {
         return Err(malformed(&path));
     }
     let zone: Zone = field(&row, "zone")?;
@@ -1108,8 +1173,27 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         known_to = (0..seats.len()).map(|index| SeatId(index as u16)).collect();
         revealed_to.clone_from(&known_to);
     }
+    let definition: String = field(&row, "oracle_id")?;
+    if registered_identity
+        && commander_designation.is_some()
+        && row.get("initial_identity").is_none()
+    {
+        return Err(malformed(&format!("{path}.initial_identity")));
+    }
+    verify_original_color_identity(&row, &path, &definition, catalog)?;
+    // A nonempty Stock printing needs an exact physical-copy pin in the
+    // Catalog before this boundary can restore and project it.
+    match row.get("printing") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(value)) if !value.is_empty() => {
+            return Err(unsupported(&format!(
+                "{path}.printing requires a Catalog copy pin"
+            )));
+        }
+        Some(_) => return Err(malformed(&format!("{path}.printing"))),
+    }
     Ok(LegacyPriorityCard {
-        definition: field(&row, "oracle_id")?,
+        definition,
         printed_name: field(&row, "printed_name")?,
         historical_object_id: key.into(),
         historical_ref: field(&row, "ref")?,
@@ -1122,7 +1206,7 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         zone,
         incarnation,
         timestamp: field(&row, "zone_timestamp")?,
-        control_since: field(&row, "acquired_control_turn_count")?,
+        acquired_control_turn_count: field(&row, "acquired_control_turn_count")?,
         control_timestamp: optional(&row, "acquired_control_timestamp")?.unwrap_or(0),
         entered_on: field(&row, "entered_battlefield_turn_sequence")?,
         last_activation_turn,
@@ -1133,6 +1217,139 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         known_to,
         revealed_to,
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireInitialIdentity {
+    oracle_id: String,
+    printed: Vec<String>,
+}
+
+fn verify_original_color_identity(
+    row: &Value,
+    path: &str,
+    definition: &str,
+    catalog: &Catalog,
+) -> io::Result<()> {
+    use _quorune_rules_native::game::artifacts::ManaColor;
+
+    let Some(raw) = row.get("initial_identity") else {
+        return Ok(());
+    };
+    let field = format!("{path}.initial_identity");
+    let identity: WireInitialIdentity =
+        serde_json::from_value(raw.clone()).map_err(|_| malformed(&field))?;
+    if identity.oracle_id != definition
+        || identity.printed.windows(2).any(|pair| pair[0] >= pair[1])
+        || identity
+            .printed
+            .iter()
+            .any(|item| !matches!(item.as_str(), "W" | "U" | "B" | "R" | "G"))
+    {
+        return Err(malformed(&field));
+    }
+    let original = catalog
+        .original_card_identity(definition)
+        .ok_or_else(|| unsupported(&field))?;
+    let mut printed = original
+        .printed_colors
+        .iter()
+        .filter_map(|color| match color {
+            ManaColor::White => Some("W"),
+            ManaColor::Blue => Some("U"),
+            ManaColor::Black => Some("B"),
+            ManaColor::Red => Some("R"),
+            ManaColor::Green => Some("G"),
+            ManaColor::Colorless => None,
+        })
+        .collect::<Vec<_>>();
+    printed.sort_unstable();
+    printed.dedup();
+    if !identity.printed.iter().map(String::as_str).eq(printed) {
+        return Err(unsupported(&field));
+    }
+    Ok(())
+}
+
+fn validate_physical_object_kind(row: &Value, path: &str) -> io::Result<()> {
+    match row.get("object_kind") {
+        None => Ok(()),
+        Some(Value::String(kind)) if kind == "card" => Ok(()),
+        Some(Value::String(kind))
+            if matches!(
+                kind.as_str(),
+                "token" | "spell_copy" | "card_copy" | "emblem" | "dungeon"
+            ) =>
+        {
+            Err(unsupported(&format!("{path}.object_kind")))
+        }
+        _ => Err(malformed(&format!("{path}.object_kind"))),
+    }
+}
+
+#[cfg(test)]
+mod legacy_object_kind_tests {
+    use super::validate_physical_object_kind;
+    use serde_json::json;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn omitted_physical_kind_differs_from_null_and_known_unimplemented_kinds() {
+        assert!(validate_physical_object_kind(&json!({}), "cards.P1").is_ok());
+        assert!(validate_physical_object_kind(&json!({"object_kind":"card"}), "cards.P1").is_ok());
+        for malformed in [
+            json!(null),
+            json!(true),
+            json!(42),
+            json!("unregistered-kind"),
+        ] {
+            let error =
+                validate_physical_object_kind(&json!({"object_kind": malformed}), "cards.P1")
+                    .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
+        let unsupported =
+            validate_physical_object_kind(&json!({"object_kind":"spell_copy"}), "cards.P1")
+                .unwrap_err();
+        assert_eq!(unsupported.kind(), ErrorKind::Unsupported);
+    }
+}
+
+fn reject_unconverted_priority_anchors(
+    verified: &VerifiedCheckpoint,
+    seats: &[String],
+) -> io::Result<()> {
+    for (key, marker) in [
+        (
+            "priority_concession_resume_from",
+            "priority_concession_stabilization_version",
+        ),
+        (
+            "post_resolution_priority_seat",
+            "post_resolution_priority_version",
+        ),
+    ] {
+        let Some(seat) = optional_member::<String>(verified, key)? else {
+            continue;
+        };
+        current_seat(seats, &seat, key)?;
+        if optional_member::<u64>(verified, marker)? != Some(1) {
+            return Err(malformed(key));
+        }
+        if key == "priority_concession_resume_from" {
+            let players: BTreeMap<String, Value> = raw_member(verified, "players")?;
+            if players.get(&seat).and_then(|player| player.get("in_game"))
+                != Some(&Value::Bool(false))
+            {
+                return Err(malformed(key));
+            }
+        }
+        return Err(unsupported(&format!(
+            "state.{key} needs its scheduler continuation"
+        )));
+    }
+    Ok(())
 }
 
 fn decode_seats(row: &Value, key: &str, seats: &[String]) -> io::Result<BTreeSet<SeatId>> {

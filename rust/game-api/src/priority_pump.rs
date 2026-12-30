@@ -531,14 +531,22 @@ fn classify_window(
         Disposition::ConsentedYield => WindowOutcome::SafeYield,
         _ => return Err(PriorityWindowPlanError::InvalidPolicy),
     };
-    let invalidation = plan.yield_invalidation.map(|reason| match reason {
-        typed::YieldInvalidation::Authority => "action_change",
-        typed::YieldInvalidation::Phase => "phase",
-        typed::YieldInvalidation::Stack => "stack",
-        typed::YieldInvalidation::Draw => "draw",
-        typed::YieldInvalidation::ActionChange => "action_change",
-        typed::YieldInvalidation::PublicChange => "public_change",
-    });
+    let invalidation = match plan.yield_invalidation {
+        None => None,
+        Some(reason) => Some(match reason {
+            typed::YieldInvalidation::Authority | typed::YieldInvalidation::ActionChange => {
+                "action_change"
+            }
+            typed::YieldInvalidation::Phase => "phase",
+            typed::YieldInvalidation::Stack => "stack",
+            typed::YieldInvalidation::Draw => "draw",
+            typed::YieldInvalidation::PublicChange => "public_change",
+            // The stock protocol has no names for explicit native lifetime limits.
+            typed::YieldInvalidation::HandChange | typed::YieldInvalidation::TurnExpired => {
+                return Err(PriorityWindowPlanError::InvalidPolicy);
+            }
+        }),
+    };
     Ok((outcome, invalidation))
 }
 

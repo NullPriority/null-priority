@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 pub enum PaidDepartureKind {
     Discard,
     Sacrifice,
+    Exile,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -34,6 +35,13 @@ pub enum DepartureCause {
         payer: SeatId,
         ability: AbilityId,
         cost_slot: CostSlotId,
+        operation: PaidDepartureKind,
+    },
+    SelectedPaidCost {
+        payer: SeatId,
+        ability: AbilityId,
+        cost_slot: CostSlotId,
+        occurrence: u16,
         operation: PaidDepartureKind,
     },
     EliminatedOwner {
@@ -130,12 +138,29 @@ impl PrivateZoneLink {
     pub(super) fn validate_event(&self, event: &Event) -> bool {
         Self::hidden(self.origin)
             && Self::hidden(self.destination)
-            && self.origin != self.destination
+            && (self.origin != self.destination || self.origin == Zone::Exile && matches!(
+                &event.kind, EventKind::ZoneChanged { details: Some(details), .. }
+                    if details.participants.is_some()
+            ))
             && self.prior.id == self.arrival.id
             && self.prior.incarnation.checked_add(1) == Some(self.arrival.incarnation)
             && matches!(&event.kind, EventKind::ZoneChanged {
                 from: None, to: None, origin, destination, ..
             } if *origin == self.origin && *destination == self.destination)
+    }
+
+    pub(super) fn owned_draw_predecessor(&self, owner: SeatId) -> Option<ObjectRef> {
+        (self.owner == owner && self.origin == Zone::Library && self.destination == Zone::Hand)
+            .then_some(self.prior)
+    }
+
+    pub(super) fn validate_participants(&self, state: &State, event: EventId, owner: SeatId) -> bool {
+        self.owner == owner
+            && state.retained_object_owner(self.prior.id) == Some(owner)
+            && state.recognized_incarnation(self.arrival)
+            && departure(state, self.prior).is_some_and(|proof| {
+                proof.event == event && self.matches_receipt(proof)
+            })
     }
 
     fn matches_receipt(&self, receipt: &DepartureReceipt) -> bool {
@@ -202,7 +227,7 @@ impl DepartureReceipt {
                 EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: actual }),
             ) => *seat == self.before.owner && seat == actual && self.destination == Zone::Outside,
             (
-                DepartureCause::Move | DepartureCause::PaidCost { .. },
+                DepartureCause::Move | DepartureCause::PaidCost { .. } | DepartureCause::SelectedPaidCost { .. },
                 EventKind::ZoneChanged {
                     from,
                     origin: actual_origin,
@@ -236,13 +261,18 @@ impl DepartureReceipt {
             ability,
             operation,
             ..
-        } = &self.cause
+        } | DepartureCause::SelectedPaidCost { payer, ability, operation, .. } = &self.cause
         {
             let subject_matches = match operation {
                 PaidDepartureKind::Discard => origin == Zone::Hand && self.before.owner == *payer,
                 PaidDepartureKind::Sacrifice => {
                     origin == Zone::Battlefield && self.before.controller == *payer
                 }
+                PaidDepartureKind::Exile => self.destination == Zone::Exile && match origin {
+                    Zone::Hand | Zone::Graveyard => self.before.owner == *payer,
+                    Zone::Battlefield => self.before.controller == *payer,
+                    _ => false,
+                },
             };
             if ability.is_empty() || !subject_matches {
                 return Err(EventError::Invalid(
@@ -693,6 +723,19 @@ pub fn paid_departure<'a>(
         .paid(reference, event, payer, ability, slot, kind)
 }
 
+pub fn paid_selected_departure<'a>(
+    state: &'a State, reference:ObjectRef, event:EventId, payer:SeatId,
+    ability:&str, slot:CostSlotId, occurrence:u16, kind:PaidDepartureKind,
+) -> Result<&'a DepartureReceipt,EventError> {
+    let receipt = state.events.departures.at_event(reference,event)
+        .ok_or(EventError::Invalid("selected payment has no exact committed departure"))?;
+    if !matches!(&receipt.cause, DepartureCause::SelectedPaidCost {payer:actor,ability:program,cost_slot,occurrence:index,operation}
+        if (*actor,program.as_str(),*cost_slot,*index,*operation)==(payer,ability,slot,occurrence,kind)) {
+        return Err(EventError::Invalid("selected departure differs from the actual paid occurrence"));
+    }
+    Ok(receipt)
+}
+
 pub(super) type DepartureRequests = BTreeMap<ObjectRef, (DepartureCause, DepartureDemand)>;
 
 pub(super) fn capture_batch(
@@ -820,6 +863,11 @@ fn add_program_demands<'a>(
                     .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
                     .1
                     .damage = true;
+            }
+            if matches!(operation, Operation::AddOneMana) {
+                requests.entry(source)
+                    .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
+                    .1.effective = true;
             }
             for expression in operation.amount_operands() {
                 let demand = match expression {
@@ -987,6 +1035,12 @@ pub(crate) fn publish_elimination_departures(
             record_captured(state, capture, *owner_event, Zone::Outside, *arrival, false)?;
         }
         if ongoing {
+            let participants = super::has_event_time(state).then_some(
+                super::event_context::ZoneChangeParticipants {
+                    owner: before.owner,
+                    controller: before.controller,
+                },
+            );
             leaves.push(super::emit_caused(
                 state,
                 *owner_event,
@@ -997,6 +1051,7 @@ pub(crate) fn publish_elimination_departures(
                     destination: Zone::Outside,
                     entry: None,
                     details: Some(super::ZoneDetails {
+                        participants,
                         before: plan.before.facts(before.object),
                         token,
                         mana_value: None,

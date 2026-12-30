@@ -2,12 +2,16 @@ use std::cell::OnceCell;
 
 use serde::{Deserialize, Serialize};
 
+use super::forms::{EarlyFacts, early_facts};
 use super::modifiers;
-use super::quantities::base_values;
-use super::{EffectiveCreature, definition};
+use super::predicates::PredicateFacts;
+use super::quantities::{base_values, public_condition_holds};
+use super::{EffectiveCreature, MatchContext, definition};
 use crate::game::artifacts::protection::ProtectionQuality;
-use crate::game::artifacts::{CardDefinition, CardType, Catalog, Keyword, ManaColor};
-use crate::game::combat::declaration_rules::DeclarationRestriction;
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor,
+};
+use crate::game::combat::{BandQuality, declaration_rules::DeclarationRestriction};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
@@ -31,7 +35,11 @@ pub struct CharacteristicFacts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protection: Vec<ProtectionQuality>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hexproof_from: Vec<ManaColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declaration_rules: Vec<DeclarationRestriction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub band_qualities: Vec<BandQuality>,
 }
 
 impl CharacteristicFacts {
@@ -55,7 +63,7 @@ pub(super) fn available_card(state: &State, reference: ObjectRef) -> Result<Opti
     let card = state.card(reference.id).filter(|card| {
         card.reference() == reference && card.zone != Zone::Outside && !card.phased_out
     });
-    if card.is_some_and(|card| card.face_down) {
+    if card.is_some_and(|card| card.face_down && state.face_down_form(reference).is_none()) {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
             "face-down characteristics are outside the admitted layer model",
@@ -66,7 +74,7 @@ pub(super) fn available_card(state: &State, reference: ObjectRef) -> Result<Opti
 
 fn assemble_characteristics(
     card: &Card,
-    printed: &CardDefinition,
+    early: EarlyFacts<'_>,
     zone: Zone,
     controller: SeatId,
     values: modifiers::ResultValues,
@@ -75,17 +83,19 @@ fn assemble_characteristics(
         reference: card.reference(),
         zone,
         controller,
-        name: printed.name.clone(),
-        types: printed.card_types.clone(),
-        subtypes: printed.subtypes.clone(),
-        legendary: printed.legendary,
-        snow: printed.snow,
-        colors: printed.colors.clone(),
+        name: early.name().to_owned(),
+        legendary: early.printed.is_some_and(|printed| printed.legendary),
+        snow: early.printed.is_some_and(|printed| printed.snow),
+        types: early.types.into_owned(),
+        subtypes: early.subtypes.into_owned(),
+        colors: early.colors.into_owned(),
         power: values.power,
         toughness: values.toughness,
         keywords: values.keywords,
         protection: values.protection,
+        hexproof_from: values.hexproof_from,
         declaration_rules: values.declaration_rules,
+        band_qualities: values.band_qualities,
     }
 }
 
@@ -120,6 +130,17 @@ impl<'a> CharacteristicRead<'a> {
         self.catalog
     }
 
+    fn static_sources(&self) -> Result<&modifiers::StaticSources<'a>, Error> {
+        self.sources
+            .get_or_init(|| {
+                #[cfg(feature = "native-profile")]
+                let _profile = crate::game::profile::scope("layers.static_sources");
+                modifiers::StaticSources::collect(self.state, self.catalog)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
     /// Derive rules facts. The caller establishes scope before exposing them.
     pub(crate) fn current(&self, target: ObjectRef) -> Result<Option<CharacteristicFacts>, Error> {
         #[cfg(feature = "native-profile")]
@@ -127,35 +148,109 @@ impl<'a> CharacteristicRead<'a> {
         let Some(card) = available_card(self.state, target)? else {
             return Ok(None);
         };
-        let printed = definition(self.catalog, card)?;
+        let early = early_facts(self.state, self.catalog, card)?;
         let values = if card.zone == Zone::Battlefield {
-            let sources = self.sources.get_or_init(|| {
-                #[cfg(feature = "native-profile")]
-                let _profile = crate::game::profile::scope("layers.static_sources");
-                modifiers::StaticSources::collect(self.state, self.catalog)
-            });
-            modifiers::current_values(
-                self.state,
-                card,
-                printed,
-                sources.as_ref().map_err(Clone::clone)?,
-            )?
+            modifiers::current_values(self.state, card, &early, self.static_sources()?)?
         } else {
             let controller = if card.zone == Zone::Stack {
                 card.controller
             } else {
                 card.owner
             };
-            base_values(self.state, self.catalog, card, printed, controller)?
+            base_values(self.state, self.catalog, card, &early, controller)?
         };
         Ok(Some(assemble_characteristics(
             card,
-            printed,
+            early,
             card.zone,
             card.controller,
             values,
         )))
     }
+
+    pub(crate) fn ability_available(
+        &self,
+        source: ObjectRef,
+        ability: &str,
+    ) -> Result<bool, Error> {
+        Ok(active_source_abilities(self, source)?
+            .is_some_and(|active| active.programs.iter().any(|program| program.id == ability)))
+    }
+}
+
+pub(crate) struct GrantedEquip<'a> {
+    pub grantor: ObjectRef,
+    pub registry_owner: &'a CardDefinition,
+    pub ability: &'a AbilityDefinition,
+}
+
+pub(crate) fn granted_equips<'a>(
+    read: &CharacteristicRead<'a>,
+    equipment: ObjectRef,
+) -> Result<Vec<GrantedEquip<'a>>, Error> {
+    if read.catalog.schema_version() < 6 {
+        return Ok(Vec::new());
+    }
+    let Some(card) = available_card(read.state, equipment)?.filter(|card| card.zone == Zone::Battlefield) else {
+        return Ok(Vec::new());
+    };
+    let early = early_facts(read.state, read.catalog, card)?;
+    if !early.has_type(CardType::Artifact)
+        || !early.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
+    {
+        return Ok(Vec::new());
+    }
+    let facts = PredicateFacts::before_modifiers(card, &early);
+    let mut grants = Vec::new();
+    for &(grantor, registry_owner, grant) in &read.static_sources()?.equipment_grants {
+        if early.ability_loss_at.is_some_and(|loss| loss > grantor.timestamp) {
+            continue;
+        }
+        let context = MatchContext { controller: grantor.controller, source: Some(grantor.reference()) };
+        if !facts.matches(&grant.recipients, context)
+            || !public_condition_holds(read.state, read.catalog, &grant.condition, context, Some(equipment))?
+        {
+            continue;
+        }
+        let ability = registry_owner.abilities.iter().find(|ability| {
+            ability.id == grant.ability && matches!(ability.kind, AbilityKind::GrantedEquip { .. })
+        }).ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Equipment grant lacks its verified program"))?;
+        grants.push(GrantedEquip { grantor: grantor.reference(), registry_owner, ability });
+    }
+    Ok(grants)
+}
+
+pub(crate) struct ActiveAbilities<'a> {
+    pub registry_owner: &'a CardDefinition,
+    pub programs: &'a [AbilityDefinition],
+}
+
+pub(crate) fn active_source_abilities<'a>(
+    read: &CharacteristicRead<'a>,
+    source: ObjectRef,
+) -> Result<Option<ActiveAbilities<'a>>, Error> {
+    let Some(card) =
+        available_card(read.state, source)?.filter(|card| card.zone == Zone::Battlefield)
+    else {
+        return Ok(None);
+    };
+    let early = early_facts(read.state, read.catalog, card)?;
+    Ok(early
+        .printed
+        .filter(|_| early.ability_loss_at.is_none())
+        .map(|owner| ActiveAbilities {
+            registry_owner: owner,
+            programs: &owner.abilities,
+        }))
+}
+
+pub(crate) fn activation_available(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    ability: &str,
+) -> Result<bool, Error> {
+    CharacteristicRead::new(state, catalog).ability_available(source, ability)
 }
 
 /// Derive a single authorized rules read without retaining a batch.
@@ -199,12 +294,14 @@ pub fn casting_characteristics(
             "a land is not a prospective spell",
         ));
     }
+    let early = EarlyFacts::printed(printed);
+    let values = base_values(state, catalog, card, &early, subject.actor)?;
     Ok(assemble_characteristics(
         card,
-        printed,
+        early,
         Zone::Stack,
         subject.actor,
-        base_values(state, catalog, card, printed, subject.actor)?,
+        values,
     ))
 }
 
@@ -218,12 +315,12 @@ pub fn effective_creature(
     else {
         return Ok(None);
     };
-    let printed = definition(catalog, card)?;
-    if !printed.has_type(CardType::Creature) {
+    let early = early_facts(state, catalog, card)?;
+    if !early.has_type(CardType::Creature) {
         return Ok(None);
     }
     let sources = modifiers::StaticSources::collect(state, catalog)?;
-    let values = modifiers::current_values(state, card, printed, &sources)?;
+    let values = modifiers::current_values(state, card, &early, &sources)?;
     let (Some(power), Some(toughness)) = (values.power, values.toughness) else {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,

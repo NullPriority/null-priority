@@ -96,12 +96,17 @@ def _lower_effect(node, targets, context=None):
     raise PackError(f"unsupported effect operation/shape {op!r}")
 
 
-def _ability_wire(key, kind, *, targets=None, instructions=None, costs=None, modes=None):
+def _ability_wire(key, kind, *, targets=None, instructions=None, costs=None, modes=None, mode_count=None,
+                  target_groups=None):
     wire = {"id": key, "kind": kind, "targets": targets or [], "instructions": instructions or []}
     if costs is not None:
         wire["costs"] = costs
     if modes:
         wire["modes"] = modes
+    if mode_count is not None:
+        wire["mode_count"] = mode_count
+    if target_groups:
+        wire["target_groups"] = target_groups
     return wire
 
 
@@ -128,7 +133,7 @@ def _lower_intrinsic_mana(ability, subtypes):
     return _ability_wire(ability.key, {"kind": "mana", "output": COLORS[symbol]})
 
 
-def _lower_keywords(ability, *, activated_keywords=False, v4=False, typed_protection=False):
+def _lower_keywords(ability, *, activated_keywords=False, v4=False, v6=False, typed_protection=False):
     _simple_shell(ability, handlers=typed_protection)
     if (ability.provenance.get("template_id") != "printed-keyword-list-v1" or ability.active_zone != "battlefield"
             or ability.effects or ability.destination is not None or not ability.capability_dependencies):
@@ -145,6 +150,11 @@ def _lower_keywords(ability, *, activated_keywords=False, v4=False, typed_protec
     names = {normalize.get(value.replace("-", "_").replace(" ", "_")) for value in coverage}
     if not names or None in names:
         raise PackError(f"unsupported compiled printed keyword {sorted(coverage)!r}")
+    if "banding" in names:
+        from quorune.banding_model import BANDING_CAPABILITY
+
+        if not v6 or BANDING_CAPABILITY not in ability.capability_dependencies:
+            raise PackError("Banding lacks the V6 printed combat capability")
     return names
 
 
@@ -189,7 +199,7 @@ def _lower_ability(ability, types, subtypes, *, context=None):
 
 
 def _lower_v2_ability(context, ability, types, subtypes):
-    from . import activated_actions, continuous, damage_rules, targets, triggers
+    from . import activated_actions, attachments, continuous, damage_rules, targets, triggers
 
     structural_catalog = is_structural_activated_ability_catalog_program(ability)
     if ability.requires_arbiter or ability.trust_level != "trusted" and not structural_catalog:
@@ -197,9 +207,39 @@ def _lower_v2_ability(context, ability, types, subtypes):
     v3 = context.schema_version >= 3
     v4 = context.schema_version >= 4
     v5 = context.schema_version >= 5
+    v6 = context.schema_version >= 6
+    if v6 and ability.event == "game.setup":
+        from . import registration
+
+        if permission := registration.lower_commander_permission(context, ability):
+            marker = permission.get("pairing")
+            if marker is not None and not context.record.faces:
+                context.qualified_keyword_tags = tuple(sorted(
+                    {marker, "partner" if marker.startswith("partner") else marker}.intersection(
+                        keyword.casefold() for keyword in context.record.keywords
+                    )
+                ))
+            return _ability_wire(ability.key, {"kind": "commander_permission", "permission": permission}), None, set()
+    if v6 and ability.event == "untap.phasing":
+        from quorune.compiler.descriptor_template_common import descriptor_envelope
+        from quorune.phasing_model import PHASING_CAPABILITY, PHASING_EVENT, PHASING_HANDLER_ID
+
+        _simple_shell(ability, handlers=True)
+        if (ability.active_zone != "battlefield" or ability.effects or ability.destination is not None
+                or ability.provenance.get("template_id") != "printed-untap-phasing-v1"
+                or tuple(ability.capability_dependencies) != (PHASING_CAPABILITY,)
+                or "typed_untap_phasing" not in ability.coverage
+                or tuple(ability.handlers) != (descriptor_envelope(PHASING_HANDLER_ID, PHASING_EVENT),)):
+            raise PackError("Phasing lacks its exact compiled untap lifecycle declaration")
+        return None, None, {"phasing"}
     if v5:
         from . import cast_permissions, combat_declaration_grants, combat_keyword
 
+        if v6:
+            if armor := attachments.lower_umbra(context, ability):
+                return _ability_wire(ability.key, armor), None, {"umbra armor"}
+            if participation := combat_declaration_grants.lower_conditional_participation(context, ability):
+                return _ability_wire(ability.key, participation), None, set()
         if permission := cast_permissions.lower(context, ability):
             printed = {"printed_flash": "flash", "flashback": "flashback"}.get(permission["permission"]["kind"])
             return _ability_wire(ability.key, permission), None, {printed} if printed else set()
@@ -210,7 +250,7 @@ def _lower_v2_ability(context, ability, types, subtypes):
         if modifier := combat_declaration_grants.lower_attached(context, ability):
             return _ability_wire(ability.key, modifier), None, set()
     if v3:
-        from . import attachments, costs, quantities
+        from . import costs, quantities
 
         if aura := attachments.lower_enchant(context, ability):
             context.aura_enchant = aura
@@ -252,8 +292,17 @@ def _lower_v2_ability(context, ability, types, subtypes):
             context.source_link = {"kind": "cycling_catalog", "ability": joined}
             return None, None, set()
     if ability.event == "continuous":
+        if v6 and (qualified := continuous.lower_printed_qualified_hexproof(context, ability)):
+            colors = qualified["modifier"]["hexproof_from"]
+            labels = {"hexproof", *(f"hexproof from {color}" for color in colors)}
+            if not context.record.faces:
+                context.qualified_keyword_tags = tuple(sorted(
+                    labels.intersection(keyword.casefold() for keyword in context.record.keywords)
+                ))
+            return _ability_wire(ability.key, qualified), None, set()
         protection = continuous.lower_printed_protection(context, ability) if v4 else None
-        keywords = _lower_keywords(ability, activated_keywords=True, v4=v4, typed_protection=protection is not None)
+        keywords = _lower_keywords(ability, activated_keywords=True, v4=v4, v6=v6,
+                                   typed_protection=protection is not None)
         return _ability_wire(ability.key, protection) if protection is not None else None, None, keywords
     if ability.event == "intrinsic_ability" and "land" in types:
         fixed = _lower_intrinsic_mana(ability, subtypes)
@@ -317,7 +366,8 @@ def _lower_v2_ability(context, ability, types, subtypes):
         target_requirements, instructions = payload
         return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
 
-    if kind["kind"] in {"continuous", "qualified_continuous", "damage_rule", "cast_cost", "unlimited_hand_size"} and (
+    if kind["kind"] in {"continuous", "qualified_continuous", "qualified_continuous_group", "damage_rule",
+                        "cast_cost", "unlimited_hand_size", "umbra_armor"} and (
             ability.effects or ability.target_schema is not None):
         raise PackError("static descriptor cannot erase executable instructions or targets")
     if v3 and kind["kind"] == "triggered":
@@ -340,6 +390,16 @@ def _lower_v2_ability(context, ability, types, subtypes):
         target_requirements = targets.lower(context, ability.target_schema)
     instructions = [_lower_effect(effect, target_requirements, context.for_instruction(index))
                     for index, effect in enumerate(ability.effects)]
+    if v6 and triggers.soulbond_role(kind) is not None:
+        if target_requirements or cost is not None or instructions != [{"op": "soulbond_choice"}]:
+            raise PackError("Soulbond entry role lacks its exact non-targeted native choice")
+        explicit_keywords.add("soulbond")
+    if v6 and "living weapon" in ability.coverage:
+        if (kind != {"kind": "triggered", "event": "self_entered_battlefield"}
+                or target_requirements or cost is not None or len(instructions) != 1
+                or instructions[0].get("op") != "create_token_then_attach_source"):
+            raise PackError("Living weapon needs the exact self-entry creation and attachment")
+        explicit_keywords.add("living weapon")
     return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions, costs=cost), None, explicit_keywords
 
 
@@ -362,7 +422,7 @@ def _stats(record, creature, defined):
 
 
 def _compiled_ability_word(face, ability):
-    """Capture a nonfunctional prefix only on an admitted source-spanned trigger."""
+    """Capture only an authored label on a fully lowered source-spanned program."""
     provenance = ability.provenance
     span = provenance.get("source_span") or {}
     start, end = span.get("start"), span.get("end")
@@ -414,6 +474,8 @@ def inspect_abilities(record, program, *, context=None):
             finding.update(status="blocked_upstream" if upstream else "blocked_native", reason=str(error))
         else:
             finding["status"] = "lowered"
+            if ability_context.qualified_keyword_tags:
+                finding["qualified_keyword_tags"] = ability_context.qualified_keyword_tags
             if context.schema_version >= 4:
                 if wire is not None and wire["kind"].get("activation", {}).get("access") == "cycling_hand":
                     printed.add("cycling")
@@ -436,7 +498,8 @@ def inspect_abilities(record, program, *, context=None):
                 abilities.append(wire)
                 finding["native_kind"] = wire["kind"]["kind"]
                 finding["native_ops"] = [node["op"] for node in wire["instructions"]]
-                if context.schema_version >= 2 and finding["native_kind"] == "triggered":
+                if (context.schema_version >= 2 and finding["native_kind"] == "triggered"
+                        or context.schema_version >= 6 and finding["native_kind"] == "qualified_continuous_group"):
                     label = _compiled_ability_word(face, ability)
                     if label is not None:
                         finding["nonfunctional_ability_word"] = label
@@ -452,6 +515,7 @@ def inspect_abilities(record, program, *, context=None):
 
 def lower_card(record, program, *, inspected=None, context=None):
     """Lower a source-matching, capability-closed artifact already checked by preflight."""
+    from . import triggers
     from .costs import read_printed_price
 
     context = context or LoweringContext(record, program, None, 1)
@@ -460,6 +524,8 @@ def lower_card(record, program, *, inspected=None, context=None):
     types, subtypes, super_types = type_parts(record.type_line)
     type_words = set(re.split(r"[—–-]", record.type_line, maxsplit=1)[0].casefold().split())
     supported_supertypes = {"basic", "legendary", "snow"} if context.schema_version >= 5 else {"basic", "legendary"}
+    if context.schema_version >= 6 and types == {"enchantment"}:
+        supported_supertypes.add("world")
     if (not types or not types <= CARD_TYPES
             or not super_types <= supported_supertypes or type_words != types.union(super_types)
             or record.loyalty is not None or record.defense is not None):
@@ -485,14 +551,23 @@ def lower_card(record, program, *, inspected=None, context=None):
             raise PackError(f"{location}: {finding['reason']}")
     printed_keywords = {keyword.casefold() for keyword in record.keywords}
     nonfunctional = {finding["nonfunctional_ability_word"] for finding in findings if "nonfunctional_ability_word" in finding}
+    qualified = {tag for finding in findings for tag in finding.get("qualified_keyword_tags", ())}
     pseudo_keywords = {"equip", "enchant"}
     if context.schema_version >= 4:
         pseudo_keywords |= {"cycling", "kicker", "protection", "scry"}
     if context.schema_version >= 5:
         pseudo_keywords |= {"flash", "flashback", "overload", "mentor", "treasure", "regenerate", "echo"}
+    if context.schema_version >= 6:
+        pseudo_keywords |= {"umbra armor", "soulbond", "living weapon"}
+        soulbond_roles = sorted(role for ability in abilities
+                               if (role := triggers.soulbond_role(ability["kind"])) is not None)
+        if (soulbond_roles or "soulbond" in printed_keywords) and (
+            soulbond_roles != ["other_entry", "own_entry"] or "soulbond" not in printed_keywords
+        ):
+            raise PackError("printed Soulbond lacks its two trusted native entry roles")
     native_keywords = keywords - pseudo_keywords
     artifact_indestructible = context.schema_version >= 4 and "artifact" in types and native_keywords == {"indestructible"}
-    if (keywords != printed_keywords - nonfunctional
+    if (keywords.union(qualified) != printed_keywords - nonfunctional
             or native_keywords and "creature" not in types and not artifact_indestructible
             or context.schema_version < 4 and "shroud" in keywords):
         raise PackError("printed keywords do not match the supported, compiled keyword closure")
@@ -551,6 +626,8 @@ def lower_card(record, program, *, inspected=None, context=None):
     }
     if "snow" in super_types:
         wire["snow"] = True
+    if "world" in super_types:
+        wire["world"] = True
     if context.schema_version == 1:
         wire["static_modifiers"] = static_modifiers
     else:
