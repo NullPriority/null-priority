@@ -377,12 +377,26 @@ pub(crate) fn test_verified_from_json(state_json: &str) -> VerifiedCheckpoint {
         serde_json::from_str(state_json).expect("valid test state JSON object");
     let game_id: String =
         serde_json::from_str(members["game_id"].get()).expect("test state has game_id");
+    // Match `record_state::history::authoritative_hash` normalization verbatim:
+    // replace `events` with `[]`, `capabilities` with `{}`, and omit `monarch: null`.
+    let mut hash_members = members.clone();
+    hash_members.insert(
+        "events".to_owned(),
+        RawValue::from_string("[]".to_owned()).expect("empty array JSON"),
+    );
+    hash_members.insert(
+        "capabilities".to_owned(),
+        RawValue::from_string("{}".to_owned()).expect("empty object JSON"),
+    );
+    if hash_members
+        .get("monarch")
+        .is_some_and(|value| value.get() == "null")
+    {
+        hash_members.remove("monarch");
+    }
     let mut canonical = String::from("{");
-    for (idx, (name, value)) in members.iter().enumerate() {
-        if name == "monarch" && value.get().trim() == "null" {
-            continue;
-        }
-        if idx != 0 && canonical.len() > 1 {
+    for (idx, (name, value)) in hash_members.iter().enumerate() {
+        if idx != 0 {
             canonical.push(',');
         }
         write_string(&mut canonical, name);
@@ -483,3 +497,5 @@ pub(crate) mod schedule {
     #[cfg(test)]
     mod tests;
 }
+
+pub(crate) mod continuations;

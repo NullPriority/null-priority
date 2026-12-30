@@ -1,0 +1,823 @@
+//! Strict read-side admission validator for the 20 `conditions` continuation
+//! fields (Unit 9): shields and redirections, designations, counters,
+//! temporary keywords, and typed annotations.
+//!
+//! Reuses `admission/mod.rs` exact literal parsers,
+//! `admission/characteristics/read.rs::ValidatedCounterTimestamps`,
+//! `native_record_state::{malformed, unsupported}`, and existing
+//! `rules-runtime` types (`Keyword`, `ManaColor`, `Duration`,
+//! `DamageModifierEffect`, `DamageScope`, `DamageTarget`, `NewDamageModifier`,
+//! `PreventionAmount`).
+//!
+//! No parallel game state model is built here. Missing core owners
+//! (`monarch`, `monarch_exiles`, `initiative`, `day_night`, `planar_table`,
+//! `dungeon_journey`, `goaded_by`, `suspected_at`, `monstrous_value`,
+//! `renowned`, `harnessed`, `class_level`, `unearthed`,
+//! `keyword_counter_timestamps`, extended shield/redirection shapes, unknown
+//! annotation entries, and non-`until_end_of_turn` temporary keywords) are
+//! explicitly rejected as `io::ErrorKind::Unsupported`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+
+use _quorune_rules_native::game::artifacts::{Keyword, ManaColor};
+use _quorune_rules_native::game::events::PreventionAmount;
+use _quorune_rules_native::game::layers::Duration;
+use serde_json::Value;
+use serde_json::value::RawValue;
+
+use crate::VerifiedCheckpoint;
+use crate::native_record::admission::characteristics::read::ValidatedCounterTimestamps;
+use crate::native_record::admission::{
+    is_json_null, parse_exact_bool, parse_exact_i64, parse_exact_string, parse_exact_u64,
+    read_checkpoint_object, read_unique_raw_map,
+};
+use crate::native_record_state::{malformed, unsupported};
+
+/// Supported subset of a serialized `DamagePreventionShield`.
+///
+/// Maps directly onto `game::events::NewDamageModifier` with
+/// `DamageModifierEffect::Prevent` once object/seat IDs are bound by the
+/// live-state loader. Extended Python fields (`chosen_source`,
+/// `application_group_id`, `triggered_ability`, `planar_origin: true`,
+/// `source_next_instance_batch_version`) are rejected as `Unsupported`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ValidatedDamageShield {
+    pub(crate) shield_id: String,
+    pub(crate) source_id: String,
+    pub(crate) controller: String,
+    pub(crate) subject_kind: String,
+    pub(crate) subject_id: String,
+    pub(crate) amount: PreventionAmount,
+    pub(crate) duration: Duration,
+    pub(crate) damage_kind: String,
+    pub(crate) recipient_kind: String,
+    pub(crate) scope: String,
+    pub(crate) planar_origin: bool,
+    pub(crate) raw: Value,
+}
+
+/// Supported subset of a serialized `DamageRedirectionEffect`.
+///
+/// Maps directly onto `game::events::DamageModifierEffect::Redirect` once
+/// destination IDs are bound by the live-state loader. Extended Python fields
+/// (`maximum_damage`, `consume_on_application: true`, `controller_scope`,
+/// `creature_destination_only: true`, `chosen_source`) are rejected as
+/// `Unsupported`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ValidatedDamageRedirection {
+    pub(crate) redirection_id: String,
+    pub(crate) source_id: String,
+    pub(crate) controller: String,
+    pub(crate) destination_kind: String,
+    pub(crate) destination_id: String,
+    pub(crate) duration: Duration,
+    pub(crate) consume_on_application: bool,
+    pub(crate) creature_destination_only: bool,
+    pub(crate) raw: Value,
+}
+
+/// Validated temporary keyword entry scoped to a card's current incarnation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ValidatedTempKeyword {
+    pub(crate) object_id: String,
+    pub(crate) keyword: Keyword,
+    pub(crate) wire_name: String,
+    pub(crate) duration: Duration,
+}
+
+/// Complete validated read-side admission payload for the 20 `conditions`
+/// fields.
+///
+/// Holds only validated projections of fields owned by existing
+/// `rules-runtime` structures (plus empty/absent confirmations for gated
+/// missing-core fields so `apply_to_draft` can restore dropped keys without
+/// building a parallel state model).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ConditionsAdmission {
+    pub(crate) damage_prevention_shields: Vec<ValidatedDamageShield>,
+    pub(crate) damage_redirections: Vec<ValidatedDamageRedirection>,
+    pub(crate) monarch_present_as_null: bool,
+    pub(crate) initiative_present_as_null: bool,
+    pub(crate) day_night_present_as_null: bool,
+    pub(crate) planar_table_present_as_null: bool,
+    pub(crate) has_monarch_exiles_key: bool,
+    pub(crate) has_annotations_key: bool,
+    pub(crate) dungeon_journey_null_players: BTreeSet<String>,
+    pub(crate) counters: BTreeMap<String, BTreeMap<String, u32>>,
+    pub(crate) temporary_keywords: Vec<ValidatedTempKeyword>,
+    pub(crate) last_activation_turns: BTreeMap<String, u64>,
+    pub(crate) chosen_colors: BTreeMap<String, ManaColor>,
+    pub(crate) counter_timestamps: ValidatedCounterTimestamps,
+    pub(crate) card_ids: BTreeSet<String>,
+}
+
+/// Validate all 20 `conditions` fields from a verified checkpoint.
+///
+/// Reuses `counter_timestamps` from `CharacteristicsAdmission` rather than
+/// re-parsing `keyword_counter_timestamp_version` rules independently.
+pub(crate) fn read_conditions(
+    verified: &VerifiedCheckpoint,
+    counter_timestamps: &ValidatedCounterTimestamps,
+) -> io::Result<ConditionsAdmission> {
+    let damage_prevention_shields = read_damage_prevention_shields(verified)?;
+    let damage_redirections = read_damage_redirections(verified)?;
+
+    let monarch_present_as_null =
+        reject_non_null_unsupported(verified, "monarch", "state.monarch")?;
+    let has_monarch_exiles_key =
+        reject_non_empty_array_unsupported(verified, "monarch_exiles", "state.monarch_exiles")?;
+    let initiative_present_as_null =
+        reject_non_null_unsupported(verified, "initiative", "state.initiative")?;
+    let day_night_present_as_null = read_day_night(verified)?;
+    let has_annotations_key =
+        reject_non_empty_object_array_unsupported(verified, "annotations", "state.annotations")?;
+    let planar_table_present_as_null =
+        reject_non_null_unsupported(verified, "planar_table", "state.planar_table")?;
+
+    let players = read_checkpoint_object(verified, "players")?;
+    let dungeon_journey_null_players = read_player_dungeon_journeys(&players)?;
+
+    let cards = read_checkpoint_object(verified, "cards")?;
+    let mut counters = BTreeMap::new();
+    let mut temporary_keywords = Vec::new();
+    let mut last_activation_turns = BTreeMap::new();
+    let mut chosen_colors = BTreeMap::new();
+    let mut card_ids = BTreeSet::new();
+
+    for (card_id, card_raw) in &cards {
+        card_ids.insert(card_id.clone());
+        let card_path = format!("state.cards.{card_id}");
+        let card = read_unique_raw_map(card_raw, &card_path)?;
+
+        let zone = match card.get("zone") {
+            Some(raw) => parse_exact_string(raw, &format!("{card_path}.zone"))?,
+            None => return Err(malformed(&format!("{card_path}.zone"))),
+        };
+        let phased_out = match card.get("phased_out") {
+            Some(raw) if !is_json_null(raw) => {
+                parse_exact_bool(raw, &format!("{card_path}.phased_out"))?
+            }
+            _ => false,
+        };
+
+        let card_counters = read_card_counters(&card, &card_path, &zone, phased_out)?;
+        if !card_counters.is_empty() {
+            counters.insert(card_id.clone(), card_counters.clone());
+        }
+
+        let card_temp_keywords = read_card_temporary_keywords(&card, card_id, &card_path)?;
+        temporary_keywords.extend(card_temp_keywords);
+
+        reject_card_array_unsupported(&card, "goaded_by", &format!("{card_path}.goaded_by"))?;
+        reject_card_non_null_unsupported(
+            &card,
+            "suspected_at",
+            &format!("{card_path}.suspected_at"),
+        )?;
+        reject_card_non_null_unsupported(
+            &card,
+            "monstrous_value",
+            &format!("{card_path}.monstrous_value"),
+        )?;
+        reject_card_true_unsupported(&card, "renowned", &format!("{card_path}.renowned"))?;
+        reject_card_true_unsupported(&card, "harnessed", &format!("{card_path}.harnessed"))?;
+        reject_card_non_null_unsupported(
+            &card,
+            "class_level",
+            &format!("{card_path}.class_level"),
+        )?;
+        reject_card_true_unsupported(&card, "unearthed", &format!("{card_path}.unearthed"))?;
+
+        let (last_turn, chosen_color) = read_card_annotations(&card, &card_path, &zone)?;
+        if let Some(turn) = last_turn {
+            last_activation_turns.insert(card_id.clone(), turn);
+        }
+        if let Some(color) = chosen_color {
+            chosen_colors.insert(card_id.clone(), color);
+        }
+
+        read_card_keyword_counter_timestamps(&card, &card_path, &card_counters)?;
+    }
+
+    Ok(ConditionsAdmission {
+        damage_prevention_shields,
+        damage_redirections,
+        monarch_present_as_null,
+        initiative_present_as_null,
+        day_night_present_as_null,
+        planar_table_present_as_null,
+        has_monarch_exiles_key,
+        has_annotations_key,
+        dungeon_journey_null_players,
+        counters,
+        temporary_keywords,
+        last_activation_turns,
+        chosen_colors,
+        counter_timestamps: counter_timestamps.clone(),
+        card_ids,
+    })
+}
+
+fn read_raw_array<'a>(raw: &'a RawValue, path: &str) -> io::Result<Vec<&'a RawValue>> {
+    let text = raw.get().trim();
+    if !text.starts_with('[') {
+        return Err(malformed(path));
+    }
+    serde_json::from_str::<Vec<&RawValue>>(text).map_err(|_| malformed(path))
+}
+
+fn read_non_empty_string_field(
+    map: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<String> {
+    let raw = map.get(key).ok_or_else(|| malformed(path))?;
+    let value = parse_exact_string(raw, path)?;
+    if value.trim().is_empty() {
+        return Err(malformed(path));
+    }
+    Ok(value)
+}
+
+fn read_duration(raw: &RawValue, path: &str) -> io::Result<Duration> {
+    let value = parse_exact_string(raw, path)?;
+    match value.as_str() {
+        "until_end_of_turn" | "UNTIL_END_OF_TURN" => Ok(Duration::UntilEndOfTurn),
+        "" => Err(malformed(path)),
+        _ => Err(unsupported(path)),
+    }
+}
+
+fn read_damage_prevention_shields(
+    verified: &VerifiedCheckpoint,
+) -> io::Result<Vec<ValidatedDamageShield>> {
+    let Some(raw) = verified.state_member("damage_prevention_shields") else {
+        return Ok(Vec::new());
+    };
+    if is_json_null(raw) {
+        return Err(malformed("state.damage_prevention_shields"));
+    }
+    let items = read_raw_array(raw, "state.damage_prevention_shields")?;
+    let mut out = Vec::with_capacity(items.len());
+    let mut seen_ids = BTreeSet::new();
+
+    for (idx, item_raw) in items.into_iter().enumerate() {
+        let path = format!("state.damage_prevention_shields[{idx}]");
+        let map = read_unique_raw_map(item_raw, &path)?;
+
+        let shield_id = read_non_empty_string_field(&map, "shield_id", &format!("{path}.shield_id"))?;
+        if !seen_ids.insert(shield_id.clone()) {
+            return Err(malformed(&format!("{path}.shield_id")));
+        }
+        let source_id = read_non_empty_string_field(&map, "source_id", &format!("{path}.source_id"))?;
+        let controller =
+            read_non_empty_string_field(&map, "controller", &format!("{path}.controller"))?;
+
+        let subject_raw = map
+            .get("subject")
+            .ok_or_else(|| malformed(&format!("{path}.subject")))?;
+        let subject_map = read_unique_raw_map(subject_raw, &format!("{path}.subject"))?;
+        let subject_kind = read_non_empty_string_field(
+            &subject_map,
+            "kind",
+            &format!("{path}.subject.kind"),
+        )?;
+        let subject_id =
+            read_non_empty_string_field(&subject_map, "id", &format!("{path}.subject.id"))?;
+
+        let mode_raw = map
+            .get("mode")
+            .ok_or_else(|| malformed(&format!("{path}.mode")))?;
+        let mode = parse_exact_string(mode_raw, &format!("{path}.mode"))?;
+        let amount = match mode.as_str() {
+            "amount" | "AMOUNT" => {
+                let rem_raw = map
+                    .get("remaining")
+                    .ok_or_else(|| malformed(&format!("{path}.remaining")))?;
+                let remaining = parse_exact_u64(rem_raw, &format!("{path}.remaining"))?;
+                if remaining < 1 || remaining > u64::from(u32::MAX) {
+                    return Err(malformed(&format!("{path}.remaining")));
+                }
+                PreventionAmount::Shield {
+                    remaining: remaining as u32,
+                }
+            }
+            "all" | "ALL" => PreventionAmount::All,
+            "half_rounded_up" | "HALF_ROUNDED_UP" => PreventionAmount::HalfRoundedUp,
+            "" => return Err(malformed(&format!("{path}.mode"))),
+            _ => return Err(unsupported(&format!("{path}.mode"))),
+        };
+
+        let duration_raw = map
+            .get("duration")
+            .ok_or_else(|| malformed(&format!("{path}.duration")))?;
+        let duration = read_duration(duration_raw, &format!("{path}.duration"))?;
+
+        let damage_kind =
+            read_non_empty_string_field(&map, "damage_kind", &format!("{path}.damage_kind"))?;
+        let recipient_kind =
+            read_non_empty_string_field(&map, "recipient_kind", &format!("{path}.recipient_kind"))?;
+        let scope = read_non_empty_string_field(&map, "scope", &format!("{path}.scope"))?;
+
+        let planar_origin_raw = map
+            .get("planar_origin")
+            .ok_or_else(|| malformed(&format!("{path}.planar_origin")))?;
+        let planar_origin =
+            parse_exact_bool(planar_origin_raw, &format!("{path}.planar_origin"))?;
+
+        // Extended Python-only fields have no core owner in `events/damage.rs`.
+        if planar_origin {
+            return Err(unsupported(&format!("{path}.planar_origin")));
+        }
+        for ext_key in [
+            "chosen_source",
+            "application_group_id",
+            "triggered_ability",
+            "source_next_instance_batch_version",
+        ] {
+            if let Some(ext_raw) = map.get(ext_key)
+                && !is_json_null(ext_raw)
+            {
+                return Err(unsupported(&format!("{path}.{ext_key}")));
+            }
+        }
+        if !matches!(
+            scope.as_str(),
+            "target" | "TARGET" | "any" | "ANY" | "controlled_by" | "CONTROLLED_BY"
+        ) {
+            return Err(unsupported(&format!("{path}.scope")));
+        }
+        if matches!(amount, PreventionAmount::Shield { .. })
+            && !matches!(scope.as_str(), "target" | "TARGET")
+        {
+            return Err(unsupported(&format!("{path}.scope")));
+        }
+
+        let raw_value: Value = serde_json::from_str(item_raw.get()).map_err(|_| malformed(&path))?;
+        out.push(ValidatedDamageShield {
+            shield_id,
+            source_id,
+            controller,
+            subject_kind,
+            subject_id,
+            amount,
+            duration,
+            damage_kind,
+            recipient_kind,
+            scope,
+            planar_origin,
+            raw: raw_value,
+        });
+    }
+    Ok(out)
+}
+
+fn read_damage_redirections(
+    verified: &VerifiedCheckpoint,
+) -> io::Result<Vec<ValidatedDamageRedirection>> {
+    let Some(raw) = verified.state_member("damage_redirections") else {
+        return Ok(Vec::new());
+    };
+    if is_json_null(raw) {
+        return Err(malformed("state.damage_redirections"));
+    }
+    let items = read_raw_array(raw, "state.damage_redirections")?;
+    let mut out = Vec::with_capacity(items.len());
+    let mut seen_ids = BTreeSet::new();
+
+    for (idx, item_raw) in items.into_iter().enumerate() {
+        let path = format!("state.damage_redirections[{idx}]");
+        let map = read_unique_raw_map(item_raw, &path)?;
+
+        let redirection_id =
+            read_non_empty_string_field(&map, "redirection_id", &format!("{path}.redirection_id"))?;
+        if !seen_ids.insert(redirection_id.clone()) {
+            return Err(malformed(&format!("{path}.redirection_id")));
+        }
+        let source_id = read_non_empty_string_field(&map, "source_id", &format!("{path}.source_id"))?;
+        let controller =
+            read_non_empty_string_field(&map, "controller", &format!("{path}.controller"))?;
+
+        let dest_raw = map
+            .get("destination")
+            .ok_or_else(|| malformed(&format!("{path}.destination")))?;
+        let dest_map = read_unique_raw_map(dest_raw, &format!("{path}.destination"))?;
+        let destination_kind = read_non_empty_string_field(
+            &dest_map,
+            "kind",
+            &format!("{path}.destination.kind"),
+        )?;
+        if destination_kind == "any" {
+            return Err(malformed(&format!("{path}.destination.kind")));
+        }
+        let destination_id =
+            read_non_empty_string_field(&dest_map, "id", &format!("{path}.destination.id"))?;
+
+        let duration_raw = map
+            .get("duration")
+            .ok_or_else(|| malformed(&format!("{path}.duration")))?;
+        let duration = read_duration(duration_raw, &format!("{path}.duration"))?;
+
+        let consume_raw = map
+            .get("consume_on_application")
+            .ok_or_else(|| malformed(&format!("{path}.consume_on_application")))?;
+        let consume_on_application =
+            parse_exact_bool(consume_raw, &format!("{path}.consume_on_application"))?;
+
+        let creature_only_raw = map
+            .get("creature_destination_only")
+            .ok_or_else(|| malformed(&format!("{path}.creature_destination_only")))?;
+        let creature_destination_only =
+            parse_exact_bool(creature_only_raw, &format!("{path}.creature_destination_only"))?;
+
+        // Validate `maximum_damage` invariant before gating unsupported shapes.
+        if let Some(max_raw) = map.get("maximum_damage")
+            && !is_json_null(max_raw)
+        {
+            let max_dmg = parse_exact_u64(max_raw, &format!("{path}.maximum_damage"))?;
+            if max_dmg != 1 || !consume_on_application || duration != Duration::UntilEndOfTurn {
+                return Err(malformed(&format!("{path}.maximum_damage")));
+            }
+            return Err(unsupported(&format!("{path}.maximum_damage")));
+        }
+        if consume_on_application {
+            return Err(unsupported(&format!("{path}.consume_on_application")));
+        }
+        if creature_destination_only {
+            return Err(unsupported(&format!("{path}.creature_destination_only")));
+        }
+        for ext_key in ["controller_scope", "chosen_source"] {
+            if let Some(ext_raw) = map.get(ext_key)
+                && !is_json_null(ext_raw)
+            {
+                return Err(unsupported(&format!("{path}.{ext_key}")));
+            }
+        }
+
+        let raw_value: Value = serde_json::from_str(item_raw.get()).map_err(|_| malformed(&path))?;
+        out.push(ValidatedDamageRedirection {
+            redirection_id,
+            source_id,
+            controller,
+            destination_kind,
+            destination_id,
+            duration,
+            consume_on_application,
+            creature_destination_only,
+            raw: raw_value,
+        });
+    }
+    Ok(out)
+}
+
+fn reject_non_null_unsupported(
+    verified: &VerifiedCheckpoint,
+    key: &str,
+    path: &str,
+) -> io::Result<bool> {
+    let Some(raw) = verified.state_member(key) else {
+        return Ok(false);
+    };
+    if is_json_null(raw) {
+        return Ok(true);
+    }
+    Err(unsupported(path))
+}
+
+fn reject_non_empty_array_unsupported(
+    verified: &VerifiedCheckpoint,
+    key: &str,
+    path: &str,
+) -> io::Result<bool> {
+    let Some(raw) = verified.state_member(key) else {
+        return Ok(false);
+    };
+    if is_json_null(raw) {
+        return Err(malformed(path));
+    }
+    let items = read_raw_array(raw, path)?;
+    if !items.is_empty() {
+        return Err(unsupported(path));
+    }
+    Ok(true)
+}
+
+fn reject_non_empty_object_array_unsupported(
+    verified: &VerifiedCheckpoint,
+    key: &str,
+    path: &str,
+) -> io::Result<bool> {
+    let Some(raw) = verified.state_member(key) else {
+        return Ok(false);
+    };
+    if is_json_null(raw) {
+        return Err(malformed(path));
+    }
+    let items = read_raw_array(raw, path)?;
+    for (idx, item_raw) in items.iter().enumerate() {
+        let _ = read_unique_raw_map(item_raw, &format!("{path}[{idx}]"))?;
+    }
+    if !items.is_empty() {
+        return Err(unsupported(path));
+    }
+    Ok(true)
+}
+
+fn read_day_night(verified: &VerifiedCheckpoint) -> io::Result<bool> {
+    let Some(raw) = verified.state_member("day_night") else {
+        return Ok(false);
+    };
+    if is_json_null(raw) {
+        return Ok(true);
+    }
+    let value = parse_exact_string(raw, "state.day_night")?;
+    match value.as_str() {
+        "day" | "night" => Err(unsupported("state.day_night")),
+        _ => Err(malformed("state.day_night")),
+    }
+}
+
+fn read_player_dungeon_journeys(
+    players: &BTreeMap<String, Box<RawValue>>,
+) -> io::Result<BTreeSet<String>> {
+    let mut null_players = BTreeSet::new();
+    for (seat, player_raw) in players {
+        let player_path = format!("state.players.{seat}");
+        let player = read_unique_raw_map(player_raw, &player_path)?;
+        let Some(raw) = player.get("dungeon_journey") else {
+            continue;
+        };
+        if is_json_null(raw) {
+            null_players.insert(seat.clone());
+            continue;
+        }
+        let path = format!("{player_path}.dungeon_journey");
+        let map = read_unique_raw_map(raw, &path)?;
+        let completed_raw = map
+            .get("completed")
+            .ok_or_else(|| malformed(&format!("{path}.completed")))?;
+        let completed = parse_exact_u64(completed_raw, &format!("{path}.completed"))?;
+
+        if let Some(active_raw) = map.get("active")
+            && !is_json_null(active_raw)
+        {
+            let active = read_unique_raw_map(active_raw, &format!("{path}.active"))?;
+            let incarnation_raw = active
+                .get("incarnation")
+                .ok_or_else(|| malformed(&format!("{path}.active.incarnation")))?;
+            let incarnation =
+                parse_exact_u64(incarnation_raw, &format!("{path}.active.incarnation"))?;
+            if incarnation != completed.saturating_add(1) {
+                return Err(malformed(&format!("{path}.active.incarnation")));
+            }
+        }
+
+        if let Some(by_dungeon_raw) = map.get("completed_by_dungeon")
+            && !is_json_null(by_dungeon_raw)
+        {
+            let by_dungeon =
+                read_unique_raw_map(by_dungeon_raw, &format!("{path}.completed_by_dungeon"))?;
+            let mut sum: u64 = 0;
+            for (dungeon_id, count_raw) in &by_dungeon {
+                if dungeon_id.trim().is_empty() {
+                    return Err(malformed(&format!("{path}.completed_by_dungeon")));
+                }
+                let count = parse_exact_u64(
+                    count_raw,
+                    &format!("{path}.completed_by_dungeon.{dungeon_id}"),
+                )?;
+                if count == 0 {
+                    return Err(malformed(&format!(
+                        "{path}.completed_by_dungeon.{dungeon_id}"
+                    )));
+                }
+                sum = sum
+                    .checked_add(count)
+                    .ok_or_else(|| malformed(&format!("{path}.completed_by_dungeon")))?;
+            }
+            if sum > completed {
+                return Err(malformed(&format!("{path}.completed_by_dungeon")));
+            }
+        }
+
+        return Err(unsupported(&path));
+    }
+    Ok(null_players)
+}
+
+fn read_card_counters(
+    card: &BTreeMap<String, Box<RawValue>>,
+    card_path: &str,
+    zone: &str,
+    phased_out: bool,
+) -> io::Result<BTreeMap<String, u32>> {
+    let path = format!("{card_path}.counters");
+    let Some(raw) = card.get("counters") else {
+        return Ok(BTreeMap::new());
+    };
+    if is_json_null(raw) {
+        return Err(malformed(&path));
+    }
+    let map = read_unique_raw_map(raw, &path)?;
+    let mut out = BTreeMap::new();
+    for (name, count_raw) in map {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed != name || trimmed != trimmed.to_ascii_lowercase() {
+            return Err(malformed(&path));
+        }
+        let value = parse_exact_u64(count_raw.as_ref(), &format!("{path}.{name}"))?;
+        if value == 0 || value > u64::from(u32::MAX) {
+            return Err(malformed(&format!("{path}.{name}")));
+        }
+        if zone != "battlefield" || phased_out {
+            return Err(malformed(&path));
+        }
+        out.insert(name, value as u32);
+    }
+    Ok(out)
+}
+
+fn parse_supported_keyword(name: &str) -> Option<Keyword> {
+    match name {
+        "flying" => Some(Keyword::Flying),
+        "reach" => Some(Keyword::Reach),
+        "vigilance" => Some(Keyword::Vigilance),
+        "haste" => Some(Keyword::Haste),
+        "defender" => Some(Keyword::Defender),
+        "first_strike" | "first strike" => Some(Keyword::FirstStrike),
+        "double_strike" | "double strike" => Some(Keyword::DoubleStrike),
+        "trample" => Some(Keyword::Trample),
+        "deathtouch" => Some(Keyword::Deathtouch),
+        "lifelink" => Some(Keyword::Lifelink),
+        "menace" => Some(Keyword::Menace),
+        "hexproof" => Some(Keyword::Hexproof),
+        "shroud" => Some(Keyword::Shroud),
+        "indestructible" => Some(Keyword::Indestructible),
+        _ => None,
+    }
+}
+
+fn read_card_temporary_keywords(
+    card: &BTreeMap<String, Box<RawValue>>,
+    card_id: &str,
+    card_path: &str,
+) -> io::Result<Vec<ValidatedTempKeyword>> {
+    let path = format!("{card_path}.temporary_keywords");
+    let Some(raw) = card.get("temporary_keywords") else {
+        return Ok(Vec::new());
+    };
+    if is_json_null(raw) {
+        return Err(malformed(&path));
+    }
+    let items = read_raw_array(raw, &path)?;
+    let mut out = Vec::with_capacity(items.len());
+    for (idx, item_raw) in items.into_iter().enumerate() {
+        let item_path = format!("{path}[{idx}]");
+        let name = parse_exact_string(item_raw, &item_path)?;
+        let normalized = name.trim().to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Err(malformed(&item_path));
+        }
+        let Some(keyword) = parse_supported_keyword(&normalized) else {
+            return Err(unsupported(&item_path));
+        };
+        out.push(ValidatedTempKeyword {
+            object_id: card_id.to_owned(),
+            keyword,
+            wire_name: name,
+            duration: Duration::UntilEndOfTurn,
+        });
+    }
+    Ok(out)
+}
+
+fn reject_card_array_unsupported(
+    card: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<()> {
+    let Some(raw) = card.get(key) else {
+        return Ok(());
+    };
+    if is_json_null(raw) {
+        return Err(malformed(path));
+    }
+    let items = read_raw_array(raw, path)?;
+    if !items.is_empty() {
+        return Err(unsupported(path));
+    }
+    Ok(())
+}
+
+fn reject_card_non_null_unsupported(
+    card: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<()> {
+    let Some(raw) = card.get(key) else {
+        return Ok(());
+    };
+    if is_json_null(raw) {
+        return Ok(());
+    }
+    Err(unsupported(path))
+}
+
+fn reject_card_true_unsupported(
+    card: &BTreeMap<String, Box<RawValue>>,
+    key: &str,
+    path: &str,
+) -> io::Result<()> {
+    let Some(raw) = card.get(key) else {
+        return Ok(());
+    };
+    if parse_exact_bool(raw, path)? {
+        return Err(unsupported(path));
+    }
+    Ok(())
+}
+
+fn parse_chosen_color(raw: &RawValue, path: &str) -> io::Result<ManaColor> {
+    let name = parse_exact_string(raw, path)?;
+    match name.to_ascii_lowercase().as_str() {
+        "white" | "w" => Ok(ManaColor::White),
+        "blue" | "u" => Ok(ManaColor::Blue),
+        "black" | "b" => Ok(ManaColor::Black),
+        "red" | "r" => Ok(ManaColor::Red),
+        "green" | "g" => Ok(ManaColor::Green),
+        _ => Err(malformed(path)),
+    }
+}
+
+fn read_card_annotations(
+    card: &BTreeMap<String, Box<RawValue>>,
+    card_path: &str,
+    zone: &str,
+) -> io::Result<(Option<u64>, Option<ManaColor>)> {
+    let path = format!("{card_path}.annotations");
+    let Some(raw) = card.get("annotations") else {
+        return Ok((None, None));
+    };
+    if is_json_null(raw) {
+        return Err(malformed(&path));
+    }
+    let map = read_unique_raw_map(raw, &path)?;
+    let mut last_activation_turn = None;
+    let mut chosen_color = None;
+
+    for (key, value_raw) in map {
+        let entry_path = format!("{path}.{key}");
+        match key.as_str() {
+            "last_activation_turn" => {
+                if !is_json_null(value_raw.as_ref()) {
+                    let turn = parse_exact_u64(value_raw.as_ref(), &entry_path)?;
+                    last_activation_turn = Some(turn);
+                }
+            }
+            "chosen_color" => {
+                if !is_json_null(value_raw.as_ref()) {
+                    let color = parse_chosen_color(value_raw.as_ref(), &entry_path)?;
+                    if zone != "battlefield" {
+                        return Err(malformed(&entry_path));
+                    }
+                    chosen_color = Some(color);
+                }
+            }
+            _ => return Err(unsupported(&entry_path)),
+        }
+    }
+    Ok((last_activation_turn, chosen_color))
+}
+
+fn read_card_keyword_counter_timestamps(
+    card: &BTreeMap<String, Box<RawValue>>,
+    card_path: &str,
+    card_counters: &BTreeMap<String, u32>,
+) -> io::Result<()> {
+    let path = format!("{card_path}.keyword_counter_timestamps");
+    let Some(raw) = card.get("keyword_counter_timestamps") else {
+        return Ok(());
+    };
+    if is_json_null(raw) {
+        return Err(malformed(&path));
+    }
+    let map = read_unique_raw_map(raw, &path)?;
+    if map.is_empty() {
+        return Ok(());
+    }
+    for (name, stamp_raw) in &map {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed != name {
+            return Err(malformed(&path));
+        }
+        let stamp = parse_exact_i64(stamp_raw.as_ref(), &format!("{path}.{name}"))?;
+        if stamp <= 0 {
+            return Err(malformed(&format!("{path}.{name}")));
+        }
+        if card_counters.get(name).copied().unwrap_or(0) == 0 {
+            return Err(malformed(&format!("{path}.{name}")));
+        }
+    }
+    Err(unsupported(&path))
+}
