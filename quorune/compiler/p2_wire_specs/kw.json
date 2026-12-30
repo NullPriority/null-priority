@@ -2,112 +2,6 @@
   "schema_version": 1,
   "handlers": [
     {
-      "handler_id": "kw-bp-rose-noble",
-      "source": "p2_wire_kw_beam_partner",
-      "card_name": "Rose Noble",
-      "face_name": "Rose Noble",
-      "nodes": [
-        {
-          "match": {
-            "contains": "Doctor spell or creature spell with doctor's companion"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "spell.cast",
-          "template_id": "partner-ability-reference-v1",
-          "effects": [
-            {
-              "op": "draw",
-              "player": "$controller",
-              "count": 1,
-              "private": true
-            }
-          ],
-          "event_condition": {
-            "op": "doctor_or_creature_with_partner_reference",
-            "caster": "controller",
-            "subtype": "Doctor",
-            "creature_only_for_partner": true,
-            "partner_reference": {
-              "schema_version": 1,
-              "kind": "doctor's companion",
-              "partner_name": null,
-              "aggregate": false
-            }
-          },
-          "mechanics": [
-            "cr-603-handling-triggered-abilities",
-            "partner-reference"
-          ],
-          "runtime_coverage": [
-            "partner_ability_reference",
-            "requires_effect_lowering"
-          ],
-          "capability_deps": [
-            "format.commander.pairing.doctors_companion"
-          ],
-          "lowerable": false,
-          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
-        }
-      ]
-    },
-    {
-      "handler_id": "kw-bp-an-unearthly-child",
-      "source": "p2_wire_kw_beam_partner",
-      "card_name": "An Unearthly Child",
-      "face_name": "An Unearthly Child",
-      "nodes": [
-        {
-          "match": {
-            "contains": "a card with doctor's companion, or a Vehicle card"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "saga.chapter",
-          "template_id": "partner-ability-reference-v1",
-          "effects": [
-            {
-              "op": "reveal_until_match_to_hand_rest_bottom_random",
-              "chapters": [
-                1,
-                2,
-                3
-              ],
-              "match_any": [
-                {
-                  "subtype": "Doctor"
-                },
-                {
-                  "partner_reference": {
-                    "schema_version": 1,
-                    "kind": "doctor's companion",
-                    "partner_name": null,
-                    "aggregate": false
-                  }
-                },
-                {
-                  "subtype": "Vehicle"
-                }
-              ]
-            }
-          ],
-          "mechanics": [
-            "cr-714-saga-cards",
-            "partner-reference"
-          ],
-          "runtime_coverage": [
-            "partner_ability_reference",
-            "requires_effect_lowering"
-          ],
-          "capability_deps": [
-            "format.commander.pairing.doctors_companion"
-          ],
-          "lowerable": false,
-          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-ck-zethi-arcane-blademaster",
       "source": "p2_wire_kw2_cycling_kicker",
       "card_name": "Zethi, Arcane Blademaster",
@@ -207,7 +101,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "Ceaseless Tempest — Whenever Storm deals combat damage to a player,"
+            "startswith": "Ceaseless Tempest \u2014 Whenever Storm deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -314,45 +208,6 @@
       ]
     },
     {
-      "handler_id": "kw2-suspend-the-face-of-boe",
-      "source": "p2_wire_kw2_suspend",
-      "card_name": "The Face of Boe",
-      "face_name": "The Face of Boe",
-      "nodes": [
-        {
-          "match": {
-            "startswith": "{T}: You may cast a spell with suspend from your hand."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "kw2-suspend-face-of-boe-v1",
-          "effects": [
-            {
-              "op": "kw2_suspend_cast_from_hand_for_suspend_cost",
-              "timing": "sorcery"
-            }
-          ],
-          "mechanics": [
-            "suspend-external-grant"
-          ],
-          "capability_deps": [
-            "casting.suspend.external_grant",
-            "casting.lifecycle.fixed_public",
-            "casting.lifecycle.fixed_zone_cast",
-            "counter.placement.quantity_replacement",
-            "zone.change.destination_replacement",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "preserve_fields": [
-            "cost"
-          ],
-          "reason": "The Face of Boe casts a spell with suspend from hand paying its suspend cost"
-        }
-      ]
-    },
-    {
       "handler_id": "kw2-suspend-rory-williams",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Rory Williams",
@@ -360,7 +215,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "The Last Centurion — When you cast this spell from anywhere other than exile,"
+            "startswith": "The Last Centurion \u2014 When you cast this spell from anywhere other than exile,"
           },
           "kind": "triggered_ability",
           "active_zone": "stack",
@@ -477,7 +332,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "I. AM. TALKING! — Whenever The Eleventh Doctor deals combat damage to a player,"
+            "startswith": "I. AM. TALKING! \u2014 Whenever The Eleventh Doctor deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",

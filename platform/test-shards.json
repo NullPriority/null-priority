@@ -3298,6 +3298,7 @@
       "test_zero_mana_damage_and_life_gain_permission"
     ],
     "functional-07": [
+      "test_partner_and_crew_attack_tokens_e2e",
       "test_a290_1_test_multiplayer_rules",
       "test_a290_5_batch_b_attachment_reassignment",
       "test_a290_8_test_opponent_keyword_prohibition",

@@ -115,6 +115,12 @@ from ..rules.reanimate_each_player_decayed_zombie import (
     bind_reanimate_each_player_decayed_zombie_effect,
     execute_reanimate_each_player_decayed_zombie_intent,
 )
+from ..rules.suspend_cost_hand_cast import (
+    INTENT_TYPES as SCHC_INTENT_TYPES,
+    OPS as SCHC_OPS,
+    bind_suspend_cost_hand_cast_effect,
+    execute_suspend_cost_hand_cast_intent,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -138,6 +144,7 @@ EXTENSION_INTENT_TYPES = (
     *TRENCH_GORGER_INTENT_TYPES,
     *CPPDR_INTENT_TYPES,
     *REPDZ_INTENT_TYPES,
+    *SCHC_INTENT_TYPES,
 )
 
 _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = (
@@ -157,6 +164,7 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (TRENCH_GORGER_OPS, bind_trench_gorger_effect),
     (CPPDR_OPS, bind_choose_per_power_destroy_effect),
     (REPDZ_OPS, bind_reanimate_each_player_decayed_zombie_effect),
+    (SCHC_OPS, bind_suspend_cost_hand_cast_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
@@ -179,6 +187,7 @@ _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
     (TRENCH_GORGER_INTENT_TYPES, execute_trench_gorger_intent),
     (CPPDR_INTENT_TYPES, execute_choose_per_power_destroy_intent),
     (REPDZ_INTENT_TYPES, execute_reanimate_each_player_decayed_zombie_intent),
+    (SCHC_INTENT_TYPES, execute_suspend_cost_hand_cast_intent),
 )
 
 

@@ -1152,6 +1152,26 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
             draw_loss_empty_library_win_effects,
         )
         return ability, EMPTY_WIN_TEMPLATE, draw_loss_empty_library_win_effects(draw_count=1, life_loss=1), None, EMPTY_WIN_MECHANICS, ()
+    if (
+        ability.tap_source
+        and ability.sorcery_speed
+        and not ability.mana_ability
+        and not any(ability.mana.values())
+        and not ability.sacrifice_source
+        and not ability.discard_source
+        and not ability.exile_source
+        and not ability.untap_source
+        and not ability.life_payment
+        and not ability.energy_payment
+        and ability.loyalty_delta is None
+        and ability.source_counter_removal_cost is None
+        and not ability.choices
+        and not ability.uncompiled_costs
+    ):
+        from .suspend_cost_hand_cast_templates import suspend_cost_hand_cast_body_template
+
+        if schc := suspend_cost_hand_cast_body_template(material, sorcery_speed_verified=True):
+            return ability, schc[0], schc[1], schc[2], schc[3], ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),
@@ -1337,6 +1357,10 @@ def _activation_result_gate(
         DEPENDENCIES as _atcc_deps,
         adjust_time_counter_choice_node_capabilities as _atcc_caps,
     )
+    from ..rules.suspend_cost_hand_cast import (
+        DEPENDENCIES as _schc_deps,
+        suspend_cost_hand_cast_node_capabilities as _schc_caps,
+    )
     from .dependency_gate import explicit_capabilities_gate as _explicit_caps_gate
     _atcc_gate = (
         _explicit_caps_gate(
@@ -1347,8 +1371,18 @@ def _activation_result_gate(
         if _atcc_caps(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost)
         else None
     )
+    _schc_gate = (
+        _explicit_caps_gate(
+            _schc_deps,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        if _schc_caps(effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost)
+        else None
+    )
     return (
         _atcc_gate
+        or _schc_gate
         or random_hand_exile_gate(**effect_scope)
         or opponents_only_gate(**effect_scope)
         or activated_result_dependency_gate(**effect_scope)

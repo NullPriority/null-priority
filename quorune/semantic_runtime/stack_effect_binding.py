@@ -1078,6 +1078,20 @@ def _bind_scoped_event_results(
     raw_effect = bind_paired_kicker_entry_life(host, scoped_item, raw_effect)
     if raw_effect is None:
         return None
+    if raw_effect.get("op") == "reveal_until_match_to_hand_rest_bottom_random":
+        ctx = scoped_item.context or {}
+        chapter = ctx.get("chapter")
+        if chapter is None:
+            event_name = str(ctx.get("event") or "")
+            if event_name.startswith("saga.chapter."):
+                suffix = event_name.removeprefix("saga.chapter.")
+                if suffix.isdigit():
+                    chapter = int(suffix)
+        if chapter is not None:
+            raw_effect = {**raw_effect, "chapter": chapter}
+        src_ref = ctx.get("source_ref") or ctx.get("card") or getattr(scoped_item, "ref", None)
+        if src_ref and "source" not in raw_effect:
+            raw_effect = {**raw_effect, "source": src_ref}
     if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
         raw_effect = _bind_saddled_top_hand_branch(host, scoped_item, raw_effect)
     if "vehicle_attack_treasure_per_crew" in raw_effect:

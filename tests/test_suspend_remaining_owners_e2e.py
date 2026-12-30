@@ -49,6 +49,7 @@ from quorune.compiler.opponent_turn_spell_suspend_templates import (
 )
 from quorune.compiler.suspend_cost_hand_cast_templates import (
     suspend_cost_hand_cast_activated_template,
+    suspend_cost_hand_cast_body_template,
     suspend_cost_hand_cast_template,
 )
 from quorune.deck import DeckDefinition, DeckEntry
@@ -73,13 +74,21 @@ from quorune.rules.opponent_turn_spell_suspend import (
 )
 from quorune.rules.suspend_cost_hand_cast import (
     ALTERNATIVE_COST_MARKER,
+    CHOICE_HANDLERS as HAND_CAST_CHOICE_HANDLERS,
     CORE_MECHANICS as HAND_CAST_MECHANICS,
     DEPENDENCIES as HAND_CAST_DEPS,
+    HANDLER_ID as HAND_CAST_HANDLER_ID,
+    INTENT_TYPES as HAND_CAST_INTENT_TYPES,
     OPERATION as HAND_CAST_OP,
+    OPS as HAND_CAST_OPS,
     TEMPLATE as HAND_CAST_TEMPLATE,
+    SuspendCostHandCastChoiceHandler,
+    SuspendCostHandCastIntent,
+    bind_suspend_cost_hand_cast_effect,
     can_cast_hand_card_for_suspend_cost,
     decode_suspend_cost_hand_cast,
     eligible_hand_suspend_cast_cards,
+    execute_suspend_cost_hand_cast_intent,
     is_suspend_cost_hand_cast_program,
     resolve_suspend_cost_hand_cast,
     sorcery_tap_cost_schema,
@@ -87,7 +96,7 @@ from quorune.rules.suspend_cost_hand_cast import (
     suspend_cost_hand_cast_node_capabilities,
     suspend_cost_hand_cast_runtime_dependencies,
 )
-from quorune.rules.suspend_external import is_suspended_card
+from quorune.rules.suspend_external import face_of_boe_suspend_cast_eligible, is_suspended_card
 from quorune.suspend import suspend_last_counter_trigger_items
 
 
@@ -230,6 +239,46 @@ class SuspendRemainingOwnersContractTests(unittest.TestCase):
                 cost_schema={"tap_source": True},
             ),
             (),
+        )
+        canonical_tap_cost = {
+            "text": "{T}",
+            "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 0, "W": 0},
+            "complex_symbols": [],
+            "tap_source": True,
+            "untap_source": False,
+            "discard_source": False,
+            "sacrifice_source": False,
+            "exile_source": False,
+            "life_payment": 0,
+            "energy_payment": 0,
+            "loyalty_delta": None,
+            "source_counter_removal_cost": None,
+            "choices": [],
+            "uncompiled_costs": [],
+        }
+        hc_pinned = SimpleNamespace(
+            event="activate",
+            active_zone="battlefield",
+            target_schema=None,
+            effects=(hc_eff,),
+            coverage=HAND_CAST_MECHANICS,
+            handlers=({"handler_id": "activation.catalog.pinned.v1"},),
+            cost_schema=canonical_tap_cost,
+        )
+        self.assertTrue(is_suspend_cost_hand_cast_program(hc_pinned))
+        self.assertEqual(suspend_cost_hand_cast_runtime_dependencies(hc_pinned), HAND_CAST_DEPS)
+        self.assertEqual(HAND_CAST_OPS, frozenset({HAND_CAST_OP}))
+        self.assertEqual(HAND_CAST_INTENT_TYPES, (SuspendCostHandCastIntent,))
+        self.assertEqual(len(HAND_CAST_CHOICE_HANDLERS), 1)
+        self.assertIsInstance(HAND_CAST_CHOICE_HANDLERS[0], SuspendCostHandCastChoiceHandler)
+        self.assertEqual(HAND_CAST_CHOICE_HANDLERS[0].handler_id, HAND_CAST_HANDLER_ID)
+        self.assertEqual(HAND_CAST_CHOICE_HANDLERS[0].capability_dependencies, HAND_CAST_DEPS)
+        self.assertIsNone(bind_suspend_cost_hand_cast_effect(None, None, hc_eff))
+        self.assertIsNotNone(
+            suspend_cost_hand_cast_body_template(
+                "You may cast a spell with suspend from your hand. "
+                "If you do, pay its suspend cost rather than its mana cost. Activate only as a sorcery."
+            )
         )
         with self.assertRaises(ValueError):
             decode_suspend_cost_hand_cast({"op": HAND_CAST_OP, "schema_version": 1})
@@ -438,7 +487,9 @@ class SuspendRemainingOwnersE2ETests(InheritedNativeFixture, unittest.TestCase):
         hidden.annotations["privacy_sentinel"] = sentinel
 
         boe = self.add(game.engine, boe_rec.name, seat=p1, zone="battlefield", ref="schc-boe")
+        boe_id = boe.object_id
         rift = self.add(game.engine, rift_rec.name, seat=p1, zone="hand", ref="schc-rift")
+        rift_id = rift.object_id
         vision = self.add(game.engine, vision_rec.name, seat=p1, zone="hand", ref="schc-vision")
         bears = self.add(game.engine, bears_rec.name, seat=p1, zone="hand", ref="schc-bears")
         ben = self.add(game.engine, ben_rec.name, seat=p1, zone="hand", ref="schc-ben")
@@ -492,12 +543,12 @@ class SuspendRemainingOwnersE2ETests(InheritedNativeFixture, unittest.TestCase):
 
         # Cast Rift Bolt ({2}{R}, Suspend 1—{R}) paying only its {R} suspend cost.
         result = resolve_suspend_cost_hand_cast(
-            game.engine, actor=p1, source_card_ref=boe.ref, chosen_hand_ref=rift.ref
+            game.engine, actor=p1, source_card_ref=boe.ref, chosen_hand_ref=rift.ref, targets=[p2]
         )
         self.assertFalse(result["declined"])
         self.assertEqual(result["requirements"], {"R": 1})
-        self.assertTrue(boe.tapped)
-        self.assertEqual(rift.zone, "stack")
+        self.assertTrue(game.state.cards[boe_id].tapped)
+        self.assertEqual(game.state.cards[rift_id].zone, "stack")
         self.assertEqual(game.state.players[p1].mana_pool.get("R", 0), 0)
         self.assertEqual(game.state.stack[-1].context["alternative_cost_marker"], ALTERNATIVE_COST_MARKER)
         self.assertEqual(game.state.stack[-1].context["alternative_cost"], "suspend")
@@ -600,6 +651,230 @@ class SuspendRemainingOwnersE2ETests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(exiled.counters.get("time", 0), 3)
         self.assertTrue(is_suspended_card(game.engine, exiled))
         assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+        assert_replay_hash_match(self, self, game)
+
+    def test_schc_choice_handler_flow_decline_and_ancestral_vision(self) -> None:
+        from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
+
+        boe_rec = require_catalog_card(self, self.db, _BOE_NAME)
+        self.assertEqual(boe_rec.oracle_id, _BOE_OID)
+        rift_rec = require_catalog_card(self, self.db, _RIFT_BOLT)
+        vision_rec = require_catalog_card(self, self.db, _ANCESTRAL_VISION)
+        bears_rec = require_catalog_card(self, self.db, _BEARS)
+        ben_rec = require_catalog_card(self, self.db, _BENALISH)
+
+        game = self.session(70262304)
+        p1, p2 = "A", "B"
+        sentinel = make_unique_sentinel("schc-handler", "p2-hand")
+        hidden = self.add(game.engine, "Plains", seat=p2, zone="hand", ref=sentinel)
+        hidden.annotations["privacy_sentinel"] = sentinel
+
+        boe = self.add(game.engine, boe_rec.name, seat=p1, zone="battlefield", ref="schc-h-boe")
+        rift = self.add(game.engine, rift_rec.name, seat=p1, zone="hand", ref="schc-h-rift")
+        vision = self.add(game.engine, vision_rec.name, seat=p1, zone="hand", ref="schc-h-vision")
+        bears = self.add(game.engine, bears_rec.name, seat=p1, zone="hand", ref="schc-h-bears")
+        ben = self.add(game.engine, ben_rec.name, seat=p1, zone="hand", ref="schc-h-ben")
+        self.prepare(game, actor=p1, active=p1, mana={"R": 1})
+        self.checkpoint(game)
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+
+        # face_of_boe_suspend_cast_eligible delegates strictly to compiled specs (no oracle_text).
+        self.assertTrue(face_of_boe_suspend_cast_eligible(game.engine, rift, actor=p1))
+        self.assertTrue(face_of_boe_suspend_cast_eligible(game.engine, vision, actor=p1))
+        self.assertFalse(face_of_boe_suspend_cast_eligible(game.engine, bears, actor=p1))
+        self.assertFalse(face_of_boe_suspend_cast_eligible(game.engine, ben, actor=p1))
+        self.assertFalse(face_of_boe_suspend_cast_eligible(game.engine, hidden, actor=p1))
+
+        handler = SuspendCostHandCastChoiceHandler()
+        eff = suspend_cost_hand_cast_effect()
+        ctx = SimpleNamespace(actor=p1, source_ref=boe.ref, stack_ref="S-schc-h-1")
+        query = SimpleNamespace(active_seats=(p1, p2), host=game.engine)
+
+        # Only affordable Rift Bolt is offered when p1 has {R} (Ancestral Vision needs {U}).
+        prep = handler.prepare_with_host(game.engine, eff, ctx)
+        self.assertIsNotNone(prep.request)
+        self.assertEqual(prep.request.choice.legal_refs, (rift.ref,))
+        self.assertEqual(prep.request.choice.visibility, "actor_private")
+        self.assertTrue(prep.request.choice.optional)
+        self.assertEqual(prep.request.choice.minimum, 0)
+        # Public context must not leak hand card refs or opponent sentinel.
+        pub_text = repr(dict(prep.request.public_context))
+        self.assertNotIn(rift.ref, pub_text)
+        self.assertNotIn(vision.ref, pub_text)
+        self.assertNotIn(sentinel, pub_text)
+
+        cont = SimpleNamespace(effect=prep.continuation_effect)
+        # Negative validations reject non-suspend, opponent hand, unaffordable, and unknown keys.
+        for bad in (
+            {"chosen_ref": bears.ref},
+            {"chosen_ref": hidden.ref},
+            {"chosen_ref": vision.ref},
+            {"chosen_ref": rift.ref, "extra": 1},
+        ):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete_with_host(game.engine, cont, bad, query)
+
+        # Declining ("may") emits a decline intent and leaves hand cards untouched.
+        decline_comp = handler.complete_with_host(game.engine, cont, {"chosen_ref": None}, query)
+        decline_intent = decline_comp.intents[0]
+        self.assertIsNone(decline_intent.chosen_hand_ref)
+        _, decline_payload = execute_suspend_cost_hand_cast_intent(game.engine, decline_intent)
+        self.assertTrue(decline_payload["declined"])
+        self.assertEqual(rift.zone, "hand")
+
+        # Choosing Rift Bolt casts it paying {R} instead of {2}{R} via canonical _cast.
+        cast_comp = handler.complete_with_host(
+            game.engine, cont, {"chosen_ref": rift.ref, "targets": [p2], "pay": "auto"}, query
+        )
+        _, cast_payload = execute_suspend_cost_hand_cast_intent(game.engine, cast_comp.intents[0])
+        self.assertFalse(cast_payload["declined"])
+        self.assertEqual(cast_payload["requirements"], {"R": 1})
+        self.assertEqual(game.state.cards[rift.object_id].zone, "stack")
+        self.assertEqual(game.state.players[p1].mana_pool.get("R", 0), 0)
+        self.assertEqual(game.state.stack[-1].context["alternative_cost_marker"], ALTERNATIVE_COST_MARKER)
+
+        # With {U} available, Ancestral Vision (no mana cost, Suspend 4—{U}) is castable!
+        game.state.players[p1].mana_pool["U"] = 1
+        prep_u = handler.prepare_with_host(game.engine, eff, ctx)
+        self.assertEqual(prep_u.request.choice.legal_refs, (vision.ref,))
+        cont_u = SimpleNamespace(effect=prep_u.continuation_effect)
+        vis_comp = handler.complete_with_host(
+            game.engine, cont_u, {"chosen_ref": vision.ref, "targets": [p1], "pay": "auto"}, query
+        )
+        _, vis_payload = execute_suspend_cost_hand_cast_intent(game.engine, vis_comp.intents[0])
+        self.assertFalse(vis_payload["declined"])
+        self.assertEqual(vis_payload["requirements"], {"U": 1})
+        self.assertEqual(game.state.cards[vision.object_id].zone, "stack")
+        self.assertEqual(game.state.players[p1].mana_pool.get("U", 0), 0)
+
+        # No remaining eligible suspend cards in hand -> clean AutoContinue.
+        auto_prep = handler.prepare_with_host(game.engine, eff, ctx)
+        self.assertIsInstance(auto_prep, AutoContinue)
+
+        assert_sentinel_hidden(self, game, sentinel, (f"pilot:{p1}",))
+        assert_replay_hash_match(self, self, game)
+
+    def test_schc_e2e_catalog_action_the_face_of_boe(self) -> None:
+        from quorune.oracle_ir import compile_oracle_card
+
+        boe_rec = require_catalog_card(self, self.db, _BOE_NAME)
+        self.assertEqual(boe_rec.oracle_id, _BOE_OID)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            ir = compile_oracle_card(
+                boe_rec, capability_registry=self.registry, capability_profile=profile
+            )
+            self.assertEqual(ir.status, "exact", f"The Face of Boe on {profile}: {ir.material_residuals}")
+
+        rift_rec = require_catalog_card(self, self.db, _RIFT_BOLT)
+        bears_rec = require_catalog_card(self, self.db, _BEARS)
+        game = self.session(70262398)
+        p1, p2 = "A", "B"
+        sentinel = make_unique_sentinel("schc-live", "p2-hand")
+        hidden = self.add(game.engine, "Plains", seat=p2, zone="hand", ref=sentinel)
+        hidden.annotations["privacy_sentinel"] = sentinel
+        other_pilots = tuple(f"pilot:{seat}" for seat in game.engine.seats if seat != p2)
+
+        boe = self.add(game.engine, boe_rec.name, seat=p1, zone="battlefield", ref="schc-live-boe")
+        boe_id = boe.object_id
+        rift = self.add(game.engine, rift_rec.name, seat=p1, zone="hand", ref="schc-live-rift")
+        rift_id = rift.object_id
+        bears = self.add(game.engine, bears_rec.name, seat=p1, zone="hand", ref="schc-live-bears")
+        self.prepare(game, actor=p1, active=p1, mana={"R": 1})
+        start_life_p2 = game.state.players[p2].life
+        self.checkpoint(game)
+        assert_sentinel_hidden(self, game, sentinel, other_pilots)
+
+        # Sorcery-speed activation offer must appear on p1's own main phase with empty stack.
+        pkt = game.packet(f"pilot:{p1}", full=True)
+        act = find_legal_action(
+            pkt,
+            predicate=lambda a: str(a.get("id", "")).startswith(f"activate:{boe.ref}:ab1"),
+        )
+        self.assertIsNotNone(act, "Expected live activate:<boe.ref>:ab1 offer for The Face of Boe")
+
+        # Opponent cannot activate Boe's ability; rollback preserves exact hash.
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(f"pilot:{p2}", {"action_id": act["id"]}),
+        )
+
+        # Activate Boe's {T} ability and pass priority so it resolves into semantic.choice.
+        scenario.accepted_action(self, game.act, f"pilot:{p1}", {"action_id": act["id"]})
+        self.assertTrue(game.state.cards[boe_id].tapped)
+        for _ in range(10):
+            ps = list(game.pending_principals())
+            if not ps:
+                break
+            pkt_step = game.packet(ps[0], full=True)
+            dec = pkt_step.get("decision") or {}
+            if dec.get("kind") == "semantic.choice":
+                break
+            if dec.get("kind") == "priority":
+                scenario.accepted_action(self, game.act, ps[0], {"a": "pass"})
+            else:
+                self.fail(f"Unexpected decision kind {dec.get('kind')!r}: {dec!r}")
+
+        decision = game.state.pending_decision
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.kind, "semantic.choice")
+        choice_pkt = game.packet(f"pilot:{p1}", full=True)
+        legal_actions = (choice_pkt.get("decision") or {}).get("legal_actions") or ()
+        choice_action_id = str(legal_actions[0].get("id") or "choose") if legal_actions else "choose"
+
+        # Non-suspend card and opponent's sentinel card must fail closed and roll back cleanly.
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(f"pilot:{p1}", {"action_id": choice_action_id, "chosen_ref": bears.ref}),
+        )
+        assert_rollback_unchanged(
+            self,
+            game,
+            lambda: game.act(f"pilot:{p1}", {"action_id": choice_action_id, "chosen_ref": hidden.ref}),
+        )
+
+        # Choose Rift Bolt paying its {R} suspend cost instead of {2}{R}; follow target choice if prompted.
+        scenario.accepted_action(
+            self,
+            game.act,
+            f"pilot:{p1}",
+            {"action_id": choice_action_id, "chosen_ref": rift.ref, "pay": "auto"},
+        )
+        if (
+            game.state.pending_decision is not None
+            and game.state.pending_decision.kind == "semantic.choice"
+        ):
+            tgt_pkt = game.packet(f"pilot:{p1}", full=True)
+            tgt_actions = (tgt_pkt.get("decision") or {}).get("legal_actions") or ()
+            tgt_action_id = str(tgt_actions[0].get("id") or "choose") if tgt_actions else "choose"
+            scenario.accepted_action(
+                self,
+                game.act,
+                f"pilot:{p1}",
+                {"action_id": tgt_action_id, "targets": [p2]},
+            )
+        self.assertEqual(game.state.cards[rift_id].zone, "stack")
+        self.assertEqual(game.state.players[p1].mana_pool.get("R", 0), 0)
+        self.assertEqual(game.state.stack[-1].context["alternative_cost"], "suspend")
+        self.assertEqual(game.state.stack[-1].context["alternative_cost_marker"], ALTERNATIVE_COST_MARKER)
+        self.assertEqual(tuple(game.state.stack[-1].targets), (p2,))
+
+        # Resolve Rift Bolt through live priority passes and verify 3 damage lands + graveyard.
+        for _ in range(20):
+            ps = list(game.pending_principals())
+            if not ps or not game.state.stack:
+                break
+            pkt_step = game.packet(ps[0], full=True)
+            dec = pkt_step.get("decision") or {}
+            if dec.get("kind") == "priority":
+                scenario.accepted_action(self, game.act, ps[0], {"a": "pass"})
+            else:
+                self.fail(f"Unexpected decision kind during Rift Bolt resolution: {dec.get('kind')!r}")
+
+        self.assertEqual(game.state.cards[rift_id].zone, "graveyard")
+        self.assertEqual(game.state.players[p2].life, start_life_p2 - 3)
+        assert_sentinel_hidden(self, game, sentinel, other_pilots)
         assert_replay_hash_match(self, self, game)
 
 

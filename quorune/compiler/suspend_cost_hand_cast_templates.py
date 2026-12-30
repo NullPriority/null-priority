@@ -27,11 +27,37 @@ _BODY_RE = re.compile(
     re.IGNORECASE,
 )
 
+_STRIPPED_BODY_RE = re.compile(
+    r"You may cast a spell with suspend from your hand\. "
+    r"If you do, pay its suspend cost rather than its mana cost\.?",
+    re.IGNORECASE,
+)
+
 
 def _normalize_printed(text: str) -> str:
     cleaned = without_parenthetical_reminder(text).replace("\u2019", "'")
     collapsed = " ".join(cleaned.strip().split())
     return _ABILITY_WORD_PREFIX.sub("", collapsed)
+
+
+def suspend_cost_hand_cast_body_template(
+    body_text: str,
+    *,
+    sorcery_speed_verified: bool = False,
+) -> CompiledEffectTemplate | None:
+    """Match the body of a sorcery-speed ``{T}:`` Suspend-cost hand-cast ability."""
+    if type(body_text) is not str:
+        return None
+    normalized = _normalize_printed(body_text)
+    pattern = _STRIPPED_BODY_RE if sorcery_speed_verified else _BODY_RE
+    if pattern.fullmatch(normalized) is None and _BODY_RE.fullmatch(normalized) is None:
+        return None
+    return (
+        TEMPLATE,
+        (suspend_cost_hand_cast_effect(),),
+        None,
+        CORE_MECHANICS,
+    )
 
 
 def suspend_cost_hand_cast_activated_template(
@@ -43,14 +69,9 @@ def suspend_cost_hand_cast_activated_template(
         return None
     if _normalize_printed(cost_text) != "{T}":
         return None
-    if _BODY_RE.fullmatch(_normalize_printed(body_text)) is None:
+    compiled = suspend_cost_hand_cast_body_template(body_text)
+    if compiled is None:
         return None
-    compiled: CompiledEffectTemplate = (
-        TEMPLATE,
-        (suspend_cost_hand_cast_effect(),),
-        None,
-        CORE_MECHANICS,
-    )
     return compiled, sorcery_tap_cost_schema()
 
 
@@ -68,5 +89,6 @@ def suspend_cost_hand_cast_template(text: str) -> CompiledEffectTemplate | None:
 
 __all__ = [
     "suspend_cost_hand_cast_activated_template",
+    "suspend_cost_hand_cast_body_template",
     "suspend_cost_hand_cast_template",
 ]

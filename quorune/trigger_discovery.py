@@ -459,6 +459,11 @@ def semantic_event_condition_matches(
 ) -> bool:
     """Evaluate one read-only declarative condition over normalized facts."""
 
+    if condition.get("op") == "subtype_or_creature_with_partner_reference":
+        from .rules.partner_reference_triggers import partner_cast_draw_event_condition_matches
+
+        return partner_cast_draw_event_condition_matches(host, condition, source=source, context=context)
+
     if "all" in condition:
         values = condition.get("all")
         if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):

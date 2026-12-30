@@ -684,6 +684,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "adjust_time_counter_choice",
                          "combat_damage_remove_time_counters",
                          "choose_per_power_destroy_rest",
+                         "cast_hand_spell_for_suspend_cost",
                          "reanimate_each_player_decayed_zombie",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",

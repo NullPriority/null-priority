@@ -203,9 +203,19 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         VEHICLE_ATTACK_CREW_TREASURE_DEPS as VACT_DEPS,
         VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
     )
+    from .partner_reference_triggers import (
+        PARTNER_CAST_DRAW_MECHANIC as PCD_MECH,
+        SAGA_REVEAL_PARTNER_MECHANIC as SRP_MECH,
+        _BASE_CAST_DRAW_CAPS as PCD_BASE_DEPS,
+        _BASE_SAGA_REVEAL_CAPS as SRP_BASE_DEPS,
+    )
     from .opponent_turn_spell_suspend import (
         DEPENDENCIES as OTSS_DEPS,
         MECHANIC as OTSS_MECH,
+    )
+    from .suspend_cost_hand_cast import (
+        DEPENDENCIES as SCHC_DEPS,
+        MECHANIC as SCHC_MECH,
     )
     from .commander_return_choice import (
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
@@ -250,7 +260,10 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
     for deps, mech in (
         (RH_DRAW_DEPS, RH_DRAW_MECH),
         (VACT_DEPS, VACT_MECH),
+        (PCD_BASE_DEPS, PCD_MECH),
+        (SRP_BASE_DEPS, SRP_MECH),
         (OTSS_DEPS, OTSS_MECH),
+        (SCHC_DEPS, SCHC_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
         (CPPDR_DEPS, CPPDR_MECH),
         (REPDZ_DEPS, REPDZ_MECH),

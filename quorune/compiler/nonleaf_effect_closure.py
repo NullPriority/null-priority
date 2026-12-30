@@ -928,6 +928,14 @@ def _counter_and_permanent_result_closure(program):
                 return True
         except (TypeError, ValueError, KeyError):
             return False
+    if len(program.effects) == 1 and isinstance(program.effects[0], Mapping) and program.effects[0].get("op") == "cast_hand_spell_for_suspend_cost":
+        from ..rules.suspend_cost_hand_cast import suspend_cost_hand_cast_runtime_dependencies
+
+        try:
+            if suspend_cost_hand_cast_runtime_dependencies(program):
+                return True
+        except (TypeError, ValueError, KeyError):
+            return False
     if (
         len(program.effects) == 1
         and isinstance(program.effects[0], Mapping)

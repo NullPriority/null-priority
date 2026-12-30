@@ -464,6 +464,19 @@ def _repeated_chapter_instructions(parsed, *, printed_saga, chapter_set_closed, 
             mechanics=(SAGA_CHAPTER_TRIGGER_MECHANIC, "cr-714-sagas", "cr-122-counters"),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "saga_chapter_dispatch", "apnap_trigger_placement"),
         ) for index, chapter in enumerate(parsed.chapters))
+    if printed_saga and chapter_set_closed:
+        from .partner_reference_triggers_templates import saga_reveal_partner_chapter_nodes
+
+        if srp_nodes := saga_reveal_partner_chapter_nodes(
+            node_id_prefix=node_id,
+            line=line,
+            material_line=line,
+            span=span,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+        ):
+            return srp_nodes
     return None
 
 

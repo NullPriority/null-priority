@@ -1033,6 +1033,16 @@ def _cast_and_counter_capabilities(effects, target_schema, mechanics, cost_schem
         VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
         vehicle_attack_crew_treasure_node_capabilities,
     )
+    from .partner_reference_triggers import (
+        PARTNER_CAST_DRAW_MECHANIC as PCD_MECH,
+        SAGA_REVEAL_PARTNER_MECHANIC as SRP_MECH,
+        partner_cast_draw_node_capabilities,
+        saga_reveal_partner_node_capabilities,
+    )
+    from .suspend_cost_hand_cast import (
+        MECHANIC as SCHC_MECH,
+        suspend_cost_hand_cast_node_capabilities,
+    )
     from .opponent_turn_spell_suspend import (
         MECHANIC as OTSS_MECH,
         opponent_turn_spell_suspend_node_capabilities,
@@ -1077,6 +1087,18 @@ def _cast_and_counter_capabilities(effects, target_schema, mechanics, cost_schem
     if VACT_MECH in mechanics:
         return vehicle_attack_crew_treasure_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if PCD_MECH in mechanics:
+        return partner_cast_draw_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if SRP_MECH in mechanics:
+        return saga_reveal_partner_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if SCHC_MECH in mechanics:
+        return suspend_cost_hand_cast_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
         )
     if OTSS_MECH in mechanics:
         return opponent_turn_spell_suspend_node_capabilities(

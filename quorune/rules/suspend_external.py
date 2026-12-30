@@ -291,21 +291,10 @@ def alaundo_exile_trigger_marker(card: Any) -> dict[str, Any] | None:
 
 
 def face_of_boe_suspend_cast_eligible(host: Any, card: Any, *, actor: str) -> bool:
-    """The Face of Boe: card in hand with printed fixed or variable Suspend cost."""
-    from ..suspend import _suspend_spec
-    from .variable_suspend import compile_variable_suspend
+    """The Face of Boe: card in hand with compiled fixed or trusted variable Suspend."""
+    from .suspend_cost_hand_cast import can_cast_hand_card_for_suspend_cost
 
-    if card.zone != "hand" or card.owner != actor or card.object_kind != "card":
-        return False
-    if _suspend_spec(host, card) is not None:
-        return True
-    record = host.card_record(card)
-    if record is None:
-        return False
-    for idx, line in enumerate((record.oracle_text or "").splitlines()):
-        if compile_variable_suspend(material_line=line, oracle_line=line, line_index=idx) is not None:
-            return True
-    return False
+    return can_cast_hand_card_for_suspend_cost(host, card, actor=actor)
 
 
 __all__ = [

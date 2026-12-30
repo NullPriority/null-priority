@@ -1087,6 +1087,7 @@ RESOLUTION_HANDLERS = {
     ),
     'equipped_combat_damage_connive_x': lambda host, effect, *, actor, operation, reason: None,
     'choose_per_power_destroy_rest': lambda host, effect, *, actor, operation, reason: None,
+    'cast_hand_spell_for_suspend_cost': lambda host, effect, *, actor, operation, reason: None,
     'reanimate_each_player_decayed_zombie': lambda host, effect, *, actor, operation, reason: None,
     'opponent_turn_spell_suspend': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_turn_spell_suspend',
@@ -1122,4 +1123,8 @@ RESOLUTION_HANDLERS = {
         chosen_suspended_card=effect.get('chosen_suspended_card'),
         reason=reason,
     ),
+    'reveal_until_match_to_hand_rest_bottom_random': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.partner_reference_triggers',
+        fromlist=('execute_saga_reveal_partner_effect',),
+    ).execute_saga_reveal_partner_effect(host, effect, actor=actor, operation=operation, reason=reason),
 }

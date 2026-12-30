@@ -93,6 +93,16 @@ def _binding_early_event_result(binding, body: str, *, card_name: str, effect_te
     from .opponent_turn_spell_suspend_templates import opponent_turn_spell_suspend_trigger_template
     if otss := opponent_turn_spell_suspend_trigger_template(binding, body):
         return otss
+    if (
+        binding.event.value == "spell.cast"
+        and binding.active_zone == "battlefield"
+        and getattr(binding, "public_state_condition", None) is None
+        and body == binding.body
+    ):
+        from .partner_reference_triggers_templates import partner_cast_draw_template
+
+        if pcd := partner_cast_draw_template(f"Whenever you cast {body}"):
+            return pcd, False
     from .vehicle_crew_attack_tokens_templates import vehicle_attack_crew_treasure_template
     from ..rules.vehicle_crew_attack_tokens import vehicle_attack_crew_treasure_condition
     if (

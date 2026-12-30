@@ -450,6 +450,13 @@ RESULT_REQUIREMENTS = MappingProxyType({
     "choose_per_power_destroy_rest": (
         "permanent.destroy.effect",
     ),
+    "cast_hand_spell_for_suspend_cost": (
+        "casting.alternative_cost.fixed_public",
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast",
+        "zone.change.destination_replacement",
+        "zone.move.fixed_public_set",
+    ),
     "reanimate_each_player_decayed_zombie": (
         "combat.trigger.decayed",
         "zone.change.destination_replacement",

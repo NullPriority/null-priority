@@ -825,6 +825,18 @@ def _trigger_node(
     material_line = trigger_ability_word_material_line(material_line or _without_parenthetical_reminder(line))
     if not _TRIGGER_PREFIX.match(material_line):
         return None
+    from .compiler.partner_reference_triggers_templates import partner_cast_draw_node
+
+    if pcd_node := partner_cast_draw_node(
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+    ):
+        return pcd_node
     trigger = _source_self_zone_trigger_match(
         material_line,
         card_name=card_name,
