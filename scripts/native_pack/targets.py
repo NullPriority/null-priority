@@ -33,10 +33,11 @@ def lower(context, schema):
         return [{"object": {"predicate": predicate}}]
     fields = {"categories", "count", "zones"}
     optional = {"types_any", "controller", "controller_relation", "owner_relation"}
+    owner = schema.get("owner_relation", "any")
     relation = schema.get("controller_relation", schema.get("controller", "any"))
     actual = set(schema)
     if (not fields <= actual or not actual <= fields | optional
-            or schema.get("owner_relation", "any") != "any"
+            or owner not in {"any", "you"}
             or {"controller_relation", "controller"} <= actual
             or relation not in {"any", "you", "opponent"}):
         raise PackError(f"Unsupported target schema fields {sorted(schema)}")
@@ -53,4 +54,8 @@ def lower(context, schema):
         raise PackError("No controller relation in this target zone")
     predicate = lower_object_predicate(ObjectQuerySpec(types_any=tuple(types)).to_dict(),
                                        zones=zones, controller=controller)
+    if owner == "you":
+        if context.schema_version != 3 or zones != ["graveyard"] or controller != "any":
+            raise PackError("Relative-owner targets require one own-graveyard slot")
+        return [{"own_graveyard": {"predicate": predicate}}]
     return [{"object": {"predicate": predicate}}]

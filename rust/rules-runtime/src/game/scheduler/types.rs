@@ -1,3 +1,5 @@
+use super::policies::{PriorityControls, PriorityEditReceipt, PriorityWindowOutcome};
+use crate::priority::yield_policy::{OpenGrant, YieldInvalidation};
 use serde::{Deserialize, Serialize};
 
 use crate::game::artifacts::{AbilityId, CardId};
@@ -97,6 +99,10 @@ pub struct StackEntry {
     pub trigger_occurrence: Option<TriggerReceiptId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_announcement: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paid_cost: Option<crate::game::actions::PaidCostReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_announcement: Option<EventId>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,
@@ -119,6 +125,17 @@ pub struct PublicStackAnnouncement {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SchedulerEvent {
+    PriorityControlEdited {
+        seat: SeatId,
+        receipt: PriorityEditReceipt,
+    },
+    PriorityOpportunity {
+        seat: SeatId,
+        sequence: u64,
+        outcome: PriorityWindowOutcome,
+        decision: Option<DecisionId>,
+        yield_invalidation: Option<YieldInvalidation>,
+    },
     MulliganRound {
         round: u32,
     },
@@ -158,6 +175,9 @@ pub enum SchedulerEvent {
     StackFizzled {
         stack: StackId,
     },
+    StackTriggerConditionFailed {
+        stack: StackId,
+    },
     StackCountered {
         stack: StackId,
         by: StackId,
@@ -184,6 +204,12 @@ pub struct SchedulerState {
     pub(crate) passes: Vec<SeatId>,
     pub(crate) stack: Vec<StackEntry>,
     pub(crate) pending: Option<PendingDecision>,
+    #[serde(default, skip_serializing_if = "zero_counter")]
+    pub(crate) step_occurrence: u64,
+    #[serde(default, skip_serializing_if = "zero_counter")]
+    pub(crate) priority_epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) priority_controls: Option<PriorityControls>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -200,6 +226,8 @@ pub(crate) struct PendingDecision {
     pub(crate) id: DecisionId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) issued_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) priority_grant: Option<OpenGrant<SeatId, DecisionId>>,
     pub(crate) actor: SeatId,
     pub(crate) kind: PendingKind,
 }
@@ -209,6 +237,7 @@ pub(crate) struct PendingDecision {
 #[serde(deny_unknown_fields)]
 pub(crate) enum AfterChecks {
     Priority { anchor: SeatId },
+    RetainedPriority { anchor: SeatId },
     Cleanup { force_priority: bool },
 }
 
@@ -243,4 +272,8 @@ pub(crate) enum PendingKind {
         request: TriggerOrder,
         resume: AfterChecks,
     },
+}
+
+fn zero_counter(value: &u64) -> bool {
+    *value == 0
 }

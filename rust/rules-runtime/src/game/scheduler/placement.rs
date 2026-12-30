@@ -2,8 +2,8 @@ use super::execution::Work;
 use super::stabilization::{finish_checks, require_cleanup_priority};
 use super::types::{AfterChecks, PendingKind, PublicStackAnnouncement, StackDisclosureBasis};
 use super::{
-    ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, event_error,
-    increment, invalid_state, live, stack,
+    ProgramRef, SchedulerEvent, StackEntry, StackKind, StackObject, apnap_order, increment,
+    invalid_state, live, stack,
 };
 use crate::game::actions::{self, TargetContext};
 use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, Catalog, Operation};
@@ -22,7 +22,7 @@ pub(super) fn place_waiting(
     recheck: bool,
 ) -> Result<Work, Error> {
     let apnap = apnap_order(state);
-    match events::next_triggers(state, &apnap).map_err(event_error)? {
+    match events::next_triggers(state, &apnap)? {
         TriggerProgress::Ready(triggers) if triggers.is_empty() => {
             if recheck {
                 Ok(Work::Check(resume))
@@ -58,7 +58,7 @@ pub(super) fn order_batch(
     order: &[TriggerId],
     mut resume: AfterChecks,
 ) -> Result<Work, Error> {
-    let triggers = events::order_triggers(state, request, order).map_err(event_error)?;
+    let triggers = events::order_triggers(state, request, order)?;
     require_cleanup_priority(&mut resume);
     Ok(Work::PlaceBatch { triggers, resume })
 }
@@ -81,8 +81,7 @@ pub(super) fn place_batch(
                     events::EventKind::Scheduler(SchedulerEvent::TriggerUnavailable {
                         trigger: trigger.id,
                     }),
-                )
-                .map_err(event_error)?;
+                )?;
             }
             Some(slots) if slots.is_empty() => place_trigger(state, trigger, Vec::new())?,
             Some(_) => {
@@ -208,6 +207,7 @@ fn place_trigger(state: &mut State, trigger: Trigger, targets: Vec<Target>) -> R
         trigger.context,
         trigger.source_damage,
         Some(receipt),
+        None,
     )?;
     report_stack_added(state, stack, Some(receipt.cause), None)
 }
@@ -217,28 +217,45 @@ pub(super) fn publish_action(
     state: &mut State,
     object: Option<StackObject>,
     action_events: Vec<events::EventKind>,
+    paid_cost: Option<crate::game::actions::PaidCostReceipt>,
 ) -> Result<(), Error> {
     // The committed cast event observes its own real stack occurrence.
     // Preserve journal ordering: publish the cast before reporting the push.
     let stacked = object
-        .map(|object| insert_stack(state, object, TriggerContext::None, None, None))
+        .map(|object| insert_stack(state, object, TriggerContext::None, None, None, paid_cost))
         .transpose()?;
-    let mut public_activation = None;
+    let mut announced = None;
     for event in action_events {
         let matches = stacked.is_some_and(|(id, _)| {
             stack(state)
                 .last()
-                .is_some_and(|entry| entry.id == id && activation_matches(entry, &event))
+                .is_some_and(|entry| entry.id == id && action_matches(entry, &event))
         });
-        let published = events::publish_action_event(state, catalog, event).map_err(event_error)?;
-        if matches && public_activation.replace(published).is_some() {
+        let published = events::publish_action_event(state, catalog, event)?;
+        if matches && announced.replace(published).is_some() {
             return Err(invalid_state(
-                "Stacked activation has duplicate announcement events",
+                "Stacked action has duplicate announcement events",
             ));
         }
     }
-    if let Some(stack) = stacked {
-        report_stack_added(state, stack, None, public_activation)?;
+    if let Some(stacked) = stacked {
+        let item = state
+            .scheduler
+            .stack
+            .last_mut()
+            .ok_or_else(|| invalid_state("Action stack disappeared before announcement"))?;
+        if item.id != stacked.0 || item.paid_cost.is_some() && announced.is_none() {
+            return Err(invalid_state(
+                "Paid stack action lacks its exact announcement",
+            ));
+        }
+        item.action_announcement = announced;
+        let public_activation = if item.object.kind == StackKind::ActivatedAbility {
+            announced
+        } else {
+            None
+        };
+        report_stack_added(state, stacked, None, public_activation)?;
     }
     Ok(())
 }
@@ -249,6 +266,7 @@ fn insert_stack(
     trigger_context: TriggerContext,
     trigger_source_damage: Option<events::DamageSource>,
     trigger_occurrence: Option<TriggerReceiptId>,
+    paid_cost: Option<crate::game::actions::PaidCostReceipt>,
 ) -> Result<(StackId, SeatId), Error> {
     let controller = object.controller;
     let next = increment(state.scheduler.next_stack, "Stack IDs exhausted")?;
@@ -263,6 +281,8 @@ fn insert_stack(
         trigger_source_damage,
         trigger_occurrence,
         public_announcement: None,
+        paid_cost,
+        action_announcement: None,
     });
     Ok((id, controller))
 }
@@ -310,8 +330,7 @@ fn report_stack_added(
         events::emit_caused(state, cause, event)
     } else {
         events::emit(state, event)
-    }
-    .map_err(event_error)?;
+    }?;
     if public {
         state
             .scheduler
@@ -323,6 +342,24 @@ fn report_stack_added(
     Ok(())
 }
 
+pub(super) fn action_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
+    if let events::EventKind::SpellCast {
+        seat,
+        source,
+        ability,
+        targets,
+        ..
+    } = event
+    {
+        entry.object.kind == StackKind::Spell
+            && entry.object.controller == *seat
+            && entry.object.source == Some(*source)
+            && entry.object.program.ability.as_ref() == Some(ability)
+            && entry.object.targets == *targets
+    } else {
+        activation_matches(entry, event)
+    }
+}
 fn activation_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
     let events::EventKind::AbilityActivated {
         seat,
@@ -341,16 +378,9 @@ fn activation_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
         && entry.object.targets == *targets
 }
 
-fn event_at(state: &State, id: events::EventId) -> Option<&events::Event> {
-    let index = usize::try_from(id.0.checked_sub(1)?).ok()?;
-    events::journal(state)
-        .get(index)
-        .filter(|event| event.id == id)
-}
-
 fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()> {
     let at = entry.public_announcement?;
-    let event = event_at(state, at)?;
+    let event = events::event_at(state, at)?;
     let events::EventKind::Scheduler(SchedulerEvent::StackAdded {
         stack,
         controller,
@@ -368,7 +398,7 @@ fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()>
         return None;
     }
     if let StackDisclosureBasis::PublicActivation { event } = disclosure.basis {
-        if event >= at || !activation_matches(entry, &event_at(state, event)?.kind) {
+        if event >= at || !activation_matches(entry, &events::event_at(state, event)?.kind) {
             return None;
         }
     }
@@ -421,7 +451,7 @@ pub(super) fn validate_target_request(
                 "Saved trigger batch contradicts placed triggers",
             ));
         }
-        events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+        events::validate_trigger_receipt(state, catalog, trigger)?;
     }
     Ok(())
 }
@@ -474,7 +504,7 @@ pub(super) fn validate_stack_receipt(
         context: entry.trigger_context.clone(),
         source_damage: entry.trigger_source_damage.clone(),
     };
-    events::validate_trigger_receipt(state, catalog, &trigger).map_err(event_error)
+    events::validate_trigger_receipt(state, catalog, &trigger).map_err(Error::from)
 }
 
 fn trigger_order_for(state: &State, viewer: SeatId) -> Option<&TriggerOrder> {
@@ -575,7 +605,7 @@ pub(crate) fn equivalent_trigger_order(
         {
             return Ok(None);
         }
-        events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+        events::validate_trigger_receipt(state, catalog, trigger)?;
     }
     Ok(Some(
         request

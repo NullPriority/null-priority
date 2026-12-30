@@ -26,6 +26,7 @@ def build_reference(
     output: Path,
     extension: Path,
     extension_sha256: str,
+    case: str = "pass",
 ) -> Path:
     repo = repo.resolve(strict=True)
     pack = pack.resolve(strict=True)
@@ -58,22 +59,47 @@ def build_reference(
             2,
         )
         identity = game.session.state.game_id
-        before = output / "before" / identity
-        stock_after = output / "stock-after" / identity
-        game.session.save(before, include_review=False)
-        game.play(0, "pass")
-        game.session.save(stock_after, include_review=False)
+        if case == "pass":
+            before = output / "before" / identity
+            stock_after = output / "stock-after" / identity
+            game.session.save(before, include_review=False)
+            game.play(0, "pass")
+            game.session.save(stock_after, include_review=False)
+            result = {
+                "id": identity,
+                "before": before.as_posix(),
+                "stock_after": stock_after.as_posix(),
+                "before_checkpoint_sha256": digest(before / "checkpoint.json"),
+                "after_checkpoint_sha256": digest(stock_after / "checkpoint.json"),
+            }
+        elif case == "cast-response":
+            def capture(label, frames):
+                path = output / label / identity
+                game.session.save(path, include_review=False)
+                frames[label] = {
+                    "directory": path.as_posix(),
+                    "checkpoint_sha256": digest(path / "checkpoint.json"),
+                }
+
+            frames = {}
+            game.play(0, "play_land", source="Mountain")
+            capture("a-land", frames)
+            game.play(0, "activate", source="Mountain")
+            capture("a-mana", frames)
+            game.play(0, "cast", source="Lightning Bolt", target=1)
+            capture("a-cast", frames)
+            game.play(0, "pass")
+            capture("offer-b", frames)
+            game.play(1, "activate", source="Mountain")
+            capture("b-mana", frames)
+            game.play(1, "cast", source="Lightning Bolt", target=0)
+            capture("b-cast", frames)
+            result = {"id": identity, "frames": frames}
+        else:
+            raise ValueError("unrecognized legacy fixture case")
 
     receipt = output / "reference-fixture.json"
-    result = {
-        "id": identity,
-        "before": before.as_posix(),
-        "stock_after": stock_after.as_posix(),
-        "stock_extension": trusted_digest,
-        "source_pack_sha256": digest(pack),
-        "before_checkpoint_sha256": digest(before / "checkpoint.json"),
-        "after_checkpoint_sha256": digest(stock_after / "checkpoint.json"),
-    }
+    result.update(stock_extension=trusted_digest, source_pack_sha256=digest(pack))
     receipt.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return receipt
 
@@ -83,6 +109,7 @@ def main() -> None:
     for option in ("repo", "pack", "db", "output", "stock-extension"):
         parser.add_argument(f"--{option}", required=True, type=Path)
     parser.add_argument("--stock-extension-sha256", required=True)
+    parser.add_argument("--case", choices=("pass", "cast-response"), default="pass")
     args = parser.parse_args()
     receipt = build_reference(
         repo=args.repo,
@@ -91,6 +118,7 @@ def main() -> None:
         output=args.output,
         extension=args.stock_extension,
         extension_sha256=args.stock_extension_sha256,
+        case=args.case,
     )
     print(receipt)
 

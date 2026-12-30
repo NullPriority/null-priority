@@ -96,21 +96,231 @@ def _scoped(variant, predicate):
     }
 
 
+def _bounded(value, *, signed=False):
+    return type(value) is int and (-(2**31) if signed else 0) <= value < 2**31
+
+
+def _step_relation(condition):
+    steps = {
+        step: step for step in (
+            "untap", "upkeep", "draw", "precombat_main", "beginning_combat",
+            "declare_attackers", "declare_blockers", "combat_damage", "end_combat",
+            "postcombat_main", "cleanup",
+        )
+    }
+    steps["end_step"] = "end"
+    clauses = _conjuncts(condition)
+    if len(clauses) not in {1, 2}:
+        return None
+    captured = None
+    relation = {"kind": "controller", "relation": "any"} if len(clauses) == 1 else None
+    for clause in clauses:
+        if (
+            captured is None and _atom(clause, "step", "eq")
+            and isinstance(clause["value"], str) and clause["value"] in steps
+        ):
+            captured = steps[clause["value"]]
+        elif relation is None:
+            if _atom(clause, "player", "eq") and clause["value"] == "$source.owner":
+                relation = {"kind": "owner"}
+            elif _atom(clause, "player", "eq") and clause["value"] == "$source.controller":
+                relation = {"kind": "controller", "relation": "controller"}
+            elif _atom(clause, "player", "ne") and clause["value"] == "$source.controller":
+                relation = {"kind": "controller", "relation": "opponent"}
+            else:
+                return None
+        else:
+            return None
+    return (relation, captured) if relation is not None and captured is not None else None
+
+
+def _intervening_step(condition):
+    clauses = _conjuncts(condition)
+    if len(clauses) != 2:
+        return None
+    semantic = next((clause for clause in clauses
+                     if clause.get("field") == "fixed_public_state_condition"), None)
+    if (
+        semantic is None or set(semantic) != {"field", "op", "value", "condition"}
+        or semantic["op"] != "truthy" or semantic["value"] is not True
+    ):
+        return None
+    raw = semantic["condition"]
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {"kind", "amount", "counter_name", "predicate", "quantity", "schema_version"}
+        or raw["counter_name"] is not None or type(raw["schema_version"]) is not int
+    ):
+        return None
+    original = next(clause for clause in clauses if clause is not semantic)
+    stage = _step_relation(original)
+    if stage is None:
+        return None
+    if (
+        raw["kind"] == "query_count_at_most" and raw["schema_version"] == 2
+        and raw["predicate"] is None and _bounded(raw["amount"])
+    ):
+        from .quantities import lower_public_query
+        quantity = lower_public_query(raw["quantity"])
+        if quantity["domain"] == "battlefield":
+            return stage, {"kind": "battlefield_count_at_most", "quantity": quantity, "maximum": raw["amount"]}
+    if (
+        raw["kind"] == "controller_creature_numeric_exists" and raw["schema_version"] == 5
+        and raw["quantity"] is None and raw["amount"] is None
+    ):
+        from .predicates import lower_object_predicate
+        predicate = lower_object_predicate(raw["predicate"], zones=["battlefield"], controller="context_controller")
+        if "creature" in predicate["types_all"] and predicate["power"] is not None:
+            quantity = {"domain": "battlefield", "predicate": predicate, "reduction": "count"}
+            return stage, {"kind": "battlefield_count_at_least", "quantity": quantity, "minimum": 1}
+    return None
+
+
+def _subscription(source, timing, *, aggregate=False, limit=None, intervening=None):
+    data = {"source": source, "timing": timing, "cardinality": "one_or_more" if aggregate else "each_member"}
+    if limit is not None:
+        data["limit"] = limit
+    if intervening is not None:
+        data["intervening"] = intervening
+    return {"kind": "triggered", "event": {"subscription": data}}
+
+def _zone_subscription(ability):
+    events = {
+        "permanent.enter": ("enter", None, None),
+        "creature.enter": ("enter", None, "creature"),
+        "artifact.enter": ("enter", None, "artifact"),
+        "creature.dies": ("dies", None, None),
+        "creature.dies.self": ("dies", "source", None),
+        "permanent.leave": ("leave", None, None),
+        "permanent.leave.self": ("leave", "source", None),
+    }
+    if ability.active_zone != "battlefield" or ability.event not in events:
+        return None
+    transition, fixed_subject, required_type = events[ability.event]
+    condition = ability.event_condition
+    if fixed_subject is not None and condition is not None:
+        return None
+    if condition is not None and not _conjuncts(condition):
+        return None
+    timing = {"kind": "zone", "transition": transition, "subject": fixed_subject or "any"}
+    predicate = {"zones": ["battlefield"]}
+    if required_type is not None:
+        predicate["types_all"] = [required_type]
+    used = set()
+    for clause in _conjuncts(condition):
+        field = clause.get("field")
+        if isinstance(field, str) and field in used:
+            return None
+        if clause == _CONTROLLER:
+            predicate["controller"] = "context_controller"
+        elif _atom(clause, "controller", "ne") and clause["value"] == "$source.controller":
+            predicate["controller"] = "opponent"
+        elif clause == _SOURCE_OBJECT:
+            timing["subject"] = "source"
+        elif _atom(clause, "card", "ne") and clause["value"] == "$source.ref":
+            timing["subject"] = "other"
+        elif _atom(clause, "token", "eq") and type(clause["value"]) is bool:
+            timing["token"] = clause["value"]
+        elif _atom(clause, "token", "truthy") and clause["value"] is True:
+            timing["token"] = True
+        elif _atom(clause, "token", "in") and (
+            isinstance(clause["value"], list) and len(clause["value"]) == 2
+            and all(type(value) is bool for value in clause["value"])
+            and clause["value"][0] != clause["value"][1]
+        ):
+            # The canonical boolean union does not constrain this member.
+            pass
+        elif _atom(clause, "power", "gte") and _bounded(clause["value"], signed=True):
+            predicate["power"] = {"at_least": clause["value"]}
+        elif _atom(clause, "power", "lte") and _bounded(clause["value"], signed=True):
+            predicate["power"] = {"at_most": clause["value"]}
+        elif transition == "enter" and _atom(clause, "mana_value", "lte") and _bounded(clause["value"]):
+            timing["mana_value_at_most"] = clause["value"]
+        else:
+            matches = _union(clause, {"types": "types_any", "subtypes": "subtypes_any"})
+            if matches is None or predicate.keys() & matches.keys():
+                return None
+            predicate.update(matches)
+        if isinstance(field, str):
+            used.add(field)
+    timing["predicate"] = predicate
+    limit = ability.trigger_limit
+    if limit is not None:
+        version = limit.get("schema_version") if isinstance(limit, dict) else None
+        if type(version) is not int:
+            return None
+        if transition == "enter" and limit == {"kind": "once_per_turn", "schema_version": 1}:
+            limit = "once_per_turn_live_incarnation"
+        elif transition in ("dies", "leave") and limit == {
+            "kind": "once_per_turn", "schema_version": 2, "source_scope": "event_incarnation",
+        }:
+            limit = "once_per_turn_event_incarnation"
+        else:
+            return None
+    return _subscription(
+        ability.active_zone, timing,
+        aggregate="one_or_more_event_batch" in ability.coverage, limit=limit,
+    )
+
+
+def _step_or_draw_subscription(ability):
+    if ability.trigger_limit is not None or "one_or_more_event_batch" in ability.coverage:
+        return None
+    condition = ability.event_condition
+    if ability.event == "step.begin":
+        stage = _step_relation(condition)
+        intervening = None
+        if stage is None:
+            guarded = _intervening_step(condition)
+            if guarded is None:
+                return None
+            stage, intervening = guarded
+        player, step = stage
+        if ability.active_zone == "graveyard" and (player["kind"] != "owner" or step != "upkeep"):
+            return None
+        return _subscription(ability.active_zone, {
+            "kind": "step", "step": step, "player": player,
+        }, intervening=intervening)
+    if ability.event not in {"card.drawn", "card.second_draw"} or ability.active_zone != "battlefield":
+        return None
+    relation = {"field": "player", "op": "eq", "value": "$source.controller"}
+    clauses = _conjuncts(condition)
+    if sum(clause == relation for clause in clauses) != 1:
+        return None
+    rest = [clause for clause in clauses if clause != relation]
+    ordinal = 2 if ability.event == "card.second_draw" else None
+    if rest:
+        if ordinal is not None or len(rest) != 1 or not _atom(rest[0], "draw_ordinal", "eq"):
+            return None
+        ordinal = rest[0]["value"]
+        if not _bounded(ordinal) or ordinal == 0:
+            return None
+    return _subscription(ability.active_zone, {"kind": "draw", "player": "controller", "ordinal": ordinal})
+
+
 def lower(context, ability):
     """Return the kind header for represented checked timing, or None."""
-    del context
+    extended = context is None or context.schema_version >= 3
     if (
-        ability.active_zone != "battlefield"
+        ability.active_zone not in {"battlefield", "graveyard"}
         or ability.handlers
         or ability.cost_schema is not None
-        or (ability.target_schema is not None and ability.event != "permanent.enter.self")
-        or ability.trigger_limit is not None
         or ability.destination is not None
         or not ability.effects
         or "current_ability_fragment_required" not in ability.coverage
     ):
         return None
     condition = ability.event_condition
+    if extended:
+        if header := _zone_subscription(ability) or _step_or_draw_subscription(ability):
+            return header
+    if (
+        ability.active_zone != "battlefield"
+        or (ability.target_schema is not None and ability.event not in {"permanent.enter.self", "creature.attacks"})
+        or ability.trigger_limit is not None
+        or "one_or_more_event_batch" in ability.coverage
+    ):
+        return None
     if ability.event == "permanent.enter.self" and condition is None:
         return {"kind": "triggered", "event": "self_entered_battlefield"}
     if ability.event == "creature.attacks" and condition == _SOURCE_OBJECT:
@@ -125,6 +335,8 @@ def lower(context, ability):
         predicate = _union(clauses[0], {"types": "types_any", "subtypes": "subtypes_any"})
         return None if predicate is None else _scoped("spell_cast", predicate)
     if ability.event == "creature.attacks":
+        if extended and not clauses:
+            return _scoped("attacked", {"types_all": ["creature"]})
         predicate = _attack_predicate(clauses)
         return None if predicate is None else _scoped("attacked", predicate)
     return None

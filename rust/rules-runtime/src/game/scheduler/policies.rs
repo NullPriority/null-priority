@@ -1,0 +1,850 @@
+//! Match-owned settings and the ordinary Game's priority-window adapter.
+
+use super::choices::decision_for;
+use super::execution::Work;
+use super::types::{PendingKind, SchedulerEvent, StackEntry};
+use super::{increment, invalid_state, issue, live, record, stack, turn};
+use crate::game::artifacts::{AbilityKind, ActivationResult, Catalog};
+use crate::game::events::{self, EventId, EventKind};
+use crate::game::state::{SeatId, StackId, State};
+use crate::game::wire::{
+    Action, ChoiceSlot, ChoiceValue, DecisionId, Error, ErrorCode, Offer, OfferId, Selection,
+};
+use crate::priority::window::{
+    self, Disposition, HoldSettings, HoldStop, ManualMain, NextTurn, OfferFact, OfferMeaning,
+    PassTurn, SeatStops, WindowBoundary, WindowFacts, WindowPolicies, WindowRules, YieldInput,
+};
+use crate::priority::yield_policy::{
+    ChangeEpochs, ControlScope, OpenGrant, Step, TurnClock, WindowTime, YieldConsent, YieldMode,
+    YieldWindow,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityHoldView {
+    pub preserve_empty: bool,
+    pub steps: Vec<HoldStop>,
+    pub seat_steps: Vec<SeatStops<SeatId>>,
+    pub resume_turn_after: Option<u64>,
+    pub concede_on_return: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityEdit {
+    pub expected_policy_revision: u64,
+    pub request_id: String,
+    pub holds: PriorityHoldView,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityBoundary {
+    pub state_revision: u64,
+    pub turn_sequence: u64,
+    pub decision_id: Option<DecisionId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityStatus {
+    pub enabled: bool,
+    pub seat: SeatId,
+    pub policy_revision: u64,
+    pub request_id: Option<String>,
+    pub applies_after: PriorityBoundary,
+    pub holds: Option<PriorityHoldView>,
+    pub auto_pass_empty: bool,
+    pub manual_active_main: bool,
+}
+
+pub type PriorityEditReceipt = PriorityStatus;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferKey {
+    action: Action,
+    choices: Vec<ChoiceSlot>,
+}
+
+impl From<&Offer> for OfferKey {
+    fn from(offer: &Offer) -> Self {
+        Self {
+            action: offer.action.clone(),
+            choices: offer.choices.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StackKey {
+    id: StackId,
+    object: super::types::StackObject,
+}
+
+type Consent = YieldConsent<SeatId, DecisionId, Vec<OfferKey>, Vec<StackKey>>;
+type Holds = HoldSettings<SeatId, OfferKey>;
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SeatControls {
+    holds: Option<Holds>,
+    accepted: Option<(PriorityEdit, PriorityEditReceipt)>,
+    yielded: Option<Consent>,
+    draws: u64,
+    action_changes: u64,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct PriorityControls {
+    opportunity_sequence: u64,
+    stack_epoch: u64,
+    public_epoch: u64,
+    last_event: EventId,
+    seats: BTreeMap<SeatId, SeatControls>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriorityWindowOutcome {
+    Issued,
+    AutoEmpty,
+    Yield,
+    Waiver,
+    Concede,
+}
+
+fn status_boundary(state: &State, seat: SeatId) -> PriorityBoundary {
+    PriorityBoundary {
+        state_revision: state.revision(),
+        turn_sequence: turn(state).number,
+        decision_id: state
+            .scheduler
+            .pending
+            .as_ref()
+            .filter(|decision| decision.actor == seat)
+            .map(|decision| decision.id),
+    }
+}
+
+fn scope(seat: SeatId) -> ControlScope<SeatId> {
+    // Ordinary native matches currently have one registered pilot per seat.
+    // The authenticated host pins membership for the life of the match.
+    ControlScope {
+        seat,
+        actor: seat,
+        timeline_generation: 0,
+        occupant_generation: 0,
+        control_generation: 0,
+    }
+}
+
+pub(crate) fn manual_active_main(state: &State, seat: SeatId) -> bool {
+    turn(state).active == seat && clock_step(state).main_phase() && stack(state).is_empty()
+}
+
+pub(crate) fn priority_status(state: &State, seat: SeatId) -> Result<PriorityStatus, Error> {
+    if !live(state, seat) {
+        return Err(Error::new(
+            ErrorCode::ForeignPilot,
+            "Priority settings require a live seat",
+        ));
+    }
+    if let Some(receipt) = state
+        .scheduler
+        .priority_controls
+        .as_ref()
+        .and_then(|controls| controls.seats.get(&seat))
+        .and_then(|seat| seat.accepted.as_ref())
+        .map(|(_, receipt)| receipt)
+    {
+        return Ok(receipt.clone());
+    }
+    let enabled = state.config().priority_controls;
+    Ok(PriorityStatus {
+        enabled,
+        seat,
+        policy_revision: 0,
+        request_id: None,
+        applies_after: status_boundary(state, seat),
+        holds: None,
+        auto_pass_empty: enabled,
+        manual_active_main: enabled && manual_active_main(state, seat),
+    })
+}
+
+pub(crate) fn edit_priority(
+    state: &mut State,
+    seat: SeatId,
+    edit: &PriorityEdit,
+) -> Result<PriorityEditReceipt, Error> {
+    let current = priority_status(state, seat)?;
+    if !current.enabled || state.result().is_some() {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "Priority controls unavailable for this match",
+        ));
+    }
+    if edit.request_id.len() != 32
+        || !edit
+            .request_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Invalid priority settings request ID",
+        ));
+    }
+    let old = state
+        .scheduler
+        .priority_controls
+        .as_ref()
+        .and_then(|controls| controls.seats.get(&seat));
+    if let Some((accepted, receipt)) = old.and_then(|old| old.accepted.as_ref())
+        && accepted.request_id == edit.request_id
+    {
+        return if accepted == edit {
+            Ok(receipt.clone())
+        } else {
+            Err(Error::new(
+                ErrorCode::StaleRevision,
+                "Priority settings request was reused",
+            ))
+        };
+    }
+    if edit.expected_policy_revision != current.policy_revision {
+        return Err(Error::new(
+            ErrorCode::StaleRevision,
+            "Priority settings changed",
+        ));
+    }
+    let turn_number = turn(state).number;
+    if edit
+        .holds
+        .seat_steps
+        .iter()
+        .any(|row| state.player(row.active_seat).is_err())
+        || edit.holds.concede_on_return && edit.holds.resume_turn_after.is_none()
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Invalid priority hold scope",
+        ));
+    }
+    let old_pass = old
+        .and_then(|old| old.holds.as_ref())
+        .and_then(|holds| holds.pass_turn.as_ref());
+    let holds = Holds {
+        scope: scope(seat),
+        preserve_empty: edit.holds.preserve_empty,
+        stops: edit.holds.steps.clone(),
+        seat_stops: edit.holds.seat_steps.clone(),
+        pass_turn: edit.holds.resume_turn_after.map(|after| PassTurn {
+            resume_after_turn: after,
+            concede_on_return: edit.holds.concede_on_return,
+            activation_waiver: old_pass
+                .filter(|old| {
+                    old.resume_after_turn == after
+                        && old.concede_on_return == edit.holds.concede_on_return
+                })
+                .and_then(|old| old.activation_waiver.as_ref())
+                .filter(|waiver| waiver.turn_sequence == turn_number)
+                .cloned(),
+        }),
+    };
+    if holds.pass_turn.as_ref().is_some_and(|pass| {
+        pass.concede_on_return
+            && pass.resume_after_turn != turn_number
+            && !old_pass.is_some_and(|old| {
+                old.concede_on_return && old.resume_after_turn == pass.resume_after_turn
+            })
+    }) {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Deferred concession starts on the current turn",
+        ));
+    }
+    window::validate_holds(&holds, turn_number)
+        .map_err(|_| Error::new(ErrorCode::InvalidSelection, "Invalid priority stops"))?;
+    let receipt = PriorityStatus {
+        applies_after: status_boundary(state, seat),
+        policy_revision: increment(
+            current.policy_revision,
+            "Priority settings revisions exhausted",
+        )?,
+        request_id: Some(edit.request_id.clone()),
+        holds: Some(edit.holds.clone()),
+        manual_active_main: manual_active_main(state, seat),
+        ..current
+    };
+    record(
+        state,
+        SchedulerEvent::PriorityControlEdited {
+            seat,
+            receipt: receipt.clone(),
+        },
+    )?;
+    let seat = state
+        .scheduler
+        .priority_controls
+        .get_or_insert_with(PriorityControls::default)
+        .seats
+        .entry(seat)
+        .or_default();
+    seat.holds = Some(holds);
+    seat.accepted = Some((edit.clone(), receipt.clone()));
+    Ok(receipt)
+}
+
+pub(super) fn clock_step(state: &State) -> Step {
+    use super::Step as Actual;
+    match turn(state).step {
+        Actual::Opening => Step::Opening,
+        Actual::Untap => Step::Untap,
+        Actual::Upkeep => Step::Upkeep,
+        Actual::Draw => Step::Draw,
+        Actual::PrecombatMain => Step::PrecombatMain,
+        Actual::BeginningCombat => Step::BeginningCombat,
+        Actual::DeclareAttackers => Step::DeclareAttackers,
+        Actual::DeclareBlockers => Step::DeclareBlockers,
+        Actual::CombatDamage if crate::game::combat::in_first_strike_step(state) => {
+            Step::FirstStrikeDamage
+        }
+        Actual::CombatDamage => Step::CombatDamage,
+        Actual::EndCombat => Step::EndCombat,
+        Actual::PostcombatMain => Step::PostcombatMain,
+        Actual::End => Step::End,
+        Actual::Cleanup => Step::Cleanup,
+    }
+}
+
+pub(super) fn note_step(state: &mut State) -> Result<(), Error> {
+    state.scheduler.step_occurrence =
+        increment(state.scheduler.step_occurrence, "Step occurrence exhausted")?;
+    Ok(())
+}
+
+pub(super) fn note_new_round(state: &mut State) -> Result<(), Error> {
+    state.scheduler.priority_epoch =
+        increment(state.scheduler.priority_epoch, "Priority epoch exhausted")?;
+    Ok(())
+}
+
+pub(crate) fn priority_window_clock(state: &State) -> WindowTime {
+    WindowTime {
+        revision: state.revision(),
+        event_sequence: events::tail(state).0,
+        opportunity_sequence: state
+            .scheduler
+            .priority_controls
+            .as_ref()
+            .map_or(0, |value| value.opportunity_sequence),
+        turn: TurnClock {
+            turn_sequence: turn(state).number,
+            step_occurrence: state.scheduler.step_occurrence,
+            step: clock_step(state),
+        },
+        priority_epoch: state.scheduler.priority_epoch,
+    }
+}
+// Read only newly committed rules events, never a history prefix. Cursor and
+// changes are rolled back with State if this command fails to settle.
+fn refresh_epochs(state: &mut State) -> Result<(), Error> {
+    let mut controls = state.scheduler.priority_controls.take().unwrap_or_default();
+    for row in events::events_after(state, controls.last_event) {
+        let changed_stack = matches!(
+            row.kind,
+            EventKind::Scheduler(
+                SchedulerEvent::StackAdded { .. }
+                    | SchedulerEvent::StackResolved { .. }
+                    | SchedulerEvent::StackFizzled { .. }
+                    | SchedulerEvent::StackCountered { .. }
+                    | SchedulerEvent::StackTriggerConditionFailed { .. }
+            )
+        );
+        if changed_stack {
+            controls.stack_epoch = increment(controls.stack_epoch, "Stack change epoch exhausted")?;
+        }
+        match row.kind {
+            EventKind::CardDrawn { seat, .. } => {
+                let player = controls.seats.entry(seat).or_default();
+                player.draws = increment(player.draws, "Draw change epoch exhausted")?;
+            }
+            EventKind::Scheduler(
+                SchedulerEvent::PriorityPassed { .. }
+                | SchedulerEvent::PriorityOpportunity { .. }
+                | SchedulerEvent::PriorityControlEdited { .. }
+                | SchedulerEvent::StepBegan { .. }
+                | SchedulerEvent::TurnBegan { .. },
+            ) => {}
+            _ => {
+                controls.public_epoch =
+                    increment(controls.public_epoch, "Public change epoch exhausted")?;
+            }
+        }
+        controls.last_event = row.id;
+    }
+    state.scheduler.priority_controls = Some(controls);
+    Ok(())
+}
+
+fn classify(catalog: &Catalog, offer: &Offer) -> OfferMeaning<OfferKey> {
+    match &offer.action {
+        Action::Pass => OfferMeaning::Pass,
+        Action::Concede => OfferMeaning::Concede,
+        Action::Activate { ability, .. } => {
+            let Some(ability) = catalog.ability(ability) else {
+                return OfferMeaning::Unknown;
+            };
+            if matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Stack)
+            {
+                return OfferMeaning::WaivableActivation(OfferKey::from(offer));
+            }
+            // Mana alternatives, tap-dependent and priced sources remain
+            // meaningful until Actions certifies an ignorable fixed source.
+            OfferMeaning::Meaningful
+        }
+        _ => OfferMeaning::Meaningful,
+    }
+}
+
+fn offer_facts(catalog: &Catalog, offers: &[Offer]) -> Vec<OfferFact<OfferId, OfferKey>> {
+    offers
+        .iter()
+        .map(|offer| OfferFact {
+            id: offer.id,
+            meaning: classify(catalog, offer),
+        })
+        .collect()
+}
+
+fn action_stamp(offers: &[Offer]) -> Vec<OfferKey> {
+    offers
+        .iter()
+        .filter(|offer| !matches!(offer.action, Action::Pass | Action::Concede))
+        .map(OfferKey::from)
+        .collect()
+}
+
+fn stack_stamp(entries: &[StackEntry]) -> Vec<StackKey> {
+    entries
+        .iter()
+        .map(|entry| StackKey {
+            id: entry.id,
+            object: entry.object.clone(),
+        })
+        .collect()
+}
+
+fn yield_window<'a>(
+    state: &State,
+    actor: SeatId,
+    actions: &'a Vec<OfferKey>,
+    stack: &'a Vec<StackKey>,
+) -> Result<YieldWindow<'a, SeatId, Vec<OfferKey>, Vec<StackKey>>, Error> {
+    let controls = state.scheduler.priority_controls.as_ref();
+    let seat = controls.and_then(|controls| controls.seats.get(&actor));
+    Ok(YieldWindow {
+        scope: scope(actor),
+        time: priority_window_clock(state),
+        active_player: Some(turn(state).active),
+        holder_on_active_turn: turn(state).active == actor,
+        epochs: ChangeEpochs {
+            stack: controls.map_or(0, |value| value.stack_epoch),
+            public: controls.map_or(0, |value| value.public_epoch),
+            draw: seat.map_or(0, |seat| seat.draws),
+            action: seat.map_or(0, |seat| seat.action_changes),
+        },
+        land_plays_remaining: usize::try_from(state.player(actor)?.land_plays_remaining)
+            .map_err(invalid_state)?,
+        action_signature: actions,
+        stack_signature: stack,
+    })
+}
+
+pub(super) fn open_priority(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+) -> Result<Work, Error> {
+    if !state.config().priority_controls {
+        return Ok(Work::Issue(actor, PendingKind::Priority));
+    }
+    if state.scheduler.pending.is_some()
+        || events::has_waiting_triggers(state)
+        || turn(state).priority != Some(actor)
+    {
+        return Err(invalid_state(
+            "Only a settled priority window may run its policy",
+        ));
+    }
+    refresh_epochs(state)?;
+    let decision = super::types::PendingDecision {
+        id: DecisionId(increment(
+            state.scheduler.next_decision,
+            "Decision ID exhausted",
+        )?),
+        issued_revision: Some(state.revision()),
+        actor,
+        kind: PendingKind::Priority,
+        priority_grant: None,
+    };
+    let offered = decision_for(catalog, state, &decision)?.offers;
+    let facts = offer_facts(catalog, &offered);
+    let signature = action_stamp(&offered);
+    let stack = stack_stamp(stack(state));
+    let [members, active] = [[actor], [turn(state).active]];
+    let next = super::turn::directed_from(state, turn(state).active, false);
+    let next = next.get(..1).unwrap_or_default();
+    let position = yield_window(state, actor, &signature, &stack)?;
+    let seat = state
+        .scheduler
+        .priority_controls
+        .as_ref()
+        .and_then(|controls| controls.seats.get(&actor));
+    let plan = window::plan_window(
+        &WindowFacts {
+            boundary: WindowBoundary::Ready { members: &members },
+            position,
+            active_turn_members: &active,
+            next_turn: NextTurn::Known(next),
+            stack_waiting: !stack.is_empty(),
+            offers: &facts,
+        },
+        WindowPolicies {
+            rules: WindowRules {
+                auto_pass_empty: true,
+                manual_main: ManualMain::Hold,
+            },
+            holds: seat.and_then(|seat| seat.holds.as_ref()),
+            yielded: seat
+                .and_then(|seat| seat.yielded.as_ref())
+                .map_or(YieldInput::None, YieldInput::Current),
+        },
+    )
+    .map_err(|error| invalid_state(format!("Invalid priority policy window: {error:?}")))?;
+    {
+        let controls = state
+            .scheduler
+            .priority_controls
+            .as_mut()
+            .ok_or_else(|| invalid_state("Priority controls missing"))?;
+        controls.opportunity_sequence = increment(
+            controls.opportunity_sequence,
+            "Priority opportunity exhausted",
+        )?;
+        if plan.yield_invalidation.is_some() {
+            controls.seats.entry(actor).or_default().yielded = None;
+        }
+    }
+    let (outcome, decision_id) = match plan.outcome {
+        Disposition::Issue(_) => {
+            issue(state, actor, PendingKind::Priority)?;
+            (PriorityWindowOutcome::Issued, Some(decision.id))
+        }
+        Disposition::AutoEmpty => (PriorityWindowOutcome::AutoEmpty, None),
+        Disposition::ConsentedYield => (PriorityWindowOutcome::Yield, None),
+        Disposition::WaivedActivations => (PriorityWindowOutcome::Waiver, None),
+        Disposition::DeferredConcession => (PriorityWindowOutcome::Concede, None),
+        Disposition::KeepDecision(_) => {
+            return Err(invalid_state("Ready priority unexpectedly kept a grant"));
+        }
+    };
+    let opportunity = priority_window_clock(state).opportunity_sequence;
+    record(
+        state,
+        SchedulerEvent::PriorityOpportunity {
+            seat: actor,
+            sequence: opportunity,
+            outcome,
+            decision: decision_id,
+            yield_invalidation: plan.yield_invalidation,
+        },
+    )?;
+    if let Some(decision) = decision_id {
+        let grant = OpenGrant {
+            scope: scope(actor),
+            decision,
+            active_player: Some(turn(state).active),
+            issued_at: priority_window_clock(state),
+        };
+        state
+            .scheduler
+            .pending
+            .as_mut()
+            .ok_or_else(|| invalid_state("Issued priority decision vanished"))?
+            .priority_grant = Some(grant);
+        return Ok(Work::Done);
+    }
+    if outcome == PriorityWindowOutcome::Concede {
+        return super::execution::concede_at_priority(catalog, state, actor);
+    }
+    super::execution::pass(state, actor, true)
+}
+
+pub(super) fn append_pass_choices(
+    state: &State,
+    catalog: &Catalog,
+    _actor: SeatId,
+    offers: &mut [Offer],
+) {
+    if !state.config().priority_controls {
+        return;
+    }
+    let mut slots = vec![ChoiceSlot {
+        id: "yield".into(),
+        min: 0,
+        max: 1,
+        options: [
+            "none",
+            "until_public_change",
+            "until_my_turn",
+            "auto_if_no_response",
+        ]
+        .into_iter()
+        .map(option)
+        .collect(),
+    }];
+    let possible: Vec<_> = offers
+        .iter()
+        .filter(|offer| {
+            matches!(
+                classify(catalog, offer),
+                OfferMeaning::WaivableActivation(_)
+            )
+        })
+        .map(|offer| option(offer.id.0.to_string()))
+        .collect();
+    if !possible.is_empty() {
+        slots.push(ChoiceSlot {
+            id: "ignored_activation_ids".into(),
+            min: 0,
+            max: possible.len().min(64) as u16,
+            options: possible,
+        });
+        slots.push(ChoiceSlot {
+            id: "pass_turn_sequence".into(),
+            min: 0,
+            max: 1,
+            options: vec![option(turn(state).number.to_string())],
+        });
+    }
+    if let Some(pass) = offers.iter_mut().find(|offer| offer.action == Action::Pass) {
+        pass.choices.extend(slots);
+    }
+}
+
+fn option(id: impl Into<String>) -> ChoiceValue {
+    ChoiceValue::Option { id: id.into() }
+}
+
+fn selected_options<'a>(selection: &'a Selection, slot: &str) -> Result<Vec<&'a str>, Error> {
+    selection
+        .choices
+        .iter()
+        .find(|choice| choice.slot == slot)
+        .into_iter()
+        .flat_map(|choice| &choice.values)
+        .map(|value| match value {
+            ChoiceValue::Option { id } => Ok(id.as_str()),
+            _ => Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Expected a priority option",
+            )),
+        })
+        .collect()
+}
+
+pub(super) fn apply_pass_controls(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    grant: Option<OpenGrant<SeatId, DecisionId>>,
+    pass: &Offer,
+    offers: &[Offer],
+    selection: &Selection,
+) -> Result<(), Error> {
+    if !state.config().priority_controls {
+        return Ok(());
+    }
+    let grant = grant.ok_or_else(|| invalid_state("Priority pass has no scoped grant"))?;
+    let signature = action_stamp(offers);
+    let stack = stack_stamp(stack(state));
+    let mode = match selected_options(selection, "yield")?.as_slice() {
+        [] | ["none"] => YieldMode::None,
+        ["until_public_change"] => YieldMode::UntilPublicChange,
+        ["until_my_turn"] => YieldMode::UntilMyTurn,
+        ["auto_if_no_response"] => YieldMode::AutoIfNoResponse,
+        _ => {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Unrecognized yield mode",
+            ));
+        }
+    };
+    let consent = if mode == YieldMode::None {
+        None
+    } else {
+        let position = yield_window(state, actor, &signature, &stack)?;
+        Some(
+            YieldConsent::issue(
+                grant,
+                &position,
+                mode,
+                None,
+                "Pilot-issued priority yield".into(),
+            )
+            .map_err(|error| invalid_state(format!("Unbound priority yield: {error:?}")))?,
+        )
+    };
+    let ignored = selected_options(selection, "ignored_activation_ids")?;
+    let pass_turn_stamp = selected_options(selection, "pass_turn_sequence")?;
+    if ignored.is_empty() != pass_turn_stamp.is_empty()
+        || pass_turn_stamp
+            .first()
+            .is_some_and(|stamp| *stamp != grant.issued_at.turn.turn_sequence.to_string())
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "Pass Turn waiver does not match this turn",
+        ));
+    }
+    let waiver = if ignored.is_empty() {
+        None
+    } else {
+        let holds = state
+            .scheduler
+            .priority_controls
+            .as_ref()
+            .and_then(|controls| controls.seats.get(&actor))
+            .and_then(|seat| seat.holds.as_ref())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Pass Turn is not scoped to this seat",
+                )
+            })?;
+        let refs = ignored
+            .iter()
+            .map(|id| {
+                id.parse::<u32>()
+                    .map(OfferId)
+                    .map_err(|_| Error::new(ErrorCode::InvalidSelection, "Invalid activation ID"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        window::capture_pass_turn_waiver(
+            &grant,
+            &grant,
+            holds,
+            &offer_facts(catalog, offers),
+            &pass.id,
+            &refs,
+        )
+        .map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidSelection,
+                "Activation waiver was not offered",
+            )
+        })?
+    };
+    let controls = state
+        .scheduler
+        .priority_controls
+        .as_mut()
+        .ok_or_else(|| invalid_state("Priority controls missing"))?;
+    let seat = controls.seats.entry(actor).or_default();
+    seat.yielded = consent;
+    if let Some(waiver) = waiver {
+        let pass_turn = seat
+            .holds
+            .as_mut()
+            .and_then(|holds| holds.pass_turn.as_mut())
+            .ok_or_else(|| invalid_state("Pass Turn consent disappeared"))?;
+        pass_turn.activation_waiver = Some(waiver);
+    }
+    Ok(())
+}
+
+pub(super) fn validate_restored(state: &State) -> Result<(), Error> {
+    let pending = state.scheduler.pending.as_ref();
+    let grant = pending.and_then(|pending| pending.priority_grant.as_ref());
+    let controls = state.scheduler.priority_controls.as_ref();
+    if !state.config().priority_controls {
+        if grant.is_some() || controls.is_some() {
+            return Err(invalid_state(
+                "Manual game retained native priority controls",
+            ));
+        }
+        return Ok(());
+    }
+    let priority_pending =
+        pending.is_some_and(|pending| matches!(pending.kind, PendingKind::Priority));
+    if priority_pending != grant.is_some() {
+        return Err(invalid_state("Priority request lost its policy grant"));
+    }
+    let time = priority_window_clock(state);
+    if let Some(pending) = pending
+        && let Some(grant) = &pending.priority_grant
+    {
+        let issued = grant.issued_at;
+        if grant.scope != scope(pending.actor)
+            || grant.decision != pending.id
+            || grant.active_player != Some(turn(state).active)
+            || issued.revision != time.revision
+            || issued.priority_epoch != time.priority_epoch
+            || issued.opportunity_sequence != time.opportunity_sequence
+            || issued.turn != time.turn
+            || issued.event_sequence > time.event_sequence
+        {
+            return Err(invalid_state("Saved priority policy grant is stale"));
+        }
+    }
+    let Some(controls) = controls else {
+        return Ok(());
+    };
+    if controls.last_event > events::tail(state) {
+        return Err(invalid_state("Priority event cursor is ahead of history"));
+    }
+    let actions = Vec::new();
+    let stack = Vec::new();
+    for (&seat, saved) in &controls.seats {
+        state.player(seat)?;
+        if let Some(holds) = &saved.holds {
+            if holds.scope != scope(seat)
+                || holds
+                    .seat_stops
+                    .iter()
+                    .any(|stop| state.player(stop.active_seat).is_err())
+            {
+                return Err(invalid_state("Saved priority holds changed seat scope"));
+            }
+            window::validate_holds(holds, turn(state).number)
+                .map_err(|_| invalid_state("Saved priority holds are invalid"))?;
+        }
+        if let Some((edit, receipt)) = &saved.accepted {
+            if receipt.seat != seat
+                || Some(receipt.policy_revision) != edit.expected_policy_revision.checked_add(1)
+                || receipt.request_id.as_deref() != Some(edit.request_id.as_str())
+                || receipt.holds.as_ref() != Some(&edit.holds)
+                || receipt.applies_after.state_revision > state.revision()
+                || receipt.applies_after.turn_sequence > turn(state).number
+                || saved.holds.is_none()
+            {
+                return Err(invalid_state("Saved priority edit receipt changed"));
+            }
+        }
+        if let Some(yielded) = &saved.yielded {
+            let expected = yield_window(state, seat, &actions, &stack)?;
+            yielded
+                .validate_restored(&expected)
+                .map_err(|_| invalid_state("Saved yield failed its actor or time binding"))?;
+        }
+    }
+    Ok(())
+}

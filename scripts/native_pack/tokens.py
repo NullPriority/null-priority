@@ -6,7 +6,8 @@ import json
 from quorune.characteristic_evaluation import type_parts
 from quorune.fixed_token_production import fixed_token_effect_shape_is_closed, literal_token_name_version
 
-from .context import COLORS, KEYWORDS
+from .context import COLORS, KEYWORDS, PackError
+from .quantities import amount_binding_id, lower_amount
 
 
 def _printed_integer(value):
@@ -79,3 +80,24 @@ def lower_fixed_creature_token(context, effect):
     definition["definition_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     context.add_token(definition)
     return {"op": "create_token", "token": token_id, "count": effect["quantity"]}
+
+
+def lower_creature_token(context, effect):
+    quantity = effect.get("quantity")
+    if not isinstance(quantity, dict):
+        return lower_fixed_creature_token(context, effect)
+    if context is None or context.schema_version < 3:
+        return None
+    amount = lower_amount(quantity)
+    if not set(amount) <= {"source_stat", "public_query"}:
+        raise PackError("token quantity needs current source or a represented public query")
+    binding = amount_binding_id(quantity)
+    if binding is not None and sum(
+        amount_binding_id(node.get("quantity")) == binding for node in context.current_ability.effects
+    ) != 1:
+        raise PackError("token quantity does not have one closed binding in this instruction")
+    # The derivative definition is independent of the number made by this instruction.
+    traits = lower_fixed_creature_token(context, {**effect, "quantity": 1})
+    if traits is None:
+        return None
+    return {"op": "create_token_amount", "token": traits["token"], "amount": amount}

@@ -152,7 +152,7 @@ fn public_announcement(
             ));
         }
     };
-    let card = state.object(object).map_err(state_error)?;
+    let card = state.object(object)?;
     if card.face_down
         || card.phased_out
         || !matches!(card.zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
@@ -217,7 +217,7 @@ pub fn complete_commander_zone(
 fn emit(state: &mut State, event: SbaEvent) -> Result<(), Error> {
     events::emit(state, EventKind::StateBased(event))
         .map(|_| ())
-        .map_err(event_error)
+        .map_err(Error::from)
 }
 
 fn invalid_state(detail: impl Into<String>) -> Error {
@@ -226,15 +226,4 @@ fn invalid_state(detail: impl Into<String>) -> Error {
 
 fn unsupported(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::UnsupportedCapability, detail)
-}
-
-fn state_error(error: impl std::fmt::Display) -> Error {
-    invalid_state(error.to_string())
-}
-
-fn event_error(error: events::EventError) -> Error {
-    match error {
-        events::EventError::Unsupported(_) => unsupported(error.to_string()),
-        _ => invalid_state(error.to_string()),
-    }
 }

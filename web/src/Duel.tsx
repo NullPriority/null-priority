@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { LocalAiLevel } from "./api/types/rooms";
+import type { LocalAiLevel, MatchRules } from "./api/types/rooms";
 import { activePick, featured, initialSeat, useStarters, type Pick, type Seat, type Selection } from "./duelDecks";
 import { DuelDeckPicker } from "./DuelDeckPicker";
 import { DeckArt } from "./deckLibrary/DeckArt";
 import { LocalAiDifficulty } from "./LocalAiDifficulty";
-import { TableMapPicker } from "./RoomGameSetup";
+import { MatchRulesPicker, TableMapPicker } from "./RoomGameSetup";
 import { ServiceNotices } from "./ServiceNotices";
 import { useLocalTable, type TableLauncherProps } from "./useLocalTable";
 import mark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
@@ -24,7 +24,8 @@ function MatchSeat({ label, pick, active, edit }: {
 export default function Duel(props: TableLauncherProps) {
   const { guest, onExit, onRoom, drafts } = props;
   const Shell = drafts ? "section" : "main";
-  const previous = drafts?.current.duel;
+  const memory = drafts ?? props.launcherDrafts;
+  const previous = memory?.current.duel;
   const [map, setMap] = useState(previous?.map ?? "tide");
   const { phase, busy, problem, prepared, count, seconds, cancel, launch } = useLocalTable(props, map);
   const catalog = useStarters();
@@ -34,9 +35,10 @@ export default function Duel(props: TableLauncherProps) {
   const [name, setName] = useState("");
   const [difficulty, setDifficulty] = useState<LocalAiLevel>(previous?.difficulty ?? props.initialDifficulty ?? 5);
   const [life, setLife] = useState(previous?.life ?? 40);
+  const [rules, setRules] = useState<MatchRules>(previous?.rules ?? "reference");
   useLayoutEffect(() => {
-    if (drafts) drafts.current.duel = { seat, mine, theirs, difficulty, life, map };
-  }, [drafts, seat, mine, theirs, difficulty, life, map]);
+    if (memory) memory.current.duel = { seat, mine, theirs, difficulty, life, map, rules };
+  }, [memory, seat, mine, theirs, difficulty, life, map, rules]);
   const heading = useRef<HTMLHeadingElement>(null);
   const setup = useRef<HTMLElement>(null);
   function resolvePick(selection: Selection, fallback: number) {
@@ -105,7 +107,7 @@ export default function Duel(props: TableLauncherProps) {
               <span aria-hidden="true" className={styles.vs}>vs</span>
               <MatchSeat label="Bot" pick={opponent} active={!yours} edit={() => edit("Bot")} />
             </div>
-            <LocalAiDifficulty value={difficulty} onChange={setDifficulty} scope="Your opponent" />
+            {rules === "reference" && <LocalAiDifficulty value={difficulty} onChange={setDifficulty} scope="Your opponent" />}
             <div className={styles.fields}>
               <label>Starting life
                 <select value={life} onChange={event => setLife(Number(event.target.value))}>
@@ -117,6 +119,8 @@ export default function Duel(props: TableLauncherProps) {
                   <input required placeholder="Your name" autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
                 </label>}
             </div>
+            <MatchRulesPicker value={rules} change={setRules} nativeMatches={props.nativeMatches}
+              nativePriority={props.nativePriority} disabled={locked} />
             {props.meridian && <TableMapPicker value={map} busy={locked} choose={setMap} />}
           </fieldset>
           <div className={styles.launch}>
@@ -132,13 +136,13 @@ export default function Duel(props: TableLauncherProps) {
               <span aria-hidden="true">{seconds}s</span>
               <progress aria-label="Duel setup" max={4} value={phase === "checking" ? count + 1 : phase === "starting" ? 3 : undefined} />
             </div>}
-            {prepared && guest ? <button type="button" onClick={() => onRoom(prepared.room, prepared.invite_code, guest)}>
+            {prepared && guest ? <button type="button" onClick={() => onRoom(prepared.room, prepared.invite_code, guest, prepared.rules)}>
               Open prepared table
             </button> : busy ? (phase === "opening" || phase === "checking") &&
               <button type="button" className="quiet-button" onClick={cancel}>Cancel setup</button>
               : <button type="button" data-testid="local-ai-start" disabled={!!missing}
                 onClick={() => human && opponent && void launch({
-                  lineup: [human.deck, opponent.deck], life, name, difficulty, map: props.meridian ? map : undefined, watch: false,
+                  lineup: [human.deck, opponent.deck], life, name, difficulty, map: props.meridian ? map : undefined, watch: false, rules,
                 })}>{missing || "Start duel"} {!missing && <span aria-hidden="true">→</span>}</button>}
           </div>
         </aside>

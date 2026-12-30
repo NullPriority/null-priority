@@ -136,12 +136,14 @@ export type OnlinePlayer = {
 };
 
 export type StartingPlayer = "random" | "A" | "B" | "C" | "D";
+export type MatchRules = "reference" | "native" | "native-priority";
 
 export interface RoomStartOptions {
   first_player?: StartingPlayer;
   starting_life?: number;
   use_reviewed_card_data?: boolean;
   backend?: "reference" | "native";
+  native_priority_controls?: boolean;
 }
 
 export interface CodexSeatSpeed {

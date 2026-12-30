@@ -9,7 +9,9 @@ import argparse
 import importlib.util
 import json
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
+import re
 import runpy
 
 
@@ -93,6 +95,118 @@ def disposition(model: str, field: str) -> str:
     return "unavailable"
 
 
+
+# Each upgrade describes a scoped conversion, not whole-field behavior for
+# unconverted child values. The checked replay is an independent evidence axis.
+ORDINARY_TYPED = {
+    "GameState": "stack event_sequence phase_index priority_epoch",
+    "GameConfig": "format_name review_profile",
+    "StackItem": "stack_id ref kind controller card_object_id semantic_key targets",
+}
+ORDINARY_CHECKED = {
+    "GameState": "turn_history spell_resolution_name_ledger mandatory_linked_loop",
+    "PlayerState": "stats",
+    "CardInstance": "annotations",
+    "StackItem": "label default_destination visibility context mana_colors_spent mana_spent_counts",
+}
+ORDINARY_NEUTRAL = {
+    "StackItem": "source_object_id modes x_value y_value chosen_face notes referred_object_ids",
+}
+ORDINARY_EMITTED = {
+    "GameState": "action_opportunities cards config event_sequence opportunity_sequence pending_decision phase_index players priority_epoch priority_passes priority_player ref_counters revision spell_resolution_name_ledger stack timestamp_sequence turn_history",
+    "PlayerState": "mana_pool stats zones",
+    "CardInstance": "annotations acquired_control_timestamp acquired_control_turn_count entered_battlefield_turn_sequence tapped zone zone_change_counter zone_timestamp",
+    "DecisionGroup": "actors allowed_actions continuation created_revision decision_id kind payload_by_actor responses role simultaneous",
+    "StackItem": "card_object_id chosen_face context controller default_destination kind label mana_colors_spent mana_spent_counts modes notes ref referred_object_ids semantic_key source_object_id stack_id targets visibility x_value y_value",
+    "Event": "active_player actor changed_objects changed_players code details event_id importance phase revision step summary turn_sequence visibility",
+}
+ORDINARY_READ = {
+    "GameState": "active_player cards pending_decision players priority_passes priority_player revision stack step turn_order turn_sequence timestamp_sequence",
+    "GameConfig": "format_name review_profile strict_mana strict_timing auto_pass_empty_priority",
+    "PlayerState": "in_game mana_pool zones",
+    "CardInstance": "controller object_id oracle_id owner ref tapped zone zone_change_counter",
+    "StackItem": "card_object_id controller kind semantic_key stack_id targets",
+    "DecisionGroup": "actors created_revision decision_id kind",
+}
+ORDINARY_CHANGED = {
+    "GameState": "event_sequence opportunity_sequence pending_decision priority_passes priority_player ref_counters revision stack timestamp_sequence",
+    "PlayerState": "mana_pool zones",
+    "CardInstance": "tapped zone zone_change_counter zone_timestamp",
+    "DecisionGroup": "actors created_revision decision_id",
+}
+ORDINARY_SCOPED = {
+    ("GameState", "event_sequence"): "Verified prefix initializes native event IDs. The old trace sequence has its own wire projection.",
+    ("GameState", "phase_index"): "Imported as the current typed scheduler step occurrence. No historical step advance is authorized.",
+    ("GameState", "priority_epoch"): "Imported into and read from the native scheduler timing anchor.",
+    ("GameState", "stack"): "Ordered physical hand spells with paid costs and exact targets. Triggered, activated, copied and resolving frames require additional codecs.",
+    ("GameState", "turn_history"): "Known ordinary turn-fact discriminators are checked and re-emitted through cast receipts. Historical mutable usage ledgers are not restored by this codec.",
+    ("GameState", "spell_resolution_name_ledger"): "Recognized cast-count ledger is re-emitted. Pending or nonempty resolution history rejects.",
+    ("GameState", "mandatory_linked_loop"): "Preserves the checked neutral monitor shape. Active loop tracking rejects.",
+    ("PlayerState", "stats"): "Closed ordinary mana provenance and reversible stamps build native lots. Trace statistics remain wire output. Unknown active stats reject.",
+    ("CardInstance", "annotations"): "Known exact prior activation and commander-zone markers only. Other behavioral annotations reject.",
+    ("StackItem", "context"): "Closed ordinary announced target and hand-cast facts. No pending modes, optional cost, changed-zone target, or unsupported subfield grants authority.",
+    ("StackItem", "mana_spent_counts"): "Binds the exact paid wire occurrence and actual emitted native debit. A retained historical payment does not impersonate a current native payment event.",
+}
+ORDINARY_SELECTOR = "historical_cast_and_response_restore_nonempty_stack_and_match_stock"
+
+
+def ordinary_gate(path: Path | None) -> dict | None:
+    if path is None:
+        return None
+    contents = path.read_bytes()
+    log = contents.decode("utf-8-sig", errors="strict")
+    accepted = re.search(rf"^test {ORDINARY_SELECTOR} \.\.\. ok\s*$", log, flags=re.MULTILINE)
+    if (
+        not accepted
+        or re.search(r"^test result: FAILED", log, flags=re.MULTILINE)
+        or not re.search(r"^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored", log, flags=re.MULTILINE)
+    ):
+        raise ValueError("required ordinary record verification did not pass")
+    return {"path": str(path), "sha256": sha256(contents).hexdigest(), "selector": ORDINARY_SELECTOR}
+
+
+def ordinary_fields(fields: list[dict], gate: dict | None) -> list[dict]:
+    markers = set()
+    marker_path = Path(__file__).resolve().parents[1] / "game-api" / "src" / "native_record" / "dialect.rs"
+    marker_names = set(re.findall(r'=> "([^"]+)" =>', marker_path.read_text(encoding="utf-8")))
+    rows = []
+    for row in fields:
+        model, field = row["model"], row["field"]
+        status = row["legacy_priority_import"]
+        for new_status, mapping in (
+            ("typed", ORDINARY_TYPED),
+            ("checked_boundary", ORDINARY_CHECKED),
+            ("neutral_required", ORDINARY_NEUTRAL),
+        ):
+            if field in mapping.get(model, "").split():
+                status = new_status
+                break
+        generated_wire = field in ORDINARY_EMITTED.get(model, "").split()
+        declared_marker = model in ("GameState", "GameConfig") and field.endswith("_version")
+        if declared_marker:
+            markers.add(field)
+        activity = "no direct exercise claimed"
+        if field in ORDINARY_CHANGED.get(model, "").split():
+            activity = "native transition changes supported value"
+        elif field in ORDINARY_READ.get(model, "").split():
+            activity = "native transition reads supported value"
+        projection = "existing verified wire/neutral preservation; live emission unproved"
+        if generated_wire or declared_marker:
+            projection = "exact ordinary fixture projection" if gate else "implemented projection awaiting exact ordinary fixture verification"
+        rows.append({
+            **row,
+            "m2_legacy_priority_import": row["legacy_priority_import"],
+            "legacy_priority_import": status,
+            "admission": ORDINARY_SCOPED.get((model, field), REASONS[status]),
+            "wire_version_marker": declared_marker,
+            "ordinary_projection": projection,
+            "ordinary_execution": activity if gate else f"unverified: {activity}",
+        })
+    if len(markers) != 78 or marker_names != markers:
+        raise ValueError("historical dialect and M0 marker census differ")
+    return rows
+
+
 def audit(args) -> None:
     source = json.loads(args.census.read_bytes())
     rows = []
@@ -103,14 +217,25 @@ def audit(args) -> None:
         })
     if len({(row["model"], row["field"]) for row in rows}) != 370:
         raise ValueError("expected 370 distinct M0 field declarations")
+    profile = "game-record-v3 ordinary nonclosing priority pass"
+    if args.profile == "m2.1-ordinary":
+        gate = ordinary_gate(args.gate_log)
+        rows = ordinary_fields(rows, gate)
+        profile = "game-record-v3 ordinary priority, reversible activation, paid hand cast and response"
     output = {
         "baseline_commit": source["baseline_commit"],
-        "record_profile": "game-record-v3 ordinary nonclosing priority pass",
+        "record_profile": profile,
         "counts": dict(Counter(row["legacy_priority_import"] for row in rows)),
         "fields": rows,
         "supplements": source["supplements"],
         "open_carriers": source["open_carriers"],
     }
+    if args.profile == "m2.1-ordinary":
+        if len(output["supplements"]) != 8 or len(output["open_carriers"]) != 7:
+            raise ValueError("expected eight independent sidecars and seven open carriers")
+        output["schema_version"] = 1
+        output["marker_slots"] = 78
+        output["ordinary_gate"] = gate
     write(args.output, output)
     print(json.dumps(output["counts"], sort_keys=True))
 
@@ -126,6 +251,8 @@ def main() -> None:
     mapping = commands.add_parser("audit")
     mapping.add_argument("--census", required=True, type=Path)
     mapping.add_argument("--output", required=True, type=Path)
+    mapping.add_argument("--profile", choices=("m2-pass", "m2.1-ordinary"), default="m2-pass")
+    mapping.add_argument("--gate-log", type=Path)
     args = parser.parse_args()
     if args.task == "reference":
         reference(args)

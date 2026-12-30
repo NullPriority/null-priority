@@ -6,6 +6,8 @@ import { SetupScreen } from "./SetupScreen";
 import { Lobby, Welcome } from "./Lobby";
 import { ProfileHost } from "./profile/ProfileHost";
 import type { SavedDeckSelection } from "./PlayLibrary";
+import type { MatchRules } from "./api/types/rooms";
+import type { LauncherDrafts } from "./useLocalTable";
 import { useAccountTableSettings } from "./useAccountTableSettings";
 import { RoomSocialScope } from "./RoomSocial";
 import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
@@ -70,6 +72,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   const [gameId, setGameId] = useState("");
   const roomSwitch = useRef<((room: Room) => void) | null>(null);
   const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
+  const [roomRules, setRoomRules] = useState<MatchRules>("reference");
+  const guestLauncherDrafts = useRef<LauncherDrafts>({});
   const [returnOwner, setReturnOwner] = useState<string>();
   const [bootProblem, setBootProblem] = useState("");
   useAccountView(guest?.guest_id);
@@ -164,13 +168,14 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     return () => { stopped = true; };
   }, [bootNonce, rendererMode, tabletopEnabled]);
 
-  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection, owner = guest) {
+  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection, owner = guest, rules: MatchRules = "reference") {
     if (owner && next.game_id) dressRoom(owner.guest_id, next);
     clearLobbyRoute();
     setRoomEntryGeneration((value) => value + 1);
     setRoom(next);
     setInvite(code);
     setPreferredDeck(selection);
+    setRoomRules(rules);
     setGameId(next.game_id ?? "");
     sessionStorage.setItem("commander-room", next.room_id);
     if (code) sessionStorage.setItem(inviteStorageKey(next.room_id), code);
@@ -240,8 +245,10 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     const Launcher = welcomeRoute.duel ? Duel : LocalAiDemo;
     return <Suspense fallback={<main className="loading-screen" role="status">Opening Local AI…</main>}>
       <Launcher guest={guest} meridian={meridian} initialDifficulty={welcomeRoute.difficulty}
+        launcherDrafts={guestLauncherDrafts} nativeMatches={system?.browser?.native_matches === true}
+        nativePriority={system?.browser?.native_priority_controls === true}
         onGuest={player => { setProfile(player.guest_id); setGuest(player); }}
-        onRoom={(next, code, player) => enterRoom(next, code, undefined, player)}
+        onRoom={(next, code, player, rules) => enterRoom(next, code, undefined, player, rules)}
         onExit={exitGuestMode} />
     </Suspense>;
   }
@@ -259,11 +266,13 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       if (screen === "lobby") return <ProfileHost guest={guest} meridian={meridian} onChange={setGuest}>
         <Lobby dismissReturn={returnOwner === guest.guest_id ? () => setReturnOwner(undefined) : undefined}
           meridian={meridian} accountTable={accountTable} guest={guest} system={system}
-          onRoom={enterRoom} onGame={enterGame} onSignOut={finishSignOut} />
+          onRoom={(next, code, deck, rules) => enterRoom(next, code, deck, guest, rules)}
+          onGame={enterGame} onSignOut={finishSignOut} />
       </ProfileHost>;
       if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}
         onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck}
-        nativeMatches={system?.browser?.native_matches === true} />;
+        nativeMatches={system?.browser?.native_matches === true} nativePriority={system?.browser?.native_priority_controls === true}
+        initialRules={roomRules} />;
       if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} roomSwitch={roomSwitch} accountTable={accountTable} onGame={enterGame}
         renderer={renderer} onRendererChange={allowSwitch ? setTableRenderer : undefined}
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;

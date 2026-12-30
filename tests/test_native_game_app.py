@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import monotonic, sleep
 from typing import Any
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -65,6 +66,10 @@ class NativeApplicationTests(unittest.TestCase):
         return room
 
     def register_deck(self, client, room, auth, index, variant=None):
+        registered = client.put(f"/api/v1/rooms/{room}/deck", headers=auth, json=self.deck(index, variant))
+        self.assertEqual(200, registered.status_code, registered.text)
+
+    def deck(self, index, variant=None):
         rows = {row["id"]: row["name"] for row in self.contents["cards"]}
         deck = self.contents["decks"][index % 2]
         commander = rows[deck["commander"]]
@@ -75,10 +80,7 @@ class NativeApplicationTests(unittest.TestCase):
         decklist = "Commander:\n1 " + commander + "\n\nMainboard:\n" + "\n".join(
             f"{quantity} {name}" for name, quantity in main.items()
         )
-        registered = client.put(f"/api/v1/rooms/{room}/deck", headers=auth, json={
-            "name": deck["name"], "commander": commander, "decklist": decklist,
-        })
-        self.assertEqual(200, registered.status_code, registered.text)
+        return {"name": deck["name"], "commander": commander, "decklist": decklist}
 
     def observe(self, client, game: str, auth) -> dict[str, Any]:
         response = client.get(f"/api/v1/games/{game}/state?full=true", headers=auth)
@@ -106,12 +108,124 @@ class NativeApplicationTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["receipt"]
 
-    def start(self, client, room, auth):
-        response = client.post(f"/api/v1/rooms/{room}/start", headers=auth, json={
-            "backend": "native", "first_player": "A",
-        })
+    def start(self, client, room, auth, *, priority=False):
+        settings = {"backend": "native", "first_player": "A"}
+        if priority:
+            settings["native_priority_controls"] = True
+        response = client.post(f"/api/v1/rooms/{room}/start", headers=auth, json=settings)
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["game_id"]
+
+    def local_room(self, client, host, *, observer=False):
+        created = client.post("/api/v1/rooms", headers=host, json={
+            "seed": 7, "player_count": 4, "visibility": "public",
+        })
+        self.assertEqual(201, created.status_code, created.text)
+        room = created.json()["room"]["room_id"]
+        for seat in "BCD" + ("A" if observer else ""):
+            assigned = client.put(f"/api/v1/rooms/{room}/local-ai-seats/{seat}", headers=host, json={
+                **self.deck(ord(seat) % 2), "replace_own_seat": seat == "A",
+            })
+            self.assertEqual(200, assigned.status_code, assigned.text)
+        if not observer:
+            self.register_deck(client, room, host, 0)
+        return room, created.json()["invite_code"]
+
+    def wait_for_packet(self, client, game, auth, predicate):
+        until = monotonic() + 12
+        while True:
+            packet = self.observe(client, game, auth)
+            if predicate(packet):
+                return packet
+            if monotonic() >= until:
+                self.fail(f"Native Local AI did not reach the expected boundary at revision {packet['view_revision']}")
+            sleep(0.05)
+
+    def test_native_priority_controls_and_local_ai_restart_keep_room_authority(self):
+        with TestClient(create_app(self.settings)) as client:
+            host = self.guest(client, "Native host")
+            observer = self.guest(client, "Native observer")
+            room, invite = self.local_room(client, host)
+            game = self.start(client, room, host, priority=True)
+            state = f"/api/v1/games/{game}/state"
+            controls = f"/api/v1/games/{game}/priority-holds"
+            original = self.observe(client, game, host)
+            self.assertEqual("pilot:A", original["principal"])
+            self.assertEqual(set("ABCD"), set(original["state"]["players"]))
+            self.assertIn("hand", original["state"]["players"]["A"])
+            self.assertTrue(all("hand" not in original["state"]["players"][seat] for seat in "BCD"))
+            before = client.get(controls, headers=host)
+            self.assertEqual(200, before.status_code, before.text)
+            edit = {"steps": ["combat"], "seat_steps": {"B": ["upkeep"]}, "preserve_empty": True,
+                    "policy": {"version": 1, "expected_revision": before.json()["policy"]["revision"],
+                               "request_id": "1" * 32}}
+            self.assertEqual(403, client.get(controls, headers=observer).status_code)
+            watch = client.post("/api/v1/rooms/watch", headers=observer, json={"invite_code": invite})
+            self.assertEqual(200, watch.status_code, watch.text)
+            self.assertEqual(403, client.put(controls, headers=observer, json=edit).status_code)
+            public = self.observe(client, game, observer)
+            self.assertEqual("spectator", public["principal"])
+            self.assertIsNone(public["decision"])
+            self.assertTrue(all("hand" not in row for row in public["state"]["players"].values()))
+
+            updated = client.put(controls, headers=host, json=edit)
+            self.assertEqual(200, updated.status_code, updated.text)
+            accepted = updated.json()
+            self.assertEqual("A", accepted["policy"]["seat"])
+            self.assertEqual(original["view_revision"], accepted["policy"]["applies_after"]["state_revision"])
+            self.assertEqual({"B": ["upkeep"]}, accepted["holds"]["seat_steps"])
+            self.assertEqual(accepted, client.put(controls, headers=host, json=edit).json())
+            stale = {**edit, "policy": {**edit["policy"], "request_id": "2" * 32}}
+            self.assertEqual(409, client.put(controls, headers=host, json=stale).status_code)
+            self.assertEqual(original["decision"], self.observe(client, game, host)["decision"])
+            self.assertTrue(self.submit(client, game, host, self.action(original, game, "keep", "four-keep"))["ok"])
+            pending = self.wait_for_packet(client, game, host, lambda packet: (
+                packet["view_revision"] >= original["view_revision"] + 4 and packet["decision"] is not None
+            ))
+            self.assertEqual("A", pending["decision"]["actor"])
+            disk = self.settings.game_root / ".native-games" / game / "native-match.json"
+            saved = json.loads(disk.read_bytes())
+            self.assertTrue(saved["policy_checkpoint"])
+            self.assertEqual("bounded-tactics-v3", saved["pilot_version"])
+            self.assertEqual(["B", "C", "D"], saved["local_ai"])
+            self.assertNotIn("policy_checkpoint", client.get(state, headers=host).text)
+
+        with TestClient(create_app(self.settings)) as client:
+            reopened = client.get(state, headers=host).json()
+            self.assertFalse(reopened["game"]["native_pilot_recovery_required"])
+            self.assertTrue(reopened["game"]["native_priority_controls"])
+            self.assertEqual(pending["view_revision"], reopened["packet"]["view_revision"])
+            self.assertEqual(pending["decision"]["id"], reopened["packet"]["decision"]["id"])
+            self.assertNotEqual(pending["decision"]["cap"], reopened["packet"]["decision"]["cap"])
+            self.assertEqual(accepted["policy"], client.get(controls, headers=host).json()["policy"])
+
+        # The fixture removes only ancillary strategy state from the private save.
+        # Reopening must preserve the durable game and put automated play into recovery.
+        saved.pop("policy_checkpoint")
+        disk.write_text(json.dumps(saved), encoding="utf-8")
+        with TestClient(create_app(self.settings)) as client:
+            recovery = client.get(state, headers=host).json()
+            self.assertTrue(recovery["game"]["native_pilot_recovery_required"])
+            self.assertEqual(pending["decision"]["id"], recovery["packet"]["decision"]["id"])
+            refused = client.post(f"/api/v1/games/{game}/stop", headers=observer, json={"reason": "No authority"})
+            self.assertEqual(403, refused.status_code, refused.text)
+            stopped = client.post(f"/api/v1/games/{game}/stop", headers=host, json={"reason": "Recover Local AI"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
+            resumed = client.post(f"/api/v1/games/{game}/resume", headers=host, json={})
+            self.assertEqual(409, resumed.status_code, resumed.text)
+
+    def test_native_local_ai_observer_has_no_pilot_control(self):
+        with TestClient(create_app(self.settings)) as client:
+            host = self.guest(client, "Observer host")
+            room, _ = self.local_room(client, host, observer=True)
+            game = self.start(client, room, host, priority=True)
+            packet = self.wait_for_packet(client, game, host, lambda packet: packet["view_revision"] >= 1)
+            self.assertEqual("spectator", packet["principal"])
+            self.assertIsNone(packet["decision"])
+            self.assertTrue(all("hand" not in row for row in packet["state"]["players"].values()))
+            self.assertEqual(403, client.get(f"/api/v1/games/{game}/priority-holds", headers=host).status_code)
+            stopped = client.post(f"/api/v1/games/{game}/stop", headers=host, json={"reason": "Observer fixture"})
+            self.assertEqual("paused", stopped.json()["game"]["status"])
 
     def assert_revoked_waiter(self, client, game, auth, envelope):
         runtime = client.app.state.runtime

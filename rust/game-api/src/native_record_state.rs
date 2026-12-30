@@ -4,14 +4,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use _quorune_rules_native::game::{
+    artifacts::Catalog,
+    events::EventId,
     scheduler::Step,
     state::{
-        GameConfig, SeatId, Zone,
-        legacy::{LegacyPriorityCandidate, LegacyPriorityCard, LegacyPriorityPlayer},
+        GameConfig, ManaPool, ReversibleManaStamp, SeatId, Zone,
+        legacy::{
+            LegacyManaSource, LegacyPriorityCandidate, LegacyPriorityCard, LegacyPriorityPlayer,
+        },
+        legacy_stack::{HistoricalObjectOccurrence, LegacyPriorityAuthority, LegacyStackRegion},
     },
 };
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, value::RawValue};
+
+use crate::native_record::{
+    dialect::LegacyDialect,
+    fixed_basic_source,
+    stack::{self, HistoricPriorityBoundary, StackSource},
+};
 
 use crate::VerifiedCheckpoint;
 
@@ -317,19 +328,17 @@ fn current_seat(seats: &[String], label: &str, path: &str) -> io::Result<SeatId>
         .ok_or_else(|| malformed(path))
 }
 
-pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriorityCandidate> {
+pub(crate) fn decode(
+    verified: &VerifiedCheckpoint,
+    catalog: &Catalog,
+) -> io::Result<LegacyPriorityCandidate> {
     for key in verified.state_member_names() {
-        if !TOP_LEVEL.contains(&key) && !VERSION_MARKERS.iter().any(|(field, _)| *field == key) {
+        if !TOP_LEVEL.contains(&key) && !LegacyDialect::knows_state_marker(key) {
             return Err(unsupported(&format!("state.{key}")));
         }
     }
-    for &(key, supported) in VERSION_MARKERS {
-        if let Some(value) = optional_member::<Value>(verified, key)? {
-            if !value.is_null() && value.as_u64() != Some(supported) {
-                return Err(unsupported(&format!("state.{key} version")));
-            }
-        }
-    }
+    let config_markers = raw_member::<BTreeMap<String, Box<RawValue>>>(verified, "config")?;
+    let dialect = LegacyDialect::decode(verified, &config_markers)?;
     for key in [
         "annotations",
         "capabilities",
@@ -344,7 +353,6 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
         "game_over",
         "monarch",
         "pending_trigger_batches",
-        "stack",
         "winner",
     ] {
         if optional_member::<Value>(verified, key)?.is_some_and(|value| !neutral(&value)) {
@@ -371,20 +379,10 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
     {
         return Err(malformed("turn_order"));
     }
-    let active = current_seat(
-        &seats,
-        &raw_member::<String>(verified, "active_player")?,
-        "active_player",
-    )?;
-    let priority = current_seat(
-        &seats,
-        &raw_member::<String>(verified, "priority_player")?,
-        "priority_player",
-    )?;
-    let passes = raw_member::<Vec<String>>(verified, "priority_passes")?
-        .into_iter()
-        .map(|label| current_seat(&seats, &label, "priority_passes"))
-        .collect::<io::Result<Vec<_>>>()?;
+    let active: String = raw_member(verified, "active_player")?;
+    let priority: String = raw_member(verified, "priority_player")?;
+    let passes: Vec<String> = raw_member(verified, "priority_passes")?;
+    let turn: u64 = raw_member(verified, "turn_sequence")?;
     let raw_turn: Value = raw_member(verified, "current_turn")?;
     allow_keys(
         &raw_turn,
@@ -403,7 +401,7 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
         "current_turn",
         &["extra", "skip_steps", "source"],
     )?;
-    if field::<String>(&raw_turn, "player")? != seats[usize::from(active.0)] {
+    if field::<String>(&raw_turn, "player")? != active {
         return Err(malformed("current_turn.player"));
     }
     let step = match (
@@ -418,48 +416,7 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
         _ => return Err(unsupported("state.phase+step")),
     };
     validate_history_boundary(verified)?;
-    let pending: Value = raw_member(verified, "pending_decision")?;
-    allow_keys(
-        &pending,
-        "pending_decision",
-        &[
-            "actors",
-            "allowed_actions",
-            "continuation",
-            "created_revision",
-            "decision_id",
-            "kind",
-            "payload_by_actor",
-            "responses",
-            "role",
-            "simultaneous",
-        ],
-    )?;
-    require_neutral(
-        &pending,
-        "pending_decision",
-        &["continuation", "responses", "simultaneous"],
-    )?;
-    let actor = &seats[usize::from(priority.0)];
-    if field::<String>(&pending, "kind")? != "priority"
-        || field::<String>(&pending, "role")? != "pilot"
-        || field::<Vec<String>>(&pending, "actors")? != [actor.as_str()]
-        || !field::<Vec<String>>(&pending, "allowed_actions")?
-            .iter()
-            .any(|action| action == "pass")
-        || field::<u64>(&pending, "created_revision")? != verified.revision()
-    {
-        return Err(unsupported("state.pending_decision authority"));
-    }
-    let id = field::<String>(&pending, "decision_id")?;
-    let decision: u64 = id
-        .strip_prefix('D')
-        .and_then(|raw| raw.parse().ok())
-        .ok_or_else(|| malformed("decision_id"))?;
     let refs: BTreeMap<String, u64> = raw_member(verified, "ref_counters")?;
-    if refs.get("decision") != Some(&decision) {
-        return Err(malformed("ref_counters.decision"));
-    }
     let config: Value = raw_member(verified, "config")?;
     allow_keys(&config, "config", CONFIG_KEYS)?;
     require_neutral(
@@ -490,8 +447,80 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
         first_player_draws_on_turn_one: optional(&config, "first_player_draws_on_turn_one")?,
         poison_to_lose: field(&config, "poison_to_lose")?,
         commander_damage_to_lose: field(&config, "commander_damage_to_lose")?,
+        priority_controls: false,
+        format: _quorune_rules_native::game::state::GameFormat::Commander,
+        review_profile: _quorune_rules_native::game::artifacts::CapabilityProfile::CommanderReview,
     };
-    let mut raw_cards: BTreeMap<String, Value> = raw_member(verified, "cards")?;
+    let game_id: String = raw_member(verified, "game_id")?;
+    let shared_rooms =
+        optional_member::<u64>(verified, "split_permanent_face_values_version")? == Some(2);
+    let mut raw_cards = raw_member::<BTreeMap<String, Value>>(verified, "cards")?
+        .into_iter()
+        .map(|(key, raw)| {
+            let card = decode_card(raw, &key, &seats)?;
+            Ok((key, card))
+        })
+        .collect::<io::Result<BTreeMap<_, _>>>()?;
+    let native_stack_counter = refs.get("S").copied().unwrap_or_default();
+    let stack_input = if raw_member::<Vec<Box<RawValue>>>(verified, "stack")?.is_empty() {
+        stack::ImportedStackRegion {
+            stack: LegacyStackRegion {
+                next_stack: native_stack_counter,
+                spells: Vec::new(),
+            },
+            physical_cards: Vec::new(),
+        }
+    } else {
+        let sources = raw_cards
+            .iter()
+            .map(|(key, card)| {
+                (
+                    key.as_str(),
+                    StackSource {
+                        id: &card.historical_object_id,
+                        definition: &card.definition,
+                        public_ref: &card.historical_ref,
+                        name: &card.printed_name,
+                        controller: card.controller,
+                        zone: card.zone,
+                        incarnation: card.incarnation,
+                    },
+                )
+            })
+            .collect();
+        stack::read_stack(
+            verified
+                .state_member("stack")
+                .ok_or_else(|| malformed("stack"))?,
+            &game_id,
+            &seats,
+            &sources,
+            native_stack_counter,
+            &dialect.ordinary_cast()?,
+        )?
+    };
+    let (authority, _envelope) = stack::read_priority_authority(
+        verified
+            .state_member("pending_decision")
+            .ok_or_else(|| malformed("pending_decision"))?,
+        &seats,
+        HistoricPriorityBoundary {
+            revision: verified.revision(),
+            decision_counter: refs
+                .get("decision")
+                .copied()
+                .ok_or_else(|| malformed("ref_counters.decision"))?,
+            active: &active,
+            priority: &priority,
+            passes: &passes,
+            turn,
+            step,
+            step_occurrence: raw_member(verified, "phase_index")?,
+            priority_epoch: raw_member(verified, "priority_epoch")?,
+            shared_rooms,
+        },
+        &stack_input.stack,
+    )?;
     let mut raw_players: BTreeMap<String, Value> = raw_member(verified, "players")?;
     let mut players = Vec::with_capacity(seats.len());
     let mut cards = Vec::with_capacity(raw_cards.len());
@@ -513,10 +542,9 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
                 _ => return Err(unsupported(&format!("players.{seat}.zones.{name}"))),
             };
             for key in members {
-                let raw = raw_cards
+                let card = raw_cards
                     .remove(&key)
                     .ok_or_else(|| malformed("duplicate or absent card membership"))?;
-                let card = decode_card(raw, &key, &seats)?;
                 let index = if zone == Zone::Battlefield {
                     card.controller
                 } else {
@@ -530,6 +558,13 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
                 cards.push(card);
             }
         }
+    }
+    for key in stack_input.physical_cards {
+        cards.push(
+            raw_cards
+                .remove(&key)
+                .ok_or_else(|| malformed("duplicate or absent physical stack object"))?,
+        );
     }
     if !raw_cards.is_empty() || !raw_players.is_empty() {
         return Err(unsupported("state.cards/players unindexed members"));
@@ -556,21 +591,78 @@ pub(crate) fn decode(verified: &VerifiedCheckpoint) -> io::Result<LegacyPriority
             ));
         }
     }
+    bind_reversible_sources(&mut players, &cards, &authority, catalog)?;
     Ok(LegacyPriorityCandidate {
-        game_id: raw_member(verified, "game_id")?,
+        game_id,
         revision: verified.revision(),
         timestamp: raw_member(verified, "timestamp_sequence")?,
         seed,
         config,
         players,
         cards,
-        active,
-        priority,
-        passes,
-        decision,
-        turn: raw_member(verified, "turn_sequence")?,
-        step,
+        authority,
+        stack: stack_input.stack,
+        event_through: EventId(raw_member(verified, "event_sequence")?),
     })
+}
+
+fn bind_reversible_sources(
+    players: &mut [LegacyPriorityPlayer],
+    cards: &[LegacyPriorityCard],
+    authority: &LegacyPriorityAuthority,
+    catalog: &Catalog,
+) -> io::Result<()> {
+    for (index, player) in players.iter_mut().enumerate() {
+        let count = player.mana_sources.len();
+        for (position, lot) in player.mana_sources.iter_mut().enumerate() {
+            let Some(stamp) = &mut lot.reversible else {
+                continue;
+            };
+            let path = format!("players.{}.stats.reversible_mana_activations", player.label);
+            if index != usize::from(authority.actor.0) || position + 1 != count {
+                return Err(unsupported(&path));
+            }
+            if stamp.turn_sequence != authority.turn
+                || stamp.step != authority.step
+                || stamp.priority_epoch != authority.priority_epoch
+            {
+                return Err(malformed(&path));
+            }
+            let object = cards
+                .iter()
+                .find(|card| card.historical_object_id == lot.source.id)
+                .filter(|card| {
+                    card.incarnation == lot.source.incarnation
+                        && card.historical_ref == lot.public_ref
+                        && card.controller == authority.actor
+                        && card.zone == Zone::Battlefield
+                        && card.tapped
+                        && card.last_activation_turn == Some(authority.turn)
+                })
+                .ok_or_else(|| malformed(&path))?;
+            let definition = catalog
+                .card(&object.definition)
+                .ok_or_else(|| malformed(&path))?;
+            let [program] = definition.abilities.as_slice() else {
+                return Err(unsupported(&path));
+            };
+            let (wire, color) =
+                fixed_basic_source(definition, program).ok_or_else(|| unsupported(&path))?;
+            if stamp.ability != wire
+                || lot
+                    .bundle
+                    .iter()
+                    .map(|&units| u64::from(units))
+                    .sum::<u64>()
+                    != 1
+                || lot.bundle[color.index()] != 1
+            {
+                return Err(malformed(&path));
+            }
+            stamp.ability.clone_from(&program.id);
+        }
+    }
+    Ok(())
 }
 
 fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
@@ -583,7 +675,43 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
                 "turn_sequence"
                     if value.as_u64() == Some(raw_member(verified, "turn_sequence")?) => {}
                 "first_combat_progress" if value.as_str() == Some("pending") => {}
-                "events" | "combat_phases_begun" if neutral(value) => {}
+                "combat_phases_begun" if neutral(value) => {}
+                "events" => {
+                    for entry in value
+                        .as_array()
+                        .ok_or_else(|| malformed("turn_history.events"))?
+                    {
+                        allow_keys(
+                            entry,
+                            "turn_history.events",
+                            &[
+                                "actor",
+                                "amount",
+                                "creature_subtypes",
+                                "kind",
+                                "object_incarnation",
+                                "origin",
+                                "spell_colors",
+                                "target",
+                                "target_kind",
+                                "target_object_incarnation",
+                                "token",
+                                "types",
+                            ],
+                        )?;
+                        match entry["kind"].as_str() {
+                            Some(
+                                "permanent_entered" | "land_played" | "spell_mana_spent"
+                                | "spell_cast" | "crime_committed",
+                            ) => {}
+                            _ => {
+                                return Err(unsupported(
+                                    "turn_history event requires an unconverted active-history mechanic",
+                                ));
+                            }
+                        }
+                    }
+                }
                 key if TURN_HISTORY_MARKERS.contains(&key) && value.as_u64().is_some() => {}
                 _ => return Err(unsupported(&format!("turn_history.{key}"))),
             }
@@ -596,14 +724,14 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
             &["cast_history", "history", "pending", "schema_version"],
         )?;
         require_neutral(&history, "spell_resolution_name_ledger", &["pending"])?;
-        for (key, book) in [
-            ("cast_history", "counts_by_caster"),
-            ("history", "names_by_controller"),
-        ] {
-            if let Some(row) = history.get(key) {
-                allow_keys(row, key, &[book, "schema_version"])?;
-                require_neutral(row, key, &[book])?;
-            }
+        if let Some(row) = history.get("history") {
+            allow_keys(row, "history", &["names_by_controller", "schema_version"])?;
+            require_neutral(row, "history", &["names_by_controller"])?;
+        }
+        if let Some(row) = history.get("cast_history") {
+            allow_keys(row, "cast_history", &["counts_by_caster", "schema_version"])?;
+            let _: Option<BTreeMap<String, BTreeMap<String, u64>>> =
+                optional(row, "counts_by_caster")?;
         }
     }
     if let Some(watch) = optional_member::<Value>(verified, "mandatory_linked_loop")? {
@@ -626,6 +754,121 @@ fn validate_history_boundary(verified: &VerifiedCheckpoint) -> io::Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireManaLot {
+    bundle: BTreeMap<String, u32>,
+    producer_identity: [String; 2],
+    restriction: Option<()>,
+    snow: bool,
+    source_ref: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireManaUndo {
+    ability_id: String,
+    bundle: BTreeMap<String, u32>,
+    phase: String,
+    previous_activation: Option<(String, u64)>,
+    priority_epoch: u64,
+    source_logical_object_id: String,
+    source_object_id: String,
+    source_ref: String,
+    step: String,
+    turn_sequence: u64,
+}
+
+fn mana_bundle(pool: BTreeMap<String, u32>) -> io::Result<ManaPool> {
+    let mut result = [0; 6];
+    for (key, amount) in pool {
+        let index = ["W", "U", "B", "R", "G", "C"]
+            .iter()
+            .position(|symbol| *symbol == key)
+            .ok_or_else(|| malformed("legacy mana symbol"))?;
+        result[index] = amount;
+    }
+    Ok(result)
+}
+
+fn parse_mana_sources(stats: &Value, pool: ManaPool) -> io::Result<Vec<LegacyManaSource>> {
+    let rows: Vec<WireManaLot> = optional(stats, "mana_provenance_v1")?.unwrap_or_default();
+    let mut reversible: Vec<WireManaUndo> =
+        optional(stats, "reversible_mana_activations")?.unwrap_or_default();
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.restriction.is_some() || row.snow {
+            return Err(unsupported("legacy restricted or snow mana attribution"));
+        }
+        let [id, logical] = row.producer_identity;
+        let prefix = format!("{id}@");
+        let incarnation = logical
+            .strip_prefix(&prefix)
+            .and_then(|part| part.parse().ok())
+            .ok_or_else(|| malformed("mana_provenance_v1.producer_identity"))?;
+        let receipt = reversible
+            .iter()
+            .position(|receipt| {
+                receipt.source_object_id == id
+                    && receipt.source_logical_object_id == logical
+                    && receipt.source_ref == row.source_ref
+                    && receipt.bundle == row.bundle
+            })
+            .map(|index| reversible.remove(index));
+        let reversible = if let Some(receipt) = receipt {
+            let step = match (receipt.phase.as_str(), receipt.step.as_str()) {
+                ("precombat_main", "main") => Step::PrecombatMain,
+                ("postcombat_main", "main") => Step::PostcombatMain,
+                _ => return Err(unsupported("legacy reversible mana step")),
+            };
+            let bundle = mana_bundle(row.bundle.clone())?;
+            let mut before_pool = pool;
+            for (balance, amount) in before_pool.iter_mut().zip(bundle) {
+                *balance = balance
+                    .checked_sub(amount)
+                    .ok_or_else(|| malformed("legacy reversible mana exceeds pool"))?;
+            }
+            let previous_activation_turn = match receipt.previous_activation {
+                Some((prior, turn)) if prior == logical && turn <= receipt.turn_sequence => {
+                    Some(turn)
+                }
+                Some(_) => return Err(malformed("legacy previous activation identity")),
+                None => None,
+            };
+            Some(ReversibleManaStamp {
+                ability: receipt.ability_id,
+                turn_sequence: receipt.turn_sequence,
+                priority_epoch: receipt.priority_epoch,
+                step,
+                before_pool,
+                previous_activation_turn,
+            })
+        } else {
+            None
+        };
+        result.push(LegacyManaSource {
+            source: HistoricalObjectOccurrence { id, incarnation },
+            public_ref: row.source_ref,
+            bundle: mana_bundle(row.bundle)?,
+            reversible,
+        });
+    }
+    if !reversible.is_empty() {
+        return Err(malformed(
+            "legacy reversible mana is not backed by a production lot",
+        ));
+    }
+    Ok(result)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireLandPlayAccounting {
+    version: u32,
+    base_allowance: u32,
+    played: u32,
 }
 
 fn decode_player(row: &Value, seat: &str) -> io::Result<LegacyPriorityPlayer> {
@@ -663,27 +906,36 @@ fn decode_player(row: &Value, seat: &str) -> io::Result<LegacyPriorityPlayer> {
                 "decision_optimization",
                 "shuffle_count",
                 "lands_played_by_turn",
+                "land_play_accounting_v2",
+                "mana_provenance_v1",
+                "reversible_mana_activations",
             ],
         )?;
     }
-    let pool: BTreeMap<String, u32> = field(row, "mana_pool")?;
-    let mut mana = [0; 6];
-    for (key, amount) in pool {
-        let index = ["W", "U", "B", "R", "G", "C"]
-            .iter()
-            .position(|color| *color == key)
-            .ok_or_else(|| malformed("player.mana_pool"))?;
-        mana[index] = amount;
+    let land_plays_remaining = field(row, "land_plays_remaining")?;
+    if let Some(accounting) =
+        optional::<WireLandPlayAccounting>(&row["stats"], "land_play_accounting_v2")?
+    {
+        let accounting_path = format!("{path}.stats.land_play_accounting_v2");
+        if accounting.version != 2 || accounting.base_allowance != 1 || accounting.played > 1 {
+            return Err(unsupported(&accounting_path));
+        }
+        if accounting.base_allowance - accounting.played != land_plays_remaining {
+            return Err(malformed(&accounting_path));
+        }
     }
+    let mana = mana_bundle(field(row, "mana_pool")?)?;
+    let mana_sources = parse_mana_sources(&row["stats"], mana)?;
     Ok(LegacyPriorityPlayer {
         label: seat.into(),
         life: field(row, "life")?,
         poison: field(row, "poison")?,
         energy: field(row, "energy")?,
         mana,
+        mana_sources,
         turns_begun: field(row, "turns_begun")?,
         last_upkeep_timestamp: optional(row, "last_upkeep_timestamp")?.unwrap_or(0),
-        land_plays_remaining: field(row, "land_plays_remaining")?,
+        land_plays_remaining,
         max_hand_size: field(row, "max_hand_size")?,
         mulligans_taken: field(row, "mulligans_taken")?,
         attempted_empty_draw: field(row, "attempted_empty_draw")?,
@@ -700,7 +952,6 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         &path,
         &[
             "active_face",
-            "annotations",
             "attached_to",
             "attachments",
             "attacking",
@@ -741,6 +992,23 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         return Err(unsupported(&format!("{path}.commander_designation_id")));
     }
     let incarnation = field(&row, "zone_change_counter")?;
+    let annotations: Value = field(&row, "annotations")?;
+    allow_keys(
+        &annotations,
+        &format!("{path}.annotations"),
+        &["last_permanent_activation"],
+    )?;
+    let last_activation_turn =
+        match optional::<(String, u64)>(&annotations, "last_permanent_activation")? {
+            Some((id, turn))
+                if id == format!("{key}@{incarnation}") && zone == Zone::Battlefield =>
+            {
+                Some(turn)
+            }
+            Some(_) => return Err(malformed("last_permanent_activation")),
+            None => None,
+        };
+
     let prior_choice: Option<String> = optional(&row, "commander_zone_choice_logical_id")?;
     let legal_current_choice = format!("{key}@{incarnation}");
     if prior_choice
@@ -751,6 +1019,16 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
             "{path}.commander_zone_choice_logical_id"
         )));
     }
+    let owner = current_seat(seats, &field::<String>(&row, "owner")?, &path)?;
+    let mut known_to = decode_seats(&row, "known_to", seats)?;
+    let mut revealed_to = decode_seats(&row, "revealed_to", seats)?;
+    if zone == Zone::Stack && revealed_to.is_empty() && known_to.iter().copied().eq([owner]) {
+        // The old physical card retains the prior hand knowledge. Its stack
+        // frame (validated separately with full roster visibility) is public.
+        // Preserve the wire values and derive the native public incarnation.
+        known_to = (0..seats.len()).map(|index| SeatId(index as u16)).collect();
+        revealed_to.clone_from(&known_to);
+    }
     Ok(LegacyPriorityCard {
         definition: field(&row, "oracle_id")?,
         printed_name: field(&row, "printed_name")?,
@@ -760,7 +1038,7 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
             && prior_choice.is_none()
             && matches!(zone, Zone::Graveyard | Zone::Exile),
         commander_designation,
-        owner: current_seat(seats, &field::<String>(&row, "owner")?, &path)?,
+        owner,
         controller: current_seat(seats, &field::<String>(&row, "controller")?, &path)?,
         zone,
         incarnation,
@@ -768,12 +1046,13 @@ fn decode_card(row: Value, key: &str, seats: &[String]) -> io::Result<LegacyPrio
         control_since: field(&row, "acquired_control_turn_count")?,
         control_timestamp: optional(&row, "acquired_control_timestamp")?.unwrap_or(0),
         entered_on: field(&row, "entered_battlefield_turn_sequence")?,
+        last_activation_turn,
         tapped: field(&row, "tapped")?,
         marked_damage: field(&row, "marked_damage")?,
         deathtouch_damage: field(&row, "deathtouch_damage")?,
         counters: field(&row, "counters")?,
-        known_to: decode_seats(&row, "known_to", seats)?,
-        revealed_to: decode_seats(&row, "revealed_to", seats)?,
+        known_to,
+        revealed_to,
     })
 }
 
@@ -792,79 +1071,6 @@ fn decode_seats(row: &Value, key: &str, seats: &[String]) -> io::Result<BTreeSet
 
 // Catalog generation's current v3 priority compatibility versions. Absent
 // markers retain the legacy absence shape; new present values need evidence.
-const VERSION_MARKERS: &[(&str, u64)] = &[
-    ("ability_source_information_version", 4),
-    ("attacking_entry_publication_version", 2),
-    ("battle_cry_resolution_version", 1),
-    ("battlefield_entry_player_version", 2),
-    ("block_characteristics_version", 1),
-    ("card_play_event_fact_version", 1),
-    ("cast_event_type_snapshot_version", 1),
-    ("cast_face_offers_version", 2),
-    ("cast_source_placement_version", 1),
-    ("characteristic_query_boundary_version", 4),
-    ("commander_damage_identity_version", 2),
-    ("committed_library_search_version", 1),
-    ("continuous_dependency_order_version", 1),
-    ("control_history_version", 2),
-    ("counter_quantity_provenance_version", 1),
-    ("damage_prevention_result_version", 1),
-    ("declare_attack_cast_version", 1),
-    ("departed_turn_boundary_version", 1),
-    ("discard_effect_origin_version", 1),
-    ("discard_event_journal_version", 1),
-    ("effect_destruction_replacement_version", 1),
-    ("elimination_event_publication_version", 1),
-    ("enlist_offer_version", 1),
-    ("entry_timestamp_version", 1),
-    ("evoke_resolution_version", 3),
-    ("evolve_entrant_lki_version", 1),
-    ("explore_action_version", 1),
-    ("face_down_characteristics_version", 1),
-    ("face_down_departure_reveal_version", 1),
-    ("face_status_timestamp_version", 1),
-    ("fetch_entry_placement_version", 1),
-    ("keyword_counter_timestamp_version", 2),
-    ("land_entry_affordability_version", 1),
-    ("land_mana_tap_event_version", 1),
-    ("legend_rule_choice_version", 1),
-    ("legendary_sorcery_rule_version", 1),
-    ("library_selection_knowledge_version", 1),
-    ("life_payment_log_version", 1),
-    ("mana_auto_payment_preference_version", 3),
-    ("mana_cost_order_version", 1),
-    ("mana_origin_version", 1),
-    ("mana_source_counter_payment_version", 1),
-    ("mana_undo_version", 2),
-    ("modal_dfc_transform_version", 1),
-    ("ninjutsu_band_retention_version", 1),
-    ("ninjutsu_reveal_version", 1),
-    ("permanent_entry_identity_version", 1),
-    ("permanent_event_state_version", 2),
-    ("phasing_lifecycle_version", 3),
-    ("post_resolution_priority_version", 1),
-    ("predefined_token_name_version", 1),
-    ("printed_mana_cost_version", 4),
-    ("priority_concession_stabilization_version", 1),
-    ("qualified_attack_facts_version", 3),
-    ("rad_trigger_version", 1),
-    ("registered_identity_version", 1),
-    ("saga_intrinsic_ability_version", 2),
-    ("shield_counter_damage_version", 1),
-    ("spell_mana_counts_version", 1),
-    ("split_permanent_face_values_version", 2),
-    ("stack_resolution_authority_version", 2),
-    ("tap_state_event_version", 1),
-    ("target_announcement_timing_version", 1),
-    ("token_copy_value_version", 1),
-    ("transform_event_characteristics_version", 1),
-    ("transform_timestamp_version", 1),
-    ("treasure_mana_origin_version", 1),
-    ("unblocked_attacker_event_version", 2),
-    ("unearth_leave_replacement_version", 1),
-    ("ward_discard_order_version", 1),
-    ("ward_mana_offer_version", 1),
-];
 
 const TURN_HISTORY_MARKERS: &[&str] = &[
     "schema_version",

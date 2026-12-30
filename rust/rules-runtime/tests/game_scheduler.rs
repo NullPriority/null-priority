@@ -198,7 +198,7 @@ fn initial_commander_turn_draw_uses_starting_roster() {
         let draw = transition
             .events
             .iter()
-            .any(|event| matches!(event.kind, EventKind::CardDrawn { seat } if seat == first));
+            .any(|event| matches!(event.kind, EventKind::CardDrawn { seat, .. } if seat == first));
         assert_eq!(draw_step, draw);
         assert_eq!(
             7 + usize::from(draw_step),
@@ -724,7 +724,7 @@ fn tatyova_triggers_from_a_committed_land_play_and_resolves_in_order() {
     let draw = resolved
         .events
         .iter()
-        .position(|event| matches!(event.kind, EventKind::CardDrawn { seat } if seat == a))
+        .position(|event| matches!(event.kind, EventKind::CardDrawn { seat, .. } if seat == a))
         .unwrap();
     assert!(life < draw);
     let observed = game.observe(Viewer::Seat(a)).unwrap();
@@ -1242,4 +1242,219 @@ fn equivalent_raid_order_is_a_private_suggestion_and_keeps_six_stack_items() {
     assert_eq!(5, after_one.stack.len());
     assert_eq!(39, after_one.player(b).unwrap().life);
     assert_eq!(Some(a), game.decision_owner());
+}
+
+fn priority_control_fixture(cards: Vec<FixtureCard>) -> Game {
+    Game::from_checked_fixture(
+        catalog(),
+        Fixture {
+            game_id: "native-priority-control".into(),
+            seed: 5942,
+            first_player: SeatId(0),
+            config: GameConfig {
+                priority_controls: true,
+                ..GameConfig::default()
+            },
+            players: ["A", "B"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn scoped_hold_edit_keeps_the_current_grant_and_explicit_pass_advances() {
+    use _quorune_rules_native::game::scheduler::{
+        PriorityEdit, PriorityHoldView, PriorityWindowOutcome,
+    };
+    use _quorune_rules_native::priority::{window::HoldStop, yield_policy::Step as PolicyStep};
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let mut game = priority_control_fixture(Vec::new());
+    let original = decision(&game);
+    let edit = PriorityEdit {
+        expected_policy_revision: 0,
+        request_id: "1".repeat(32),
+        holds: PriorityHoldView {
+            preserve_empty: false,
+            steps: vec![HoldStop::Step(PolicyStep::PrecombatMain)],
+            seat_steps: Vec::new(),
+            resume_turn_after: None,
+            concede_on_return: false,
+        },
+    };
+    let receipt = game.edit_priority(Viewer::Seat(b), &edit).unwrap();
+    assert_eq!(1, receipt.policy_revision);
+    assert_eq!(original.revision, receipt.applies_after.state_revision);
+    assert_eq!(original, decision(&game));
+    let before_conflict = serde_json::to_vec(&game.snapshot()).unwrap();
+    assert_eq!(receipt, game.edit_priority(Viewer::Seat(b), &edit).unwrap());
+    assert_eq!(
+        before_conflict,
+        serde_json::to_vec(&game.snapshot()).unwrap()
+    );
+    let conflict = PriorityEdit {
+        request_id: "2".repeat(32),
+        ..edit
+    };
+    assert_eq!(
+        ErrorCode::StaleRevision,
+        game.edit_priority(Viewer::Seat(b), &conflict)
+            .unwrap_err()
+            .code
+    );
+    assert_eq!(
+        before_conflict,
+        serde_json::to_vec(&game.snapshot()).unwrap()
+    );
+
+    run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    assert_eq!(Step::PrecombatMain, step(&game));
+    let resumed = run(&mut game, |action| *action == Action::Pass);
+    assert!(resumed.events.iter().any(|event| matches!(
+        event.kind,
+        EventKind::Scheduler(SchedulerEvent::PriorityOpportunity {
+            outcome: PriorityWindowOutcome::AutoEmpty,
+            ..
+        })
+    )));
+    assert_eq!(Step::PostcombatMain, step(&game));
+    assert_eq!(Some(a), game.decision_owner());
+}
+
+#[test]
+fn no_response_yield_reopens_for_a_meaningful_current_activation() {
+    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+    use _quorune_rules_native::priority::yield_policy::YieldInvalidation;
+
+    let b = SeatId(1);
+    let mut game = priority_control_fixture(vec![
+        FixtureCard {
+            definition: LIGHTNING_BOLT.into(),
+            owner: b,
+            controller: b,
+            zone: Zone::Hand,
+            tapped: false,
+            commander: false,
+        },
+        FixtureCard {
+            definition: MOUNTAIN.into(),
+            owner: b,
+            controller: b,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        },
+    ]);
+    run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(Some(b), game.decision_owner());
+    assert!(
+        decision(&game)
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::Activate { .. }))
+    );
+    let pass = command(
+        &game,
+        |action| *action == Action::Pass,
+        vec![ChoiceInput {
+            slot: "yield".into(),
+            values: vec![ChoiceValue::Option {
+                id: "auto_if_no_response".into(),
+            }],
+        }],
+    );
+    let resumed = game.submit(&pass).unwrap();
+    assert_eq!(Some(b), game.decision_owner());
+    assert_eq!(Step::BeginningCombat, step(&game));
+    assert!(
+        resumed
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Scheduler(
+        SchedulerEvent::PriorityOpportunity { seat, outcome: PriorityWindowOutcome::Issued,
+            yield_invalidation: Some(YieldInvalidation::ActionChange | YieldInvalidation::PublicChange), .. }
+    ) if seat == b))
+    );
+}
+
+#[test]
+fn auto_pass_reaches_the_real_commander_choice_without_answering_it() {
+    use _quorune_rules_native::game::scheduler::PriorityWindowOutcome;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let mut game = priority_control_fixture(
+        [
+            (LIGHTNING_BOLT, a, Zone::Hand, false),
+            (MOUNTAIN, a, Zone::Battlefield, false),
+            (ISAMARU, b, Zone::Battlefield, true),
+        ]
+        .into_iter()
+        .map(|(definition, owner, zone, commander)| FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            commander,
+            tapped: false,
+        })
+        .collect(),
+    );
+    let target = game
+        .observe(Viewer::Spectator)
+        .unwrap()
+        .player(b)
+        .unwrap()
+        .battlefield[0]
+        .reference;
+    run(&mut game, |action| {
+        matches!(action, Action::Activate { .. })
+    });
+    let cast = command(
+        &game,
+        |action| matches!(action, Action::Cast { .. }),
+        vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Object { object: target },
+            }],
+        }],
+    );
+    // Both pilots have pass-only windows after the paid cast. The same
+    // accepted command can automatically finish that round and suspend.
+    let answered = game.submit(&cast).unwrap();
+    assert_eq!(cast.expected_revision + 1, answered.revision);
+    assert!(
+        answered
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Scheduler(
+        SchedulerEvent::PriorityOpportunity { seat, outcome: PriorityWindowOutcome::AutoEmpty, .. }
+    ) if seat == b))
+    );
+    let pending = decision(&game);
+    assert_eq!(b, pending.actor);
+    assert!(
+        pending
+            .offers
+            .iter()
+            .any(|offer| matches!(offer.action, Action::CommanderZone { .. }))
+    );
+    assert!(
+        !pending
+            .offers
+            .iter()
+            .any(|offer| offer.action == Action::Pass)
+    );
+    assert!(game.observe(Viewer::Seat(a)).unwrap().decision.is_none());
+    let after = game.observe(Viewer::Spectator).unwrap();
+    assert_eq!(1, after.player(b).unwrap().graveyard.len());
+    assert!(after.player(b).unwrap().command.is_empty());
 }

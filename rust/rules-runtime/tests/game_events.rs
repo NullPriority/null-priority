@@ -375,7 +375,14 @@ fn delayed_work_places_apnap_and_keeps_a_started_batch_closed() {
     let catalog = catalog();
     let mut state = fixture(&catalog);
     let source = state.cards().next().unwrap().reference();
-    let cause = events::emit(&mut state, EventKind::CardDrawn { seat: A }).unwrap();
+    let cause = events::emit(
+        &mut state,
+        EventKind::CardDrawn {
+            seat: A,
+            facts: None,
+        },
+    )
+    .unwrap();
     let spec = |controller| TriggerSpec {
         source: Some(source),
         controller,
@@ -920,5 +927,329 @@ fn kavu_damage_uses_actual_departure_lifelink_and_live_additive_replacement() {
                         if amount == expected && actual == source
                 )
         }));
+    }
+}
+
+#[cfg(feature = "native-game")]
+mod stateful_receipts {
+    use _quorune_rules_native::game::Game;
+    use _quorune_rules_native::game::artifacts::Catalog;
+    use _quorune_rules_native::game::events::EventKind;
+    use _quorune_rules_native::game::scheduler::{SchedulerEvent, Step};
+    use _quorune_rules_native::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef, SeatId, Zone,
+    };
+    use _quorune_rules_native::game::wire::{
+        Action, ChoiceInput, ChoiceValue, Command, Offer, Selection, Target, Transition, Viewer,
+    };
+    use std::sync::Arc;
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn game(active: SeatId, cards: &[(&str, SeatId, Zone)]) -> (Arc<Catalog>, Game) {
+        let path = std::env::var_os("NP_NATIVE_GAME_PACK_V3")
+            .expect("set the reviewed M2.1 artifact pack");
+        let catalog = Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap());
+        let cards = cards
+            .iter()
+            .map(|(name, owner, zone)| FixtureCard {
+                definition: catalog
+                    .cards()
+                    .find(|card| card.name == *name)
+                    .unwrap_or_else(|| panic!("stateful pack has no {name}"))
+                    .id
+                    .clone(),
+                owner: *owner,
+                controller: *owner,
+                zone: *zone,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+        let game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: "stateful-event-witness".into(),
+                seed: 19,
+                first_player: active,
+                config: GameConfig::default(),
+                players: [A, B]
+                    .into_iter()
+                    .map(|id| FixturePlayer {
+                        label: format!("Seat {}", id.0),
+                        life: 40,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        (catalog, game)
+    }
+
+    fn submit(
+        game: &mut Game,
+        action: impl Fn(&Action) -> bool,
+        select: impl Fn(&Offer) -> Selection,
+    ) -> Transition {
+        let actor = game.decision_owner().expect("current pilot");
+        let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        let offer = decision
+            .offers
+            .iter()
+            .find(|offer| action(&offer.action))
+            .unwrap_or_else(|| panic!("missing matching action: {:?}", decision.offers));
+        game.submit(&Command {
+            pilot: actor,
+            expected_revision: decision.revision,
+            decision_id: decision.id,
+            offer_id: offer.id,
+            selection: select(offer),
+        })
+        .unwrap()
+    }
+
+    fn pass(game: &mut Game) -> Transition {
+        submit(
+            game,
+            |action| matches!(action, Action::Pass),
+            |_| Selection::default(),
+        )
+    }
+
+    fn hand_card(game: &Game, seat: SeatId, name: &str) -> ObjectRef {
+        game.observe(Viewer::Seat(seat))
+            .unwrap()
+            .player(seat)
+            .unwrap()
+            .hand
+            .iter()
+            .find(|card| card.name.as_deref() == Some(name))
+            .unwrap()
+            .reference
+    }
+
+    #[test]
+    #[ignore = "requires the reviewed real-card V3 pack in NP_NATIVE_GAME_PACK_V3"]
+    fn one_real_destruction_cohort_seals_dies_leave_and_limited_other_observers() {
+        let (catalog, mut game) = game(
+            B,
+            &[
+                ("Doomed Dissenter", A, Zone::Battlefield),
+                ("Thragtusk", A, Zone::Battlefield),
+                ("Morbid Opportunist", A, Zone::Battlefield),
+                ("Forest", A, Zone::Library),
+                ("Day of Judgment", B, Zone::Hand),
+                ("Plains", B, Zone::Battlefield),
+                ("Plains", B, Zone::Battlefield),
+                ("Plains", B, Zone::Battlefield),
+                ("Plains", B, Zone::Battlefield),
+            ],
+        );
+        let day = hand_card(&game, B, "Day of Judgment");
+        submit(
+            &mut game,
+            |action| matches!(action, Action::Cast {source, ..} if *source == day),
+            |_| Selection::default(),
+        );
+        let disaster = (0..8)
+            .find_map(|_| {
+                let transition = pass(&mut game);
+                transition
+                    .events
+                    .iter()
+                    .any(|event| matches!(event.kind, EventKind::ZoneCohort { .. }))
+                    .then_some(transition)
+            })
+            .expect("real stack resolution and committed death cohort");
+        let names: Vec<_> = disaster
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence } => {
+                    assert_eq!(occurrence.controller, A);
+                    Some(catalog.card(&occurrence.card).unwrap().name.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names.len(), 3);
+        assert!(names.contains(&"Doomed Dissenter"));
+        assert!(names.contains(&"Thragtusk"));
+        assert!(names.contains(&"Morbid Opportunist"));
+        let cohort = disaster
+            .events
+            .iter()
+            .find_map(|event| match &event.kind {
+                EventKind::ZoneCohort { members } => Some(members),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(cohort.len(), 2);
+        assert!(
+            cohort
+                .iter()
+                .all(|member| disaster.events.iter().any(|event| {
+                    event.id == member.event
+                        && matches!(
+                            event.kind,
+                            EventKind::ZoneChanged {
+                                origin: Zone::Battlefield,
+                                destination: Zone::Graveyard,
+                                ..
+                            }
+                        )
+                }))
+        );
+
+        let saved = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut game = Game::restore(catalog, serde_json::from_slice(&saved).unwrap()).unwrap();
+        submit(
+            &mut game,
+            |action| matches!(action, Action::Choose),
+            |offer| {
+                let slot = offer
+                    .choices
+                    .iter()
+                    .find(|slot| slot.id == "trigger_order")
+                    .expect("exact admitted same-controller order");
+                assert_eq!(slot.options.len(), 3);
+                Selection {
+                    choices: vec![ChoiceInput {
+                        slot: slot.id.clone(),
+                        values: slot.options.clone(),
+                    }],
+                }
+            },
+        );
+        for _ in 0..14 {
+            if game.observe(Viewer::Spectator).unwrap().stack.is_empty() {
+                break;
+            }
+            pass(&mut game);
+        }
+        let observed = game.observe(Viewer::Seat(A)).unwrap();
+        assert!(observed.stack.is_empty());
+        let player = observed.player(A).unwrap();
+        assert_eq!(player.battlefield.len(), 2);
+        assert!(
+            player
+                .hand
+                .iter()
+                .any(|row| row.name.as_deref() == Some("Forest"))
+        );
+    }
+
+    #[test]
+    #[ignore = "requires the reviewed real-card V3 pack in NP_NATIVE_GAME_PACK_V3"]
+    fn real_step_owner_controls_luminarchs_target_nomination() {
+        let cards = [
+            ("Luminarch Aspirant", A, Zone::Battlefield),
+            ("Grizzly Bears", A, Zone::Battlefield),
+        ];
+        for active in [A, B] {
+            let (_, mut game) = game(active, &cards);
+            let beginning = (0..8).find_map(|_| {
+                let transition = pass(&mut game);
+                transition.events.iter().any(|event| matches!(event.kind,
+                    EventKind::Scheduler(SchedulerEvent::StepBegan {active: actual, step:Step::BeginningCombat})
+                    if actual == active)).then_some(transition)
+            }).expect("the actual committed combat step");
+            let held = beginning
+                .events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. }));
+            assert_eq!(held, active == A);
+            if active != A {
+                continue;
+            }
+
+            let bears = game
+                .observe(Viewer::Seat(A))
+                .unwrap()
+                .player(A)
+                .unwrap()
+                .battlefield
+                .iter()
+                .find(|card| card.name.as_deref() == Some("Grizzly Bears"))
+                .unwrap()
+                .reference;
+            let target = ChoiceValue::Target {
+                target: Target::Object { object: bears },
+            };
+            submit(
+                &mut game,
+                |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+                |offer| {
+                    let slot = offer
+                        .choices
+                        .iter()
+                        .find(|slot| slot.accepts(&target))
+                        .expect("real accepted creature target");
+                    Selection {
+                        choices: vec![ChoiceInput {
+                            slot: slot.id.clone(),
+                            values: vec![target.clone()],
+                        }],
+                    }
+                },
+            );
+            for _ in 0..8 {
+                if game.observe(Viewer::Spectator).unwrap().stack.is_empty() {
+                    break;
+                }
+                pass(&mut game);
+            }
+            let projected = game.observe(Viewer::Seat(A)).unwrap();
+            assert_eq!(projected.visible_card(bears).unwrap().power, Some(3));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the reviewed real-card V3 pack in NP_NATIVE_GAME_PACK_V3"]
+    fn real_tapped_entry_is_committed_before_any_mana_offer() {
+        let (_, mut game) = game(
+            A,
+            &[
+                ("Fire Diamond", A, Zone::Hand),
+                ("Mountain", A, Zone::Battlefield),
+                ("Mountain", A, Zone::Battlefield),
+            ],
+        );
+        let diamond = hand_card(&game, A, "Fire Diamond");
+        submit(
+            &mut game,
+            |action| matches!(action, Action::Cast {source, ..} if *source == diamond),
+            |_| Selection::default(),
+        );
+        let entered = (0..8)
+            .find_map(|_| {
+                let transition = pass(&mut game);
+                transition
+                    .events
+                    .iter()
+                    .find_map(|event| match &event.kind {
+                        EventKind::ZoneChanged {
+                            destination: Zone::Battlefield,
+                            entry: Some(entry),
+                            ..
+                        } if entry.name == "Fire Diamond" => Some(entry.reference),
+                        _ => None,
+                    })
+            })
+            .expect("actual Fire Diamond arrival");
+        let visible = game.observe(Viewer::Seat(A)).unwrap();
+        assert!(visible.visible_card(entered).unwrap().tapped);
+        assert!(
+            visible
+                .decision
+                .unwrap()
+                .offers
+                .iter()
+                .all(|offer| !matches!(
+                    offer.action, Action::Activate { source, .. } if source == entered
+                ))
+        );
     }
 }

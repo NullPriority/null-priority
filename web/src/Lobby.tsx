@@ -1,5 +1,6 @@
 import { DiscordCommunity, LobbyNavigation } from "./LobbyNavigation";
 import type { LauncherDrafts } from "./useLocalTable";
+import type { MatchRules } from "./api/types/rooms";
 import { LobbyProfile } from "./profile/ProfileHost";
 import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
@@ -59,7 +60,7 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
   meridian?: boolean;
   guest: Guest; system: SystemStatus | null;
   dismissReturn?: () => void;
-  onRoom: (room: Room, invite?: string, selection?: SavedDeckSelection) => void;
+  onRoom: (room: Room, invite?: string, selection?: SavedDeckSelection, rules?: MatchRules) => void;
   onGame: (gameId: string, roomId?: string) => void;
   onSignOut: () => void;
 }) {
@@ -410,7 +411,9 @@ export function Lobby({ guest, dismissReturn, system, onRoom, onGame, onSignOut,
       {solo && <Suspense fallback={<p role="status">Opening Local AI…</p>}>
         <Launcher key={solo.difficulty} guest={guest} meridian={meridian} initialDifficulty={solo.difficulty}
           drafts={botDrafts} navigationGuard={deckGuard} onBusy={setOpening}
-          onRoom={(next, code) => onRoom(next, code)} onExit={() => navigate.current("")} />
+          nativeMatches={system?.browser?.native_matches === true}
+          nativePriority={system?.browser?.native_priority_controls === true}
+          onRoom={(next, code, _player, rules) => onRoom(next, code, undefined, rules)} onExit={() => navigate.current("")} />
       </Suspense>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
         <ArtworkPublicGallery embedded />

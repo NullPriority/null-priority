@@ -1,6 +1,4 @@
-use super::{
-    CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state, state_error,
-};
+use super::{CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state};
 use crate::game::artifacts::{Catalog, Keyword};
 use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
 use crate::game::layers::{EffectiveCreature, current_characteristics, effective_creature};
@@ -126,6 +124,23 @@ pub fn has_second_damage_step(state: &State) -> bool {
         .damage
         .as_ref()
         .is_some_and(|step| step.finished && step.step == DamageStep::FirstStrike)
+}
+
+/// Project the active damage step's ordinal and first-strike status.
+pub fn public_damage_step(state: &State) -> (u8, bool) {
+    if crate::game::scheduler::turn(state).step != crate::game::scheduler::Step::CombatDamage {
+        return (0, false);
+    }
+    match state.combat.damage.as_ref().map(|damage| damage.step) {
+        Some(DamageStep::FirstStrike) => (1, true),
+        Some(DamageStep::Ordinary) => (1, false),
+        Some(DamageStep::OrdinaryAfterFirstStrike) => (2, false),
+        None => (0, false),
+    }
+}
+
+pub fn in_first_strike_step(state: &State) -> bool {
+    public_damage_step(state).1
 }
 
 pub fn damage_actors(state: &State) -> &[SeatId] {
@@ -478,7 +493,7 @@ fn validate_trample<'a>(
     target: ObjectRef,
     assignments: impl Iterator<Item = &'a DamageAssignment>,
 ) -> Result<(), CombatError> {
-    let card = state.object(target).map_err(state_error)?;
+    let card = state.object(target)?;
     let creature = effective_creature(state, catalog, target)?
         .ok_or_else(|| invalid_state("A combat damage blocker is no longer present"))?;
     let mut total = u64::from(card.marked_damage);
@@ -513,7 +528,7 @@ pub fn damage_proposals(
     step.assignments
         .iter()
         .map(|row| {
-            let card = state.object(row.source).map_err(state_error)?;
+            let card = state.object(row.source)?;
             let facts = current_characteristics(state, catalog, row.source)?
                 .filter(|facts| {
                     facts.zone == crate::game::state::Zone::Battlefield && facts.power.is_some()

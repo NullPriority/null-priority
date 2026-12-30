@@ -4,13 +4,213 @@ use super::decision::project_decision;
 use super::forms::{quote_fields, selection};
 use super::{CardView, Observation, PlayerView};
 use crate::game::Game;
-use crate::game::scheduler::{StackKind, Step};
+use crate::game::artifacts::Keyword;
+use crate::game::scheduler::{PriorityEdit, PriorityHoldView, PriorityStatus, StackKind, Step};
 use crate::game::state::{GameResult, SeatId, StackId};
 use crate::game::wire::{
     Command, DecisionId, Error, ErrorCode, OfferId, PaymentQuoteRequest, Selection, Target, Viewer,
 };
+use crate::priority::window::{HoldStop, SeatStops};
+use crate::priority::yield_policy::{Phase as PriorityPhase, Step as PriorityStep};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PriorityPolicyInput {
+    version: u8,
+    expected_revision: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PriorityHoldsInput {
+    steps: Vec<String>,
+    #[serde(default)]
+    seat_steps: BTreeMap<String, Vec<String>>,
+    preserve_empty: bool,
+    resume_turn_after: Option<u64>,
+    #[serde(default)]
+    concede_on_return: bool,
+    policy: Option<PriorityPolicyInput>,
+}
+
+fn decode_priority_stop(value: &str) -> Result<HoldStop, Error> {
+    let step = match value {
+        "combat" => return Ok(HoldStop::Phase(PriorityPhase::Combat)),
+        "precombat_main" => return Ok(HoldStop::Phase(PriorityPhase::PrecombatMain)),
+        "postcombat_main" => return Ok(HoldStop::Phase(PriorityPhase::PostcombatMain)),
+        "before_my_turn" => return Ok(HoldStop::BeforeOwnTurn),
+        "end_step" => PriorityStep::End,
+        "end" => return Err(invalid_priority_input()),
+        _ => serde_json::from_value(json!(value)).map_err(|_| invalid_priority_input())?,
+    };
+    if matches!(step, PriorityStep::Opening | PriorityStep::Untap) {
+        return Err(invalid_priority_input());
+    }
+    Ok(HoldStop::Step(step))
+}
+
+fn encode_priority_stop(stop: HoldStop) -> Result<Value, Error> {
+    match stop {
+        HoldStop::Phase(PriorityPhase::Combat) => Ok(json!("combat")),
+        HoldStop::Phase(PriorityPhase::PrecombatMain) => Ok(json!("precombat_main")),
+        HoldStop::Phase(PriorityPhase::PostcombatMain) => Ok(json!("postcombat_main")),
+        HoldStop::BeforeOwnTurn => Ok(json!("before_my_turn")),
+        HoldStop::Step(PriorityStep::End) => Ok(json!("end_step")),
+        HoldStop::Step(step) if !matches!(step, PriorityStep::Opening | PriorityStep::Untap) => {
+            serde_json::to_value(step).map_err(|_| invalid_priority_output())
+        }
+        _ => Err(invalid_priority_output()),
+    }
+}
+
+fn encode_priority_holds(holds: &PriorityHoldView, seats: &[String]) -> Result<Value, Error> {
+    let stops = |values: &[HoldStop]| {
+        values
+            .iter()
+            .copied()
+            .map(encode_priority_stop)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let mut seat_steps = Map::new();
+    for entry in &holds.seat_steps {
+        let seat = seats
+            .get(usize::from(entry.active_seat.0))
+            .ok_or_else(invalid_priority_output)?;
+        seat_steps.insert(seat.clone(), json!(stops(&entry.stops)?));
+    }
+    let mut result = json!({"steps": stops(&holds.steps)?, "seat_steps": seat_steps, "preserve_empty": holds.preserve_empty});
+    if let Some(turn) = holds.resume_turn_after {
+        result["resume_turn_after"] = json!(turn);
+    }
+    if holds.concede_on_return {
+        result["concede_on_return"] = json!(true);
+    }
+    Ok(result)
+}
+
+fn priority_receipt(
+    status: &PriorityStatus,
+    seats: &[String],
+    legacy: bool,
+) -> Result<Value, Error> {
+    let holds = status
+        .holds
+        .as_ref()
+        .map(|holds| encode_priority_holds(holds, seats))
+        .transpose()?;
+    if legacy {
+        return Ok(json!({"holds": holds}));
+    }
+    let seat = seats
+        .get(usize::from(status.seat.0))
+        .ok_or_else(invalid_priority_output)?;
+    let boundary = status.applies_after;
+    let mut applies_after =
+        json!({"state_revision": boundary.state_revision, "turn_sequence": boundary.turn_sequence});
+    if let Some(decision) = boundary.decision_id {
+        applies_after["decision_id"] = json!(decision.0.to_string());
+    }
+    let mut policy = json!({
+        "version": 1, "seat": seat, "revision": format!("{:032x}", status.policy_revision),
+        "enforced_by": "match", "scopes": ["empty_windows"], "applies_after": applies_after,
+    });
+    if let Some(request_id) = &status.request_id {
+        policy["request_id"] = json!(request_id);
+    }
+    Ok(json!({"holds": holds, "policy": policy}))
+}
+
+pub(crate) fn priority_holds(
+    game: &mut Game,
+    seat: SeatId,
+    seats: &[String],
+    body: Option<&[u8]>,
+    legacy_nonce: &str,
+) -> Result<Value, Error> {
+    let viewer = Viewer::Seat(seat);
+    let current = game.priority_status(viewer)?;
+    if !current.enabled {
+        return Ok(json!({"ok": false, "code": "priority_controls_unavailable"}));
+    }
+    let Some(body) = body else {
+        return Ok(
+            json!({"ok": true, "changed": false, "receipt": priority_receipt(&current, seats, false)?}),
+        );
+    };
+    let input: PriorityHoldsInput =
+        serde_json::from_slice(body).map_err(|_| invalid_priority_input())?;
+    let legacy = input.policy.is_none();
+    let (expected_policy_revision, request_id) = if let Some(policy) = input.policy {
+        if policy.version != 1 || policy.expected_revision.len() != 32 {
+            return Err(invalid_priority_input());
+        }
+        let revision = u64::from_str_radix(&policy.expected_revision, 16).map_err(|_| {
+            Error::new(
+                ErrorCode::StaleRevision,
+                "Native priority revision is outside this match",
+            )
+        })?;
+        (revision, policy.request_id)
+    } else {
+        (current.policy_revision, legacy_nonce.to_owned())
+    };
+    let stops = |values: Vec<String>| {
+        values
+            .into_iter()
+            .map(|value| decode_priority_stop(&value))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let seat_steps = input
+        .seat_steps
+        .into_iter()
+        .map(|(label, values)| {
+            let position = seats
+                .iter()
+                .position(|seat| seat == &label)
+                .ok_or_else(invalid_priority_input)?;
+            let active_seat =
+                SeatId(u16::try_from(position).map_err(|_| invalid_priority_input())?);
+            Ok(SeatStops {
+                active_seat,
+                stops: stops(values)?,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    let edit = PriorityEdit {
+        expected_policy_revision,
+        request_id,
+        holds: PriorityHoldView {
+            preserve_empty: input.preserve_empty,
+            steps: stops(input.steps)?,
+            seat_steps,
+            resume_turn_after: input.resume_turn_after,
+            concede_on_return: input.concede_on_return,
+        },
+    };
+    let receipt = game.edit_priority(viewer, &edit)?;
+    Ok(json!({
+        "ok": true, "changed": receipt.policy_revision != current.policy_revision,
+        "receipt": priority_receipt(&receipt, seats, legacy)?,
+    }))
+}
+
+fn invalid_priority_input() -> Error {
+    Error::new(
+        ErrorCode::InvalidSelection,
+        "Invalid native priority settings",
+    )
+}
+
+fn invalid_priority_output() -> Error {
+    Error::new(
+        ErrorCode::InvalidState,
+        "Native priority settings are outside the application format",
+    )
+}
 
 pub fn capture(observation: &Observation) -> Result<Value, Error> {
     let viewer = match observation.viewer {
@@ -110,7 +310,7 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
         "draw": draw,
         "pause_reason": null,
     });
-    Ok(json!({
+    let mut capture = json!({
         "principal": principal,
         "state": {
             "rev": observation.revision,
@@ -122,11 +322,19 @@ pub fn capture(observation: &Observation) -> Result<Value, Error> {
             },
             "players": players,
             "stack": stack,
-            "combat": {"atk": attacks, "blk": blockers, "damage_step": 0, "first_strike_step": 0},
+            "combat": {
+                "atk": attacks, "blk": blockers, "damage_step": observation.combat_damage_step,
+                "first_strike_step": u8::from(observation.first_strike_step),
+            },
         },
         "decision": decision,
         "lifecycle": lifecycle,
-    }))
+    });
+    if observation.priority_controls {
+        capture["lifecycle"]["native_priority_controls"] = json!(true);
+        capture["state"]["turn"]["fast_empty_priority"] = json!(true);
+    }
+    Ok(capture)
 }
 
 fn project_player(observation: &Observation, player: &PlayerView, viewer: Option<SeatId>) -> Value {
@@ -186,7 +394,8 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
         value["k"] = json!(
             card.keywords
                 .iter()
-                .map(|kind| format!("{kind:?}"))
+                .copied()
+                .map(keyword_label)
                 .collect::<Vec<_>>()
         );
         if let Some(power) = card.power {
@@ -196,7 +405,37 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
             value["q"] = json!(toughness);
         }
     }
+    if !card.counters.is_empty() {
+        value["ctr"] = json!(card.counters);
+    }
+    if card.marked_damage > 0 {
+        value["dmg"] = json!(card.marked_damage);
+    }
+    if let Some(host) = card
+        .attached_to
+        .and_then(|object| observation.visible_card(object))
+    {
+        value["at"] = json!(host.public_ref);
+    }
     value
+}
+
+fn keyword_label(keyword: Keyword) -> &'static str {
+    match keyword {
+        Keyword::Flying => "Flying",
+        Keyword::Reach => "Reach",
+        Keyword::Vigilance => "Vigilance",
+        Keyword::Haste => "Haste",
+        Keyword::Defender => "Defender",
+        Keyword::FirstStrike => "First strike",
+        Keyword::DoubleStrike => "Double strike",
+        Keyword::Trample => "Trample",
+        Keyword::Deathtouch => "Deathtouch",
+        Keyword::Lifelink => "Lifelink",
+        Keyword::Menace => "Menace",
+        Keyword::Hexproof => "Hexproof",
+        Keyword::Indestructible => "Indestructible",
+    }
 }
 
 #[derive(Deserialize)]

@@ -4,7 +4,12 @@ param(
     [Parameter(Mandatory)][string]$V1Pack,
     [string]$V2Pack,
     [string]$DevelopmentV2Pack,
+    [string]$V3Pack,
+    [string]$TraditionalV3Pack,
+    [string]$CommanderDuelV3Pack,
+    [string]$CommanderReviewV3Pack,
     [string]$LegacyFixture,
+    [string]$LegacyStackFixture,
     [Parameter(Mandatory)][string]$CardDatabase,
     [Parameter(Mandatory)][string]$CargoTargetDirectory,
     [string]$Python = '.venv/Scripts/python.exe',
@@ -36,7 +41,15 @@ if (Test-Path -LiteralPath $evidence) {
 $firstPack = Resolve-InputFile $V1Pack
 $secondPack = if ($V2Pack) { Resolve-InputFile $V2Pack }
 $developmentPack = if ($DevelopmentV2Pack) { Resolve-InputFile $DevelopmentV2Pack }
+$thirdPack = if ($V3Pack) { Resolve-InputFile $V3Pack }
+$traditional = if ($TraditionalV3Pack) { Resolve-InputFile $TraditionalV3Pack }
+$commanderDuel = if ($CommanderDuelV3Pack) { Resolve-InputFile $CommanderDuelV3Pack }
+$commanderReview = if ($CommanderReviewV3Pack) { Resolve-InputFile $CommanderReviewV3Pack }
 $legacy = if ($LegacyFixture) { Resolve-InputFile $LegacyFixture }
+$legacyStack = if ($LegacyStackFixture) { Resolve-InputFile $LegacyStackFixture }
+if ($legacyStack -and -not $legacy) {
+    throw 'The native-record suite also requires the ordinary pass fixture'
+}
 $database = Resolve-InputFile $CardDatabase
 $pythonPath = Resolve-InputFile $Python
 $target = [IO.Path]::GetFullPath($CargoTargetDirectory, $repo)
@@ -44,9 +57,15 @@ $target = [IO.Path]::GetFullPath($CargoTargetDirectory, $repo)
 New-Item -ItemType Directory -Path $evidence | Out-Null
 $v1Transcripts = Join-Path $evidence 'v1-transcripts'
 $v2Transcripts = if ($secondPack) { Join-Path $evidence 'v2-transcripts' }
+$v3Transcripts = if ($thirdPack -or $traditional -or $commanderDuel -or $commanderReview) {
+    Join-Path $evidence 'v3-transcripts'
+}
 New-Item -ItemType Directory -Path $v1Transcripts | Out-Null
 if ($v2Transcripts) {
     New-Item -ItemType Directory -Path $v2Transcripts | Out-Null
+}
+if ($v3Transcripts) {
+    New-Item -ItemType Directory -Path $v3Transcripts | Out-Null
 }
 
 $variables = [ordered]@{
@@ -58,9 +77,15 @@ $variables = [ordered]@{
     NP_NATIVE_CERT_PACK = $firstPack
     NP_NATIVE_GAME_PACK_V2 = $secondPack
     NP_NATIVE_DEVELOPMENT_PACK_V2 = $developmentPack
+    NP_NATIVE_GAME_PACK_V3 = $thirdPack
+    NP_NATIVE_TRADITIONAL_PACK_V3 = $traditional
+    NP_NATIVE_COMMANDER_DUEL_PACK_V3 = $commanderDuel
+    NP_NATIVE_COMMANDER_REVIEW_PACK_V3 = $commanderReview
     NP_NATIVE_LEGACY_RECORD_FIXTURE = $legacy
+    NP_NATIVE_LEGACY_STACK_FIXTURE = $legacyStack
     NP_NATIVE_CERT_RECEIPT_DIR = $v1Transcripts
     NP_NATIVE_M2_CERT_RECEIPT_DIR = $v2Transcripts
+    NP_NATIVE_M2_1_CERT_RECEIPT_DIR = $v3Transcripts
 }
 $previous = @{}
 $strictStatus = 1

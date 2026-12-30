@@ -1,8 +1,8 @@
 //! Typed values crossing the authoritative game boundary.
 
-use super::artifacts::{AbilityId, ManaColor};
-use super::events::Event;
-use super::state::{ObjectRef, SeatId, StackId};
+use super::artifacts::{AbilityId, ArtifactError, ManaColor};
+use super::events::{Event, EventError};
+use super::state::{ObjectRef, SeatId, StackId, StateError};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -72,6 +72,9 @@ pub enum ChoiceValue {
     Target {
         target: Target,
     },
+    CostObject {
+        object: ObjectRef,
+    },
     Number {
         value: u32,
     },
@@ -92,6 +95,12 @@ pub enum ChoiceValue {
         source: ObjectRef,
         ability: AbilityId,
         mode: ManaModeId,
+    },
+    PaidManaSource {
+        source: ObjectRef,
+        ability: AbilityId,
+        mode: ManaModeId,
+        input: ManaColor,
     },
     ManaOutput {
         mode: ManaModeId,
@@ -123,6 +132,9 @@ pub enum Action {
     Activate {
         source: ObjectRef,
         ability: AbilityId,
+    },
+    UndoMana {
+        source: ObjectRef,
     },
     DeclareAttackers,
     DeclareBlockers,
@@ -213,6 +225,8 @@ pub struct Error {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsupported: Option<UnsupportedContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ErrorContext>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -221,12 +235,27 @@ pub struct UnsupportedContext {
     pub source: String,
 }
 
+/// Trusted rule provenance. Player adapters project their authorized error fields.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ErrorContext {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<ObjectRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ability: Option<AbilityId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controller: Option<SeatId>,
+}
+
 impl Error {
     pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self {
             code,
             detail: detail.into(),
             unsupported: None,
+            context: None,
         }
     }
 
@@ -242,7 +271,49 @@ impl Error {
                 capability: capability.into(),
                 source: source.into(),
             }),
+            context: None,
         }
+    }
+
+    /// Add context from the caller, preserving more specific inner context.
+    pub fn with_context(mut self, context: ErrorContext) -> Self {
+        let current = self.context.get_or_insert_with(ErrorContext::default);
+        current.slot = current.slot.take().or(context.slot);
+        current.source = current.source.or(context.source);
+        current.ability = current.ability.take().or(context.ability);
+        current.controller = current.controller.or(context.controller);
+        self
+    }
+}
+
+impl From<StateError> for Error {
+    fn from(error: StateError) -> Self {
+        match error {
+            StateError::Deck(error) => error,
+            original @ StateError::Unsupported(capability) => {
+                Self::unsupported(capability, "state", original.to_string())
+            }
+            other => Self::new(ErrorCode::InvalidState, other.to_string()),
+        }
+    }
+}
+
+impl From<EventError> for Error {
+    fn from(error: EventError) -> Self {
+        match error {
+            EventError::State(error) => error.into(),
+            EventError::Dependency(error) => error,
+            original @ EventError::Unsupported(capability) => {
+                Self::unsupported(capability, "events", original.to_string())
+            }
+            other => Self::new(ErrorCode::InvalidState, other.to_string()),
+        }
+    }
+}
+
+impl From<ArtifactError> for Error {
+    fn from(error: ArtifactError) -> Self {
+        Self::new(ErrorCode::InvalidArtifact, error.to_string())
     }
 }
 
@@ -264,6 +335,7 @@ impl std::error::Error for Error {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::state::ObjectId;
 
     #[test]
     fn bounded_choice_accepts_submitted_numbers_and_rejects_ranges() {
@@ -313,5 +385,33 @@ mod tests {
         assert_eq!(serde_json::to_value(quote).unwrap(), wire);
         wire["pilot"] = serde_json::json!(0);
         assert!(serde_json::from_value::<PaymentQuoteRequest>(wire).is_err());
+    }
+
+    #[test]
+    fn nested_errors_keep_original_capability_and_precise_context() {
+        let source = ObjectRef {
+            id: ObjectId(7),
+            incarnation: 2,
+        };
+        let exact =
+            Error::unsupported("cost.reservation", "test:ability", "choice not represented")
+                .with_context(ErrorContext {
+                    slot: Some("cost_0".into()),
+                    source: Some(source),
+                    ability: Some("test:ability".into()),
+                    controller: None,
+                });
+
+        let state_error = EventError::State(StateError::Deck(exact.clone()));
+        assert_eq!(Error::from(state_error), exact);
+        let converted =
+            Error::from(EventError::Dependency(exact.clone())).with_context(ErrorContext {
+                slot: Some("other_slot".into()),
+                controller: Some(SeatId(1)),
+                ..ErrorContext::default()
+            });
+        let mut expected = exact;
+        expected.context.as_mut().unwrap().controller = Some(SeatId(1));
+        assert_eq!(converted, expected);
     }
 }

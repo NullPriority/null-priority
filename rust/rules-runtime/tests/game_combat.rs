@@ -2,6 +2,7 @@
 
 use _quorune_rules_native::game::combat::{
     AttackRecipient, CombatEvent, attack_recipient_for_declaration, declaration_slot_id,
+    public_damage_step,
 };
 use _quorune_rules_native::game::events::{DamageTarget, EventKind, journal};
 use _quorune_rules_native::game::scheduler::{Step, turn};
@@ -477,9 +478,11 @@ fn first_strike_commander_choice_resumes_then_ordinary_damage_replays_once() {
         object(&game, A, BODY),
         object(&game, B, KNIGHT),
     );
+    assert_eq!(public_damage_step(game.snapshot().state()), (0, false));
     attack(&mut game, &[(commander, B), (double, B), (body, B)]);
     block(&mut game, &[(knight, commander)]);
     advance_to_damage(&mut game);
+    assert_eq!(public_damage_step(game.snapshot().state()), (1, true));
     assert_eq!(game.snapshot().state().player(B).unwrap().life, 9);
     let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
     let offer = decision
@@ -506,6 +509,7 @@ fn first_strike_commander_choice_resumes_then_ordinary_damage_replays_once() {
     );
     advance_next_damage(&mut game);
     advance_next_damage(&mut replay);
+    assert_eq!(public_damage_step(game.snapshot().state()), (2, false));
     assert_eq!(snapshot_bytes(&game), snapshot_bytes(&replay));
     assert_eq!(game.snapshot().state().player(B).unwrap().life, 6);
 }
@@ -847,4 +851,132 @@ fn real_raid_keeps_distinct_attackers_and_uses_departed_incarnation_recipient() 
         }]
     );
     assert_eq!(snapshot_bytes(&game), snapshot_bytes(&restored));
+}
+
+#[test]
+#[ignore = "requires the audited native V2 mechanic roster"]
+fn raid_pins_the_attacked_player_when_a_borrowed_attackers_owner_leaves() {
+    let catalog = real_combat_catalog();
+    let nighthawk = named_definition(&catalog, "Vampire Nighthawk");
+    let raid = named_definition(&catalog, "Raid Bombardment");
+    let bolt = named_definition(&catalog, "Lightning Bolt");
+    let mountain = named_definition(&catalog, "Mountain");
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 3, 40, 40],
+        vec![
+            battlefield(&nighthawk, B, A, false),
+            battlefield(&raid, A, A, false),
+            battlefield(&mountain, A, A, false),
+            FixtureCard {
+                definition: bolt.clone(),
+                owner: A,
+                controller: A,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            },
+        ],
+    );
+    let borrowed = object(&game, A, &nighthawk);
+    let bombardment = object(&game, A, &raid);
+    attack(&mut game, &[(borrowed, C)]);
+    assert_eq!(game.decision_owner(), Some(A));
+    let spell = object(&game, A, &bolt);
+    let red_land = object(&game, A, &mountain);
+    let mana = command_matching(
+        &game,
+        |action| {
+            matches!(action, Action::Activate { source, .. }
+        if *source == red_land)
+        },
+        vec![],
+    );
+    game.submit(&mana).unwrap();
+    let eliminate_owner = command_matching(
+        &game,
+        |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+        vec![ChoiceInput {
+            slot: "target_0".into(),
+            values: vec![ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            }],
+        }],
+    );
+    game.submit(&eliminate_owner).unwrap();
+    for _ in 0..8 {
+        if !game.snapshot().state().player(B).unwrap().in_game {
+            break;
+        }
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+    }
+    let snapshot = game.snapshot();
+    assert!(!snapshot.state().player(B).unwrap().in_game);
+    assert_eq!(
+        snapshot.state().card(borrowed.id).unwrap().zone,
+        Zone::Outside
+    );
+    assert!(snapshot.state().combat().attacks().next().is_none());
+    let events = journal(snapshot.state());
+    let eliminated = events
+        .iter()
+        .find(|row| {
+            matches!(
+                row.kind,
+                EventKind::Scheduler(
+                    _quorune_rules_native::game::scheduler::SchedulerEvent::PlayerEliminated {
+                        seat: B,
+                    }
+                )
+            )
+        })
+        .unwrap()
+        .id;
+    let exits: Vec<_> = events
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.kind,
+                EventKind::ZoneChanged {
+                    from: Some(source),
+                    origin: Zone::Battlefield,
+                    to: None,
+                    destination: Zone::Outside,
+                    ..
+                } if source == borrowed
+            )
+        })
+        .collect();
+    assert_eq!(exits.len(), 1);
+    assert_eq!(exits[0].cause, Some(eliminated));
+    let mut restored = Game::restore(
+        catalog,
+        serde_json::from_slice::<Snapshot>(&snapshot_bytes(&game)).unwrap(),
+    )
+    .unwrap();
+    for _ in 0..12 {
+        if _quorune_rules_native::game::scheduler::stack(game.snapshot().state()).is_empty() {
+            break;
+        }
+        let pass = command(&game, &Action::Pass);
+        game.submit(&pass).unwrap();
+        restored.submit(&pass).unwrap();
+    }
+    assert_eq!(snapshot_bytes(&game), snapshot_bytes(&restored));
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert_eq!(state.player(C).unwrap().life, 39);
+    assert_eq!(state.player(D).unwrap().life, 40);
+    assert_eq!(
+        journal(state)
+            .iter()
+            .filter(|row| matches!(
+                row.kind, EventKind::Damage {
+                    source, target: DamageTarget::Player(C), dealt: 1, combat: false, ..
+                } if source.object == Some(bombardment)
+            ))
+            .count(),
+        1
+    );
 }

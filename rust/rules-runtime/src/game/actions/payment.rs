@@ -248,7 +248,8 @@ impl<'a> PaymentWindow<'a> {
             )?;
             let pool = steps
                 .iter()
-                .fold(self.start, |pool, step| funding::plus(pool, step.bundle));
+                .try_fold(self.start, |pool, step| step.after(pool))
+                .ok_or_else(|| invalid("Automatic payment lost its ordered mana input"))?;
             (pool, steps)
         };
         let (remaining, spent) = self
@@ -336,7 +337,8 @@ impl<'a> PaymentWindow<'a> {
                         .modes
                         .iter()
                         .filter(|mode| {
-                            funding::payable(funding::plus(pool, mode.bundle), &rest, demand)
+                            mode.after(pool)
+                                .is_some_and(|next| funding::payable(next, &rest, demand))
                         })
                         .map(|mode| mode.choice(self.legacy))
                         .collect::<Vec<_>>()

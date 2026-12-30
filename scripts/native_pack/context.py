@@ -26,17 +26,18 @@ class LoweringContext:
     current_ability: object = None
     current_instruction_index: int | None = None
     token_definitions: dict = field(default_factory=dict)
+    aura_enchant: dict | None = None
 
     def for_ability(self, ability):
         # A failed ability may have discovered a valid derivative before reaching
         # an unsupported sibling. Its provisional children must not escape.
-        return replace(self, current_ability=ability, current_instruction_index=None, token_definitions={})
+        return replace(self, current_ability=ability, current_instruction_index=None, token_definitions={}, aura_enchant=None)
 
     def for_instruction(self, index):
         return replace(self, current_instruction_index=index)
 
     def add_token(self, definition):
-        if self.current_ability is None or self.current_instruction_index is None or self.schema_version != 2:
+        if self.current_ability is None or self.current_instruction_index is None or self.schema_version < 2:
             raise PackError("derived token needs an admitted versioned instruction scope")
         parent = self.current_ability.key
         token_id = f"token:{parent}:{self.current_instruction_index}"
@@ -49,3 +50,7 @@ class LoweringContext:
         if set(self.token_definitions).intersection(ability_context.token_definitions):
             raise PackError("duplicate derived token binding across abilities")
         self.token_definitions.update(ability_context.token_definitions)
+        if ability_context.aura_enchant is not None:
+            if self.aura_enchant is not None:
+                raise PackError("multiple Enchant declarations require an explicit supported composition")
+            self.aura_enchant = ability_context.aura_enchant

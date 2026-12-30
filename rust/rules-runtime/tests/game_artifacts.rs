@@ -1,7 +1,7 @@
 #![cfg(feature = "native-game")]
 
 use _quorune_rules_native::game::artifacts::{
-    AbilityKind, ActivationResult, Catalog, ManaOutput, Operation,
+    AbilityKind, ActivationResult, CapabilityProfile, Catalog, ManaOutput, Operation,
 };
 use ring::digest::{SHA256, digest};
 use serde_json::Value;
@@ -112,7 +112,7 @@ fn real_v2_pack_contains_authorized_parent_bound_token_and_native_mana_bundle() 
         .iter()
         .flat_map(|ability| &ability.instructions)
         .find_map(|instruction| match instruction {
-            Operation::CreateToken { token, count: 1 } => Some(token),
+            Operation::CreateToken { token, count: 1, recipient: None } => Some(token),
             _ => None,
         })
         .expect("real Talrand produces a derivative");
@@ -227,4 +227,48 @@ fn development_v2_pack_checks_all_native_shapes_at_admission() {
             && issue.capability.as_deref() == Some("damage.nonspell_source")
     }));
     assert!(Catalog::from_json(&invalid).is_err());
+}
+
+#[test]
+fn v3_profile_proof_binds_each_compiled_catalog_to_the_expected_profile() {
+    for (variable, profile) in [
+        (
+            "NP_NATIVE_TRADITIONAL_PACK_V3",
+            CapabilityProfile::Traditional,
+        ),
+        (
+            "NP_NATIVE_COMMANDER_DUEL_PACK_V3",
+            CapabilityProfile::CommanderDuel,
+        ),
+        ("NP_NATIVE_GAME_PACK_V3", CapabilityProfile::CommanderReview),
+    ] {
+        let Some(path) = std::env::var_os(variable) else {
+            continue;
+        };
+        let bytes = std::fs::read(path).unwrap();
+        let catalog =
+            Catalog::from_json_for(&bytes, profile).expect("actual compiled profile proof");
+        assert_eq!(catalog.schema_version(), 3);
+        assert_eq!(catalog.profile(), profile);
+        assert!(
+            catalog
+                .card("837182db-1bf3-4a2c-bd01-1af9d9873561")
+                .is_some()
+        );
+        let wrong = if profile == CapabilityProfile::CommanderReview {
+            CapabilityProfile::CommanderDuel
+        } else {
+            CapabilityProfile::CommanderReview
+        };
+        let error = Catalog::from_json_for(&bytes, wrong).unwrap_err();
+        assert!(error.to_string().contains("Expected capability profile"));
+        let mut altered: Value = serde_json::from_slice(&bytes).unwrap();
+        altered["provenance"]["profile"] = wrong.name().into();
+        let error = Catalog::from_json_for(&rehash(altered), wrong).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("CardProgram proof does not bind")
+        );
+    }
 }

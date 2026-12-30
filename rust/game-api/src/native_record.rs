@@ -1,9 +1,15 @@
 //! One-use Game Record v3 admission and canonical priority handoff.
 //!
-//! Only a verified, explicit, non-closing priority pass may cross this
-//! compatibility boundary. The shared Game chooses and applies the move. Raw
-//! legacy state is consumed in this call and is never a resident rules owner.
+//! A verified ordinary priority window may accept a non-closing pass, an
+//! admitted basic mana activation, or a paid player-targeted spell. The
+//! restored Game authorizes and applies each move before v3 projection.
 
+mod activate;
+mod cast;
+pub(crate) mod dialect;
+pub(crate) mod stack;
+
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, BufRead};
 use std::sync::Arc;
@@ -16,7 +22,10 @@ use _quorune_rules_native::game::{
     events::EventKind,
     scheduler::SchedulerEvent,
     state::{ObjectRef, State, Zone},
-    wire::{Action, ChoiceValue, Command, Decision, DecisionKind, Selection, Target, Viewer},
+    wire::{
+        Action, ChoiceInput, ChoiceValue, Command, Decision, DecisionKind, Selection, Target,
+        Viewer,
+    },
 };
 use serde::Serialize;
 use serde_json::{Value, json, value::to_raw_value};
@@ -48,6 +57,31 @@ pub fn submit_priority_pass(
     actor: &str,
     expected_revision: u64,
 ) -> io::Result<NativeRecordHandoff> {
+    submit_ordinary(
+        directory,
+        catalog,
+        actor,
+        expected_revision,
+        NativeRecordAction::Pass,
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum NativeRecordAction<'a> {
+    Pass,
+    CastPlayer { source: &'a str, target: &'a str },
+    ActivateMana { source: &'a str },
+}
+
+/// Authorize through the restored Game. The verified v3 record is only an
+/// ingest and canonical wire carrier for the completed native transition.
+pub fn submit_ordinary(
+    directory: &mut GameRecordDirectory,
+    catalog: Arc<Catalog>,
+    actor: &str,
+    expected_revision: u64,
+    action: NativeRecordAction<'_>,
+) -> io::Result<NativeRecordHandoff> {
     let _writer = directory.acquire_native_writer()?;
     let verified = directory.read_verified_checkpoint()?;
     let mut manifest = directory.read_manifest()?;
@@ -57,9 +91,9 @@ pub fn submit_priority_pass(
     if verified.revision() != expected_revision {
         return Err(malformed("stale checkpoint revision"));
     }
-    let candidate = decode(&verified)?;
-    let priority = candidate.priority;
-    let prior_passes = candidate.passes.len();
+    let candidate = decode(&verified, &catalog)?;
+    let priority = candidate.authority.actor;
+    let prior_passes = candidate.authority.passes.len();
     if candidate
         .players
         .get(usize::from(priority.0))
@@ -71,7 +105,7 @@ pub fn submit_priority_pass(
             "priority belongs to another authenticated pilot",
         ));
     }
-    if prior_passes + 1 >= candidate.players.len() {
+    if matches!(action, NativeRecordAction::Pass) && prior_passes + 1 >= candidate.players.len() {
         return Err(unsupported(
             "closing priority pass may execute unconverted historical work",
         ));
@@ -80,37 +114,101 @@ pub fn submit_priority_pass(
     if legacy_config.get("trace_level").and_then(Value::as_str) != Some("standard") {
         return Err(unsupported("trace_level"));
     }
-    let snapshot = candidate
+    let (snapshot, _stack_wire) = candidate
         .into_native_snapshot(&catalog)
         .map_err(io::Error::other)?;
     let mut game = Game::restore(Arc::clone(&catalog), snapshot).map_err(io::Error::other)?;
+    let predecessor = game.trusted_state();
     let decision = game
         .observe(Viewer::Seat(priority))
         .map_err(io::Error::other)?
         .decision
         .ok_or_else(|| malformed("missing native priority decision"))?;
-    let offer = decision
-        .offers
-        .iter()
-        .find(|offer| matches!(offer.action, Action::Pass))
-        .ok_or_else(|| malformed("native pass is not offered"))?;
+    if let Some(lot) = predecessor
+        .mana_source_lots(priority)
+        .map_err(io::Error::other)?
+        .last()
+        .filter(|lot| lot.reversible.is_some())
+    {
+        if !decision.offers.iter().any(
+            |offer| matches!(offer.action, Action::UndoMana { source } if source == lot.source),
+        ) {
+            return Err(unsupported(
+                "verified historical reversible mana did not restore native undo authority",
+            ));
+        }
+    }
+    let mut selection = Selection::default();
+    let offer = match action {
+        NativeRecordAction::Pass => decision
+            .offers
+            .iter()
+            .find(|offer| matches!(offer.action, Action::Pass)),
+        NativeRecordAction::CastPlayer { source, target } => {
+            let target = predecessor
+                .players()
+                .iter()
+                .find(|player| player.label == target)
+                .ok_or_else(|| malformed("legacy cast target is outside the active roster"))?;
+            let offer = decision.offers.iter().find(|offer| match offer.action {
+                Action::Cast { source: object, .. } => {
+                    legacy_ref(predecessor, object).ok() == Some(source)
+                }
+                _ => false,
+            });
+            if let Some(offer) = offer {
+                let slot = offer
+                    .choices
+                    .iter()
+                    .find(|choice| choice.id == "target_0")
+                    .ok_or_else(|| {
+                        unsupported("legacy cast shape requires one native target slot")
+                    })?;
+                selection.choices.push(ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: vec![cast::chosen_target(slot, target.id)?],
+                });
+            }
+            offer
+        }
+        NativeRecordAction::ActivateMana { source } => {
+            decision.offers.iter().find(|offer| match offer.action {
+                Action::Activate { source: object, .. } => {
+                    legacy_ref(predecessor, object).ok() == Some(source) && offer.choices.is_empty()
+                }
+                _ => false,
+            })
+        }
+    }
+    .ok_or_else(|| malformed("historical request is not a current native offer"))?;
+    let single_offer = Decision {
+        offers: vec![offer.clone()],
+        ..decision.clone()
+    };
+    let (old_offers, _) = project_offers(&single_offer, predecessor, &catalog)?;
+    let offered_wire = old_offers["actions"]
+        .as_array()
+        .and_then(|offers| offers.first())
+        .ok_or_else(|| unsupported("the native offer has no canonical v3 projection"))?;
     let transition = game
         .submit(&Command {
             pilot: priority,
             expected_revision,
             decision_id: decision.id,
             offer_id: offer.id,
-            selection: Selection::default(),
+            selection,
         })
         .map_err(io::Error::other)?;
-    let [passed] = transition.events.as_slice() else {
-        return Err(unsupported(
-            "native pass emitted additional legacy-incompatible events",
-        ));
-    };
-    if !matches!(&passed.kind, EventKind::Scheduler(SchedulerEvent::PriorityPassed { seat, .. }) if *seat == priority)
-    {
-        return Err(malformed("native pass occurrence"));
+    if matches!(action, NativeRecordAction::Pass) {
+        let [passed] = transition.events.as_slice() else {
+            return Err(unsupported(
+                "native pass emitted additional legacy-incompatible events",
+            ));
+        };
+        if !matches!(&passed.kind, EventKind::Scheduler(SchedulerEvent::PriorityPassed { seat, .. }) if *seat == priority)
+        {
+            return Err(malformed("native pass occurrence"));
+        }
     }
     let next = game
         .decision_owner()
@@ -120,6 +218,7 @@ pub fn submit_priority_pass(
         .map_err(io::Error::other)?
         .decision
         .ok_or_else(|| malformed("missing successor decision"))?;
+    let clock = game.priority_clock();
     let snapshot = game.into_snapshot();
     let state = snapshot.state();
     if next_decision.kind != DecisionKind::Priority
@@ -135,17 +234,69 @@ pub fn submit_priority_pass(
         .as_object()
         .cloned()
         .ok_or_else(|| malformed("players"))?;
-    let next_state = states
-        .get_mut(&next_player.label)
-        .ok_or_else(|| malformed("next player state"))?;
     let old_revision = verified.revision();
     let previous_opportunities =
         optional_member::<u64>(&verified, "opportunity_sequence")?.unwrap_or_default();
-    // Stock standard-trace v3 counts both a decision response and the pass
-    // notification even though neither is stored as an external event row.
+    // The stock ordinary pass/cast frames each include an internal response
+    // and one public/suppressed action occurrence under standard trace.
     let event_sequence = raw_member::<u64>(&verified, "event_sequence")?
         .checked_add(2)
         .ok_or_else(|| malformed("legacy event id exhausted"))?;
+    let stock_flags: BTreeMap<String, Box<serde_json::value::RawValue>> =
+        raw_member(&verified, "config")?;
+    let dialect = dialect::LegacyDialect::decode(&verified, &stock_flags)?;
+    let old_stack: Vec<Value> = raw_member(&verified, "stack")?;
+    let cast = match action {
+        NativeRecordAction::CastPlayer { .. } => Some(
+            cast::CastBoundary {
+                verified: &verified,
+                catalog: &catalog,
+                state,
+                transition: &transition,
+                acting_seat: priority,
+                offer,
+                offered_wire,
+                dialect: &dialect,
+                event_sequence,
+                prior_stack: &old_stack,
+            }
+            .encode(&mut states)?,
+        ),
+        NativeRecordAction::ActivateMana { .. } | NativeRecordAction::Pass => None,
+    };
+    let activation = if matches!(action, NativeRecordAction::ActivateMana { .. }) {
+        let Action::Activate { source, .. } = offer.action else {
+            return Err(malformed("selected native activation"));
+        };
+        if !next_decision.offers.iter().any(
+            |offer| matches!(offer.action, Action::UndoMana { source: issued } if issued == source),
+        ) {
+            return Err(unsupported(
+                "legacy mana activation requires an actually issued native UndoMana option",
+            ));
+        }
+        Some(
+            activate::ManaBoundary {
+                verified: &verified,
+                catalog: &catalog,
+                state,
+                transition: &transition,
+                acting_seat: priority,
+                offer,
+                offered_wire,
+                event_sequence,
+            }
+            .encode(&mut states)?,
+        )
+    } else {
+        None
+    };
+    let projected_stack = cast
+        .as_ref()
+        .map_or(old_stack.as_slice(), |cast| cast.stack.as_slice());
+    let next_state = states
+        .get_mut(&next_player.label)
+        .ok_or_else(|| malformed("next player state"))?;
     let config = legacy_config
         .as_object()
         .ok_or_else(|| malformed("config"))?;
@@ -157,11 +308,26 @@ pub fn submit_priority_pass(
         .map_err(io::Error::other)?
         .label
         .clone();
+    if let Some(change) = &cast {
+        refs.insert("S".into(), json!(change.new_stack_counter));
+        let count = refs
+            .get("yield_change:stack")
+            .and_then(Value::as_u64)
+            .unwrap_or_default();
+        refs.insert(
+            "yield_change:stack".into(),
+            json!(
+                count
+                    .checked_add(1)
+                    .ok_or_else(|| malformed("legacy stack epoch exhausted"))?
+            ),
+        );
+    }
     let epoch = |key: &str| refs.get(key).and_then(Value::as_u64).unwrap_or_default();
     let mut frame: PriorityFrame = serde_json::from_value(json!({
         "seat": next_name, "revision": revision, "event_sequence": event_sequence,
         "opportunity_sequence": previous_opportunities, "turn_sequence": state.turn_sequence(),
-        "priority_epoch": raw_member::<u64>(&verified,"priority_epoch")?,
+        "priority_epoch": clock.priority_epoch,
         "active_player": raw_member::<String>(&verified,"active_player")?,
         "phase": raw_member::<String>(&verified, "phase")?,
         "step": raw_member::<String>(&verified, "step")?,
@@ -172,11 +338,14 @@ pub fn submit_priority_pass(
         "land_plays_remaining": next_player.land_plays_remaining,
         "epochs": {"stack": epoch("yield_change:stack"), "draw": epoch(&format!("yield_change:draw:{next_name}")),
             "action": epoch(&format!("yield_change:action:{next_name}")), "public":epoch("yield_change:public")},
-        "stack": [],
+        "stack": projected_stack,
         "yield_policy": next_state["yield_policy"],
         "optimization": next_state["stats"].get("decision_optimization").cloned().unwrap_or_else(|| json!({})),
     })).map_err(io::Error::other)?;
-    let (offers, target_candidates) = project_offers(&next_decision, state, &catalog)?;
+    let (mut offers, target_candidates) = project_offers(&next_decision, state, &catalog)?;
+    if activation.is_some() {
+        preserve_unchanged_activation_diagnostics(&verified, actor, &mut offers)?;
+    }
     let generated = frame
         .optimization
         .entry("target_candidates_generated".into())
@@ -208,11 +377,23 @@ pub fn submit_priority_pass(
     }
     next_state["stats"]["decision_optimization"] = json!(rendered.optimization);
     refs.insert("decision".into(), json!(next_decision.id.0));
-    let mut pass_names: Vec<String> = raw_member(&verified, "priority_passes")?;
-    pass_names.push(actor_name.clone());
+    let pass_names = if matches!(action, NativeRecordAction::Pass) {
+        let mut passes = raw_member::<Vec<String>>(&verified, "priority_passes")?;
+        passes.push(actor_name.clone());
+        passes
+    } else {
+        Vec::new()
+    };
     let mut draft = verified.draft();
     draft.set("players", &states)?;
+    if let Some(change) = &cast {
+        change.apply(&mut draft)?;
+    }
+    if let Some(change) = &activation {
+        change.apply(&mut draft)?;
+    }
     draft.set("revision", &revision)?;
+    draft.set("priority_epoch", &clock.priority_epoch)?;
     draft.set("event_sequence", &event_sequence)?;
     draft.set("priority_player", next_name)?;
     draft.set("priority_passes", &pass_names)?;
@@ -248,24 +429,69 @@ pub fn submit_priority_pass(
             )
         })
         .collect();
+    let (action_name, action_template, payload, selected, targets) = if let Some(change) = &cast {
+        let mut selected = vec![change.previous_source.clone()];
+        selected.extend(change.targets.iter().cloned());
+        (
+            "cast",
+            format!("cast:{}", change.previous_source),
+            change.payload.clone(),
+            selected,
+            change.targets.clone(),
+        )
+    } else if let Some(change) = &activation {
+        let template = offered_wire["id"]
+            .as_str()
+            .ok_or_else(|| malformed("legacy activation offer id"))?;
+        (
+            "activate",
+            template.into(),
+            change.payload.clone(),
+            vec![change.source_ref.clone()],
+            Vec::new(),
+        )
+    } else {
+        (
+            "pass",
+            "pass".into(),
+            json!({"label":"Pass priority"}),
+            Vec::new(),
+            Vec::new(),
+        )
+    };
     let command = as_jsonl(&json!({
-        "action":"pass","action_template_id":"pass","actor":actor_name,"after_state_hash":after_hash,
+        "action":action_name,"action_template_id":action_template,"actor":actor_name,"after_state_hash":after_hash,
         "before_state_hash":before_hash,"client_command_id":null,"command_id":format!("C{sequence}"),
         "continuation":null,"decision_id":decision_id,"execution":"external_decision","modes":[],
-        "normalized_payload":{"label":"Pass priority"},"payload":{"label":"Pass priority"},"principal":format!("pilot:{actor_name}"),
+        "normalized_payload":payload,"payload":payload,"principal":format!("pilot:{actor_name}"),
         "rng":{"consumed":false,"results":{},"shuffle_counts_after":shuffle_counts,"shuffle_counts_before":shuffle_counts},
-        "selected_costs":{},"selected_object_refs":[],
+        "selected_costs":{},"selected_object_refs":selected,
         "semantics":{"card_program_schema_version":2,"card_programs_used":{},"programs_used":[],
             "registry_hash":registry,"registry_schema_version":1},
-        "semantics_fingerprint":registry,"sequence":sequence,"targets":[],"x":null,
+        "semantics_fingerprint":registry,"sequence":sequence,"targets":targets,"x":null,
     }))?;
     let audit = as_jsonl(&json!({
-        "accepted":true,"action":"pass","action_id":"pass","actor":actor_name,
+        "accepted":true,"action":action_name,"action_id":action_template,"actor":actor_name,
         "before_state_hash":before_hash,"after_state_hash":after_hash,"automatic":false,
         "decision_id":decision_id,"principal":format!("pilot:{actor_name}"),"sequence":sequence,
         "revision_before":old_revision,"revision_after":revision,"execution":"external_decision",
     }))?;
     let opportunity = as_jsonl(&rendered.opportunity)?;
+    let trace = if let Some(cast) = &cast {
+        Some(as_jsonl(&cast.trace_event())?)
+    } else if let Some(mana) = &activation {
+        Some(as_jsonl(&mana.event_row)?)
+    } else {
+        None
+    };
+    let (event_bytes, _) = journal_position(directory, "events.jsonl")?;
+    let event_update = match &trace {
+        Some(suffix) => JournalUpdate::Append {
+            previous_bytes: event_bytes,
+            suffix,
+        },
+        None => JournalUpdate::Unchanged,
+    };
     directory.commit(RecordUpdate {
         previous_state_hash: &before_hash,
         manifest: &serde_json::to_vec(&manifest).map_err(io::Error::other)?,
@@ -275,7 +501,7 @@ pub fn submit_priority_pass(
                 previous_bytes: command_bytes,
                 suffix: &command,
             },
-            JournalUpdate::Unchanged,
+            event_update,
             JournalUpdate::Append {
                 previous_bytes: decision_bytes,
                 suffix: &audit,
@@ -390,6 +616,16 @@ fn mana_symbol(color: ManaColor) -> &'static str {
     ["W", "U", "B", "R", "G", "C"][color.index()]
 }
 
+fn money_map(pool: [u32; 6], include_zero: bool) -> std::collections::BTreeMap<&'static str, u32> {
+    ManaColor::ALL
+        .into_iter()
+        .filter_map(|color| {
+            let count = pool[color.index()];
+            (include_zero || count != 0).then_some((mana_symbol(color), count))
+        })
+        .collect()
+}
+
 fn cost_label(cost: ManaCost) -> String {
     let mut result = String::new();
     if cost.generic > 0 {
@@ -481,21 +717,8 @@ fn project_offers(
                 let card = state.object(*source).map_err(io::Error::other)?;
                 let definition = catalog.card(&card.definition).ok_or_else(|| malformed("mana definition"))?;
                 let program = catalog.ability(ability).ok_or_else(|| malformed("activation definition"))?;
-                let AbilityKind::Activated { activation } = &program.kind else {
-                    return Err(unsupported("legacy activation form"));
-                };
-                let ActivationResult::Mana(ManaOutput::FixedBundle(bundle)) = &activation.result else {
-                    return Err(unsupported("legacy activation result"));
-                };
-                if !definition.basic || !activation.cost.tap_source || activation.cost.sacrifice_source
-                    || activation.cost.costs_mana() || bundle.iter().map(|amount| u64::from(*amount)).sum::<u64>() != 1
-                {
-                    return Err(unsupported("legacy non-intrinsic mana activation"));
-                }
-                let color = ManaColor::ALL.into_iter().find(|color| bundle[color.index()] == 1)
-                    .ok_or_else(|| malformed("one-unit mana source"))?;
-                let [subtype] = definition.subtypes.as_slice() else { return Err(unsupported("legacy basic land subtype")); };
-                let intrinsic = format!("intrinsic_{}",subtype.to_lowercase());
+                let (intrinsic, color) = fixed_basic_source(definition, program)
+                    .ok_or_else(|| unsupported("legacy non-intrinsic mana activation"))?;
                 let reference = legacy_ref(state,*source)?;
                 let symbol = mana_symbol(color);
                 mana.push(json!({"a":intrinsic,"i":20000,"mana_ability":1,"s":reference,"tap":1,"z":"battlefield"}));
@@ -507,20 +730,111 @@ fn project_offers(
                         "reversible_if_unspent":true,"self_funding":true,"spends_mana":false},
                 }))?);
             }
+            Action::UndoMana { source } => {
+                let reference = legacy_ref(state, *source)?;
+                actions.push(json!({"action":"undo_mana","id":format!("undo-mana:{reference}"),
+                    "kind":"undo_mana","label":format!("Undo mana from {reference}"),"source":reference}));
+            }
             _ => return Err(unsupported("legacy projection for a successor offer")),
+        }
+    }
+    // Trace-only analogue of the stock failed intrinsic tap hint. It never
+    // supplies a playable action; the exact native offers above are the
+    // canonical authority for this entire projection.
+    let mut unpayable = Vec::new();
+    for card in state
+        .battlefield()
+        .filter(|card| card.controller == decision.actor && card.tapped)
+    {
+        let definition = catalog
+            .card(&card.definition)
+            .ok_or_else(|| malformed("mana diagnostic definition"))?;
+        for ability in &definition.abilities {
+            if let Some((intrinsic, _)) = fixed_basic_source(definition, ability) {
+                let reference = legacy_ref(state, card.reference())?;
+                unpayable.push(json!({
+                    "a":intrinsic,"i":20000,"id":format!("activate:{reference}:{intrinsic}"),"mana_ability":1,
+                    "reason":"source_tapped","s":reference,"status":"unpayable","tap":1,"z":"battlefield",
+                }));
+            }
         }
     }
     actions.sort_by_key(|row| match row["action"].as_str() {
         Some("pass") => 0,
-        Some("cast") => 1,
-        Some("activate") => 2,
-        _ => 3,
+        Some("undo_mana") => 1,
+        Some("cast") => 2,
+        Some("activate") => 3,
+        _ => 4,
     });
     Ok((
         json!({
             "actions":actions,"cast":casts,"lands":[],"abilities":[],"mana_abilities":mana,"special_actions":[],
-            "diagnostic":{"unpayable":[],"unresolved_cost_semantics":[]},
+            "diagnostic":{"unpayable":unpayable,"unresolved_cost_semantics":[]},
         }),
         target_candidates,
     ))
+}
+
+pub(crate) fn fixed_basic_source(
+    definition: &_quorune_rules_native::game::artifacts::CardDefinition,
+    program: &_quorune_rules_native::game::artifacts::AbilityDefinition,
+) -> Option<(String, ManaColor)> {
+    let AbilityKind::Activated { activation } = &program.kind else {
+        return None;
+    };
+    let ActivationResult::Mana(ManaOutput::FixedBundle(bundle)) = &activation.result else {
+        return None;
+    };
+    let [subtype] = definition.subtypes.as_slice() else {
+        return None;
+    };
+    if !definition.basic
+        || !activation.cost.tap_source
+        || activation.cost.sacrifice_source
+        || activation.cost.costs_mana()
+        || bundle.iter().map(|amount| u64::from(*amount)).sum::<u64>() != 1
+    {
+        return None;
+    }
+    let color = ManaColor::ALL
+        .into_iter()
+        .find(|color| bundle[color.index()] == 1)?;
+    Some((format!("intrinsic_{}", subtype.to_ascii_lowercase()), color))
+}
+
+// The compatibility writer retains an already verified synchronous
+// diagnostic when the same window produced ordinary mana but the native
+// successor still has no corresponding offer. This field cannot grant play.
+fn preserve_unchanged_activation_diagnostics(
+    verified: &crate::VerifiedCheckpoint,
+    actor: &str,
+    offers: &mut Value,
+) -> io::Result<()> {
+    let pending: Value = raw_member(verified, "pending_decision")?;
+    let Some(previous) =
+        pending["payload_by_actor"][actor]["legal"]["diagnostic"]["unpayable"].as_array()
+    else {
+        return Ok(());
+    };
+    let current = offers["actions"]
+        .as_array()
+        .ok_or_else(|| malformed("legacy diagnostic projection"))?;
+    let mut denied: Vec<_> = previous
+        .iter()
+        .filter(|hint| {
+            hint["kind"] == "cast"
+                && hint["reason"] == "mandatory_cost_unpayable"
+                && !current.iter().any(|offer| offer["id"] == hint["id"])
+        })
+        .cloned()
+        .collect();
+    denied.extend(
+        offers["diagnostic"]["unpayable"]
+            .as_array()
+            .ok_or_else(|| malformed("legacy tapped-source diagnostics"))?
+            .iter()
+            .cloned(),
+    );
+    offers["diagnostic"]["unpayable"] = json!(denied);
+    Ok(())
 }

@@ -21,14 +21,16 @@ from uuid import uuid4
 from quorune.carddb import CardDatabase
 from quorune.deck import CommanderDeckInventory, DeckDefinition
 from quorune.persistence import DirectoryGamePersistence, GAME_ID_RE, GameWriterBusy
+from quorune.priority_hold_sync import PriorityPolicyConflict
 from quorune.protocol import PROTOCOL_VERSION, view_hash
 from quorune.runtime import GameActorUnavailable, GameLifecycleConflict
 from quorune.service import CommandEnvelope, CommandReceipt
 
 from .codex_seat_config import LOCAL_AI_MODEL
-from .local_ai import _local_seats
+from .local_ai import _local_assignments
 from .native_game_control import MatchNotifications, NativePilotSchedule, PilotProgress
 from .practice import lesson_for_room
+from .room_rules import BROWSER_REVIEW_PROFILE
 from .spectator_delay import room_delay_seconds
 from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
@@ -37,23 +39,32 @@ _GAME_PREFIX = "native_"
 _SAVE_NAME = "native-match.json"
 _SAVE_VERSION = 1
 _PILOT_VERSION = "bounded-tactics-v2"
+_CURRENT_PILOT_VERSION = "bounded-tactics-v3"
 
 
 class _Match(Protocol):
-    def observe(self, seat: int | None = None) -> bytes: ...
+    def observe(self, seat: int | None = None, include_events: bool = False) -> bytes: ...
     def activity(self, seat: int | None, after: int, limit: int, newest: bool, before: int | None) -> bytes: ...
     def submit(self, seat: int, data: bytes) -> bytes: ...
     def quote_payment(self, seat: int, data: bytes) -> bytes: ...
     def _snapshot(self) -> bytes: ...
-    def _configure_pilot(self, seat: int, seed: int, version: str) -> None: ...
+    def _snapshot_bundle(self) -> tuple[bytes, bytes | None]: ...
+    def _configure_pilot(self, seat: int, seed: int, version: str, config_epoch: int) -> None: ...
     def _pilot_step(self) -> bytes: ...
+    def _priority_holds(self, seat: int, seats: list[str], settings: bytes | None, legacy_nonce: str) -> bytes: ...
 
 
 class _Catalog(Protocol):
     def fingerprint(self) -> str: ...
+    def profile(self) -> str: ...
+    def schema_version(self) -> int: ...
+    def supports_priority_controls(self) -> bool: ...
     def card_snapshot(self) -> tuple[str, str]: ...
     def create(self, setup: bytes) -> _Match: ...
     def restore(self, snapshot: bytes) -> _Match: ...
+    def _restore_bundle(
+        self, snapshot: bytes, companion: bytes | None, configurations: list[tuple[int, str, int]],
+    ) -> tuple[_Match, bool]: ...
 
 
 @dataclass(slots=True)
@@ -68,6 +79,7 @@ class _OwnedMatch:
     pause_kind: str = "administrative_stop"
     local_ai: tuple[str, ...] = ()
     pilot_version: str = _PILOT_VERSION
+    pilot_recovery_required: bool = False
     last_persistence_seconds: float | None = None
     grant: tuple[str, str, int, str] | None = field(default=None, repr=False)
     cursors: dict[str, int] = field(default_factory=dict)
@@ -75,6 +87,10 @@ class _OwnedMatch:
 
 def _encode(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+
+
+class _PriorityInputError(ValueError):
+    """The scoped native settings parser rejected a request."""
 
 
 class NativeGames:
@@ -118,7 +134,13 @@ class NativeGames:
                 self._catalog = NativeGameCatalog(self._pack.read_bytes())
             return self._catalog
 
+    @staticmethod
+    def _require_review_profile(catalog: _Catalog) -> None:
+        if catalog.profile() != BROWSER_REVIEW_PROFILE:
+            raise StoreConflict("The native pack is outside the browser's verified review profile")
+
     def _verify_catalog_snapshot(self, catalog: _Catalog) -> None:
+        self._require_review_profile(catalog)
         metadata = self._database.metadata()
         if catalog.card_snapshot() != (metadata.get("oracle_source_sha256"), metadata.get("rulings_source_sha256")):
             raise StoreConflict("The pinned native pack requires its original card snapshot")
@@ -135,6 +157,11 @@ class NativeGames:
         except (ImportError, OSError, RuntimeError, StoreConflict, sqlite3.DatabaseError):
             return False
         return True
+
+    @property
+    def priority_controls_available(self) -> bool:
+        catalog = self._catalog
+        return catalog is not None and catalog.supports_priority_controls()
 
     def _directory(self, game_id: str) -> Path:
         if game_id not in self:
@@ -161,10 +188,10 @@ class NativeGames:
             raise StoreConflict("The native profile requires a single registered commander") from exc
         return {"label": label, "library": library, "commanders": [commander.oracle_id]}
 
-    def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> tuple[str, ...]:
+    def _check_compatible_room(self, room_id: str, spec: RoomStartSpec) -> dict[str, tuple[int, str]]:
         if spec.codex_seats or spec.campaign_id or len(spec.decks) not in {2, 4}:
             raise StoreConflict("The native profile requires an ordinary duel or four-player room")
-        local_ai = tuple(_local_seats(self._store, room_id=room_id))
+        local_ai = _local_assignments(self._store, room_id=room_id)
         with self._store._connection() as connection:
             if room_delay_seconds(connection, room_id) is not None:
                 raise StoreConflict("The native table does not support a delayed spectator room")
@@ -178,30 +205,42 @@ class NativeGames:
         return local_ai
 
     @staticmethod
-    def _configure_pilots(game_id: str, owner: _OwnedMatch) -> None:
-        if not owner.local_ai:
-            return
-        configure = getattr(owner.match, "_configure_pilot", None)
-        if configure is None:
-            raise StoreConflict("This native build does not have a Local AI policy")
+    def _pilot_configs(
+        game_id: str, seats: tuple[str, ...], preset: str, assignments: dict[str, tuple[int, str]],
+    ) -> list[tuple[int, str, int]]:
+        result = []
+        for label, (_, occupant) in assignments.items():
+            scope = _encode([game_id, label, preset, occupant])
+            epoch = int.from_bytes(sha256(scope).digest()[:8], "little")
+            result.append((seats.index(label), preset, epoch))
+        return result
+
+    def _configure_pilots(
+        self, game_id: str, owner: _OwnedMatch, assignments: dict[str, tuple[int, str]],
+    ) -> None:
         seed = int.from_bytes(sha256(game_id.encode("ascii")).digest()[:8], "little")
-        for label in owner.local_ai:
-            configure(owner.seats.index(label), seed, owner.pilot_version)
+        for seat, preset, epoch in self._pilot_configs(game_id, owner.seats, owner.pilot_version, assignments):
+            owner.match._configure_pilot(seat, seed, preset, epoch)
 
     def _start(
         self, room_id: str, spec: RoomStartSpec, first_player: str, starting_life: int | None,
-        token: str,
+        token: str, priority_controls: bool,
     ) -> tuple[dict[str, Any], bool]:
         local_ai = self._check_compatible_room(room_id, spec)
         catalog = self._load_catalog()
         self._verify_catalog_snapshot(catalog)
+        if priority_controls and not catalog.supports_priority_controls():
+            raise StoreConflict("Native priority controls are unavailable for this verified profile")
         seats = tuple(spec.decks)
         players = [self._setup_seat(seat, spec.decks[seat]) for seat in seats]
         game_id = _GAME_PREFIX + uuid4().hex
         setup = {
             "game_id": game_id, "seed": spec.seed, "players": players,
             "first_player": seats.index(first_player),
-            "config": {} if starting_life is None else {"starting_life": starting_life},
+            "config": {
+                **({"starting_life": starting_life} if starting_life is not None else {}),
+                **({"priority_controls": True} if priority_controls else {}),
+            },
         }
         try:
             match = catalog.create(_encode(setup))
@@ -212,8 +251,11 @@ class NativeGames:
             capture = self._capture(match)
             lifecycle = capture["lifecycle"]
             revision = int(lifecycle["state_revision"])
-            owner = _OwnedMatch(match, lease, seats, revision, "active", local_ai=local_ai)
-            self._configure_pilots(game_id, owner)
+            owner = _OwnedMatch(
+                match, lease, seats, revision, "active", local_ai=tuple(local_ai),
+                pilot_version=_CURRENT_PILOT_VERSION if priority_controls or catalog.schema_version() >= 3 else _PILOT_VERSION,
+            )
+            self._configure_pilots(game_id, owner, local_ai)
 
             def save_start() -> None:
                 if self._check_compatible_room(room_id, spec) != local_ai:
@@ -228,13 +270,15 @@ class NativeGames:
 
     async def start(
         self, room_id: str, spec: RoomStartSpec, first_player: str, starting_life: int | None,
-        token: str,
+        token: str, *, priority_controls: bool = False,
     ) -> dict[str, Any]:
         if self._pack is None or self._closing:
             raise StoreConflict("The experimental native runtime is unavailable")
 
         async def run_start() -> dict[str, Any]:
-            result, has_pilot = await asyncio.to_thread(self._start, room_id, spec, first_player, starting_life, token)
+            result, has_pilot = await asyncio.to_thread(
+                self._start, room_id, spec, first_player, starting_life, token, priority_controls,
+            )
             if has_pilot:
                 self._pilots.ensure(result["game_id"])
             return result
@@ -252,11 +296,18 @@ class NativeGames:
     def _write(self, game_id: str, owner: _OwnedMatch, fingerprint: str) -> None:
         directory = self._directory(game_id)
         directory.mkdir(parents=True, exist_ok=True)
+        if owner.local_ai and not owner.pilot_recovery_required:
+            snapshot, companion = owner.match._snapshot_bundle()
+            if companion is None:
+                raise GameActorUnavailable("The native Local AI companion is missing")
+        else:
+            snapshot, companion = owner.match._snapshot(), None
         record = {
             "version": _SAVE_VERSION, "game_id": game_id, "catalog": fingerprint, "seats": owner.seats,
             "revision": owner.revision, "status": owner.status, "pause_reason": owner.pause_reason,
             "pause_kind": owner.pause_kind, "local_ai": owner.local_ai, "pilot_version": owner.pilot_version,
-            "snapshot": b64encode(owner.match._snapshot()).decode("ascii"),
+            "snapshot": b64encode(snapshot).decode("ascii"),
+            **({"policy_checkpoint": b64encode(companion).decode("ascii")} if companion is not None else {}),
             "receipts": {key: [digest, receipt.to_dict()] for key, (digest, receipt) in owner.receipts.items()},
         }
         with NamedTemporaryFile("wb", dir=directory, delete=False) as temporary:
@@ -286,6 +337,7 @@ class NativeGames:
         lease = self._records.acquire_writer(game_id)
         try:
             catalog = self._load_catalog()
+            self._require_review_profile(catalog)
             save = directory / _SAVE_NAME
             if save.resolve() != save:
                 raise GameActorUnavailable("The native save path changed")
@@ -293,7 +345,25 @@ class NativeGames:
             if (data["version"] != _SAVE_VERSION or data["game_id"] != game_id
                     or data["catalog"] != catalog.fingerprint()):
                 raise GameActorUnavailable("The native save needs its original game pack or codec")
-            match = catalog.restore(b64decode(data["snapshot"], validate=True))
+            snapshot = b64decode(data["snapshot"], validate=True)
+            seats = tuple(data["seats"])
+            local_ai = tuple(data.get("local_ai", ()))
+            preset = data.get("pilot_version", _PILOT_VERSION)
+            active_saved = data["status"] in {"active", "paused"}
+            assignments = _local_assignments(self._store, game_id) if active_saved else {}
+            if active_saved and local_ai != tuple(assignments):
+                raise GameActorUnavailable("The native Local AI assignments differ from the saved match")
+            pilot_recovery = False
+            if local_ai and active_saved:
+                configurations = self._pilot_configs(game_id, seats, preset, assignments)
+                try:
+                    companion = b64decode(data["policy_checkpoint"], validate=True)
+                except (KeyError, TypeError, ValueError):
+                    companion = None
+                match, ready = catalog._restore_bundle(snapshot, companion, configurations)
+                pilot_recovery = not ready
+            else:
+                match = catalog.restore(snapshot)
             capture = self._capture(match)
             lifecycle = capture["lifecycle"]
             revision = lifecycle["state_revision"]
@@ -306,16 +376,11 @@ class NativeGames:
                 raise GameActorUnavailable("The native save and control plane describe different states")
             receipts = {key: (digest, CommandReceipt.from_dict(receipt))
                         for key, (digest, receipt) in data["receipts"].items()}
-            local_ai = tuple(data.get("local_ai", ()))
-            if status in {"active", "paused"} and local_ai != tuple(_local_seats(self._store, game_id)):
-                raise GameActorUnavailable("The native Local AI assignments differ from the saved match")
             owner = _OwnedMatch(
-                match, lease, tuple(data["seats"]), revision, status, receipts, data["pause_reason"],
+                match, lease, seats, revision, status, receipts, data["pause_reason"],
                 pause_kind=data.get("pause_kind", "administrative_stop"), local_ai=local_ai,
-                pilot_version=data.get("pilot_version", _PILOT_VERSION),
+                pilot_version=preset, pilot_recovery_required=pilot_recovery,
             )
-            if status in {"active", "paused"}:
-                self._configure_pilots(game_id, owner)
             self._sync_index(game_id, owner)
             if (row["state_revision"], row["status"]) != (owner.revision, owner.status):
                 self._changed.add(game_id)
@@ -370,6 +435,7 @@ class NativeGames:
             "commands": owner.revision,
             "decisions": owner.revision,
             "events": capture["state"]["event"],
+            "native_pilot_recovery_required": owner.pilot_recovery_required,
             "persistence": {
                 "pending": False,
                 "pending_seconds": None,
@@ -386,7 +452,7 @@ class NativeGames:
     ) -> dict[str, Any]:
         self._membership(game_id, token, guest_id, seat)
         owner = self._owners.get(game_id) or self._open(game_id)
-        capture = self._capture(owner.match, self._seat(owner, seat))
+        capture = json.loads(owner.match.observe(self._seat(owner, seat), True))
         decision = capture["decision"] if owner.status == "active" else None
         if decision is not None and seat is not None:
             key = (seat, decision["id"], owner.revision)
@@ -400,7 +466,7 @@ class NativeGames:
             "packet": {
                 "v": PROTOCOL_VERSION, "mode": "full", "pkt": packet_no, "principal": capture["principal"],
                 "view_revision": owner.revision, "base": None, "view": view_hash(state), "state": state,
-                "decision": decision,
+                "decision": decision, "events": capture["events"],
             },
             "lifecycle": self._lifecycle(owner, capture),
         }
@@ -423,6 +489,46 @@ class NativeGames:
         after: int, limit: int, newest: bool, before: int | None,
     ) -> dict[str, Any]:
         return await self._run(game_id, self._activity, game_id, token, guest_id, seat, after, limit, newest, before)
+
+    def _priority_holds(
+        self, game_id: str, token: str, guest_id: str, seat: str,
+        settings: dict[str, Any] | None, admit: Callable[[], None],
+    ) -> dict[str, Any]:
+        self._membership(game_id, token, guest_id, seat)
+        admit()
+        owner = self._owners.get(game_id) or self._open(game_id)
+        if owner.status in {"aborted", "complete"}:
+            raise GameLifecycleConflict("This seat cannot change priority settings now")
+        seat_index = self._seat(owner, seat)
+        assert seat_index is not None
+        try:
+            reply = json.loads(owner.match._priority_holds(
+                seat_index, list(owner.seats), _encode(settings) if settings is not None else None,
+                uuid4().hex if settings is not None and "policy" not in settings else "",
+            ))
+            accepted = reply["ok"]
+            if accepted and reply["changed"]:
+                self._commit(game_id, owner)
+        except BaseException:
+            if settings is not None:
+                self._evict(game_id)
+            raise
+        if accepted:
+            return reply["receipt"]
+        code = reply["code"]
+        if code == "stale_revision":
+            raise PriorityPolicyConflict("Priority settings changed. Review the current match settings and retry.")
+        if code in {"foreign_pilot", "terminal_game", "illegal_action", "priority_controls_unavailable"}:
+            raise GameLifecycleConflict("This seat cannot use priority settings now")
+        if code == "invalid_selection":
+            raise _PriorityInputError("Priority settings are outside the admitted native controls")
+        raise GameActorUnavailable("The native priority settings are unavailable")
+
+    async def priority_holds(
+        self, game_id: str, token: str, guest_id: str, seat: str, *,
+        settings: dict[str, Any] | None, admit: Callable[[], None],
+    ) -> dict[str, Any]:
+        return await self._run(game_id, self._priority_holds, game_id, token, guest_id, seat, settings, admit)
 
     @staticmethod
     def _grant_error(owner: _OwnedMatch, seat: str, revision: int, decision: str, capability: str) -> str | None:
@@ -472,7 +578,7 @@ class NativeGames:
 
     def _pilot_step(self, game_id: str) -> PilotProgress:
         owner = self._owners.get(game_id) or self._open(game_id)
-        if not owner.local_ai or owner.status in {"complete", "aborted"}:
+        if not owner.local_ai or owner.pilot_recovery_required or owner.status in {"complete", "aborted"}:
             return "closed"
         if owner.status != "active":
             return "waiting"
@@ -583,7 +689,7 @@ class NativeGames:
             return {**self._lifecycle(owner, capture), "changed": False}
         if owner.status not in {"active", "paused"} or (status == "active" and owner.status != "paused"):
             raise GameLifecycleConflict("This native match cannot change to the requested lifecycle")
-        if status == "active" and owner.pause_kind != "administrative_stop":
+        if status == "active" and (owner.pause_kind != "administrative_stop" or owner.pilot_recovery_required):
             raise GameLifecycleConflict("The native Local AI needs support to resume this decision")
         owner.status = status
         owner.pause_reason = reason
@@ -631,14 +737,15 @@ class NativeGames:
                 if game_id in self._changed:
                     self._changed.discard(game_id)
                     self._hub.notify(game_id)
-                if (owner := self._owners.get(game_id)) is not None and owner.local_ai and owner.status == "active":
+                if ((owner := self._owners.get(game_id)) is not None and owner.local_ai
+                        and not owner.pilot_recovery_required and owner.status == "active"):
                     self._pilots.ensure(game_id)
                 return result
 
             task = asyncio.create_task(run())
             try:
                 return await self._shielded(task)
-            except (StoreForbidden, StoreNotFound):
+            except (StoreForbidden, StoreNotFound, PriorityPolicyConflict, _PriorityInputError):
                 raise
             except (ImportError, KeyError, ValueError, GameWriterBusy, OSError, RuntimeError, sqlite3.DatabaseError) as exc:
                 if isinstance(exc, (GameActorUnavailable, GameLifecycleConflict)):

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TriggerEvent {
+    Subscription(crate::game::events::Subscription),
     SelfEnteredBattlefield,
     EnteredBattlefield {
         predicate: ObjectPredicate,
@@ -59,6 +60,7 @@ impl TriggerEvent {
     pub fn is_closed(&self) -> bool {
         use crate::game::state::Zone;
         match self {
+            Self::Subscription(subscription) => subscription.validate().is_ok(),
             Self::SpellCast { predicate } => {
                 predicate.zones == [Zone::Stack] && predicate.validate().is_ok()
             }

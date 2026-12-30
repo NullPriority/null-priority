@@ -29,6 +29,7 @@ from scripts.native_pack.context import LoweringContext
 
 PACK_SCHEMA_VERSION = 1
 PROFILE = "commander_review"
+AUTHORING_PROFILES = ("traditional", "commander_duel", PROFILE)
 AUTHORING_INPUTS = ("quorune", "rules", "mechanics", "schemas", "pyproject.toml")
 
 
@@ -151,13 +152,13 @@ def _check_decks(db, decks, records, *, inventory=False):
     return packed, issues_by_deck
 
 
-def _trusted_card(db, record, row, program, capabilities):
+def _trusted_card(db, record, row, program, capabilities, profile):
     if (program is None or row["status"] != "fully_playable" or not row["card_program_strict_capability_ready"]
             or row.get("source_hash_match") is not True or row["unresolved"] or program.residuals):
         binding = row.get("card_program_runtime_binding") or {}
         raise PackError(f"incomplete CardProgram V2 admission: status={row['status']}, "
                         f"unresolved={row['unresolved']}, blockers={binding.get('blockers', [])}")
-    runtime_binding = bind_card_program_runtime(program, capability_registry=capabilities, profile=PROFILE)
+    runtime_binding = bind_card_program_runtime(program, capability_registry=capabilities, profile=profile)
     if not runtime_binding["strict_capability_ready"]:
         raise PackError(f"direct CardProgram binding denied: {runtime_binding['blockers']}")
     if (program.oracle_id != record.oracle_id or program.schema_version != CARD_PROGRAM_SCHEMA_VERSION
@@ -167,17 +168,17 @@ def _trusted_card(db, record, row, program, capabilities):
         raise PackError("compiled program identity, source/rulings hashes or printed types do not match the pinned card")
 
 
-def _provenance(source_revision, snapshot, metadata, capabilities, *, pack_version=1):
+def _provenance(source_revision, snapshot, metadata, capabilities, *, pack_version=1, profile=PROFILE):
     if not capabilities.evidence_fingerprint:
         raise PackError("verified capability evidence is required for a native pack")
     pins = {
         "source_revision": source_revision, "compiler_version": ORACLE_COMPILER_VERSION,
-        "card_program_schema_version": CARD_PROGRAM_SCHEMA_VERSION, "profile": PROFILE,
+        "card_program_schema_version": CARD_PROGRAM_SCHEMA_VERSION, "profile": profile,
         "rules_source_sha256": snapshot["source_sha256"], "oracle_source_sha256": metadata["oracle_source_sha256"],
         "rulings_source_sha256": metadata["rulings_source_sha256"], "capability_registry_fingerprint": capabilities.fingerprint,
         "capability_evidence_fingerprint": capabilities.evidence_fingerprint,
     }
-    if pack_version == 2:
+    if pack_version >= 2:
         from quorune.native_rules import native
 
         authoring = subprocess.check_output(("git", "ls-tree", "-r", "-z", source_revision, "--", *AUTHORING_INPUTS), cwd=ROOT)
@@ -187,8 +188,22 @@ def _provenance(source_revision, snapshot, metadata, capabilities, *, pack_versi
     return pins
 
 
-def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VERSION):
+def _profile_scope(profile, pack_version, decks):
+    if profile not in AUTHORING_PROFILES or (pack_version < 3 and profile != PROFILE):
+        raise PackError("An explicit non-review capability profile requires schema-v3 authoring")
+    if decks and profile != PROFILE:
+        raise PackError("Only configured commander_review decks can be packaged; other profiles currently have a card-proof roster only")
+
+
+def _profile_receipt(profile, cards):
+    source_programs = [[card["id"], card["source"]["card_program_fingerprint"]] for card in cards]
+    proof = {"profile": profile, "programs": source_programs}
+    return {"profile": profile, "card_programs_sha256": hashlib.sha256(canonical_json(proof)).hexdigest()}
+
+
+def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VERSION, profile=PROFILE):
     names, decks = _parse_input(config)
+    _profile_scope(profile, pack_version, decks)
     snapshot = json.loads((ROOT / "rules/manifest.json").read_bytes())
     with CardDatabase(db_path) as db:
         metadata = _check_database(db, snapshot)
@@ -196,7 +211,7 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
         packed_decks, _ = _check_decks(db, decks, records)
         report = semantic_preflight(
             db, DeckDefinition("Native pack roster", [DeckEntry(name) for name in names], []),
-            capability_profile=PROFILE, collect_source_diagnostics=True,
+            capability_profile=profile, collect_source_diagnostics=True,
         )
         rows = {row["oracle_id"]: row for row in report["cards"]}
         packed_cards, witness, errors, tokens = [], [], [], []
@@ -206,9 +221,9 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
             row = rows[record.oracle_id]
             try:
                 program = compile_best_available_card_program(
-                    db, record, semantic_registry=registry, capability_registry=capabilities, capability_profile=PROFILE,
+                    db, record, semantic_registry=registry, capability_registry=capabilities, capability_profile=profile,
                 )
-                _trusted_card(db, record, row, program, capabilities)
+                _trusted_card(db, record, row, program, capabilities, profile)
                 context = LoweringContext(record, program, capabilities, pack_version)
                 card = lower_card(record, program, context=context)
             except ValueError as error:
@@ -230,10 +245,12 @@ def export_pack(db_path, config, *, source_revision, pack_version=PACK_SCHEMA_VE
             raise PackError("native admission failed for required card definitions:\n" + "\n".join(errors))
     payload = {
         "schema_version": pack_version, "cards": packed_cards, "decks": packed_decks,
-        "provenance": _provenance(source_revision, snapshot, metadata, capabilities, pack_version=pack_version),
+        "provenance": _provenance(source_revision, snapshot, metadata, capabilities, pack_version=pack_version, profile=profile),
     }
-    if pack_version == 2:
+    if pack_version >= 2:
         payload["token_definitions"] = tokens
+    if pack_version >= 3:
+        payload["provenance"]["profile_receipt"] = _profile_receipt(profile, packed_cards)
     payload["fingerprint"] = hashlib.sha256(canonical_json(payload)).hexdigest()
     return payload, witness
 
@@ -254,6 +271,7 @@ def _inventory(args, config, revision):
     from scripts.native_pack.inventory import analyze, capture, from_verified_corpus, validate_snapshot
 
     names, decks = _parse_input(config)
+    _profile_scope(args.profile, args.pack_version, decks)
     snapshot = json.loads((ROOT / "rules/manifest.json").read_bytes())
     capabilities = load_default_capability_registry()
     input_sha256 = hashlib.sha256(canonical_json(config)).hexdigest()
@@ -261,8 +279,10 @@ def _inventory(args, config, revision):
         metadata = _check_database(db, snapshot)
         records = _lookup_records(db, names)
         packed_decks, deck_issues = _check_decks(db, decks, records, inventory=True)
-        provenance = _provenance(revision, snapshot, metadata, capabilities)
+        provenance = _provenance(revision, snapshot, metadata, capabilities, profile=args.profile)
         if args.read_corpus:
+            if args.profile != PROFILE:
+                raise PackError("The original pinned corpus was compiled for commander_review")
             envelope = from_verified_corpus(
                 db, args.db, args.read_corpus, args.census_dir, records, capabilities, provenance, input_sha256,
                 ROOT / ".agents/skills/native-migration/scripts/capture_programs.py",
@@ -287,8 +307,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--input", type=Path, required=True, help="JSON object containing cards and decks arrays")
-    cli.add_argument("--include-input", type=Path, help="Merge one exact additional cards/decks input")
-    cli.add_argument("--pack-version", type=int, choices=(1, 2), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--include-input", type=Path, action="append", default=[], help="Merge an exact additional cards/decks input (repeatable)")
+    cli.add_argument("--pack-version", type=int, choices=(1, 2, 3), default=PACK_SCHEMA_VERSION)
+    cli.add_argument("--profile", choices=AUTHORING_PROFILES, default=PROFILE, help="Exact stock capability profile for compilation and binding")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--receipt", type=Path, help="Write the source/V2/ability coverage evidence separately")
     cli.add_argument("--inventory", action="store_true", help="Report coverage and native gaps without exporting a game pack")
@@ -304,7 +325,7 @@ def main():
         cli.error("--read-corpus and --census-dir are required together")
     if args.inventory and args.receipt is not None:
         cli.error("--receipt is only available for a game pack export")
-    paths = [path.resolve() for path in (args.db, args.input, args.include_input, args.output, args.receipt,
+    paths = [path.resolve() for path in (args.db, args.input, *args.include_input, args.output, args.receipt,
                                         args.read_intermediate, args.write_intermediate) if path is not None]
     if len(paths) != len(set(paths)):
         cli.error("database, input, output, receipt and intermediate must use distinct paths")
@@ -312,14 +333,14 @@ def main():
         primary = args.input.read_bytes()
         config = json.loads(primary, object_pairs_hook=_unique_object)
         source_digests = [hashlib.sha256(primary).hexdigest()]
-        if args.include_input:
-            additional = args.include_input.read_bytes()
+        for included in args.include_input:
+            additional = included.read_bytes()
             config = merge_inputs(config, json.loads(additional, object_pairs_hook=_unique_object))
             source_digests.append(hashlib.sha256(additional).hexdigest())
         revision = _source_revision()
         if args.inventory:
             return _inventory(args, config, revision)
-        artifact, witness = export_pack(args.db, config, source_revision=revision, pack_version=args.pack_version)
+        artifact, witness = export_pack(args.db, config, source_revision=revision, pack_version=args.pack_version, profile=args.profile)
         encoded = canonical_json(artifact) + b"\n"
         _write(args.output, encoded)
         if args.receipt:

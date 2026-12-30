@@ -1,9 +1,13 @@
 //! Fixed and selectable mana producers grouped by their one-use physical source.
 
-use super::{activation, definition, reject};
-use crate::game::artifacts::{AbilityId, AbilityKind, ActivationResult, Catalog, ManaBundle};
+use std::collections::{BTreeMap, HashSet};
+
+use super::{activation, definition, payment::MANA_SOURCES, reject};
+use crate::game::artifacts::{
+    AbilityId, AbilityKind, ActivationResult, Catalog, ManaBundle, ManaColor,
+};
 use crate::game::state::{ObjectRef, Player, State, Zone};
-use crate::game::wire::{ChoiceValue, Error, ErrorCode, ManaModeId};
+use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, ManaModeId};
 use crate::mana_search::{Pool, select_unit_sources};
 use crate::mana_solver::{
     SolverDemand, SolverMode, SolverOutcome, SolverSource, can_cover_fixed_deficits_flow,
@@ -15,12 +19,20 @@ pub(super) struct FundingStep {
     pub source: ObjectRef,
     pub ability: AbilityId,
     pub mode: ManaModeId,
+    pub input: Option<ManaColor>,
     pub bundle: ManaBundle,
 }
 
 impl FundingStep {
     pub(super) fn choice(&self, legacy: bool) -> ChoiceValue {
-        if legacy {
+        if let Some(input) = self.input {
+            ChoiceValue::PaidManaSource {
+                source: self.source,
+                ability: self.ability.clone(),
+                mode: self.mode,
+                input,
+            }
+        } else if legacy {
             ChoiceValue::ManaSource {
                 source: self.source,
                 ability: self.ability.clone(),
@@ -32,6 +44,24 @@ impl FundingStep {
                 mode: self.mode,
             }
         }
+    }
+    pub(super) fn after(&self, mut pool: Pool) -> Option<Pool> {
+        if let Some(color) = self.input {
+            let available = &mut pool[color.index()];
+            if *available <= 0 {
+                return None;
+            }
+            *available -= 1;
+        }
+        Some(plus(pool, self.bundle))
+    }
+
+    fn solver_price(&self) -> Option<(Pool, i64)> {
+        self.input.map(|color| {
+            let mut price = [0; 6];
+            price[color.index()] = 1;
+            (price, 0)
+        })
     }
 }
 
@@ -61,23 +91,48 @@ pub(super) fn discover(
             let ActivationResult::Mana(output) = &spec.result else {
                 continue;
             };
-            if activation::available(state, catalog, player, card, spec, None)? {
-                modes.extend(
-                    activation::mana_modes(state, catalog, player.id, output)?
-                        .into_iter()
-                        .map(|(mode, bundle)| FundingStep {
-                            source,
-                            ability: ability.id.clone(),
-                            mode,
-                            bundle,
-                        }),
-                );
+            if !activation::available(state, catalog, player, card, spec, None)? {
+                continue;
+            }
+            let outputs = activation::mana_modes(state, catalog, player.id, output)?;
+            for (mode, bundle) in outputs {
+                let step = FundingStep {
+                    source,
+                    ability: ability.id.clone(),
+                    mode,
+                    input: None,
+                    bundle,
+                };
+                if spec.cost.costs_mana() {
+                    // Loader admits only one generic for a fixed two-unit
+                    // bundle. Distinct input colors stay explicit choices.
+                    modes.extend(ManaColor::ALL.map(|input| FundingStep {
+                        input: Some(input),
+                        ..step.clone()
+                    }));
+                } else {
+                    modes.push(step);
+                }
             }
         }
         if modes.is_empty() {
             continue;
         }
-        if modes.len() > 1 && modes.iter().any(|mode| total(mode.bundle) > 1) {
+        let paid = modes.iter().filter(|mode| mode.input.is_some()).count();
+        if paid > 0 {
+            let first = &modes[0];
+            if paid != modes.len()
+                || paid != ManaColor::ALL.len()
+                || modes
+                    .iter()
+                    .any(|mode| mode.ability != first.ability || mode.bundle != first.bundle)
+            {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "A priced source requires its single fixed bundle and distinct generic inputs",
+                ));
+            }
+        } else if modes.len() > 1 && modes.iter().any(|mode| total(mode.bundle) > 1) {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
                 "Mutually exclusive multi-unit bundles are outside the closed funding family",
@@ -125,6 +180,16 @@ pub(super) fn upper_pool(start: Pool, groups: &[&FundingGroup]) -> Result<Pool, 
 /// remaining multi-mode source can contribute exactly one unit, so total
 /// capacity is independent of how its unit's color is assigned.
 pub(super) fn payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> bool {
+    if groups
+        .iter()
+        .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
+    {
+        return exact_ordered(start, groups, demand).is_some();
+    }
+    free_payable(start, groups, demand)
+}
+
+fn free_payable(start: Pool, groups: &[&FundingGroup], demand: SolverDemand) -> bool {
     if demand.satisfied_by(start) {
         return true;
     }
@@ -177,6 +242,7 @@ pub(super) fn manual_prefix(
         let source = match choice {
             ChoiceValue::ManaSource { source, .. } if legacy => *source,
             ChoiceValue::ManaSourceMode { source, .. } if !legacy => *source,
+            ChoiceValue::PaidManaSource { source, .. } if !legacy => *source,
             _ => {
                 return Err(Error::new(
                     ErrorCode::InvalidSelection,
@@ -194,13 +260,20 @@ pub(super) fn manual_prefix(
                     .find(|mode| mode.choice(legacy) == *choice)
             })
             .ok_or_else(|| reject("The chosen mana source or mode is no longer available"))?;
+        let invalid_step = |detail| {
+            Error::new(ErrorCode::InvalidSelection, detail).with_context(ErrorContext {
+                slot: Some(MANA_SOURCES.into()),
+                source: Some(mode.source),
+                ability: Some(mode.ability.clone()),
+                controller: None,
+            })
+        };
         if !used.insert(source) {
-            return Err(Error::new(
-                ErrorCode::InvalidSelection,
-                "A physical source cannot fund the cost twice",
-            ));
+            return Err(invalid_step("A physical source cannot fund the cost twice"));
         }
-        pool = plus(pool, mode.bundle);
+        pool = mode.after(pool).ok_or_else(|| {
+            invalid_step("The chosen mana source input is unavailable at this step")
+        })?;
         chosen.push(mode.clone());
     }
     Ok((pool, chosen))
@@ -273,7 +346,7 @@ fn rated_plan(
                 SolverMode {
                     gain,
                     snow_gain: [0; 6],
-                    price: None,
+                    price: mode.solver_price(),
                     life_loss: 0,
                     life_payment_only: 0,
                     consumed: false,
@@ -301,17 +374,108 @@ fn rated_plan(
     let mut seen = std::collections::BTreeSet::new();
     let mut result = Vec::with_capacity(plan.steps.len());
     for step in plan.steps {
-        if !seen.insert(step.source_id) || step.payment != [0; 6] {
+        if !seen.insert(step.source_id) {
             return None;
         }
         let mode = groups
             .get(usize::from(step.source_id))?
             .modes
             .get(step.mode_index)?;
-        pool = plus(pool, mode.bundle);
+        if step.payment != mode.solver_price().map_or([0; 6], |(price, _)| price) {
+            return None;
+        }
+        pool = mode.after(pool)?;
         result.push(mode.clone());
     }
     demand.satisfied_by(pool).then_some(result)
+}
+
+// Equal price/output tables are interchangeable for feasibility because the
+// admitted producers have a tap-only source cost and no attachment or result
+// riders. Keep their identities in deterministic order for the actual plan.
+type ModeTable = Vec<(Option<ManaColor>, ManaBundle)>;
+
+fn exact_ordered(
+    start: Pool,
+    groups: &[&FundingGroup],
+    demand: SolverDemand,
+) -> Option<Vec<FundingStep>> {
+    let mut by_table: BTreeMap<ModeTable, Vec<&FundingGroup>> = BTreeMap::new();
+    for group in groups {
+        let mut shape = group
+            .modes
+            .iter()
+            .map(|mode| (mode.input, mode.bundle))
+            .collect::<Vec<_>>();
+        shape.sort_unstable();
+        by_table.entry(shape).or_default().push(group);
+    }
+    let classes: Vec<_> = by_table.into_values().collect();
+    let mut used = vec![0; classes.len()];
+    let mut visited = HashSet::new();
+    let mut witness = Vec::new();
+    ordered_visit(
+        start,
+        demand,
+        &classes,
+        &mut used,
+        &mut visited,
+        &mut witness,
+    )
+    .then_some(witness)
+}
+
+fn ordered_visit(
+    pool: Pool,
+    demand: SolverDemand,
+    classes: &[Vec<&FundingGroup>],
+    used: &mut [usize],
+    visited: &mut HashSet<(Vec<usize>, Pool)>,
+    witness: &mut Vec<FundingStep>,
+) -> bool {
+    if demand.satisfied_by(pool) {
+        return true;
+    }
+    if !visited.insert((used.to_vec(), pool)) {
+        return false;
+    }
+    // Gross positive outputs are an optimistic bound. Spending a price
+    // first cannot improve the bound; legality always uses after().
+    let mut upper = pool;
+    for (class, &used) in classes.iter().zip(used.iter()) {
+        if let Some(group) = class.get(used) {
+            for (color, quantity) in upper.iter_mut().enumerate() {
+                let max = group
+                    .modes
+                    .iter()
+                    .map(|mode| i64::from(mode.bundle[color]))
+                    .max()
+                    .unwrap_or(0);
+                *quantity += max * (class.len() - used) as i64;
+            }
+        }
+    }
+    if !demand.satisfied_by(upper) {
+        return false;
+    }
+    for (index, class) in classes.iter().enumerate() {
+        let Some(group) = class.get(used[index]) else {
+            continue;
+        };
+        for mode in &group.modes {
+            let Some(next_pool) = mode.after(pool) else {
+                continue;
+            };
+            used[index] += 1;
+            witness.push(mode.clone());
+            if ordered_visit(next_pool, demand, classes, used, visited, witness) {
+                return true;
+            }
+            witness.pop();
+            used[index] -= 1;
+        }
+    }
+    false
 }
 
 pub(super) fn automatic(
@@ -323,7 +487,16 @@ pub(super) fn automatic(
     if demand.satisfied_by(pool) {
         return Ok(Vec::new());
     }
-    if !payable(pool, groups, demand) {
+    if !legacy
+        && groups
+            .iter()
+            .any(|group| group.modes.iter().any(|mode| mode.input.is_some()))
+    {
+        return rated_plan(pool, groups, demand)
+            .or_else(|| exact_ordered(pool, groups, demand))
+            .ok_or_else(|| reject("Not enough ordered mana for this cost and reserve"));
+    }
+    if !free_payable(pool, groups, demand) {
         return Err(reject("Not enough mana for this cost and reserve"));
     }
     if legacy {
@@ -390,6 +563,7 @@ mod tests {
                     source,
                     ability: format!("source-{id}:{}", color.index()),
                     mode: ManaModeId::Color(color),
+                    input: None,
                     bundle,
                 }
             })
@@ -435,5 +609,87 @@ mod tests {
             steps.iter().any(|step| step.source == second.source
                 && step.mode == ManaModeId::Color(ManaColor::White))
         );
+    }
+}
+
+#[cfg(test)]
+mod priced_tests {
+    use super::*;
+    use crate::game::state::ObjectId;
+
+    fn signet(id: u64) -> FundingGroup {
+        let source = ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        };
+        let modes = ManaColor::ALL
+            .into_iter()
+            .map(|input| FundingStep {
+                source,
+                ability: format!("priced:{id}"),
+                mode: ManaModeId::Fixed,
+                input: Some(input),
+                bundle: [0, 1, 0, 0, 1, 0],
+            })
+            .collect();
+        FundingGroup { source, modes }
+    }
+
+    #[test]
+    fn fixed_priced_sources_cannot_spend_unproduced_mana_or_a_reserved_seed() {
+        let signet = signet(1);
+        let requirement = SolverDemand {
+            fixed: [0, 1, 0, 0, 1, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        assert!(!payable([0; 6], &[&signet], requirement));
+        let seed = [0, 0, 0, 1, 0, 0];
+        let fund = automatic(seed, &[&signet], requirement, false).unwrap();
+        assert_eq!(fund.len(), 1);
+        assert_eq!(fund[0].input, Some(ManaColor::Red));
+        assert_eq!(fund[0].after(seed), Some([0, 1, 0, 0, 1, 0]));
+        let reserve_seed = SolverDemand {
+            reserve: seed,
+            ..requirement
+        };
+        assert!(!payable(seed, &[&signet], reserve_seed));
+    }
+
+    #[test]
+    fn distinct_priced_sources_chain_in_order_but_never_duplicate_one_source() {
+        let first = signet(1);
+        let second = signet(2);
+        let by_input = |group: &FundingGroup, color| {
+            group
+                .modes
+                .iter()
+                .find(|mode| mode.input == Some(color))
+                .unwrap()
+                .choice(false)
+        };
+        let seed = [0, 0, 1, 0, 0, 0];
+        let sources = [&first, &second];
+        let steps = [
+            by_input(&first, ManaColor::Black),
+            by_input(&second, ManaColor::Green),
+        ];
+        let (pool, actual) = manual_prefix(seed, &sources, &steps, false).unwrap();
+        assert_eq!(actual.len(), 2);
+        assert_eq!(pool, [0, 2, 0, 0, 1, 0]);
+        assert!(
+            manual_prefix(
+                seed,
+                &sources,
+                &steps.into_iter().rev().collect::<Vec<_>>(),
+                false
+            )
+            .is_err()
+        );
+        let duplicate = [
+            by_input(&first, ManaColor::Black),
+            by_input(&first, ManaColor::Green),
+        ];
+        assert!(manual_prefix(seed, &sources, &duplicate, false).is_err());
     }
 }

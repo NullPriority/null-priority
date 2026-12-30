@@ -1,11 +1,12 @@
 //! Exact recipient sets and single-target resolution modifiers.
 
-use super::{event_error, invalid_state};
-use crate::game::artifacts::{CardType, Catalog, ObjectPredicate};
+use super::{effect_error, invalid_state};
+use crate::game::artifacts::{Catalog, ObjectPredicate};
+use crate::game::attachments::{self, AttachmentPurpose};
 use crate::game::events::{self, EventKind};
 use crate::game::layers::{self, MatchContext, Modifier};
-use crate::game::scheduler::StackEntry;
-use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
+use crate::game::scheduler::{StackEntry, StackKind};
+use crate::game::state::{ObjectRef, State};
 use crate::game::wire::Error;
 
 fn context(entry: &StackEntry) -> MatchContext {
@@ -60,31 +61,29 @@ pub(super) fn attach_source(
         .object
         .source
         .ok_or_else(|| invalid_state("equip resolution lost its source"))?;
-    let Some(facts) = layers::current_characteristics(state, catalog, source)? else {
-        return Ok(false);
+    let purpose = if entry.object.kind == StackKind::ActivatedAbility {
+        AttachmentPurpose::Equip {
+            activator: entry.object.controller,
+        }
+    } else {
+        AttachmentPurpose::Effect
     };
-    if facts.zone != Zone::Battlefield
-        || !facts.has_type(CardType::Artifact)
-        || !facts.subtypes.iter().any(|subtype| subtype == "equipment")
-    {
+    let Some(prepared) =
+        attachments::prepare_equipment_attachment(state, catalog, source, target, purpose)?
+    else {
         return Ok(false);
-    }
-    let previous = match state.object(source).map_err(invalid_state)?.attached_to {
-        Some(AttachmentTarget::Object(object)) if object == target => return Ok(false),
-        Some(AttachmentTarget::Object(object)) => Some(object),
-        _ => None,
     };
     state
-        .attach_to_object(source, target)
-        .map_err(invalid_state)?;
+        .attach_to_object(prepared.source, prepared.recipient)
+        .map_err(|error| effect_error(entry, error))?;
     events::emit(
         state,
         EventKind::AttachmentChanged {
-            source,
-            target,
-            previous,
+            source: prepared.source,
+            target: prepared.recipient,
+            previous: prepared.previous,
         },
     )
-    .map_err(|error| event_error(entry, "attachment.equip", error))?;
+    .map_err(|error| effect_error(entry, error))?;
     Ok(true)
 }

@@ -1,6 +1,6 @@
 //! Declaration facts and exact live attack-recipient reads for triggered effects.
 
-use super::{AttackAssignment, CombatError, CombatEvent, event_error, invalid_state};
+use super::{AttackAssignment, CombatError, CombatEvent, invalid_state};
 use crate::game::artifacts::{CardType, Catalog};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers::{CharacteristicFacts, current_characteristics};
@@ -57,8 +57,7 @@ pub(super) fn publish(
         catalog,
         AttackDeclaration { active, members },
         assignments,
-    )
-    .map_err(event_error)?;
+    )?;
     state.combat.declaration = Some(declaration);
     Ok(())
 }
@@ -95,7 +94,7 @@ pub fn attack_recipient_for_declaration(
     if state.combat.declaration != Some(declaration) {
         return Ok(None);
     }
-    state.object(attacker).map_err(super::state_error)?;
+    state.object(attacker)?;
     Ok(attack_recipient(state, attacker))
 }
 

@@ -7,13 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::legacy_stack::{
+    HistoricalObjectOccurrence, LegacyPriorityAuthority, LegacyStackRegion, LegacyStackWireRow,
+};
 use super::{
     CardId, Catalog, CommanderDesignationId, FixtureCard, GameConfig, ManaPool, ObjectKind, SeatId,
     Snapshot, State, StateError, Zone,
 };
 use crate::game::{
-    scheduler::{Direction, PendingDecision, PendingKind, Step, TurnState},
-    wire::DecisionId,
+    events::EventId,
+    scheduler::{Direction, Step, TurnState},
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,6 +48,7 @@ pub struct LegacyPriorityPlayer {
     pub poison: u32,
     pub energy: u32,
     pub mana: ManaPool,
+    pub mana_sources: Vec<LegacyManaSource>,
     pub turns_begun: u64,
     pub last_upkeep_timestamp: u64,
     pub land_plays_remaining: u32,
@@ -53,6 +57,14 @@ pub struct LegacyPriorityPlayer {
     pub attempted_empty_draw: bool,
     pub commander_casts: LegacyCounterLedger,
     pub commander_damage: LegacyCounterLedger,
+}
+
+/// Verified ordinary production-attribution and reversibility facts.
+pub struct LegacyManaSource {
+    pub source: HistoricalObjectOccurrence,
+    pub public_ref: String,
+    pub bundle: ManaPool,
+    pub reversible: Option<super::ReversibleManaStamp>,
 }
 
 /// Rows must be supplied in verified owner/zone membership order.
@@ -71,6 +83,7 @@ pub struct LegacyPriorityCard {
     pub control_since: u64,
     pub control_timestamp: u64,
     pub entered_on: u64,
+    pub last_activation_turn: Option<u64>,
     pub tapped: bool,
     pub marked_damage: u32,
     pub deathtouch_damage: bool,
@@ -89,16 +102,16 @@ pub struct LegacyPriorityCandidate {
     pub config: GameConfig,
     pub players: Vec<LegacyPriorityPlayer>,
     pub cards: Vec<LegacyPriorityCard>,
-    pub active: SeatId,
-    pub priority: SeatId,
-    pub passes: Vec<SeatId>,
-    pub decision: u64,
-    pub turn: u64,
-    pub step: Step,
+    pub authority: LegacyPriorityAuthority,
+    pub stack: LegacyStackRegion,
+    pub event_through: EventId,
 }
 
 impl LegacyPriorityCandidate {
-    pub fn into_native_snapshot(self, catalog: &Catalog) -> Result<Snapshot, StateError> {
+    pub fn into_native_snapshot(
+        self,
+        catalog: &Catalog,
+    ) -> Result<(Snapshot, Vec<LegacyStackWireRow>), StateError> {
         let Self {
             game_id,
             revision,
@@ -107,17 +120,13 @@ impl LegacyPriorityCandidate {
             config,
             players,
             cards,
-            active,
-            priority,
-            passes,
-            decision,
-            turn,
-            step,
+            authority,
+            stack,
+            event_through,
         } = self;
-        if turn == 0
-            || decision == 0
+        if authority.turn == 0
             || !matches!(
-                step,
+                authority.step,
                 Step::PrecombatMain | Step::PostcombatMain | Step::Upkeep | Step::Draw | Step::End
             )
         {
@@ -137,20 +146,12 @@ impl LegacyPriorityCandidate {
         state.revision = revision;
         state.scheduler.initialized = true;
         state.scheduler.turn = TurnState {
-            number: turn,
-            active,
-            step,
-            priority: Some(priority),
+            number: authority.turn,
+            active: authority.active,
+            step: authority.step,
+            priority: Some(authority.actor),
             direction: Direction::Forward,
         };
-        state.scheduler.passes = passes;
-        state.scheduler.next_decision = decision;
-        state.scheduler.pending = Some(PendingDecision {
-            id: DecisionId(decision),
-            issued_revision: Some(revision),
-            actor: priority,
-            kind: PendingKind::Priority,
-        });
         let mut historic_ids = BTreeSet::new();
         let mut historic_refs = BTreeSet::new();
         let mut designations = BTreeMap::new();
@@ -159,7 +160,6 @@ impl LegacyPriorityCandidate {
                 || !historic_ids.insert(input.historical_object_id.clone())
                 || input.historical_ref.is_empty()
                 || !historic_refs.insert(input.historical_ref.clone())
-                || input.zone == Zone::Stack
             {
                 return Err(StateError::InvalidSnapshot(
                     "bad historical object identity or stacked card",
@@ -206,6 +206,7 @@ impl LegacyPriorityCandidate {
             card.control_since = input.control_since;
             card.control_timestamp = input.control_timestamp;
             card.entered_on = input.entered_on;
+            card.last_activation_turn = input.last_activation_turn;
             card.marked_damage = input.marked_damage;
             card.deathtouch_damage = input.deathtouch_damage;
             card.counters = input.counters;
@@ -215,7 +216,8 @@ impl LegacyPriorityCandidate {
         }
         state.timestamp = timestamp;
         for (index, historical) in players.into_iter().enumerate() {
-            let player = state.player_mut(SeatId(index as u16))?;
+            let seat = SeatId(index as u16);
+            let player = state.player_mut(seat)?;
             player.mana = historical.mana;
             player.poison = historical.poison;
             player.energy = historical.energy;
@@ -228,8 +230,47 @@ impl LegacyPriorityCandidate {
             player.attempted_empty_draw = historical.attempted_empty_draw;
             player.commander_casts = ledger(&designations, historical.commander_casts)?;
             player.commander_damage = ledger(&designations, historical.commander_damage)?;
+            for lot in historical.mana_sources {
+                let source = state
+                    .cards()
+                    .find(|card| {
+                        card.legacy_identity().is_some_and(|id| {
+                            id.object_id == lot.source.id && id.public_ref == lot.public_ref
+                        })
+                    })
+                    .ok_or(StateError::Unsupported(
+                        "historical mana producer cannot be bound",
+                    ))?;
+                if source.incarnation != lot.source.incarnation {
+                    return Err(StateError::Unsupported(
+                        "historical mana producer departed its recorded incarnation",
+                    ));
+                }
+                if lot.reversible.is_some()
+                    && (source.zone != Zone::Battlefield
+                        || source.controller != seat
+                        || !source.tapped)
+                {
+                    return Err(StateError::InvalidSnapshot(
+                        "historical reversal source is no longer eligible",
+                    ));
+                }
+                state.record_mana_lot(
+                    seat,
+                    super::ManaSourceLot {
+                        source: source.reference(),
+                        bundle: lot.bundle,
+                        reversible: lot.reversible,
+                    },
+                )?;
+            }
         }
-        Ok(state.into_snapshot(catalog.fingerprint()))
+        let wire = stack.install(&mut state, catalog, authority)?;
+        state
+            .events
+            .install_verified_prefix(event_through)
+            .map_err(|_| StateError::InvalidSnapshot("invalid verified historical event prefix"))?;
+        Ok((state.into_snapshot(catalog.fingerprint()), wire))
     }
 }
 

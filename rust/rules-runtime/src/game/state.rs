@@ -2,11 +2,14 @@
 
 pub mod archive;
 pub mod legacy;
+pub mod legacy_stack;
 mod links;
+mod mana;
 mod objects;
 mod transaction;
 
 pub use links::ObjectLki;
+pub use mana::{ManaSourceLot, ReversibleManaStamp};
 mod rng;
 #[cfg(test)]
 mod tests;
@@ -129,6 +132,10 @@ pub struct Card {
     pub known_to: BTreeSet<SeatId>,
     pub revealed_to: BTreeSet<SeatId>,
     pub attached_to: Option<AttachmentTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_timestamp: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activation_turn: Option<u64>,
     pub attachments: BTreeSet<ObjectRef>,
     pub has_left_battlefield: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,6 +171,8 @@ pub struct Player {
     pub energy: u32,
     pub in_game: bool,
     pub mana: ManaPool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mana_lots: Vec<ManaSourceLot>,
     pub turns_begun: u64,
     pub last_turn_started_at: u64,
     pub land_plays_remaining: u32,
@@ -188,6 +197,7 @@ impl Player {
             energy: 0,
             in_game: true,
             mana: ManaPool::default(),
+            mana_lots: Vec::new(),
             turns_begun: 0,
             last_turn_started_at: 0,
             land_plays_remaining: 1,
@@ -204,9 +214,35 @@ impl Player {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameFormat {
+    Traditional,
+    #[default]
+    Commander,
+}
+
+impl GameFormat {
+    fn is_commander(value: &Self) -> bool {
+        *value == Self::Commander
+    }
+
+    pub const fn capability_profile(self) -> super::artifacts::CapabilityProfile {
+        use super::artifacts::CapabilityProfile;
+        match self {
+            Self::Traditional => CapabilityProfile::Traditional,
+            Self::Commander => CapabilityProfile::CommanderReview,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GameConfig {
+    #[serde(skip_serializing_if = "GameFormat::is_commander")]
+    pub format: GameFormat,
+    #[serde(skip_serializing_if = "commander_review")]
+    pub review_profile: super::artifacts::CapabilityProfile,
     pub starting_life: i32,
     pub opening_hand_size: usize,
     pub max_hand_size: usize,
@@ -214,11 +250,19 @@ pub struct GameConfig {
     pub first_player_draws_on_turn_one: Option<bool>,
     pub poison_to_lose: u32,
     pub commander_damage_to_lose: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub priority_controls: bool,
+}
+
+fn commander_review(profile: &super::artifacts::CapabilityProfile) -> bool {
+    *profile == super::artifacts::CapabilityProfile::CommanderReview
 }
 
 impl Default for GameConfig {
     fn default() -> Self {
         Self {
+            format: GameFormat::Commander,
+            review_profile: super::artifacts::CapabilityProfile::CommanderReview,
             starting_life: 40,
             opening_hand_size: 7,
             max_hand_size: 7,
@@ -226,6 +270,7 @@ impl Default for GameConfig {
             first_player_draws_on_turn_one: None,
             poison_to_lose: 10,
             commander_damage_to_lose: 21,
+            priority_controls: false,
         }
     }
 }
@@ -240,6 +285,11 @@ impl GameConfig {
     }
 
     fn check(&self) -> Result<(), StateError> {
+        if self.format != GameFormat::Commander {
+            return Err(StateError::Unsupported(
+                "this game format has no native setup and turn contract",
+            ));
+        }
         if self.starting_life <= 0
             || self.opening_hand_size > COMMANDER_DECK_SIZE - 1
             || self.poison_to_lose == 0
@@ -381,13 +431,19 @@ impl Snapshot {
         &self.state
     }
 
-    pub fn restore(self, catalog: &Catalog) -> Result<State, StateError> {
+    pub fn restore(mut self, catalog: &Catalog) -> Result<State, StateError> {
         if self.version != NATIVE_STATE_VERSION {
             return Err(StateError::Unsupported("native snapshot version"));
         }
         if self.catalog_fingerprint != catalog.fingerprint() {
             return Err(StateError::InvalidSnapshot("catalog fingerprint mismatch"));
         }
+        self.state
+            .events
+            .normalize_legacy_departures()
+            .map_err(|_| {
+                StateError::InvalidSnapshot("invalid historical event departure history")
+            })?;
         self.state.validate(catalog)?;
         Ok(self.state)
     }
@@ -637,7 +693,10 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn eliminate_many(&mut self, seats: &[SeatId]) -> Result<(), StateError> {
+    pub(crate) fn eliminate_many(
+        &mut self,
+        seats: &[SeatId],
+    ) -> Result<Vec<(ObjectRef, ObjectRef)>, StateError> {
         let cohort: BTreeSet<_> = seats.iter().copied().collect();
         if cohort.len() != seats.len() {
             return Err(StateError::InvalidMutation("duplicate departing seat"));
@@ -683,8 +742,10 @@ impl State {
                 ));
             }
         }
+        let mut departures = Vec::with_capacity(departing.len());
         for reference in departing {
-            self.move_object(reference, Zone::Outside, None)?;
+            let arrival = self.move_object(reference, Zone::Outside, None)?;
+            departures.push((reference, arrival));
         }
         for (reference, owner) in released {
             self.change_control(reference, owner)?;
@@ -693,8 +754,9 @@ impl State {
             let player = self.player_mut(*seat)?;
             player.in_game = false;
             player.mana = ManaPool::default();
+            player.mana_lots.clear();
         }
-        Ok(())
+        Ok(departures)
     }
 
     pub(crate) fn clear_mana(&mut self, seat: SeatId) -> Result<(), StateError> {
@@ -702,7 +764,9 @@ impl State {
     }
 
     pub(crate) fn set_mana(&mut self, seat: SeatId, mana: ManaPool) -> Result<(), StateError> {
-        self.player_mut(seat)?.mana = mana;
+        let player = self.player_mut(seat)?;
+        mana::trim_lots(player, mana);
+        player.mana = mana;
         Ok(())
     }
 

@@ -6,15 +6,23 @@ use super::super::scheduler::Step;
 use super::super::state::SeatId;
 use super::super::view::{CardView, Observation};
 use super::super::wire::{Action, ChoiceValue, ManaModeId, Offer, Target};
-use super::choices;
+use super::{choices, interaction};
 
-pub(super) fn cast_score(view: &Observation, seat: SeatId, offer: &Offer) -> Option<i32> {
+pub(super) fn cast_score(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    tactical: bool,
+) -> Option<i32> {
     let Action::Cast { source, .. } = offer.action else {
         return None;
     };
-    let price = mana_penalty(view, offer);
-    if let Some(score) = offered_target_value(view, seat, offer).ok()? {
+    let price = choice_penalty(view, seat, offer, tactical);
+    if let Some(score) = offered_target_value(view, seat, offer, tactical).ok()? {
         return Some(score - price);
+    }
+    if tactical && interaction::unvalued_group_modifier(view, offer) {
+        return None;
     }
     if !view.stack.is_empty() {
         return Some(-10);
@@ -28,7 +36,25 @@ pub(super) fn activation_score(
     seat: SeatId,
     offer: &Offer,
     already_floated: bool,
+    tactical: bool,
 ) -> Option<i32> {
+    if tactical {
+        let advice = view.offer_advice(offer.id)?;
+        // Optional mana has no separate payoff proof in this decision. Preserve
+        // the issued sources for a payable cast/activate via the normal planner.
+        if advice.is_mana {
+            return None;
+        }
+        let price = choice_penalty(view, seat, offer, true);
+        if let Some(value) = offered_target_value(view, seat, offer, true).ok()? {
+            let equip = view.offer_effects(offer.id).is_some_and(|effects| {
+                effects
+                    .iter()
+                    .any(|effect| matches!(effect, Operation::AttachSource { .. }))
+            });
+            return Some(value + if equip { 40 } else { 0 } - price);
+        }
+    }
     if !view.stack.is_empty() {
         return None;
     }
@@ -66,7 +92,7 @@ pub(super) fn activation_score(
         .iter()
         .any(|effect| matches!(effect, Operation::AttachSource { .. }))
     {
-        let benefit = offered_target_value(view, seat, offer).ok()??;
+        let benefit = offered_target_value(view, seat, offer, tactical).ok()??;
         return Some(40 + benefit - mana_penalty(view, offer));
     }
     let benefit = effects
@@ -83,13 +109,14 @@ pub(super) fn activation_score(
             _ => None,
         })
         .max()?;
-    Some(benefit - mana_penalty(view, offer))
+    Some(benefit - choice_penalty(view, seat, offer, tactical))
 }
 
 fn offered_target_value(
     view: &Observation,
     seat: SeatId,
     offer: &Offer,
+    tactical: bool,
 ) -> Result<Option<i32>, ()> {
     let mut targets = None;
     for slot in &offer.choices {
@@ -100,7 +127,9 @@ fn offered_target_value(
             .options
             .iter()
             .filter_map(|value| match value {
-                ChoiceValue::Target { target } => target_score(view, seat, offer, index, *target),
+                ChoiceValue::Target { target } => {
+                    target_score(view, seat, offer, index, *target, tactical)
+                }
                 _ => None,
             })
             .max();
@@ -112,6 +141,41 @@ fn offered_target_value(
         }
     }
     Ok(targets)
+}
+
+fn choice_penalty(view: &Observation, seat: SeatId, offer: &Offer, tactical: bool) -> i32 {
+    let mana = mana_penalty(view, offer);
+    if !tactical {
+        return mana;
+    }
+    let extra_objects: i32 = offer
+        .choices
+        .iter()
+        .filter(|slot| choices::is_cost_object(slot))
+        .filter_map(|slot| choices::cost_objects(view, seat, slot))
+        .flatten()
+        .filter_map(|value| match value {
+            ChoiceValue::CostObject { object } => Some(choices::cost_value(view, seat, object)),
+            _ => None,
+        })
+        .sum();
+    let source = match offer.action {
+        Action::Activate { source, .. } => view.visible_card(source),
+        _ => None,
+    };
+    let source_cost = source
+        .zip(view.offer_advice(offer.id))
+        .map_or(0, |(card, advice)| {
+            if advice.sacrifice_source {
+                15 + card_value(card)
+            } else if advice.tap_source {
+                card.power.unwrap_or(0).clamp(0, 8)
+            } else {
+                0
+            }
+        });
+    mana.saturating_add(extra_objects)
+        .saturating_add(source_cost)
 }
 
 fn mana_penalty(view: &Observation, offer: &Offer) -> i32 {
@@ -129,7 +193,11 @@ pub(super) fn target_score(
     offer: &Offer,
     slot_index: usize,
     target: Target,
+    tactical: bool,
 ) -> Option<i32> {
+    if tactical {
+        return interaction::target_score(view, seat, offer, slot_index, target);
+    }
     let effects = view.offer_effects(offer.id)?;
     let mut matching = effects
         .iter()
@@ -140,7 +208,7 @@ pub(super) fn target_score(
     })
 }
 
-fn score_effect(
+pub(super) fn score_effect(
     view: &Observation,
     seat: SeatId,
     offer: &Offer,

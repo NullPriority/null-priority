@@ -1,8 +1,7 @@
 //! Source-pinned definitions for nonphysical objects created by card instructions.
 
-use super::{AbilityDefinition, AbilityId, CardId, CardType, Keyword, ManaColor};
+use super::{AbilityDefinition, AbilityId, CardId, CardType, Keyword, ManaColor, unique};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -43,8 +42,4 @@ impl TokenDefinition {
             // producer. Printed fixed keyword traits are present above.
             && self.abilities.is_empty()
     }
-}
-
-fn unique<T: Ord>(values: &[T]) -> bool {
-    values.iter().collect::<BTreeSet<_>>().len() == values.len()
 }

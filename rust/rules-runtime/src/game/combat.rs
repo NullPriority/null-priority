@@ -22,7 +22,7 @@ pub use attack_events::{
 pub use damage::{
     DamageAssignment, DamageAssignmentOption, assign_damage, automatic_damage, begin_damage_step,
     damage_actors, damage_offers, damage_proposals, finish_damage_step, has_second_damage_step,
-    pending_damage_actor,
+    in_first_strike_step, pending_damage_actor, public_damage_step,
 };
 pub use declarations::{
     AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers,
@@ -354,7 +354,7 @@ fn declaration_targets<T>(
 fn emit(state: &mut State, event: CombatEvent) -> Result<(), CombatError> {
     events::emit(state, EventKind::Combat(event))
         .map(|_| ())
-        .map_err(event_error)
+        .map_err(CombatError::from)
 }
 
 fn invalid_selection(detail: impl Into<String>) -> CombatError {
@@ -363,12 +363,4 @@ fn invalid_selection(detail: impl Into<String>) -> CombatError {
 
 fn invalid_state(detail: impl Into<String>) -> CombatError {
     Error::new(ErrorCode::InvalidState, detail)
-}
-
-fn state_error(error: impl std::fmt::Display) -> CombatError {
-    invalid_state(error.to_string())
-}
-
-fn event_error(error: impl std::fmt::Display) -> CombatError {
-    invalid_state(error.to_string())
 }

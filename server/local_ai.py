@@ -60,18 +60,24 @@ def _new_seat(factory: Callable[..., PilotProvider], difficulty: int) -> _Seat:
     return _Seat(factory(cancelled=cancel.is_set, difficulty=difficulty), cancel, difficulty)
 
 
-def _local_seats(store: ServerStore, game_id: str | None = None, *, room_id: str | None = None) -> dict[str, int]:
-    # Seat assignments are frozen at start. Recover the same roster on reload.
+def _local_assignments(
+    store: ServerStore, game_id: str | None = None, *, room_id: str | None = None,
+) -> dict[str, tuple[int, str]]:
+    # The owning room lookup determines the approved Local AI occupant.
     with store._connection() as db:
         rows = db.execute("""
-            SELECT DISTINCT c.seat, c.reasoning_effort FROM room_codex_seats c
+            SELECT DISTINCT c.seat, c.reasoning_effort, s.guest_id FROM room_codex_seats c
             JOIN room_seats s ON s.room_id=c.room_id AND s.seat=c.seat
             JOIN guest_sessions u ON u.guest_id=s.guest_id
             WHERE c.room_id=COALESCE(?, (SELECT room_id FROM games WHERE game_id=?))
             AND c.model=? AND u.is_system_account=1
             ORDER BY c.seat
         """, (room_id, game_id, LOCAL_AI_MODEL))
-        return {row["seat"]: local_ai_difficulty(row["reasoning_effort"]) for row in rows}
+        return {row["seat"]: (local_ai_difficulty(row["reasoning_effort"]), row["guest_id"]) for row in rows}
+
+
+def _local_seats(store: ServerStore, game_id: str | None = None, *, room_id: str | None = None) -> dict[str, int]:
+    return {seat: level for seat, (level, _) in _local_assignments(store, game_id, room_id=room_id).items()}
 
 
 async def attach_local_ai_runner(runtime: ServerRuntime, actor: GameActor) -> None:

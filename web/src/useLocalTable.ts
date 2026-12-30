@@ -2,25 +2,29 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import type { Seat, Selection } from "./duelDecks";
 import type { LobbyNavigationGuard } from "./lobbyRoutes";
 import { api, beginGuestSession, errorMessage, type Guest, type Room, type RoomDeckSource } from "./api";
-import type { LocalAiLevel } from "./api/types/rooms";
+import type { LocalAiLevel, MatchRules } from "./api/types/rooms";
+import { matchRulesOptions } from "./RoomGameSetup";
 import { useDuelArrival } from "./tabletop/useTableArrival";
 
 // Owned by this signed-in lobby only. Private imports never enter browser
 // storage, another player's lobby or a URL.
 export type LauncherDrafts = {
-  duel?: { seat: Seat; mine: Selection; theirs: Selection; difficulty: LocalAiLevel; life: number; map: string };
-  demo?: { initial: LocalAiLevel; mode: "duel" | "pod" | "watch"; difficulty: LocalAiLevel; life: number; order: number[] };
+  duel?: { seat: Seat; mine: Selection; theirs: Selection; difficulty: LocalAiLevel; life: number; map: string; rules?: MatchRules };
+  demo?: { initial: LocalAiLevel; mode: "duel" | "pod" | "watch"; difficulty: LocalAiLevel; life: number; order: number[]; rules?: MatchRules };
 };
 
 export type TableLauncherProps = {
   drafts?: RefObject<LauncherDrafts>;
+  launcherDrafts?: RefObject<LauncherDrafts>;
+  nativeMatches?: boolean;
+  nativePriority?: boolean;
   navigationGuard?: RefObject<LobbyNavigationGuard | null>;
   onBusy?: (busy: boolean) => void;
   initialDifficulty?: LocalAiLevel;
   meridian?: boolean;
   guest: Guest | null;
   onGuest?: (player: Guest) => void;
-  onRoom: (room: Room, code: string, player: Guest) => void;
+  onRoom: (room: Room, code: string, player: Guest, rules?: MatchRules) => void;
   onExit: () => void;
 };
 
@@ -29,8 +33,8 @@ export type TableDeck = { name: string; commander: string } & (
   { url: string; list?: never; source?: never } |
   { source: RoomDeckSource; list?: never; url?: never }
 );
-type Setup = { lineup: TableDeck[]; watch: boolean; difficulty: LocalAiLevel; life: number; name: string; map?: string };
-type Table = { room: Room; invite_code: string };
+type Setup = { lineup: TableDeck[]; watch: boolean; difficulty: LocalAiLevel; life: number; name: string; map?: string; rules: MatchRules };
+type Table = { room: Room; invite_code: string; rules: MatchRules };
 type Phase = "opening" | "checking" | "starting" | "cancelling";
 
 async function submitDecks(room: string, { lineup, watch, difficulty }: Setup, stopped: () => boolean, checked: () => void) {
@@ -74,7 +78,7 @@ function reviewIssue(room: Room, { lineup, watch, difficulty }: Setup) {
 }
 
 /** One ordinary private room per explicit click. No background seat assignment or external pilot. */
-export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuard, onBusy }: TableLauncherProps, previewMap?: string) {
+export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuard, onBusy, nativeMatches, nativePriority }: TableLauncherProps, previewMap?: string) {
   const [phase, setPhase] = useState<Phase>();
   const [count, setCount] = useState(0);
   const [seconds, setSeconds] = useState(0);
@@ -123,8 +127,12 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuar
   }
 
   async function launch(setup: Setup, custom = false) {
-    const { lineup, life, name, map } = setup;
+    const { lineup, life, name, map, rules } = setup;
     if (pending.current || prepared || (!guest && !name.trim())) return;
+    if (rules !== "reference" && (!nativeMatches || rules === "native-priority" && !nativePriority)) {
+      setProblem("The selected native rules profile is unavailable.");
+      return;
+    }
     const size = lineup.length;
     if (size !== 2 && size !== 4) return;
     pending.current = true;
@@ -153,7 +161,7 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuar
       if (stopped()) return;
       if (custom) {
         temporary = undefined;
-        onRoom(table.room, table.invite_code, player);
+        onRoom(table.room, table.invite_code, player, rules);
         return;
       }
       setArrival({ guestId: player.guest_id, roomId: id, map: map || table.room.table_map });
@@ -173,16 +181,18 @@ export function useLocalTable({ guest, meridian, onGuest, onRoom, navigationGuar
       // A reviewed deck is recoverable. A Start without a response may also have succeeded.
       temporary = undefined;
       if (issue) {
-        setPrepared({ ...table, room });
+        setPrepared({ ...table, room, rules });
         setProblem(issue);
         return;
       }
       setPhase("starting");
       try {
-        const { game_id } = await api.start(id, { first_player: "random", starting_life: size === 2 ? life : 40 });
-        if (alive.current) onRoom({ ...room, game_id }, table.invite_code, player);
+        const { game_id } = await api.start(id, {
+          first_player: "random", starting_life: size === 2 ? life : 40, ...matchRulesOptions(rules),
+        });
+        if (alive.current) onRoom({ ...room, game_id }, table.invite_code, player, rules);
       } catch (cause) {
-        if (alive.current) setPrepared({ ...table, room });
+        if (alive.current) setPrepared({ ...table, room, rules });
         throw cause;
       }
     } catch (cause) {

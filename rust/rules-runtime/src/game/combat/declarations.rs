@@ -1,6 +1,6 @@
 use super::{
     Attack, AttackAssignment, Block, BlockAssignment, CombatError, CombatEvent, defenders, emit,
-    invalid_selection, invalid_state, state_error,
+    invalid_selection, invalid_state,
 };
 use crate::game::actions::creature_can_attack_or_use_tap;
 use crate::game::artifacts::{Catalog, Keyword};
@@ -99,7 +99,7 @@ pub(super) fn commit_attackers(
     }
     to_tap.sort_unstable();
     for attacker in to_tap {
-        state.set_tapped(attacker, true).map_err(state_error)?;
+        state.set_tapped(attacker, true)?;
     }
     assignments.sort_by_key(|assignment| assignment.attacker);
     state.combat.attackers_declared = true;

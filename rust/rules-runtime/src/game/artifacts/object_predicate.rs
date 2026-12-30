@@ -1,10 +1,9 @@
 //! One closed predicate over typed object facts, with no gameplay reads in the wire model.
 
-use super::{CardType, ManaColor};
+use super::{CardType, ManaColor, unique};
 use crate::game::state::Zone;
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,8 +61,4 @@ impl ObjectPredicate {
         }
         Ok(())
     }
-}
-
-fn unique<T: Ord>(values: &[T]) -> bool {
-    values.iter().collect::<BTreeSet<_>>().len() == values.len()
 }

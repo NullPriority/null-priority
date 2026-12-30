@@ -10,8 +10,8 @@ use crate::game::events::{
 use crate::game::sba::{self, SbaChoice, SbaSelection};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{
-    Action, ChoiceSlot, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, Offer, OfferId,
-    Selection, Target,
+    Action, ChoiceSlot, ChoiceValue, Decision, DecisionKind, Error, ErrorCode, ErrorContext, Offer,
+    OfferId, Selection, Target,
 };
 use std::collections::BTreeSet;
 
@@ -49,6 +49,7 @@ pub(super) fn decision_for(
                 Action::Concede,
                 vec![choice_slot("concede", 1, [option("confirm")])],
             ));
+            super::policies::append_pass_choices(state, catalog, seat, &mut offers);
             offers
         }
         PendingKind::CleanupDiscard { count } => {
@@ -151,7 +152,7 @@ pub(super) fn mulligan_penalty(state: &State, seat: SeatId) -> Result<usize, Err
     let free = state
         .config()
         .effective_free_mulligans(state.players().len());
-    let taken = state.player(seat).map_err(invalid_state)?.mulligans_taken;
+    let taken = state.player(seat)?.mulligans_taken;
     usize::try_from(taken.saturating_sub(free)).map_err(invalid_state)
 }
 
@@ -177,21 +178,21 @@ fn check_offered_inputs(offer: &Offer, selection: &Selection, complete: bool) ->
         if input.values.len() > usize::from(slot.max)
             || (complete && input.values.len() < usize::from(slot.min))
         {
-            return Err(selection_error("Invalid number of choices for slot"));
+            return Err(slot_error(slot, "Invalid number of choices for slot"));
         }
         for (index, selected) in input.values.iter().enumerate() {
             if input.values[..index].contains(selected) || !slot.accepts(selected) {
-                return Err(selection_error("Choice was duplicated or not offered"));
+                return Err(slot_error(slot, "Choice was duplicated or not offered"));
             }
         }
     }
     if complete
-        && offer
+        && let Some(slot) = offer
             .choices
             .iter()
-            .any(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
+            .find(|slot| slot.min > 0 && !seen.contains(slot.id.as_str()))
     {
-        return Err(selection_error("Missing required choice slot"));
+        return Err(slot_error(slot, "Missing required choice slot"));
     }
     Ok(())
 }
@@ -250,6 +251,25 @@ pub(super) fn selected_commander_move(selection: &Selection) -> Result<bool, Err
     }
 }
 
+pub(crate) fn optional_effect_slot() -> ChoiceSlot {
+    choice_slot("optional_effect", 1, [option("apply"), option("decline")])
+}
+
+pub(crate) fn decode_optional_effect(
+    selection: &Selection,
+) -> Result<crate::game::effects::OptionalAnswer, Error> {
+    match single_value(selection, "optional_effect")? {
+        ChoiceValue::Option { id } if id == "apply" => {
+            Ok(crate::game::effects::OptionalAnswer::Apply)
+        }
+        ChoiceValue::Option { id } if id == "decline" => {
+            Ok(crate::game::effects::OptionalAnswer::Decline)
+        }
+        _ => Err(selection_error(
+            "Expected an offered optional effect response",
+        )),
+    }
+}
 const REPLACEMENT_SLOT: &str = "replacement";
 const ZONE_REPLACEMENTS: [(&str, ZoneSelection); 2] = [
     ("normal", ZoneSelection::Normal),
@@ -389,6 +409,12 @@ fn single_value<'a>(selection: &'a Selection, slot: &str) -> Result<&'a ChoiceVa
     }
 }
 
+fn slot_error(slot: &ChoiceSlot, detail: &str) -> Error {
+    selection_error(detail).with_context(ErrorContext {
+        slot: Some(slot.id.clone()),
+        ..ErrorContext::default()
+    })
+}
 fn selection_error(message: &str) -> Error {
     Error::new(ErrorCode::InvalidSelection, message)
 }

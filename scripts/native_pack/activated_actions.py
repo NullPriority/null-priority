@@ -5,7 +5,7 @@ from quorune.object_predicate import ObjectQuerySpec
 
 from .context import COLORS, PackError
 from .predicates import lower_object_predicate
-from . import targets
+from . import costs, quantities, targets
 ZERO = dict.fromkeys(("GENERIC", *COLORS), 0)
 CATALOG = "activation.catalog.pinned.v1"
 FIXED = "ability.activated.mana.fixed-output.v1"
@@ -203,9 +203,17 @@ def lower(context, ability):
     if raw["mana_ability"]:
         authorities = [handler for handler in ability.handlers if handler is not catalog]
         if (len(authorities) != 1 or not raw["tap_source"] or raw["sacrifice_source"]
-                or any(mana.values()) or ability.effects or ability.target_schema is not None):
-            raise PackError("The admitted mana source must have a tap-only price and no result rider")
-        return _activated(cost, _mana_result(ability, authorities[0], raw, meta, mana))
+                or ability.effects or ability.target_schema is not None):
+            raise PackError("The admitted mana source requires a closed tap price and no result rider")
+        result = _mana_result(ability, authorities[0], raw, meta, mana)
+        if any(mana.values()):
+            if context.schema_version != 3:
+                raise PackError("Priced mana requires the current native bundle version")
+            costs.check_priced_mana_input(
+                mana, tap_source=raw["tap_source"], sacrifice_source=raw["sacrifice_source"],
+                output=result["value"],
+            )
+        return _activated(cost, result)
     if (len(ability.handlers) != 1 or raw["fixed_mana_outputs"] != [] or raw["color_set_mana_output"] is not None
             or (not raw["tap_source"] and not raw["sacrifice_source"] and not any(mana.values()))
             or not ability.effects):
@@ -219,7 +227,8 @@ def lower_v1(context, ability):
     if kind is None:
         return None
     result = kind["activation"]["result"]
-    if result["kind"] == "mana" and result["value"]["kind"] == "fixed_bundle":
+    if (result["kind"] == "mana" and result["value"]["kind"] == "fixed_bundle"
+            and not any(ability.cost_schema["mana"].values())):
         bundle = result["value"]["value"]
         if sum(bundle) == 1:
             index = bundle.index(1)
@@ -241,6 +250,14 @@ def equip_payload(context, ability):
 
 
 def lower_cast_cost(context, ability):
+    if context.schema_version == 3:
+        term = quantities.lower_public_count_reduction(ability)
+        if term is not None:
+            return {"kind": "cast_cost", "modifier": {
+                "predicate": lower_object_predicate(ObjectQuerySpec().to_dict(), zones=["stack"]),
+                "generic_reduction": term["generic_per"],
+                "quantity": term["quantity"], "applies_to_self": True,
+            }}
     if ability.event != "cast.cost.modify" or not any(
         handler.get("handler_id") == REDUCTION for handler in ability.handlers
     ):

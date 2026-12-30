@@ -20,7 +20,8 @@ import { deckSubmissionNotice } from "./deckSubmissionNotice";
 import type { JsonValue } from "./generated/protocol";
 import { readableLabel } from "./formatLabel.ts";
 import type { SavedDeckSelection } from "./PlayLibrary";
-import { RoomCoverage, RoomGameSetup } from "./RoomGameSetup";
+import { matchRulesOptions, RoomCoverage, RoomGameSetup } from "./RoomGameSetup";
+import type { MatchRules } from "./api/types/rooms";
 import { CodexSeatForm } from "./CodexSeatForm";
 import { LocalAiSeatForm } from "./LocalAiSeatForm";
 import { PersonalSeat } from "./PersonalModels";
@@ -53,6 +54,8 @@ export function RoomView({
   onLeave,
   initialSavedDeck,
   nativeMatches = false,
+  nativePriority = false,
+  initialRules,
   meridian = false,
 }: {
   meridian?: boolean;
@@ -64,6 +67,8 @@ export function RoomView({
   onLeave: () => void;
   initialSavedDeck?: SavedDeckSelection;
   nativeMatches?: boolean;
+  nativePriority?: boolean;
+  initialRules?: MatchRules;
 }) {
   const [room, setRoom] = useState(initial);
   useLayoutEffect(() => {
@@ -557,7 +562,7 @@ export function RoomView({
     }
   }
 
-  async function start(startingSeat: StartingPlayer, startingLife?: number, useReviewedCardData = false, useNative = false) {
+  async function start(startingSeat: StartingPlayer, startingLife?: number, useReviewedCardData = false, rules: MatchRules = "reference") {
     if (startHold) return;
     setBusy(true);
     try {
@@ -565,7 +570,7 @@ export function RoomView({
         first_player: startingSeat,
         starting_life: startingLife,
         use_reviewed_card_data: useReviewedCardData,
-        ...(useNative ? { backend: "native" } : {}),
+        ...matchRulesOptions(rules),
       });
       dressRoom(guest.guest_id, room, result.game_id);
       onGame(result.game_id);
@@ -830,7 +835,7 @@ export function RoomView({
             {meridian && rules}
             {owner && <RoomGameSetup room={room} meridian={meridian} busy={busy} occupiedSeats={occupiedSeats}
               readyCount={readyCount} startBusy={startBusy} startHold={startHold} onStart={start} selectTableMap={selectTableMap}
-              nativeMatches={nativeMatches} />}
+              nativeMatches={nativeMatches} nativePriority={nativePriority} initialRules={initialRules} />}
           </div>
         </div>
       </div>

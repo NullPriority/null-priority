@@ -41,6 +41,7 @@ class RoomStartRequest(StrictModel):
     first_player: Literal["random", "A", "B", "C", "D"] = "random"
     starting_life: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
     backend: Literal["reference", "native"] = "reference"
+    native_priority_controls: bool | None = Field(default=None, strict=True)
 
 
 class StopGameRequest(StrictModel):
@@ -93,6 +94,8 @@ def _register_room_start_route(
     ) -> dict[str, Any]:
         try:
             options = body or RoomStartRequest()
+            if options.native_priority_controls is not None and options.backend != "native":
+                raise HTTPException(status_code=422, detail="Native priority controls require a native match")
             if options.backend == "native" and options.use_reviewed_card_data:
                 raise StoreConflict("The native profile requires its pinned card program pack")
             start_spec = await asyncio.to_thread(
@@ -113,6 +116,7 @@ def _register_room_start_route(
             if options.backend == "native":
                 return await runtime.native_games.start(
                     room_id, start_spec, first_player, options.starting_life, _bearer(request) or "",
+                    priority_controls=options.native_priority_controls is True,
                 )
             config = GameConfig(
                 seed=start_spec.seed,

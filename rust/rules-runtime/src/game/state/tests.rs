@@ -228,6 +228,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         keywords: Vec::new(),
         color_identity: vec![ManaColor::White],
         colors: vec![ManaColor::White],
+        aura_enchant: None,
         mana_cost: Some(ManaCost {
             generic: 0,
             colored: [1, 0, 0, 0, 0, 0],
@@ -237,6 +238,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             kind: AbilityKind::Spell,
             targets: Vec::new(),
             instructions: Vec::new(),
+            costs: None,
         }],
         source: source.clone(),
     };
@@ -253,6 +255,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         keywords: Vec::new(),
         color_identity: vec![ManaColor::White],
         colors: Vec::new(),
+        aura_enchant: None,
         mana_cost: None,
         abilities: vec![AbilityDefinition {
             id: format!("{PLAINS}:mana"),
@@ -261,6 +264,7 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
             },
             targets: Vec::new(),
             instructions: Vec::new(),
+            costs: None,
         }],
         source,
     };
@@ -624,7 +628,15 @@ fn late_transaction_error_restores_prefix_state_and_same_command() {
         staged.begin_player_turn(b).unwrap();
         assert_ne!(staged.rng_position(Some("rollback-witness")), 0);
         assert_eq!(staged.player(b).unwrap().turns_begun, 1);
-        let added = events::emit_caused(staged, last, EventKind::CardDrawn { seat: b }).unwrap();
+        let added = events::emit_caused(
+            staged,
+            last,
+            EventKind::CardDrawn {
+                seat: b,
+                facts: None,
+            },
+        )
+        .unwrap();
         assert_eq!(
             Some(last),
             events::events_after(staged, last).last().unwrap().cause
@@ -674,8 +686,23 @@ fn unwinding_transaction_restores_owned_and_causal_history() {
     let b = SeatId(1);
     let mut state = match_state(59, 2);
     let card = add(&mut state, a, a, Zone::Hand, false);
-    let initial = events::emit(&mut state, EventKind::CardDrawn { seat: a }).unwrap();
-    let last = events::emit_caused(&mut state, initial, EventKind::CardDrawn { seat: b }).unwrap();
+    let initial = events::emit(
+        &mut state,
+        EventKind::CardDrawn {
+            seat: a,
+            facts: None,
+        },
+    )
+    .unwrap();
+    let last = events::emit_caused(
+        &mut state,
+        initial,
+        EventKind::CardDrawn {
+            seat: b,
+            facts: None,
+        },
+    )
+    .unwrap();
     let before = serde_json::to_vec(&state).unwrap();
     let raised = catch_unwind(AssertUnwindSafe(|| {
         let mut transaction = state.stage_transaction();
@@ -685,7 +712,15 @@ fn unwinding_transaction_restores_owned_and_causal_history() {
             .unwrap();
         staged.random_below(Some("unwind"), 17).unwrap();
         staged.begin_player_turn(b).unwrap();
-        let added = events::emit_caused(staged, last, EventKind::CardDrawn { seat: a }).unwrap();
+        let added = events::emit_caused(
+            staged,
+            last,
+            EventKind::CardDrawn {
+                seat: a,
+                facts: None,
+            },
+        )
+        .unwrap();
         assert_eq!(added.0, last.0 + 1);
         panic!("late unwind witness");
     }));
@@ -695,9 +730,68 @@ fn unwinding_transaction_restores_owned_and_causal_history() {
     );
     assert_eq!(serde_json::to_vec(&state).unwrap(), before);
     assert_eq!(events::tail(&state), last);
-    let replacement =
-        events::emit_caused(&mut state, last, EventKind::CardDrawn { seat: b }).unwrap();
+    let replacement = events::emit_caused(
+        &mut state,
+        last,
+        EventKind::CardDrawn {
+            seat: b,
+            facts: None,
+        },
+    )
+    .unwrap();
     assert_eq!(replacement.0, last.0 + 1);
     assert_eq!(events::events_after(&state, last)[0].cause, Some(last));
     state.events.validate().unwrap();
+}
+
+#[test]
+fn exact_reversible_mana_undo_removes_only_the_last_bound_production() {
+    let mut state = match_state(68, 2);
+    let actor = SeatId(0);
+    let source = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let predecessor = add(&mut state, actor, actor, Zone::Battlefield, false);
+    let white = [1, 0, 0, 0, 0, 0];
+    let red = [0, 0, 0, 1, 0, 0];
+    state.add_mana(actor, white).unwrap();
+    let old_lot = super::ManaSourceLot {
+        source: predecessor,
+        bundle: white,
+        reversible: None,
+    };
+    state.record_mana_lot(actor, old_lot.clone()).unwrap();
+    state.add_mana(actor, red).unwrap();
+    state.set_tapped(source, true).unwrap();
+    state.mark_permanent_activation(source).unwrap();
+    let stamp = super::ReversibleManaStamp {
+        ability: "test-mana".into(),
+        turn_sequence: state.turn_sequence(),
+        step: state.scheduler.turn.step,
+        priority_epoch: state.scheduler.priority_epoch,
+        before_pool: white,
+        previous_activation_turn: None,
+    };
+    state
+        .record_mana_lot(
+            actor,
+            super::ManaSourceLot {
+                source,
+                bundle: red,
+                reversible: Some(stamp.clone()),
+            },
+        )
+        .unwrap();
+
+    let mut stale = stamp.clone();
+    stale.before_pool = Default::default();
+    let before = state.clone();
+    assert!(state.undo_reversible_mana(actor, source, &stale).is_err());
+    assert_eq!(state, before);
+    assert_eq!(
+        state.undo_reversible_mana(actor, source, &stamp).unwrap(),
+        red
+    );
+    assert_eq!(state.player(actor).unwrap().mana, white);
+    assert_eq!(state.mana_source_lots(actor).unwrap(), &[old_lot]);
+    assert!(!state.object(source).unwrap().tapped);
+    assert_eq!(state.object(source).unwrap().last_activation_turn, None);
 }

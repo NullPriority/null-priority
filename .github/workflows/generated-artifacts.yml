@@ -191,9 +191,10 @@ jobs:
         env:
           CARGO_BUILD_JOBS: "4"
           CARGO_TARGET_DIR: ${{ runner.temp }}/native-game-target
+          CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
           proof="$RUNNER_TEMP/native-game-proof"
-          mkdir -p "$proof/receipts"
+          mkdir -p "$proof/receipts" "$proof/m2-1-receipts"
           python -B scripts/native_game_pack.py \
             --pack-version 1 \
             --db data/cloud-pinned.sqlite3 \
@@ -213,13 +214,38 @@ jobs:
             --input .agents/skills/native-migration/assets/development-decks.json \
             --output "$proof/development-v2.json" \
             --receipt "$proof/development-v2-receipt.json"
+          python -B scripts/native_game_pack.py \
+            --pack-version 3 --profile commander_review \
+            --db data/cloud-pinned.sqlite3 \
+            --input .agents/skills/native-migration/assets/interaction-roster.json \
+            --include-input .agents/skills/native-migration/assets/mechanic-roster.json \
+            --include-input .agents/skills/native-migration/assets/stateful-roster.json \
+            --output "$proof/stateful-v3.json" \
+            --receipt "$proof/stateful-v3-receipt.json"
+          for profile in traditional commander_duel commander_review; do
+            python -B scripts/native_game_pack.py \
+              --pack-version 3 --profile "$profile" \
+              --db data/cloud-pinned.sqlite3 \
+              --input .agents/skills/native-migration/assets/profile-roster.json \
+              --output "$proof/$profile-v3.json" \
+              --receipt "$proof/$profile-v3-receipt.json"
+          done
           NP_NATIVE_GAME_PACK="$proof/pack-v1.json" \
           NP_NATIVE_CERT_PACK="$proof/pack-v1.json" \
           NP_NATIVE_GAME_PACK_V2="$proof/pack-v2.json" \
           NP_NATIVE_DEVELOPMENT_PACK_V2="$proof/development-v2.json" \
+          NP_NATIVE_GAME_PACK_V3="$proof/stateful-v3.json" \
+          NP_NATIVE_TRADITIONAL_PACK_V3="$proof/traditional-v3.json" \
+          NP_NATIVE_COMMANDER_DUEL_PACK_V3="$proof/commander_duel-v3.json" \
+          NP_NATIVE_COMMANDER_REVIEW_PACK_V3="$proof/commander_review-v3.json" \
           NP_NATIVE_CERT_RECEIPT_DIR="$proof/receipts" \
+          NP_NATIVE_M2_1_CERT_RECEIPT_DIR="$proof/m2-1-receipts" \
             cargo test --locked --manifest-path rust/rules-runtime/Cargo.toml \
               --no-default-features --features native-game -- --include-ignored
+          target=$(rustc -vV | awk '/^host: / { print $2 }')
+          python -B rust/migration/verify_native_game.py graph \
+            --repo . --revision "$CLOUD_GENERATED_SOURCE_SHA" --target-triple "$target" \
+            --output "$proof/native-dependency-graph.json"
           development_fingerprint=$(python -c 'import json, sys; from pathlib import Path; print(json.loads(Path(sys.argv[1]).read_bytes())["fingerprint"])' "$proof/development-v2.json")
           python -B .agents/skills/native-migration/scripts/benchmark_native.py \
             --binary "$CARGO_TARGET_DIR/debug/np_native" --artifact "$proof/development-v2.json" \
@@ -231,8 +257,14 @@ jobs:
             --repo . --pack "$proof/pack-v1.json" --db data/cloud-pinned.sqlite3 \
             --output "$proof/legacy" --stock-extension "$PWD/$stock_binary" \
             --stock-extension-sha256 "$QUORUNE_CI_NATIVE_SHA256"
+          python -B .agents/skills/native-migration/scripts/legacy_fixture.py \
+            --repo . --pack "$proof/pack-v1.json" --db data/cloud-pinned.sqlite3 \
+            --output "$proof/legacy-stack" --stock-extension "$PWD/$stock_binary" \
+            --stock-extension-sha256 "$QUORUNE_CI_NATIVE_SHA256" --case cast-response
           NP_NATIVE_CERT_PACK="$proof/pack-v1.json" \
+          NP_NATIVE_GAME_PACK_V3="$proof/stateful-v3.json" \
           NP_NATIVE_LEGACY_RECORD_FIXTURE="$proof/legacy/reference-fixture.json" \
+          NP_NATIVE_LEGACY_STACK_FIXTURE="$proof/legacy-stack/reference-fixture.json" \
             cargo test --locked --manifest-path rust/game-api/Cargo.toml \
               --features native-game --test native_record -- --include-ignored
       - name: Upload card-program fingerprint audit

@@ -12,7 +12,7 @@ use super::artifacts::continuous::RecipientBinding;
 use super::artifacts::object_predicate::ObjectPredicate;
 use super::artifacts::{CardId, CardType, Catalog, Keyword, Operation};
 use super::combat::{AttackAssignment, BlockAssignment};
-use super::layers::CharacteristicRead;
+use super::layers::{CharacteristicRead, MatchContext, matches};
 use super::scheduler::{self, StackKind, TurnState};
 use super::state::{AttachmentTarget, Card, GameResult, ObjectRef, SeatId, StackId, State, Zone};
 use super::wire::{
@@ -31,14 +31,28 @@ pub struct Observation {
     pub stack: Vec<StackView>,
     pub attacks: Vec<AttackAssignment>,
     pub blocks: Vec<BlockAssignment>,
+    pub(crate) combat_damage_step: u8,
+    pub(crate) first_strike_step: bool,
     pub result: Option<GameResult>,
     pub decision: Option<Decision>,
+    pub(crate) priority_controls: bool,
+    pub(crate) manual_active_main: bool,
     pub(crate) decision_owner: Option<SeatId>,
     pub(crate) equivalent_trigger_order: Option<Vec<ChoiceValue>>,
     pub(crate) trigger_order_previews: Vec<(ChoiceValue, ObjectRef)>,
     offer_effects: BTreeMap<OfferId, Arc<[Operation]>>,
     offer_advice: BTreeMap<OfferId, ActionAdvice>,
     equipment_advice: BTreeMap<OfferId, EquipmentAdvice>,
+    stack_target_advice: Vec<StackTargetAdvice>,
+    conditional_advice: BTreeMap<(OfferId, usize, Target), bool>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StackTargetAdvice {
+    pub controller: SeatId,
+    pub target: Target,
+    pub operand: usize,
+    pub operations: Arc<[Operation]>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +100,9 @@ pub struct CardView {
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
+    pub(crate) attached_to: Option<ObjectRef>,
+    pub(crate) counters: BTreeMap<String, u32>,
+    pub(crate) marked_damage: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +117,21 @@ pub struct StackView {
 }
 
 impl Observation {
+    pub fn stack_target_advice(&self) -> &[StackTargetAdvice] {
+        &self.stack_target_advice
+    }
+
+    pub fn conditional_effect_applies(
+        &self,
+        offer: OfferId,
+        instruction: usize,
+        target: Target,
+    ) -> Option<bool> {
+        self.conditional_advice
+            .get(&(offer, instruction, target))
+            .copied()
+    }
+
     pub fn equipment_advice(&self, offer: OfferId) -> Option<&EquipmentAdvice> {
         self.equipment_advice.get(&offer)
     }
@@ -204,6 +236,7 @@ pub fn observe(
             command: zone(Zone::Command).map(project).collect::<Result<_, _>>()?,
         });
     }
+    let (combat_damage_step, first_strike_step) = super::combat::public_damage_step(state);
     let mut observation = Observation {
         game_id: state.game_id().into(),
         viewer,
@@ -217,14 +250,21 @@ pub fn observe(
         stack: Vec::new(),
         attacks: state.combat().attacks().collect(),
         blocks: state.combat().blocks().collect(),
+        combat_damage_step,
+        first_strike_step,
         result: state.result(),
         decision: decision.filter(|decision| Some(decision.actor) == viewer_seat),
+        priority_controls: state.config().priority_controls,
+        manual_active_main: state.config().priority_controls
+            && viewer_seat.is_some_and(|seat| scheduler::manual_active_main(state, seat)),
         decision_owner: scheduler::decision_owner(state),
         equivalent_trigger_order: None,
         trigger_order_previews: Vec::new(),
         offer_effects: BTreeMap::new(),
         offer_advice: BTreeMap::new(),
         equipment_advice: BTreeMap::new(),
+        stack_target_advice: Vec::new(),
+        conditional_advice: BTreeMap::new(),
     };
     observation.stack = scheduler::stack(state)
         .iter()
@@ -335,6 +375,118 @@ pub(crate) fn populate_policy_advice(
     Ok(())
 }
 
+pub(crate) fn populate_tactical_advice(
+    catalog: &Catalog,
+    state: &State,
+    observation: &mut Observation,
+) -> Result<(), Error> {
+    let Some(decision) = observation.decision.as_ref() else {
+        return Ok(());
+    };
+    let actor = decision.actor;
+    if observation.viewer != Viewer::Seat(actor) {
+        return Ok(());
+    }
+    if let Some((offer, body)) = scheduler::optional_effect_body(catalog, state, actor)
+        && decision.offers.iter().any(|item| {
+            item.id == offer && item.choices.iter().any(|slot| slot.id == "optional_effect")
+        })
+    {
+        observation.offer_effects.insert(offer, Arc::from(body));
+    }
+    let mut stack_targets = Vec::new();
+    for entry in scheduler::stack(state)
+        .iter()
+        .filter(|entry| entry.object.controller != actor)
+    {
+        let object = &entry.object;
+        let Some(definition) = scheduler::public_stack_card(catalog, state, entry) else {
+            continue;
+        };
+        let Some(ability) = object
+            .program
+            .ability
+            .as_ref()
+            .and_then(|ability| definition.abilities.iter().find(|item| item.id == *ability))
+        else {
+            continue;
+        };
+        let operations: Arc<[Operation]> = Arc::from(ability.instructions.as_slice());
+        for (operand, target) in object.targets.iter().copied().enumerate() {
+            let visible = match target {
+                Target::Player { seat } => observation.player(seat).is_some(),
+                Target::Object { object } => observation
+                    .visible_card(object)
+                    .is_some_and(|card| card.definition.is_some()),
+                Target::Stack { stack } => observation.stack.iter().any(|item| item.id == stack),
+            };
+            if visible {
+                stack_targets.push(StackTargetAdvice {
+                    controller: object.controller,
+                    target,
+                    operand,
+                    operations: Arc::clone(&operations),
+                });
+            }
+        }
+    }
+    observation.stack_target_advice = stack_targets;
+
+    let characteristics = CharacteristicRead::new(state, catalog);
+    let mut conditions = BTreeMap::new();
+    for offer in &decision.offers {
+        let (Action::Cast { source, .. } | Action::Activate { source, .. }) = &offer.action else {
+            continue;
+        };
+        let Some(operations) = observation.offer_effects(offer.id) else {
+            continue;
+        };
+        for (instruction, operation) in operations.iter().enumerate() {
+            let Operation::ModifyTarget {
+                target,
+                condition: Some(predicate),
+                ..
+            } = operation
+            else {
+                continue;
+            };
+            let Some(slot) = offer
+                .choices
+                .iter()
+                .find(|slot| actions::target_index(&slot.id) == Some(usize::from(*target)))
+            else {
+                continue;
+            };
+            for candidate in &slot.options {
+                let ChoiceValue::Target {
+                    target: Target::Object { object },
+                } = candidate
+                else {
+                    continue;
+                };
+                if !observation
+                    .visible_card(*object)
+                    .is_some_and(|card| card.definition.is_some() && !card.face_down)
+                {
+                    continue;
+                }
+                if let Some(facts) = characteristics.current(*object)? {
+                    let context = MatchContext {
+                        controller: actor,
+                        source: Some(*source),
+                    };
+                    conditions.insert(
+                        (offer.id, instruction, Target::Object { object: *object }),
+                        matches(&facts, predicate, context),
+                    );
+                }
+            }
+        }
+    }
+    observation.conditional_advice = conditions;
+    Ok(())
+}
+
 fn simple_equipment_advice(
     catalog: &Catalog,
     state: &State,
@@ -423,6 +575,17 @@ fn card_view(
         power: None,
         toughness: None,
         keywords: Vec::new(),
+        attached_to: None,
+        counters: if visible || card.zone == Zone::Battlefield {
+            card.counters.clone()
+        } else {
+            BTreeMap::new()
+        },
+        marked_damage: if visible || card.zone == Zone::Battlefield {
+            card.marked_damage
+        } else {
+            0
+        },
     };
     if visible {
         let definition = characteristics
@@ -438,6 +601,14 @@ fn card_view(
         view.name = Some(definition.name.clone());
         view.card_types = definition.card_types.clone();
         if card.zone == Zone::Battlefield && !card.face_down {
+            if let Some(AttachmentTarget::Object(target)) = card.attached_to
+                && characteristics
+                    .state()
+                    .object(target)
+                    .is_ok_and(|host| host.zone == Zone::Battlefield && !host.face_down)
+            {
+                view.attached_to = Some(target);
+            }
             if let Some(facts) = characteristics.current(card.reference())? {
                 view.card_types = facts.types;
                 view.power = facts.power;
@@ -479,6 +650,7 @@ mod tests {
             colors: Vec::new(),
             color_identity: vec![ManaColor::Red],
             mana_cost: None,
+            aura_enchant: None,
             abilities: vec![AbilityDefinition {
                 id: format!("{id}:fixture:mana"),
                 kind: AbilityKind::Activated {
@@ -486,6 +658,7 @@ mod tests {
                 },
                 targets: Vec::new(),
                 instructions: Vec::new(),
+                costs: None,
             }],
             source: CardProvenance {
                 oracle_source_hash: "0".repeat(64),

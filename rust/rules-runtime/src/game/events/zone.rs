@@ -1,13 +1,15 @@
-use super::occurrences::{
-    DamageDeparture, capture_attack_departures, capture_damage_departures, capture_entry,
-    discover_entry,
-};
+use super::departures::{DepartureRequests, capture_batch, record_captured};
+use super::entry::{commit_entry, prepare_entry};
+use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};
+use super::{DepartureCause, DepartureDemand};
 use super::{EventError, EventId, EventKind, emit, tail};
+use crate::game::artifacts::attachment::AuraEnchant;
 use crate::game::artifacts::{CardId, Catalog};
+use crate::game::attachments::{PreparedAuraAttachment, validate_prepared_aura_attachment};
 use crate::game::scheduler::apnap_order;
 use crate::game::state::{CommanderDesignationId, ObjectRef, PhysicalCardId, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -392,6 +394,7 @@ impl ZonePublication {
         state: &mut State,
         catalog: &Catalog,
         to: ObjectRef,
+        before: Option<crate::game::layers::CharacteristicFacts>,
     ) -> Result<EventId, EventError> {
         let arrived = state.object(to)?;
         if arrived.zone != self.destination
@@ -409,6 +412,24 @@ impl ZonePublication {
         } else {
             None
         };
+        let is_token = arrived.kind == crate::game::state::ObjectKind::Token;
+        let mana_value = if self.destination == Zone::Battlefield {
+            Some(
+                catalog
+                    .card(&self.definition)
+                    .and_then(|card| card.mana_cost.as_ref())
+                    .map_or(0, |cost| {
+                        u32::from(cost.generic)
+                            + cost
+                                .colored
+                                .iter()
+                                .map(|&amount| u32::from(amount))
+                                .sum::<u32>()
+                    }),
+            )
+        } else {
+            None
+        };
         let event = emit(
             state,
             EventKind::ZoneChanged {
@@ -420,12 +441,14 @@ impl ZonePublication {
                 origin: self.origin,
                 to: public_object_zone(self.destination).then_some(to),
                 destination: self.destination,
-                entry: entry.clone(),
+                entry,
+                details: Some(super::ZoneDetails {
+                    before,
+                    token: is_token,
+                    mana_value,
+                }),
             },
         )?;
-        if let Some(facts) = entry.as_ref() {
-            discover_entry(state, catalog, event, facts)?;
-        }
         Ok(event)
     }
 }
@@ -457,50 +480,111 @@ pub fn commit_zone_change(
     catalog: &Catalog,
     draft: ZoneDraft,
 ) -> Result<Vec<ZoneArrival>, EventError> {
+    commit_zone_change_inner(state, catalog, draft, BTreeMap::new(), None)
+}
+
+fn commit_zone_change_inner(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    requests: DepartureRequests,
+    attachment: Option<(&AuraEnchant, PreparedAuraAttachment)>,
+) -> Result<Vec<ZoneArrival>, EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.zone_commit");
     if ZoneBasis::capture(state, &draft.proposals)? != draft.basis {
         return Err(EventError::Invalid("zone draft is stale"));
     }
-    let publications = draft
-        .resolved
-        .movements()
-        .iter()
-        .zip(&draft.basis.prior)
-        .map(|(movement, prior)| {
-            ZonePublication::plan(
-                catalog,
-                Some(prior.object),
-                prior.origin,
-                movement.destination(),
-                &prior.definition,
-                true,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    if let Some((enchant, prepared)) = attachment {
+        let [movement] = draft.resolved.movements() else {
+            return Err(EventError::Invalid(
+                "Aura attachment is sealed for one actual arrival",
+            ));
+        };
+        let [before] = draft.basis.prior.as_slice() else {
+            return Err(EventError::Invalid(
+                "Aura attachment has no exact prior object",
+            ));
+        };
+        let controller = movement
+            .controller()
+            .unwrap_or(if before.origin == Zone::Stack {
+                before.controller
+            } else {
+                before.owner
+            });
+        if before.object != prepared.source
+            || before.origin != prepared.origin
+            || prepared.controller != controller
+            || movement.destination() != Zone::Battlefield
+            || catalog
+                .card(&before.definition)
+                .and_then(|card| card.aura_enchant.as_ref())
+                != Some(enchant)
+        {
+            return Err(EventError::Invalid(
+                "Aura attachment does not bind this zone transition",
+            ));
+        }
+        validate_prepared_aura_attachment(state, catalog, enchant, &prepared)
+            .map_err(EventError::Dependency)?;
+    }
+
+    let mut entry_rules = Vec::with_capacity(draft.basis.prior.len());
+    let mut publications = Vec::with_capacity(draft.basis.prior.len());
+    for (movement, before) in draft.resolved.movements().iter().zip(&draft.basis.prior) {
+        let destination = movement.destination();
+        if destination == Zone::Battlefield
+            && attachment.is_none()
+            && catalog
+                .card(&before.definition)
+                .is_some_and(|card| card.aura_enchant.is_some())
+        {
+            return Err(EventError::Unsupported(
+                "Aura requires exact precommit attachment",
+            ));
+        }
+        entry_rules.push(prepare_entry(catalog, before, destination)?);
+        publications.push(ZonePublication::plan(
+            catalog,
+            Some(before.object),
+            before.origin,
+            destination,
+            &before.definition,
+            true,
+        )?);
+    }
     reserve_publications(state, &publications)?;
-    let departure_relationships = capture_attack_departures(state, &draft.basis.prior);
-    let mut damage_sources = capture_damage_departures(state, catalog, &draft.basis.prior)?;
+    let mut observations = capture_zone_before(state, catalog, &draft.basis.prior)?;
+    let mut captures = capture_batch(state, catalog, &draft.basis.prior, requests)?;
     let arrived = state.commit_resolved_zone_moves(&draft.resolved)?;
-    state
-        .events
-        .attack_departures
-        .extend(departure_relationships);
-    crate::game::layers::prune_stale_modifiers(state);
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
     }
+    if let Some((_, prepared)) = attachment {
+        let [object] = arrived.as_slice() else {
+            return Err(EventError::Invalid("Aura has no actual new incarnation"));
+        };
+        state.attach_to_object(*object, prepared.recipient)?;
+    }
+    for (&object, &entry) in arrived.iter().zip(&entry_rules) {
+        commit_entry(state, object, entry)?;
+    }
+    crate::game::layers::prune_stale_modifiers(state);
+
     let mut results = Vec::with_capacity(arrived.len());
-    for ((object, departure), publication) in
-        arrived.into_iter().zip(draft.basis.prior).zip(publications)
+    for (((object, departure), publication), entry_rule) in arrived
+        .into_iter()
+        .zip(draft.basis.prior)
+        .zip(publications)
+        .zip(entry_rules)
     {
         let destination = publication.destination;
-        let event = publication.publish(state, catalog, object)?;
-        if let Some(source) = damage_sources.remove(&departure.object) {
-            state
-                .events
-                .damage_departures
-                .push(DamageDeparture { source, event });
+        let event =
+            publication.publish(state, catalog, object, observations.facts(departure.object))?;
+        super::entry::record_entry_counters(state, object, event, entry_rule)?;
+        if let Some(capture) = captures.remove(&departure.object) {
+            record_captured(state, capture, event, destination, object)?;
         }
         results.push(ZoneArrival {
             previous: departure.object,
@@ -510,10 +594,70 @@ pub fn commit_zone_change(
             departure,
         });
     }
-
+    let events: Vec<_> = results.iter().map(|arrival| arrival.event).collect();
+    publish_zone_subscriptions(state, catalog, observations, &events)?;
     Ok(results)
 }
 
+pub fn commit_zone_change_attached(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    enchant: &AuraEnchant,
+    prepared: PreparedAuraAttachment,
+) -> Result<ZoneArrival, EventError> {
+    commit_zone_change_inner(
+        state,
+        catalog,
+        draft,
+        BTreeMap::new(),
+        Some((enchant, prepared)),
+    )?
+    .pop()
+    .ok_or(EventError::Invalid(
+        "Aura zone transaction did not produce an arrival",
+    ))
+}
+
+pub fn move_zone_attached(
+    state: &mut State,
+    catalog: &Catalog,
+    proposal: ZoneProposal,
+    enchant: &AuraEnchant,
+    prepared: PreparedAuraAttachment,
+) -> Result<ZoneArrival, EventError> {
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+        return Err(EventError::Unsupported(
+            "Aura entry still requires an owner choice",
+        ));
+    };
+    commit_zone_change_attached(state, catalog, draft, enchant, prepared)
+}
+
+pub fn move_zone_for_cost(
+    state: &mut State,
+    catalog: &Catalog,
+    proposal: ZoneProposal,
+    cause: DepartureCause,
+    demand: DepartureDemand,
+) -> Result<ZoneArrival, EventError> {
+    if !matches!(cause, DepartureCause::PaidCost { .. }) {
+        return Err(EventError::Invalid(
+            "a cost departure requires an authenticated paid cause",
+        ));
+    }
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, vec![proposal])? else {
+        return Err(EventError::Unsupported(
+            "paid zone movement still requires an owner choice",
+        ));
+    };
+    let requests = BTreeMap::from([(proposal.object, (cause, demand))]);
+    commit_zone_change_inner(state, catalog, draft, requests, None)?
+        .pop()
+        .ok_or(EventError::Invalid(
+            "paid zone transaction did not produce an arrival",
+        ))
+}
 /// Apply a known non-interactive batch. The caller must route an optional
 /// commander move through the typed continuation instead of declining it.
 pub fn move_zones(
@@ -558,7 +702,10 @@ fn publish_existing_arrival(
         !card.face_down && !card.phased_out,
     )?;
     reserve_publications(state, std::slice::from_ref(&publication))?;
-    publication.publish(state, catalog, to)
+    let empty = capture_zone_before(state, catalog, &[])?;
+    let event = publication.publish(state, catalog, to, None)?;
+    publish_zone_subscriptions(state, catalog, empty, &[event])?;
+    Ok(event)
 }
 
 /// Compatibility for a producer with separately committed movement.
@@ -578,10 +725,48 @@ pub fn publish_token_entry(
     catalog: &Catalog,
     to: ObjectRef,
 ) -> Result<EventId, EventError> {
-    if state.object(to)?.zone != Zone::Battlefield {
-        return Err(EventError::Invalid(
-            "token entry requires a battlefield arrival",
-        ));
+    publish_token_entries(state, catalog, &[to])?
+        .pop()
+        .ok_or(EventError::Invalid(
+            "token introduction has no actual event",
+        ))
+}
+
+/// State creates all tokens before calling this once for the simultaneous cohort.
+pub fn publish_token_entries(
+    state: &mut State,
+    catalog: &Catalog,
+    arrivals: &[ObjectRef],
+) -> Result<Vec<EventId>, EventError> {
+    let mut seen = BTreeSet::new();
+    let mut publications = Vec::with_capacity(arrivals.len());
+    for &reference in arrivals {
+        let card = state.object(reference)?;
+        if card.zone != Zone::Battlefield
+            || card.kind != crate::game::state::ObjectKind::Token
+            || !seen.insert(reference)
+        {
+            return Err(EventError::Invalid(
+                "token batch must identify distinct actual battlefield arrivals",
+            ));
+        }
+        publications.push(ZonePublication::plan(
+            catalog,
+            None,
+            Zone::Outside,
+            card.zone,
+            &card.definition,
+            !card.face_down && !card.phased_out,
+        )?);
     }
-    publish_existing_arrival(state, catalog, None, Zone::Outside, to)
+    reserve_publications(state, &publications)?;
+    let observations = capture_zone_before(state, catalog, &[])?;
+    let events = arrivals
+        .iter()
+        .copied()
+        .zip(publications)
+        .map(|(reference, publication)| publication.publish(state, catalog, reference, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    publish_zone_subscriptions(state, catalog, observations, &events)?;
+    Ok(events)
 }

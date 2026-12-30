@@ -6,6 +6,7 @@ use super::{
 };
 use crate::game::artifacts::Catalog;
 use crate::game::combat;
+use crate::game::events::{self, EventKind};
 use crate::game::sba::{self, SbaCommit, SbaProgress};
 use crate::game::state::{GameResult, SeatId, State, Zone};
 use crate::game::wire::Error;
@@ -85,8 +86,9 @@ pub(super) fn require_cleanup_priority(resume: &mut AfterChecks) {
 }
 
 pub(super) fn finish_checks(state: &mut State, resume: AfterChecks) -> Result<Work, Error> {
+    let retained = matches!(resume, AfterChecks::RetainedPriority { .. });
     let anchor = match resume {
-        AfterChecks::Priority { anchor } => anchor,
+        AfterChecks::Priority { anchor } | AfterChecks::RetainedPriority { anchor } => anchor,
         AfterChecks::Cleanup {
             force_priority: false,
         } if stack(state).is_empty() => {
@@ -98,8 +100,11 @@ pub(super) fn finish_checks(state: &mut State, resume: AfterChecks) -> Result<Wo
         .into_iter()
         .next()
         .ok_or_else(|| invalid_state("No live pilot can receive priority"))?;
+    if !retained {
+        super::policies::note_new_round(state)?;
+    }
     state.scheduler.turn.priority = Some(holder);
-    Ok(Work::Issue(holder, PendingKind::Priority))
+    Ok(Work::Priority(holder))
 }
 
 pub(super) fn retire_priority(state: &mut State) {
@@ -112,7 +117,8 @@ pub(super) fn eliminate(
     state: &mut State,
     seats: &[SeatId],
 ) -> Result<bool, Error> {
-    state.eliminate_many(seats).map_err(invalid_state)?;
+    let departures = events::capture_elimination_departures(state, catalog, seats)?;
+    let actual = state.eliminate_many(seats)?;
     combat::reconcile_after_departure(catalog, state)?;
     let mut prior_stack = std::mem::take(&mut state.scheduler.stack);
     // Rule abilities can retain a departed source while their controller lives.
@@ -128,9 +134,15 @@ pub(super) fn eliminate(
     });
     state.scheduler.stack = prior_stack;
     retire_priority(state);
+    let mut eliminated = Vec::with_capacity(seats.len());
     for seat in seats {
-        record(state, SchedulerEvent::PlayerEliminated { seat: *seat })?;
+        let event = events::emit(
+            state,
+            EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: *seat }),
+        )?;
+        eliminated.push((*seat, event));
     }
+    events::publish_elimination_departures(state, departures, &actual, &eliminated)?;
     let result = match apnap_order(state).as_slice() {
         [] => GameResult::Draw,
         [winner] => GameResult::Winner(*winner),

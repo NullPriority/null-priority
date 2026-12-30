@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use serde::{Deserialize, Serialize};
 
 use super::modifiers;
+use super::quantities::base_values;
 use super::{EffectiveCreature, definition};
 use crate::game::artifacts::{CardDefinition, CardType, Catalog, Keyword, ManaColor};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
@@ -42,7 +43,7 @@ pub struct CastingSubject {
     pub origin: Zone,
 }
 
-fn available_card(state: &State, reference: ObjectRef) -> Result<Option<&Card>, Error> {
+pub(super) fn available_card(state: &State, reference: ObjectRef) -> Result<Option<&Card>, Error> {
     let card = state.card(reference.id).filter(|card| {
         card.reference() == reference && card.zone != Zone::Outside && !card.phased_out
     });
@@ -122,7 +123,12 @@ impl<'a> CharacteristicRead<'a> {
                 sources.as_ref().map_err(Clone::clone)?,
             )?
         } else {
-            modifiers::ResultValues::printed(printed)
+            let controller = if card.zone == Zone::Stack {
+                card.controller
+            } else {
+                card.owner
+            };
+            base_values(self.state, self.catalog, card, printed, controller)?
         };
         Ok(Some(assemble_characteristics(
             card,
@@ -180,7 +186,7 @@ pub fn casting_characteristics(
         printed,
         Zone::Stack,
         subject.actor,
-        modifiers::ResultValues::printed(printed),
+        base_values(state, catalog, card, printed, subject.actor)?,
     ))
 }
 

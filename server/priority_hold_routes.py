@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
@@ -17,8 +17,12 @@ from .request_auth import HexId32, RequestRuntime, StrictModel, _bearer, _csrf, 
 from .store import StoreForbidden, StoreNotFound
 from .table_settings import MatchPrioritySettings, account_priority_defaults
 
+if TYPE_CHECKING:
+    from .native_game import NativeGames
+
 
 class _PriorityRuntime(RequestRuntime, Protocol):
+    native_games: NativeGames
     rewinds: GameRewinds
     priority_policies: MatchPrioritySettings
 
@@ -64,15 +68,29 @@ async def _priority_holds(
 
     try:
         _, seat = runtime.store.game_access(game_id, guest_id)
-        holds = body.holds() if body is not None else None
-        timeline = (runtime.rewinds.public_state(game_id) or {}).get("timeline_id") if negotiated else None
+        native = game_id in runtime.native_games
+        timeline = (runtime.rewinds.public_state(game_id) or {}).get("timeline_id") if negotiated or native else None
 
         def admit() -> None:
             if (runtime.store.authenticate(token)["guest_id"] != guest_id
                     or runtime.store.game_access(game_id, guest_id)[1] != seat):
                 raise StoreForbidden("The game seat changed")
-            if negotiated:
+            if negotiated or native:
                 check_timeline(timeline)
+
+        if native:
+            snapshot = await runtime.native_games.priority_holds(
+                game_id, token, guest_id, seat,
+                settings=body.model_dump(exclude_none=True) if body is not None else None,
+                admit=admit,
+            )
+            if body is None:
+                admit()
+                defaults = account_priority_defaults(runtime.store.table_settings(guest_id)["preferences"])
+                return {**snapshot, "defaults": defaults.to_dict()}
+            return snapshot
+
+        holds = body.holds() if body is not None else None
 
         def save(accepted: PriorityWindowHolds) -> None:
             current_timeline = timeline if negotiated else (runtime.rewinds.public_state(game_id) or {}).get("timeline_id")

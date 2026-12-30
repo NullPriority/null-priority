@@ -1,5 +1,8 @@
 //! Priority passing and the end of a consecutive pass round (CR 117.3d, 117.4).
 
+pub mod window;
+pub mod yield_policy;
+
 /// The end-of-combat activation window is independent of who controls the source.
 pub fn activation_end_combat_step_permitted(phase: &str, step: &str) -> bool {
     matches!((phase, step), ("combat", "end_combat"))
@@ -62,7 +65,7 @@ impl PriorityPassEvent {
     pub const IMPORTANCE: u8 = 0;
 
     fn snapshot(actor: &str, automatic: bool, mana: [u64; 6]) -> Option<Self> {
-        (!automatic || mana != [0; 6]).then(|| Self {
+        announce_priority_pass(automatic, mana != [0; 6]).then(|| Self {
             seat: actor.to_owned(),
             mana,
         })
@@ -158,19 +161,21 @@ impl PriorityRound {
             return Err(PriorityPassError::InvalidSeat);
         }
 
-        let followup = if pass_round_complete(self.passes.len() + 1, active_seats.len()) {
-            if stack_waiting {
-                PriorityFollowup::ResolveStack
-            } else {
-                PriorityFollowup::AdvanceStep
-            }
-        } else {
-            let next = next_active_after(actor, turn_order, active_seats);
-            if next.is_empty() {
-                return Err(PriorityPassError::InvalidSeat);
-            }
-            PriorityFollowup::GivePriority(next.to_owned())
-        };
+        let live: Vec<_> = turn_order
+            .iter()
+            .filter(|seat| active_seats.contains(seat))
+            .map(String::as_str)
+            .collect();
+        if live.len() != active_seats.len() {
+            return Err(PriorityPassError::InvalidSeat);
+        }
+        let passed: Vec<_> = self.passes.iter().map(String::as_str).collect();
+        let followup =
+            match plan_consecutive_pass(self.seat(), actor, &passed, &live, stack_waiting)? {
+                RoundAdvance::GivePriority(seat) => PriorityFollowup::GivePriority(seat.into()),
+                RoundAdvance::ResolveStack => PriorityFollowup::ResolveStack,
+                RoundAdvance::AdvanceStep => PriorityFollowup::AdvanceStep,
+            };
         match &followup {
             PriorityFollowup::GivePriority(next) => {
                 self.passes.push(actor.to_owned());
@@ -186,6 +191,65 @@ impl PriorityRound {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RoundAdvance<S> {
+    GivePriority(S),
+    ResolveStack,
+    AdvanceStep,
+}
+
+/// Plans an admitted consecutive pass over the same directed live cohort.
+/// Keeps the actual seat keys and checks the saved prefix before mutation.
+pub fn plan_consecutive_pass<S: Copy + Eq>(
+    holder: Option<S>,
+    actor: S,
+    passed: &[S],
+    live: &[S],
+    stack_waiting: bool,
+) -> Result<RoundAdvance<S>, PriorityPassError> {
+    if holder != Some(actor) {
+        return Err(PriorityPassError::SeatDoesNotHavePriority);
+    }
+    let index = live
+        .iter()
+        .position(|seat| *seat == actor)
+        .ok_or(PriorityPassError::InvalidSeat)?;
+    if passed.len() >= live.len()
+        || live
+            .iter()
+            .enumerate()
+            .any(|(i, seat)| live[..i].contains(seat))
+    {
+        return Err(PriorityPassError::InvalidSeat);
+    }
+    if passed
+        .iter()
+        .enumerate()
+        .any(|(i, seat)| *seat == actor || passed[..i].contains(seat))
+    {
+        return Err(PriorityPassError::DuplicatePass);
+    }
+    let first = (index + live.len() - passed.len()) % live.len();
+    if passed
+        .iter()
+        .enumerate()
+        .any(|(offset, seat)| live[(first + offset) % live.len()] != *seat)
+    {
+        return Err(PriorityPassError::InvalidSeat);
+    }
+    if passed.len() + 1 == live.len() {
+        return Ok(if stack_waiting {
+            RoundAdvance::ResolveStack
+        } else {
+            RoundAdvance::AdvanceStep
+        });
+    }
+    Ok(RoundAdvance::GivePriority(live[(index + 1) % live.len()]))
+}
+
+pub fn announce_priority_pass(automatic: bool, unspent_mana: bool) -> bool {
+    !automatic || unspent_mana
+}
 fn pass_round_complete(passes: usize, active_seats: usize) -> bool {
     passes >= active_seats
 }
@@ -613,25 +677,6 @@ pub mod python {
         }
         Ok(())
     }
-}
-
-fn next_active_after<'a>(
-    seat: &str,
-    turn_order: &'a [String],
-    active_seats: &'a [String],
-) -> &'a str {
-    if let Some(index) = turn_order.iter().position(|candidate| candidate == seat) {
-        let (before, after) = turn_order.split_at(index + 1);
-        if let Some(candidate) = after
-            .iter()
-            .chain(before)
-            .find(|candidate| active_seats.contains(candidate))
-        {
-            return candidate;
-        }
-    }
-    // An incomplete pass round always has at least two active seats.
-    &active_seats[0]
 }
 
 #[cfg(test)]

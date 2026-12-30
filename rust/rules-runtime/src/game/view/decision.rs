@@ -5,7 +5,7 @@ use super::browser::label;
 use super::forms::{choice_field, options};
 use crate::game::scheduler::Step;
 use crate::game::state::ObjectRef;
-use crate::game::wire::{Action, Decision, DecisionKind, Error, ErrorCode};
+use crate::game::wire::{Action, ChoiceValue, Decision, DecisionKind, Error, ErrorCode};
 use serde_json::{Value, json};
 pub(super) fn project_decision(
     observation: &Observation,
@@ -14,6 +14,9 @@ pub(super) fn project_decision(
     let mut actions = Vec::with_capacity(decision.offers.len());
     let mut allow = Vec::new();
     let mut context = json!({});
+    if decision.kind == DecisionKind::Priority && observation.manual_active_main {
+        context["manual_main_priority"] = json!(true);
+    }
     for offer in &decision.offers {
         let trigger_order = offer.choices.iter().find(|slot| slot.id == "trigger_order");
         let (action, caption, source) = if trigger_order.is_some() {
@@ -37,7 +40,28 @@ pub(super) fn project_decision(
                 row["label"] = json!(format!("{caption} {name}"));
             }
         }
-        if !offer.choices.is_empty() {
+        if offer.action == Action::Pass {
+            for slot in &offer.choices {
+                let ids = slot
+                    .options
+                    .iter()
+                    .filter_map(|value| match value {
+                        ChoiceValue::Option { id } => Some(id),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                match slot.id.as_str() {
+                    "yield" => context["yield_modes"] = json!(ids),
+                    "ignored_activation_ids" => row["native_waivable_activations"] = json!(ids),
+                    "pass_turn_sequence" => {
+                        if let Some(turn) = ids.first().and_then(|id| id.parse::<u64>().ok()) {
+                            row["native_pass_turn_sequence"] = json!(turn);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        } else if !offer.choices.is_empty() {
             let mut fields = offer
                 .choices
                 .iter()
@@ -128,6 +152,7 @@ fn presentation(action: &Action) -> (&'static str, &'static str, Option<ObjectRe
         Action::Keep => ("keep", "Keep hand", None),
         Action::Mulligan => ("mulligan", "Mulligan", None),
         Action::Concede => ("concede", "Concede", None),
+        Action::UndoMana { source } => ("undo_mana", "Undo mana from", Some(*source)),
         Action::PlayLand { source } => ("play_land", "Play", Some(*source)),
         Action::Cast { source, .. } => ("cast", "Cast", Some(*source)),
         Action::Activate { source, .. } => ("activate", "Activate", Some(*source)),

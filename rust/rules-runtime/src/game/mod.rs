@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod artifacts;
+pub mod attachments;
 pub mod combat;
 pub mod effects;
 pub mod events;
@@ -18,7 +19,8 @@ pub mod wire;
 use std::sync::Arc;
 
 pub use artifacts::Catalog;
-use state::{DeckSetup, Fixture, SeatId, Snapshot, State, StateError};
+pub use scheduler::{PriorityEdit, PriorityEditReceipt, PriorityStatus};
+use state::{DeckSetup, Fixture, SeatId, Snapshot, State};
 pub use view::Observation;
 pub use wire::{Command, Error, ErrorCode, PaymentQuoteRequest, Transition, Viewer};
 
@@ -29,13 +31,13 @@ pub struct Game {
 
 impl Game {
     pub fn create(catalog: Arc<Catalog>, setup: DeckSetup) -> Result<Self, Error> {
-        let mut state = State::new(&catalog, setup).map_err(state_error)?;
+        let mut state = State::new(&catalog, setup)?;
         scheduler::initialize(&catalog, &mut state)?;
         Ok(Self { catalog, state })
     }
 
     pub fn from_checked_fixture(catalog: Arc<Catalog>, fixture: Fixture) -> Result<Self, Error> {
-        let mut state = State::from_fixture(&catalog, fixture).map_err(state_error)?;
+        let mut state = State::from_fixture(&catalog, fixture)?;
         scheduler::initialize_fixture(&catalog, &mut state)?;
         Ok(Self { catalog, state })
     }
@@ -44,13 +46,18 @@ impl Game {
         self.state.snapshot(self.catalog.fingerprint())
     }
 
+    /// Borrows the authoritative state for trusted record codecs.
+    pub fn trusted_state(&self) -> &State {
+        &self.state
+    }
+
     /// Retires a game into its trusted checkpoint without copying its state.
     pub fn into_snapshot(self) -> Snapshot {
         self.state.into_snapshot(self.catalog.fingerprint())
     }
 
     pub fn restore(catalog: Arc<Catalog>, snapshot: Snapshot) -> Result<Self, Error> {
-        let state = snapshot.restore(&catalog).map_err(state_error)?;
+        let state = snapshot.restore(&catalog)?;
         scheduler::validate_restored(&catalog, &state)?;
         Ok(Self { catalog, state })
     }
@@ -62,6 +69,35 @@ impl Game {
 
     pub fn is_over(&self) -> bool {
         self.state.result().is_some()
+    }
+
+    /// Reads the exact native clock for trusted record codecs.
+    pub fn priority_clock(&self) -> crate::priority::yield_policy::WindowTime {
+        scheduler::priority_window_clock(&self.state)
+    }
+
+    pub fn priority_status(&self, viewer: Viewer) -> Result<PriorityStatus, Error> {
+        scheduler::priority_status(&self.state, priority_actor(viewer)?)
+    }
+
+    pub fn edit_priority(
+        &mut self,
+        viewer: Viewer,
+        edit: &PriorityEdit,
+    ) -> Result<PriorityEditReceipt, Error> {
+        let seat = priority_actor(viewer)?;
+        let revision = self.state.revision();
+        let mut transaction = self.state.stage_transaction();
+        let staged = transaction.state_mut();
+        let receipt = scheduler::edit_priority(staged, seat, edit)?;
+        if staged.revision() != revision {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Priority edit changed the game revision",
+            ));
+        }
+        transaction.commit();
+        Ok(receipt)
     }
 
     pub fn observe(&self, viewer: Viewer) -> Result<Observation, Error> {
@@ -111,7 +147,7 @@ impl Game {
         newest: bool,
         before: Option<u64>,
     ) -> Result<view::events::EventPage, Error> {
-        view::events::page(&self.state, viewer, after, limit, newest, before)
+        view::events::page(&self.catalog, &self.state, viewer, after, limit, newest, before)
     }
 
     pub fn submit(&mut self, command: &Command) -> Result<Transition, Error> {
@@ -174,6 +210,10 @@ impl Game {
             view::populate_policy_advice(&self.catalog, &self.state, &mut observation)
                 .map_err(PilotError::Observation)?;
         }
+        if policy.needs_tactical_advice() {
+            view::populate_tactical_advice(&self.catalog, &self.state, &mut observation)
+                .map_err(PilotError::Observation)?;
+        }
         let Some(pick) = policy.propose(&observation).map_err(PilotError::Policy)? else {
             return Ok(None);
         };
@@ -183,10 +223,12 @@ impl Game {
     }
 }
 
-fn state_error(error: StateError) -> Error {
-    match error {
-        StateError::Unsupported(reason) => Error::unsupported("game.state", "native state", reason),
-        StateError::Deck(error) => error,
-        _ => Error::new(ErrorCode::InvalidState, error.to_string()),
+fn priority_actor(viewer: Viewer) -> Result<SeatId, Error> {
+    match viewer {
+        Viewer::Seat(seat) => Ok(seat),
+        Viewer::Spectator => Err(Error::new(
+            ErrorCode::ForeignPilot,
+            "A player seat is required for priority controls",
+        )),
     }
 }

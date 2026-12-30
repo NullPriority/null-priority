@@ -49,6 +49,7 @@ impl From<V1Provenance> for PackProvenance {
             capability_evidence_fingerprint: value.capability_evidence_fingerprint,
             authoring_inputs_sha256: None,
             producer_extension_sha256: None,
+            profile_receipt: None,
         }
     }
 }
@@ -201,6 +202,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
             kind,
             targets,
             instructions,
+            costs: None,
         });
     }
     if statics.next().is_some() {
@@ -222,6 +224,7 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         colors: Vec::new(),
         color_identity: card.color_identity,
         mana_cost: card.mana_cost,
+        aura_enchant: None,
         abilities,
         source: card.source,
     })

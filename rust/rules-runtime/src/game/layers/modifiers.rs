@@ -4,9 +4,13 @@ use serde::{Deserialize, Serialize};
 
 use super::definition;
 use super::predicates::{MatchContext, PredicateFacts};
-use crate::game::artifacts::continuous::RecipientBinding;
-use crate::game::artifacts::{CardDefinition, CardType, Catalog, ContinuousModifier, Keyword};
-use crate::game::state::{AttachmentTarget, Card, ObjectRef, State, Zone};
+use super::quantities::{base_values, public_condition_holds, quantity_stat_deltas};
+use crate::game::artifacts::continuous::{QualifiedContinuousModifier, RecipientBinding};
+use crate::game::artifacts::{
+    AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, Keyword,
+};
+use crate::game::attachments::current_object_attachment;
+use crate::game::state::{Card, ObjectRef, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use crate::stat_operations::{self, Stats};
 
@@ -51,7 +55,25 @@ pub struct TimedModifier {
     pub(super) modifier: Modifier,
 }
 
-pub(super) struct StaticSources<'a>(Vec<(&'a Card, &'a ContinuousModifier)>);
+#[derive(Clone, Copy)]
+enum StaticEffect<'a> {
+    Fixed(&'a ContinuousModifier),
+    Qualified(&'a QualifiedContinuousModifier),
+}
+
+impl<'a> StaticEffect<'a> {
+    fn base(self) -> &'a ContinuousModifier {
+        match self {
+            Self::Fixed(value) => value,
+            Self::Qualified(value) => &value.base,
+        }
+    }
+}
+
+pub(super) struct StaticSources<'a> {
+    catalog: &'a Catalog,
+    sources: Vec<(&'a Card, StaticEffect<'a>)>,
+}
 
 impl<'a> StaticSources<'a> {
     pub(super) fn collect(state: &'a State, catalog: &'a Catalog) -> Result<Self, Error> {
@@ -62,11 +84,21 @@ impl<'a> StaticSources<'a> {
         {
             sources.extend(
                 definition(catalog, source)?
-                    .continuous_modifiers()
-                    .map(|modifier| (source, modifier)),
+                    .abilities
+                    .iter()
+                    .filter_map(|ability| {
+                        let effect = match &ability.kind {
+                            AbilityKind::Continuous { modifier } => StaticEffect::Fixed(modifier),
+                            AbilityKind::QualifiedContinuous { modifier } => {
+                                StaticEffect::Qualified(modifier)
+                            }
+                            _ => return None,
+                        };
+                        Some((source, effect))
+                    }),
             );
         }
-        Ok(Self(sources))
+        Ok(Self { catalog, sources })
     }
 }
 
@@ -141,33 +173,35 @@ fn turn_duration_error() -> Error {
     )
 }
 
-fn is_attached_to(source: &Card, recipient: &Card) -> bool {
-    source.attached_to == Some(AttachmentTarget::Object(recipient.reference()))
-        && recipient.attachments.contains(&source.reference())
+fn binding_matches(
+    state: &State,
+    source: &Card,
+    recipient: &Card,
+    binding: &RecipientBinding,
+) -> Result<bool, Error> {
+    Ok(match binding {
+        RecipientBinding::Battlefield { .. } => true,
+        RecipientBinding::AttachedObject { .. } => {
+            current_object_attachment(state, source.reference())?
+                .is_some_and(|link| link.recipient == recipient.reference())
+        }
+        RecipientBinding::SourceObject { .. } => source.reference() == recipient.reference(),
+    })
 }
 
-/// Earlier facts establish membership. This wave admits only layers 6 and 7c changes.
+/// Earlier facts establish membership, and layer 7a precedes additive stats.
 pub(super) fn current_values(
     state: &State,
     card: &Card,
     printed: &CardDefinition,
     sources: &StaticSources<'_>,
 ) -> Result<ResultValues, Error> {
-    let creature = printed.has_type(CardType::Creature);
-    if creature && (printed.power.is_none() || printed.toughness.is_none()) {
-        return Err(Error::new(
-            ErrorCode::InvalidArtifact,
-            "admitted creature needs fixed power and toughness",
-        ));
-    }
+    let base = base_values(state, sources.catalog, card, printed, card.controller)?;
     let opcode = stat_operations::operation_code("modify_power_toughness")
         .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-seven operation"))?;
     let mut values = AdditiveValues {
-        stats: (
-            printed.power.map(i64::from),
-            printed.toughness.map(i64::from),
-        ),
-        keywords: printed.keywords.clone(),
+        stats: (base.power.map(i64::from), base.toughness.map(i64::from)),
+        keywords: base.keywords,
     };
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
@@ -175,10 +209,9 @@ pub(super) fn current_values(
         values.adjust_stats(opcode, counter_delta, counter_delta)?;
     }
     let earlier = PredicateFacts::before_modifiers(card, printed);
-    for (source, effect) in &sources.0 {
-        if matches!(&effect.recipients, RecipientBinding::AttachedObject { .. })
-            && !is_attached_to(source, card)
-        {
+    for &(source, active) in &sources.sources {
+        let effect = active.base();
+        if !binding_matches(state, source, card, &effect.recipients)? {
             continue;
         }
         let predicate = effect.recipients.predicate();
@@ -192,9 +225,29 @@ pub(super) fn current_values(
             controller: source.controller,
             source: Some(source.reference()),
         };
-        if earlier.matches(predicate, context) {
-            values.apply(&effect.modifier, opcode)?;
+        if !earlier.matches(predicate, context) {
+            continue;
         }
+        if let StaticEffect::Qualified(qualified) = active {
+            if let Some(condition) = &qualified.condition
+                && !public_condition_holds(
+                    state,
+                    sources.catalog,
+                    condition,
+                    context,
+                    Some(card.reference()),
+                )?
+            {
+                continue;
+            }
+            if let Some(quantity) = &qualified.quantity
+                && let Some((power, toughness)) =
+                    quantity_stat_deltas(state, sources.catalog, quantity, context)?
+            {
+                values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
+            }
+        }
+        values.apply(&effect.modifier, opcode)?;
     }
     for effect in &state.continuous_effects {
         if effect.target == card.reference() {

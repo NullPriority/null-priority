@@ -7,10 +7,18 @@ mod choices;
 mod continuation;
 mod execution;
 mod placement;
+mod policies;
 mod stabilization;
 mod turn;
 mod types;
 
+pub use policies::{
+    PriorityBoundary, PriorityEdit, PriorityEditReceipt, PriorityHoldView, PriorityStatus,
+    PriorityWindowOutcome,
+};
+pub(crate) use policies::{
+    edit_priority, manual_active_main, priority_status, priority_window_clock,
+};
 pub use turn::{active_player, apnap_order, turn};
 pub use types::{
     Direction, ProgramRef, PublicStackAnnouncement, SchedulerEvent, SchedulerState,
@@ -19,8 +27,8 @@ pub use types::{
 
 pub(crate) use super::events::TriggerReceiptId;
 pub(crate) use choices::{
-    damage_replacement_slot, decode_damage_replacement, decode_zone_replacement, priority_context,
-    zone_replacement_slot,
+    damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
+    decode_zone_replacement, optional_effect_slot, priority_context, zone_replacement_slot,
 };
 use choices::{decision_for, validate_prefix, validate_selection};
 pub(crate) use continuation::validate_restored;
@@ -33,7 +41,7 @@ pub(crate) use types::{PendingDecision, PendingKind};
 use super::actions;
 use super::artifacts::Catalog;
 use super::events::{self, EventKind};
-use super::state::{SeatId, State, StateError};
+use super::state::{SeatId, State};
 use super::wire::{
     Command, Decision, DecisionId, Error, ErrorCode, Offer, OfferId, PaymentQuoteRequest,
     Transition,
@@ -46,7 +54,7 @@ pub(crate) fn initialize(catalog: &Catalog, state: &mut State) -> Result<(), Err
     initialize_anchor(state);
     let hand_size = state.config().opening_hand_size;
     for seat in apnap_order(state) {
-        draw(state, seat, hand_size)?;
+        draw(catalog, state, seat, hand_size, events::DrawMode::Opening)?;
     }
     drive(catalog, state, Work::OpenRound)
 }
@@ -79,6 +87,25 @@ pub fn decision(catalog: &Catalog, state: &State) -> Result<Option<Decision>, Er
         .transpose()
 }
 
+pub(crate) fn optional_effect_body<'a>(
+    catalog: &'a Catalog,
+    state: &State,
+    seat: SeatId,
+) -> Option<(OfferId, &'a [super::artifacts::Operation])> {
+    let pending = state
+        .scheduler
+        .pending
+        .as_ref()
+        .filter(|pending| pending.actor == seat)?;
+    let PendingKind::Effect(held) = &pending.kind else {
+        return None;
+    };
+    if held.actor() != seat || !live(state, seat) {
+        return None;
+    }
+    held.optional_effect_body(catalog, stack(state).last()?)
+        .map(|body| (OfferId(0), body))
+}
 pub fn decision_owner(state: &State) -> Option<SeatId> {
     state
         .scheduler
@@ -91,6 +118,23 @@ pub fn priority_pass_count(state: &State) -> usize {
     state.scheduler.passes.len()
 }
 
+/// Waiting batch rows that have been transferred into a held stack-placement
+/// decision and are still dependent on current/departure occurrence facts.
+pub fn pending_trigger_frames(state: &State) -> impl Iterator<Item = &events::Trigger> {
+    let (first, remaining) = match state
+        .scheduler
+        .pending
+        .as_ref()
+        .map(|pending| &pending.kind)
+    {
+        Some(PendingKind::TriggerTarget {
+            trigger, remaining, ..
+        }) => (Some(trigger.as_ref()), remaining.as_slice()),
+        Some(PendingKind::TriggerOrder { request, .. }) => (None, request.triggers.as_slice()),
+        _ => (None, &[][..]),
+    };
+    first.into_iter().chain(remaining)
+}
 pub fn stack(state: &State) -> &[StackEntry] {
     &state.scheduler.stack
 }
@@ -191,16 +235,28 @@ pub(crate) fn submit(
         command.expected_revision,
         command.decision_id,
     )?;
-    let offer = authorize_offer(catalog, state, pending, command.offer_id)?;
-    validate_selection(&offer, &command.selection)?;
+    let issued = decision_for(catalog, state, pending)?;
+    let offer = issued
+        .offers
+        .iter()
+        .find(|offer| offer.id == command.offer_id)
+        .ok_or_else(|| Error::new(ErrorCode::UnknownOffer, "Offer is no longer available"))?;
+    validate_selection(offer, &command.selection)?;
     let event_cursor = events::tail(state);
-    let revision = state.advance_revision().map_err(invalid_state)?;
+    let revision = state.advance_revision()?;
     let pending = state
         .scheduler
         .pending
         .take()
         .ok_or_else(|| invalid_state("Decision vanished after authorization"))?;
-    let work = run_response(catalog, state, pending, &offer, &command.selection)?;
+    let work = run_response(
+        catalog,
+        state,
+        pending,
+        offer,
+        &issued.offers,
+        &command.selection,
+    )?;
     drive(catalog, state, work)?;
     Ok(Transition {
         revision,
@@ -238,6 +294,7 @@ fn issue(state: &mut State, actor: SeatId, kind: PendingKind) -> Result<(), Erro
     state.scheduler.pending = Some(PendingDecision {
         id: DecisionId(counter),
         issued_revision: Some(state.revision()),
+        priority_grant: None,
         actor,
         kind,
     });
@@ -253,35 +310,22 @@ fn increment(counter: u64, label: &str) -> Result<u64, Error> {
 }
 
 fn record(state: &mut State, kind: SchedulerEvent) -> Result<(), Error> {
-    events::emit(state, EventKind::Scheduler(kind)).map_err(event_error)?;
+    events::emit(state, EventKind::Scheduler(kind))?;
     Ok(())
 }
 
-fn draw(state: &mut State, seat: SeatId, count: usize) -> Result<(), Error> {
-    for _ in state.draw(seat, count).map_err(state_error)? {
-        events::emit(state, EventKind::CardDrawn { seat }).map_err(event_error)?;
+fn draw(
+    catalog: &Catalog,
+    state: &mut State,
+    seat: SeatId,
+    count: usize,
+    mode: events::DrawMode,
+) -> Result<(), Error> {
+    for _ in state.draw(seat, count)? {
+        events::publish_committed_draw(state, catalog, seat, mode)?;
     }
     Ok(())
 }
-
-fn state_error(error: StateError) -> Error {
-    match error {
-        StateError::Unsupported(capability) => {
-            Error::unsupported(capability, "state", error.to_string())
-        }
-        _ => invalid_state(error),
-    }
-}
-
 fn invalid_state(error: impl Display) -> Error {
     Error::new(ErrorCode::InvalidState, error.to_string())
-}
-
-fn event_error(error: events::EventError) -> Error {
-    match error {
-        events::EventError::Unsupported(capability) => {
-            Error::unsupported(capability, "events", error.to_string())
-        }
-        _ => invalid_state(error),
-    }
 }

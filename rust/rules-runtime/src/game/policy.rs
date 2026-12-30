@@ -1,10 +1,15 @@
 //! Deterministic headless decisions over the same seat-limited view as a client.
 
+mod checkpoint;
 mod choices;
+mod interaction;
 mod priority;
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
+
+pub use checkpoint::{ExpectedPolicy, IncompatiblePolicy, PolicyCheckpoint};
 
 use super::artifacts::{CardType, Keyword};
 use super::combat::declaration_slot_id;
@@ -17,13 +22,19 @@ use super::wire::{
 
 const MAX_OPTIONS: usize = 65_536;
 const MAX_OPTIONAL_ACTIVATIONS_PER_TURN: usize = 16;
+const MAX_ADVICE_OPERATIONS: usize = 128;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum PolicyVersion {
+    #[serde(rename = "bounded-aggro-v1")]
     V1,
     #[default]
+    #[serde(rename = "bounded-aggro-v1.1")]
     V1_1,
+    #[serde(rename = "bounded-tactics-v2")]
     V2,
+    #[serde(rename = "bounded-tactics-v3")]
+    V3,
 }
 
 impl PolicyVersion {
@@ -32,11 +43,12 @@ impl PolicyVersion {
             Self::V1 => "bounded-aggro-v1",
             Self::V1_1 => "bounded-aggro-v1.1",
             Self::V2 => "bounded-tactics-v2",
+            Self::V3 => "bounded-tactics-v3",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::V1, Self::V1_1, Self::V2]
+        [Self::V1, Self::V1_1, Self::V2, Self::V3]
             .into_iter()
             .find(|version| version.id() == id)
     }
@@ -83,6 +95,8 @@ pub(crate) struct PolicyPick {
     activation: Option<(u64, ActivationUse)>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct ActivationUse {
     source: ObjectRef,
     ability: String,
@@ -120,7 +134,11 @@ impl Policy {
     }
 
     pub fn needs_action_advice(&self) -> bool {
-        self.version == PolicyVersion::V2
+        matches!(self.version, PolicyVersion::V2 | PolicyVersion::V3)
+    }
+
+    pub fn needs_tactical_advice(&self) -> bool {
+        self.version == PolicyVersion::V3
     }
 
     pub fn choose(&mut self, view: &Observation) -> Result<Option<Command>, PolicyStop> {
@@ -197,7 +215,7 @@ impl Policy {
     fn public_tie(&self, view: &Observation, action: &Action) -> u64 {
         let source = match action {
             Action::PlayLand { source } | Action::Cast { source, .. } => Some(*source),
-            Action::Activate { source, .. } if self.version == PolicyVersion::V2 => Some(*source),
+            Action::Activate { source, .. } if self.needs_action_advice() => Some(*source),
             _ => None,
         };
         let definition = source
@@ -226,20 +244,20 @@ impl Policy {
                 (self.mulligans == 0 && !me.hand.is_empty() && lands == 0).then_some(110)
             }
             Action::PlayLand { .. } => Some(90),
-            Action::Cast { .. } if self.version == PolicyVersion::V2 => {
-                priority::cast_score(view, self.seat, offer)
+            Action::Cast { .. } if self.needs_action_advice() => {
+                priority::cast_score(view, self.seat, offer, self.needs_tactical_advice())
             }
             Action::Cast { .. } => Some(if view.stack.is_empty() { 70 } else { -10 }),
             Action::DeclareAttackers | Action::DeclareBlockers | Action::AssignCombatDamage => {
                 Some(100)
             }
             Action::CommanderZone { .. } | Action::Choose => Some(100),
-            Action::ChooseTriggerTargets { .. } if self.version == PolicyVersion::V2 => Some(100),
+            Action::ChooseTriggerTargets { .. } if self.needs_action_advice() => Some(100),
             Action::Pass => Some(0),
             Action::Activate {
                 source,
                 ref ability,
-            } if self.version == PolicyVersion::V2 => {
+            } if self.needs_action_advice() => {
                 let used = if view.turn.number == self.activation_turn {
                     self.activations.as_slice()
                 } else {
@@ -257,11 +275,15 @@ impl Policy {
                     self.seat,
                     offer,
                     used.iter().any(|row| row.produces_mana),
+                    self.needs_tactical_advice(),
                 )
             }
             // Price formation already accounts for ordinary mana sources. The
             // baseline does not float mana, choose arbitrary activations, or concede.
-            Action::Activate { .. } | Action::Concede | Action::ChooseTriggerTargets { .. } => None,
+            Action::Activate { .. }
+            | Action::UndoMana { .. }
+            | Action::Concede
+            | Action::ChooseTriggerTargets { .. } => None,
         }
     }
 
@@ -280,21 +302,23 @@ impl Policy {
                 Action::Choose if self.version != PolicyVersion::V1 && slot.id == "replacement" => {
                     vec![replacement_choice(slot)?]
                 }
-                _ if self.version == PolicyVersion::V2
-                    && choices::is_target_slot(&offer.action, slot) =>
-                {
-                    choices::targets(view, self.seat, offer, slot)?
+                _ if self.needs_action_advice() && choices::is_target_slot(&offer.action, slot) => {
+                    choices::targets(view, self.seat, offer, slot, self.needs_tactical_advice())?
                 }
-                _ if self.version == PolicyVersion::V2 && choices::is_mana_output(slot) => {
+                _ if self.needs_action_advice() && choices::is_mana_output(slot) => {
                     choices::mana_output(view, self.seat, slot)
                 }
-                Action::Choose if self.version == PolicyVersion::V2 && slot.id == "keep_legend" => {
+                Action::Choose if self.needs_action_advice() && slot.id == "keep_legend" => {
                     choices::keep_legend(view, self.seat, slot)
                 }
-                Action::Choose
-                    if self.version == PolicyVersion::V2 && slot.id == "trigger_order" =>
-                {
+                Action::Choose if self.needs_action_advice() && slot.id == "trigger_order" => {
                     choices::trigger_order(slot)?
+                }
+                Action::Choose if self.needs_tactical_advice() && slot.id == "optional_effect" => {
+                    vec![choices::optional_effect(view, self.seat, offer, slot)?]
+                }
+                _ if self.needs_tactical_advice() && choices::is_cost_object(slot) => {
+                    choices::cost_objects(view, self.seat, slot)?
                 }
                 Action::Cast { .. } if slot.id.starts_with("target_") => slot
                     .options
@@ -688,6 +712,7 @@ mod tests {
             colors: vec![],
             color_identity: vec![color],
             mana_cost: None,
+            aura_enchant: None,
             abilities: vec![AbilityDefinition {
                 id: format!("{id}:mana"),
                 kind: AbilityKind::Activated {
@@ -705,6 +730,7 @@ mod tests {
                     },
                 },
                 targets: vec![],
+                costs: None,
                 instructions: vec![],
             }],
             source: CardProvenance {

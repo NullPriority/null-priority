@@ -1,12 +1,14 @@
 #![cfg(feature = "native-game")]
 
-use _quorune_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+use _quorune_rules_native::game::artifacts::{CapabilityProfile, CardType, Keyword, ManaColor};
 use _quorune_rules_native::game::events::{DamageTarget, Event, EventId, EventKind};
 use _quorune_rules_native::game::state::{
-    Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef, SeatId, Snapshot, Zone,
+    Fixture, FixtureCard, FixturePlayer, GameConfig, GameFormat, ObjectKind, ObjectRef, SeatId,
+    Snapshot, Zone,
 };
 use _quorune_rules_native::game::wire::{
-    Action, ChoiceInput, ChoiceValue, Command, ErrorCode, Selection, Target, Transition, Viewer,
+    Action, ChoiceInput, ChoiceValue, Command, ErrorCode, PaymentQuoteRequest, Selection, Target,
+    Transition, Viewer,
 };
 use _quorune_rules_native::game::{Catalog, Game, Observation};
 use serde_json::{Value, json};
@@ -24,6 +26,10 @@ const TATYOVA: &str = "0715e860-3b3b-4331-9718-207973e94fee";
 const TALRAND: &str = "ea1eb902-a23c-44ff-9169-19baf71de238";
 const TORBRAN: &str = "8c3495bf-02e7-4ad9-949d-92eb3d2b662a";
 const PRIVATE_DRAW: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+const GORECLAW: &str = "befb211f-37ca-4083-98d4-9ff1f28be3f2";
+const BALOTH: &str = "3191c6ca-4d25-4ba3-bfe1-4aeab1295573";
+const COURSER: &str = "e876d1fc-3acd-41a3-a34b-2bfa83204393";
+const FOREST: &str = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6";
 
 fn card(definition: &str, seat: SeatId, zone: Zone, commander: bool) -> FixtureCard {
     FixtureCard {
@@ -443,7 +449,7 @@ fn run(catalog: Arc<Catalog>, bounce_commander: bool) -> Value {
     let draw_event = draw
         .events
         .iter()
-        .position(|event| matches!(event.kind, EventKind::CardDrawn { seat: A }))
+        .position(|event| matches!(event.kind, EventKind::CardDrawn { seat: A, .. }))
         .expect("Tatyova draws exactly one later in the resolution");
     assert!(gain < draw_event);
     assert_eq!(
@@ -526,6 +532,442 @@ fn native_v2_held_cast_entry_token_and_live_damage_interaction() {
         store(
             &PathBuf::from(directory).join("m2-interactions.json"),
             &outcomes,
+        );
+    }
+}
+
+fn real_two_seat_fixture(game_id: String, config: GameConfig, cards: Vec<FixtureCard>) -> Fixture {
+    let life = config.starting_life;
+    Fixture {
+        game_id,
+        seed: 41,
+        first_player: A,
+        config,
+        players: vec![
+            FixturePlayer {
+                label: "A".into(),
+                life,
+            },
+            FixturePlayer {
+                label: "B".into(),
+                life,
+            },
+        ],
+        cards,
+    }
+}
+
+fn real_owner_hand_fixture(format: GameFormat, review_profile: CapabilityProfile) -> Fixture {
+    let mut borrowed = card(PRIVATE_DRAW, A, Zone::Battlefield, false);
+    borrowed.controller = B;
+    let life = if format == GameFormat::Commander {
+        40
+    } else {
+        20
+    };
+    real_two_seat_fixture(
+        format!("real-unsummon-{}", review_profile.name()),
+        GameConfig {
+            format,
+            review_profile,
+            starting_life: life,
+            ..GameConfig::default()
+        },
+        vec![
+            card(UNSUMMON, A, Zone::Hand, false),
+            card(ISLAND, A, Zone::Battlefield, false),
+            card(MOUNTAIN, B, Zone::Battlefield, false),
+            borrowed,
+        ],
+    )
+}
+
+fn exercise_owner_hand_return(catalog: Arc<Catalog>, mut game: Game) -> Value {
+    let start = game.snapshot();
+    let before = observe(&game, Viewer::Spectator);
+    let bears = find_object(&game, A, PRIVATE_DRAW);
+    let mountain = find_object(&game, A, MOUNTAIN);
+    assert!(
+        before
+            .player(B)
+            .unwrap()
+            .battlefield
+            .iter()
+            .any(|item| item.reference == bears)
+    );
+    assert_eq!(before.player(A).unwrap().hand_count, 1);
+    let island = find_object(&game, A, ISLAND);
+    let payment = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, .. } if *source == island),
+        None,
+    );
+    let mut commands = Vec::new();
+    submit(&mut game, &mut commands, payment);
+
+    let source = find_object(&game, A, UNSUMMON);
+    let legal = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Cast { source: card, .. } if *card == source),
+        Some(ChoiceValue::Target {
+            target: Target::Object { object: bears },
+        }),
+    );
+    let decision = observe(&game, Viewer::Seat(A)).decision.unwrap();
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| offer.id == legal.offer_id)
+        .unwrap();
+    let land_value = ChoiceValue::Target {
+        target: Target::Object { object: mountain },
+    };
+    let target_slot = &legal.selection.choices[0].slot;
+    let slot = offer
+        .choices
+        .iter()
+        .find(|slot| slot.id == *target_slot)
+        .unwrap();
+    assert!(!slot.accepts(&land_value));
+    let mut illegal = legal.clone();
+    illegal.selection.choices[0].values = vec![land_value];
+    reject_unchanged(&mut game, &illegal, ErrorCode::InvalidSelection);
+    let mut foreign = legal.clone();
+    foreign.pilot = B;
+    reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+    assert_eq!(observe(&game, Viewer::Seat(A)).decision, Some(decision));
+
+    let cast = submit(&mut game, &mut commands, legal.clone());
+    assert!(cast.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::SpellCast { seat: A, targets, spent: [0, 1, 0, 0, 0, 0], .. }
+            if targets.as_slice() == [Target::Object { object: bears }]
+    )));
+    let held = game.snapshot();
+    let mut restored =
+        Game::restore(Arc::clone(&catalog), held.clone()).expect("restore paid Unsummon");
+    reject_unchanged(&mut restored, &legal, ErrorCode::StaleRevision);
+    let round = commands.len();
+    let resolved = pass_round(&mut game, &mut commands, A);
+    for input in &commands[round..] {
+        restored.submit(input).expect("replay held response pass");
+    }
+    assert_eq!(snapshot(&restored), snapshot(&game));
+
+    let returned: Vec<_> = resolved
+        .events
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::ZoneChanged {
+                from: Some(old),
+                origin: Zone::Battlefield,
+                to,
+                destination: Zone::Hand,
+                ..
+            } if old == bears => Some((event.id, to)),
+            _ => None,
+        })
+        .collect();
+    let [(move_id, None)] = returned.as_slice() else {
+        panic!("expected one actual return-to-hand move with its hidden arrival redacted")
+    };
+    let final_state = game.snapshot();
+    assert!(final_state.state().object(bears).is_err());
+    let physical = final_state.state().card(bears.id).unwrap();
+    let original = start.state().object(bears).unwrap();
+    assert!(original.physical.is_some());
+    assert_eq!(physical.physical, original.physical);
+    let in_hand = physical.reference();
+    assert_eq!(in_hand.incarnation, bears.incarnation + 1);
+    assert_eq!(
+        (physical.owner, physical.controller, physical.zone),
+        (A, A, Zone::Hand)
+    );
+    let private = observe(&game, Viewer::Seat(A));
+    assert_eq!(
+        private.visible_card(in_hand).unwrap().definition.as_deref(),
+        Some(PRIVATE_DRAW)
+    );
+    for viewer in [Viewer::Seat(B), Viewer::Spectator] {
+        let scoped = observe(&game, viewer);
+        assert!(scoped.visible_card(bears).is_none());
+        assert!(scoped.visible_card(in_hand).is_none());
+        assert_eq!(scoped.player(A).unwrap().hand_count, 1);
+        assert_eq!(scoped.player(B).unwrap().hand_count, 0);
+        let history =
+            serde_json::to_value(game.event_page(viewer, 0, 200, false, None).unwrap()).unwrap();
+        let move_row = history["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(move_id.0))
+            .expect("public receipt retains the move event");
+        assert_eq!(move_row["code"], "zone.move");
+        assert!(move_row.get("source_ref").is_none() && move_row.get("target_ref").is_none());
+        assert!(!history.to_string().contains(&physical.public_ref));
+    }
+    assert_eq!(game.decision_owner(), Some(A));
+    assert!(stack_names(&game).is_empty());
+    let mut replay = Game::restore(Arc::clone(&catalog), start.clone())
+        .expect("restore initial profile witness");
+    for input in &commands {
+        replay
+            .submit(input)
+            .expect("replay ordinary issued decision");
+    }
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    json!({
+        "catalog_fingerprint": catalog.fingerprint(),
+        "initial": start,
+        "wrong_target": illegal,
+        "wrong_target_error": ErrorCode::InvalidSelection,
+        "foreign_pilot": foreign,
+        "foreign_pilot_error": ErrorCode::ForeignPilot,
+        "held": held,
+        "commands": commands,
+        "resolution_events": resolved.events,
+        "terminal_snapshot": final_state,
+    })
+}
+
+#[test]
+#[ignore = "requires the three genuine profile-pinned V3 packs"]
+fn native_v3_unsummon_profile_admission_and_owner_hand_return() {
+    let profiles = [
+        (
+            "NP_NATIVE_TRADITIONAL_PACK_V3",
+            CapabilityProfile::Traditional,
+            GameFormat::Traditional,
+        ),
+        (
+            "NP_NATIVE_COMMANDER_DUEL_PACK_V3",
+            CapabilityProfile::CommanderDuel,
+            GameFormat::Commander,
+        ),
+        (
+            "NP_NATIVE_COMMANDER_REVIEW_PACK_V3",
+            CapabilityProfile::CommanderReview,
+            GameFormat::Commander,
+        ),
+    ];
+    let mut observed = Vec::new();
+    for (env, expected, format) in profiles {
+        let path = std::env::var_os(env).unwrap_or_else(|| panic!("missing genuine {env} pack"));
+        let bytes = fs::read(path).expect("read exact profile-specific artifact");
+        let catalog = Arc::new(
+            Catalog::from_json_for(&bytes, expected).expect("admit authentic matching profile"),
+        );
+        assert_eq!(catalog.schema_version(), 3);
+        assert_eq!(catalog.profile(), expected);
+        assert_eq!(catalog.card(UNSUMMON).unwrap().name, "Unsummon");
+        assert!(catalog.decks().is_empty());
+        let mut cards: Vec<_> = catalog.cards().map(|card| card.id.as_str()).collect();
+        cards.sort_unstable();
+        let mut expected_cards = [UNSUMMON, PRIVATE_DRAW, ISLAND, MOUNTAIN, FOREST];
+        expected_cards.sort_unstable();
+        assert_eq!(cards, expected_cards);
+        let mismatches: Vec<_> = [
+            CapabilityProfile::Traditional,
+            CapabilityProfile::CommanderDuel,
+            CapabilityProfile::CommanderReview,
+        ]
+        .into_iter()
+        .filter(|profile| *profile != expected)
+        .map(|wrong| {
+            let error = Catalog::from_json_for(&bytes, wrong)
+                .err()
+                .expect("same unchanged pack cannot prove another profile");
+            let detail = error.to_string();
+            assert_eq!(
+                detail,
+                format!(
+                    "Expected capability profile {} but pack proves {}",
+                    wrong.name(),
+                    expected.name()
+                )
+            );
+            json!({"requested_profile": wrong, "reason": detail})
+        })
+        .collect();
+        let wrong_game_profile = if expected == CapabilityProfile::CommanderReview {
+            CapabilityProfile::CommanderDuel
+        } else {
+            CapabilityProfile::CommanderReview
+        };
+        let admission_error = Game::from_checked_fixture(
+            Arc::clone(&catalog),
+            real_owner_hand_fixture(GameFormat::Commander, wrong_game_profile),
+        )
+        .err()
+        .expect("matched native setup must still enforce the configured review profile");
+        assert_eq!(
+            admission_error.code,
+            ErrorCode::InvalidArtifact,
+            "{admission_error}"
+        );
+        let positive = Game::from_checked_fixture(
+            Arc::clone(&catalog),
+            real_owner_hand_fixture(format, expected),
+        );
+        let runtime = match format {
+            GameFormat::Commander => exercise_owner_hand_return(
+                catalog.clone(),
+                positive.expect("review-profile Game fixture"),
+            ),
+            GameFormat::Traditional => {
+                let error = positive
+                    .err()
+                    .expect("alternate Native Game setup remains outside the admitted scope");
+                assert_eq!(error.code, ErrorCode::UnsupportedCapability, "{error}");
+                assert!(
+                    error.detail.contains("no native setup and turn contract"),
+                    "{error}"
+                );
+                json!({"setup_rejected": error})
+            }
+        };
+        observed.push(json!({
+            "requested_review_profile": expected,
+            "game_format": format,
+            "catalog_fingerprint": catalog.fingerprint(),
+            "mismatched_profile_denials": mismatches,
+            "mismatched_game_review_profile_denial": admission_error,
+            "runtime": runtime,
+        }));
+    }
+    if let Some(directory) = std::env::var_os("NP_NATIVE_M2_1_CERT_RECEIPT_DIR") {
+        store(
+            &PathBuf::from(directory).join("unsummon-profiles.json"),
+            &observed,
+        );
+    }
+}
+
+fn real_pricing_fixture(catalog: Arc<Catalog>, forests: usize, reducer: bool) -> Game {
+    let mut cards = vec![
+        card(BALOTH, A, Zone::Hand, false),
+        card(COURSER, A, Zone::Hand, false),
+    ];
+    if reducer {
+        cards.push(card(GORECLAW, A, Zone::Battlefield, false));
+    }
+    cards.extend((0..forests).map(|_| card(FOREST, A, Zone::Battlefield, false)));
+    Game::from_checked_fixture(
+        catalog,
+        real_two_seat_fixture(
+            format!("real-goreclaw-{forests}-{reducer}"),
+            GameConfig::default(),
+            cards,
+        ),
+    )
+    .expect("review-profile Game pricing fixture")
+}
+
+fn offered_creature_cast(game: &Game, definition: &str) -> bool {
+    let source = find_object(game, A, definition);
+    observe(game, Viewer::Seat(A))
+        .decision
+        .expect("initial priority")
+        .offers
+        .iter()
+        .any(|offer| matches!(offer.action, Action::Cast { source: card, .. } if card == source))
+}
+
+fn commit_green_price(
+    catalog: Arc<Catalog>,
+    mut game: Game,
+    definition: &str,
+    power: i32,
+    green: u32,
+) -> Value {
+    let initial = game.snapshot();
+    let source = find_object(&game, A, definition);
+    let input = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Cast { source: card, .. } if *card == source),
+        None,
+    );
+    let request = PaymentQuoteRequest {
+        expected_revision: input.expected_revision,
+        decision_id: input.decision_id,
+        offer_id: input.offer_id,
+        prefix: input.selection.clone(),
+    };
+    let before_quote = snapshot(&game);
+    let quote = game
+        .quote_payment(Viewer::Seat(A), &request)
+        .expect("quote actual priority offer");
+    assert!(quote.can_finish);
+    assert_eq!(snapshot(&game), before_quote);
+    let mut commands = Vec::new();
+    let accepted = submit(&mut game, &mut commands, input.clone());
+    assert!(accepted.events.iter().any(|event| matches!(
+        &event.kind,
+        EventKind::SpellCast { seat: A, facts: Some(facts), spent: [0, 0, 0, 0, paid, 0], .. }
+            if facts.power == Some(power) && *paid == green
+    )));
+    let mut restored =
+        Game::restore(catalog, game.snapshot()).expect("restore paid creature spell");
+    assert_eq!(
+        restored
+            .quote_payment(Viewer::Seat(A), &request)
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleRevision
+    );
+    reject_unchanged(&mut restored, &input, ErrorCode::StaleRevision);
+    pass_round(&mut game, &mut commands, A);
+    for input in &commands[1..] {
+        restored
+            .submit(input)
+            .expect("resolve restored creature spell");
+    }
+    assert_eq!(snapshot(&restored), snapshot(&game));
+    let visible = observe(&game, Viewer::Spectator);
+    assert!(visible.player(A).unwrap().battlefield.iter().any(|item| {
+        item.definition.as_deref() == Some(definition) && item.power == Some(power)
+    }));
+    json!({"initial": initial, "quote": quote, "commands": commands, "cast_events": accepted.events,
+           "terminal_snapshot": game.snapshot()})
+}
+
+#[test]
+#[ignore = "requires the unchanged real commander_review V2 mechanic artifact"]
+fn native_v2_real_goreclaw_prices_prospective_power_threshold() {
+    let path =
+        std::env::var_os("NP_NATIVE_GAME_PACK_V2").expect("pinned review V2 mechanics artifact");
+    let catalog =
+        Arc::new(Catalog::from_json(&fs::read(path).unwrap()).expect("exact review V2 pack"));
+    assert_eq!(
+        (catalog.schema_version(), catalog.profile()),
+        (2, CapabilityProfile::CommanderReview)
+    );
+
+    let threshold = real_pricing_fixture(Arc::clone(&catalog), 2, true);
+    assert!(offered_creature_cast(&threshold, BALOTH));
+    assert!(!offered_creature_cast(&threshold, COURSER));
+    let discounted = commit_green_price(Arc::clone(&catalog), threshold, BALOTH, 4, 2);
+
+    let normal_price = real_pricing_fixture(Arc::clone(&catalog), 3, true);
+    assert!(offered_creature_cast(&normal_price, COURSER));
+    let undiscounted = commit_green_price(Arc::clone(&catalog), normal_price, COURSER, 3, 3);
+
+    let missing_source = real_pricing_fixture(Arc::clone(&catalog), 2, false);
+    assert!(!offered_creature_cast(&missing_source, BALOTH));
+    if let Some(directory) = std::env::var_os("NP_NATIVE_M2_1_CERT_RECEIPT_DIR") {
+        store(
+            &PathBuf::from(directory).join("goreclaw-pricing.json"),
+            &json!({
+                "catalog_fingerprint": catalog.fingerprint(),
+                "review_profile": catalog.profile(),
+                "discounted_baloth": discounted,
+                "undiscounted_courser": undiscounted,
+                "two_forests_courser_offered": false,
+                "two_forests_without_goreclaw_baloth_offered": false,
+            }),
         );
     }
 }

@@ -160,6 +160,8 @@ def register_catalog_routes(
                 "served_by_server": (static_dir / "index.html").is_file(),
                 "show_campaign": show_campaign,
                 **({"native_matches": True} if native_matches else {}),
+                **({"native_priority_controls": True}
+                   if native_matches and runtime.native_games.priority_controls_available else {}),
             },
         }
 

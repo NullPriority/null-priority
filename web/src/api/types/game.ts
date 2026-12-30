@@ -32,6 +32,8 @@ export type RewindOptions = { enabled: boolean; revision?: number; turn?: number
 
 export interface GameLifecycle {
   runtime?: "native";
+  native_pilot_recovery_required?: boolean;
+  native_priority_controls?: boolean;
   campaign?: boolean;
   table_map?: string;
   timeline_id?: string | null;

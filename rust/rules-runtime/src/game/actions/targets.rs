@@ -87,7 +87,13 @@ fn target_is_legal_in(
                 TargetRequirement::Creature => {
                     card.zone == Zone::Battlefield && facts.has_type(CardType::Creature)
                 }
-                TargetRequirement::Object { predicate } => matches(
+                TargetRequirement::OwnGraveyard { .. }
+                    if card.owner != context.actor || card.zone != Zone::Graveyard =>
+                {
+                    false
+                }
+                TargetRequirement::Object { predicate }
+                | TargetRequirement::OwnGraveyard { predicate } => matches(
                     &facts,
                     predicate,
                     MatchContext {
@@ -129,6 +135,7 @@ pub fn target_index(slot_id: &str) -> Option<usize> {
 fn candidates<'a>(
     state: &'a State,
     requirement: &'a TargetRequirement,
+    actor: SeatId,
 ) -> Box<dyn Iterator<Item = Target> + 'a> {
     let players = || state.live_seats().map(|seat| Target::Player { seat });
     let battlefield = || {
@@ -144,6 +151,15 @@ fn candidates<'a>(
             state
                 .cards()
                 .filter(|card| predicate.zones.contains(&card.zone))
+                .map(|card| Target::Object {
+                    object: card.reference(),
+                }),
+        ),
+        TargetRequirement::OwnGraveyard { .. } => Box::new(
+            state
+                .objects_in(actor, Zone::Graveyard)
+                .iter()
+                .filter_map(|id| state.card(*id))
                 .map(|card| Target::Object {
                     object: card.reference(),
                 }),
@@ -175,7 +191,7 @@ pub(super) fn target_slots_in(
     let mut slots = Vec::with_capacity(ability.targets.len());
     for (index, requirement) in ability.targets.iter().enumerate() {
         let mut options = Vec::new();
-        for target in candidates(frame.state(), requirement) {
+        for target in candidates(frame.state(), requirement, context.actor) {
             if target_is_legal_in(frame, context, requirement, &target)? {
                 options.push(ChoiceValue::Target { target });
             }

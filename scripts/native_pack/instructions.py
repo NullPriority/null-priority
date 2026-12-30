@@ -4,7 +4,8 @@ from quorune.rules.declared_attacks_damage import instruction as declared_attack
 
 from .context import KEYWORDS, PackError
 from .predicates import lower_object_predicate
-from .tokens import lower_fixed_creature_token
+from .quantities import lower_amount
+from .tokens import lower_creature_token
 
 
 def _fields(node, *names):
@@ -43,6 +44,12 @@ def _targeted_damage_source(context):
         # The frozen V1 caller separately restricts triggered bodies to draw.
         return True
     ability = context.current_ability
+    if (context.schema_version >= 3 and ability is not None
+            and ability.event == "activate" and ability.active_zone == "battlefield"):
+        costs = ability.cost_schema or {}
+        mana = costs.get("mana")
+        return (isinstance(mana, dict) and all(type(value) is int and value == 0 for value in mana.values())
+                and (costs.get("tap_source") is True or costs.get("sacrifice_source") is True))
     return _spell_source(ability) or (
         ability is not None and ability.event == "permanent.enter.self"
         and ability.active_zone == "battlefield" and ability.event_condition is None
@@ -51,18 +58,48 @@ def _targeted_damage_source(context):
 
 
 def _lower_damage(context, node, targets):
-    if node.get("source") != "$source" or not _positive(node.get("amount")):
+    if node.get("source") != "$source":
         return None
     if _fields(node, "op", "source", "target", "amount") and node["target"] == "$target.0" and len(targets) == 1:
         if not _targeted_damage_source(context):
             raise PackError("targeted damage requires a spell or a sealed self-entry trigger")
-        return {"op": "damage", "amount": node["amount"], "target": 0}
-    if (context is not None and context.current_ability is not None
-            and not targets and node == declared_attack_damage()
+        amount = node["amount"]
+        if _positive(amount):
+            return {"op": "damage", "amount": amount, "target": 0}
+        if (context is not None and context.schema_version >= 3
+                and _spell_source(context.current_ability) and isinstance(amount, dict)
+                and amount.get("origin") == "paid_sacrifice_creature_stat"):
+            from .costs import lower_spell
+
+            paid = lower_spell(context, context.current_ability)
+            objects = paid.get("objects", []) if paid else []
+            if len(objects) != 1 or objects[0].get("kind") != "sacrifice":
+                raise PackError("paid damage requires its one declared creature sacrifice")
+            return {"op": "damage_amount", "amount": lower_amount(amount, paid_slot=0), "target": 0}
+    declared_version = node.get("declared_attacker_recipient_damage")
+    if (context is not None and context.current_ability is not None and not targets
+            and type(declared_version) is int
+            and declared_version in ((1, 2, 3) if context.schema_version >= 3 else (1,))
+            and node == declared_attack_damage(declared_version)
+            and _positive(node.get("amount"))
             and type(node["declared_attacker_recipient_damage"]) is int
             and "trigger.event.qualified_attack_singular" in context.current_ability.capability_dependencies):
         return {"op": "damage_to", "amount": node["amount"], "recipient": "declared_attack"}
     return None
+
+
+def _target_predicate(targets, kind):
+    if len(targets) != 1 or not isinstance(targets[0], dict):
+        return None
+    body = targets[0].get(kind)
+    return body.get("predicate") if isinstance(body, dict) else None
+
+
+def _creature_target(targets):
+    predicate = _target_predicate(targets, "object")
+    return targets == ["creature"] or (isinstance(predicate, dict)
+        and predicate.get("zones") == ["battlefield"]
+        and ("creature" in predicate.get("types_all", ()) or predicate.get("types_any") == ["creature"]))
 
 
 def _lower_target_modifier(node, targets, *, legacy):
@@ -94,11 +131,32 @@ def _lower_target_modifier(node, targets, *, legacy):
     return {"op": "modify_target", "target": 0, "modifier": modifier, "condition": predicate}
 
 
+def _lower_source_modifier(context, node, targets):
+    unset = ("base_power", "base_toughness", "set_card_types", "set_subtypes", "set_colors")
+    ability = context.current_ability
+    if (targets or ability is None or ability.active_zone != "battlefield" or ability.event == "resolve"
+            or not _fields(node, "op", "card", "power", "toughness", "keywords", *unset)
+            or node["card"] != "$source.zone_object" or any(node[field] is not None for field in unset)
+            or "continuous.resolution.fixed_source_characteristics_until_end_of_turn" not in ability.capability_dependencies
+            or "continuous.resolution.fixed_characteristics_until_end_of_turn" not in ability.capability_dependencies):
+        return None
+    modifier = _modifier(node["power"], node["toughness"], _keywords(node["keywords"]))
+    if modifier is not None:
+        return {"op": "modify_source", "modifier": modifier}
+    return None
+
+
 def lower(context, effect, targets):
     """Lower exactly one represented instruction, preserving producer order."""
     if not isinstance(effect, dict):
         return None
     op = effect.get("op")
+    if context is not None and context.schema_version >= 3:
+        from .recipients import lower as lower_recipient
+
+        scoped = lower_recipient(context, effect, targets)
+        if scoped is not None:
+            return scoped
     legacy = context is None or context.schema_version == 1
     bounded_targets = not targets if legacy else len(targets) <= 1
     if op == "damage":
@@ -112,10 +170,19 @@ def lower(context, effect, targets):
     if op in ("bounce", "destroy", "exile") and _fields(effect, "op", "card"):
         if effect["card"] == "$target.0" and targets == ["creature"]:
             return {"op": "return_to_hand" if op == "bounce" else op, "target": 0}
+    if (context is not None and context.schema_version >= 3 and op == "return_graveyard_card_to_owner_hand"
+            and _fields(effect, "op", "card") and effect["card"] == "$target.0"
+            and _target_predicate(targets, "own_graveyard") is not None):
+        return {"op": "return_to_hand", "target": 0}
     if op == "place_counters" and _fields(effect, "op", "card", "counter", "amount", "source"):
         if (effect["card"] == "$target.0" and effect["source"] == "$source"
-                and effect["counter"] == "+1/+1" and targets == ["creature"] and _positive(effect["amount"])):
+                and effect["counter"] == "+1/+1" and _creature_target(targets) and _positive(effect["amount"])):
             return {"op": "add_counters", "target": 0, "count": effect["amount"], "kind": "plus_one_plus_one"}
+        if (context is not None and context.schema_version >= 3 and not targets
+                and context.current_ability.event == "creature.attacks"
+                and effect["card"] == "$source.zone_object" and effect["source"] == "$source"
+                and effect["counter"] == "+1/+1" and _positive(effect["amount"])):
+            return {"op": "add_source_counters", "count": effect["amount"], "kind": "plus_one_plus_one"}
     if op == "counter_stack_target" and _fields(effect, "op", "stack"):
         if effect["stack"] == "$target.0" and targets == [{"stack_spell": {"exclude_self": True}}]:
             if context is None or not _spell_source(context.current_ability):
@@ -123,11 +190,13 @@ def lower(context, effect, targets):
             return {"op": "counter_stack_target", "target": 0}
     if op in ("grant_keyword_until_end_of_turn", "modify_stats_until_end_of_turn"):
         return _lower_target_modifier(effect, targets, legacy=legacy)
+    if op == "apply_source_characteristics_until_end_of_turn" and context is not None and context.schema_version >= 3:
+        return _lower_source_modifier(context, effect, targets)
     if op == "modify_all_matching_permanents_until_end_of_turn":
         if not targets and _fields(effect, "op", "predicate", "power", "toughness", "keywords"):
             modifier = _modifier(effect["power"], effect["toughness"], _keywords(effect["keywords"]))
             if modifier is not None:
                 return {"op": "modify_selection", "predicate": lower_object_predicate(effect["predicate"]), "modifier": modifier}
     if op == "create_token" and not targets:
-        return lower_fixed_creature_token(context, effect)
+        return lower_creature_token(context, effect)
     return None

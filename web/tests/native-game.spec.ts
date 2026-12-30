@@ -141,3 +141,74 @@ test("@browser-native authenticated room starts a supported native duel with Loc
   expect((await resumed).ok()).toBe(true);
   expect(holdWrites).toEqual([]);
 });
+
+test("@browser-native direct duel keeps the signed-in pilot and native priority settings", async ({ page }) => {
+  const packFile = process.env.MTG_NATIVE_GAME_PACK;
+  test.skip(!packFile, "requires a verified native pack and the matching isolated extension");
+  const pack = JSON.parse(readFileSync(packFile!, "utf8")) as NativePack;
+  const a = submittedDeck(pack, 0);
+  const b = submittedDeck(pack, 1);
+
+  await page.route("**/api/v1/cards/*/image**", route => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Returning native pilot");
+  const registered = page.waitForResponse(response => response.url().endsWith("/api/v1/guests") && response.request().method() === "POST");
+  await page.getByTestId("create-guest").click();
+  const guest = (await (await registered).json()).guest;
+  await expect(page.getByTestId("create-room")).toBeVisible();
+
+  const restored = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me" && response.ok());
+  await page.goto("/duel");
+  expect((await (await restored).json()).guest.guest_id).toBe(guest.guest_id);
+  const duel = page.getByTestId("duel");
+  async function importDeck(deck: typeof a) {
+    await duel.getByRole("button", { name: "Import", exact: true }).click();
+    await duel.getByLabel("Deck list", { exact: true }).fill(deck.list);
+    await duel.getByLabel("Deck name", { exact: true }).fill(deck.name);
+    await duel.getByLabel("Commander", { exact: true }).fill(deck.commander);
+  }
+  await importDeck(a);
+  await duel.getByRole("button", { name: "Choose bot deck" }).click();
+  await importDeck(b);
+  const difficulty = duel.getByRole("slider", { name: "AI difficulty" });
+  await difficulty.press("Home");
+  await difficulty.press("ArrowRight");
+  const rules = duel.getByRole("checkbox", { name: "Experimental native rules" });
+  await rules.check();
+  await expect(difficulty).toHaveCount(0);
+  await rules.uncheck();
+  await expect(difficulty).toHaveValue("2");
+  await rules.check();
+  const nativePriority = duel.getByRole("checkbox", { name: "Native priority stops and Pass Turn" });
+  await nativePriority.check();
+  const started = page.waitForResponse(response => response.request().method() === "POST" && /\/api\/v1\/rooms\/[^/]+\/start$/.test(new URL(response.url()).pathname));
+  await duel.getByTestId("local-ai-start").click();
+  const result = await started;
+  expect(result.ok(), await result.text()).toBe(true);
+  expect(result.request().postDataJSON()).toMatchObject({ backend: "native", native_priority_controls: true });
+  await expect.poll(async () => (await projectedPacket(page)).decision?.actor).toBe("A");
+  const opening = await projectedPacket(page);
+  expect(opening.principal).toBe("pilot:A");
+  expect(opening.state.players.B).not.toHaveProperty("hand");
+
+  const control = page.getByRole("button", { name: /^(Manual priority|Auto-pass empty priority)$/ });
+  if (!await control.isVisible()) await openGameMenu(page);
+  await expect(control).toBeVisible();
+  const startingLabel = await control.textContent();
+  const manual = startingLabel === "Auto-pass empty priority";
+  const saved = page.waitForResponse(response => response.url().endsWith("/priority-holds")
+    && response.request().method() === "PUT" && response.request().postDataJSON().preserve_empty === manual);
+  await control.click();
+  const savedPolicy = await saved;
+  expect(savedPolicy.ok(), await savedPolicy.text()).toBe(true);
+  expect((await savedPolicy.json()).policy.seat).toBe("A");
+  await expect(control).toHaveText(manual ? "Manual priority" : "Auto-pass empty priority");
+  expect((await projectedPacket(page)).decision.id).toBe(opening.decision.id);
+
+  const returned = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me" && response.ok());
+  await page.reload();
+  expect((await (await returned).json()).guest.guest_id).toBe(guest.guest_id);
+  await expect.poll(async () => (await projectedPacket(page)).decision?.id).toBe(opening.decision.id);
+  if (!await control.isVisible()) await openGameMenu(page);
+  await expect(control).toHaveText(manual ? "Manual priority" : "Auto-pass empty priority");
+});

@@ -40,8 +40,11 @@ def _lower_effect(node, targets, context=None):
     raise PackError(f"unsupported effect operation/shape {op!r}")
 
 
-def _ability_wire(key, kind, *, targets=None, instructions=None):
-    return {"id": key, "kind": kind, "targets": targets or [], "instructions": instructions or []}
+def _ability_wire(key, kind, *, targets=None, instructions=None, costs=None):
+    wire = {"id": key, "kind": kind, "targets": targets or [], "instructions": instructions or []}
+    if costs is not None:
+        wire["costs"] = costs
+    return wire
 
 
 def _simple_shell(ability, *, target_free=True, handlers=False, costs=False):
@@ -128,6 +131,24 @@ def _lower_v2_ability(context, ability, types, subtypes):
     structural_catalog = is_structural_activated_ability_catalog_program(ability)
     if ability.requires_arbiter or ability.trust_level != "trusted" and not structural_catalog:
         raise PackError("ability lacks current trusted runtime admission")
+    v3 = context.schema_version >= 3
+    if v3:
+        from . import attachments, costs, quantities
+
+        if aura := attachments.lower_enchant(context, ability):
+            context.aura_enchant = aura
+            return None, None, {"enchant"}
+        if definition := quantities.lower_effective_power_definition(ability):
+            if ability.effects or ability.target_schema is not None or "creature" not in types:
+                raise PackError("characteristic definition cannot erase effects or use a noncreature form")
+            return _ability_wire(ability.key, {"kind": "stat_definition", "definition": definition}), None, set()
+        if ability.event == "zone.change":
+            from . import entry
+
+            if entry_kind := entry.lower(context, ability):
+                if ability.effects or ability.target_schema is not None:
+                    raise PackError("entry rule cannot erase effects or targets")
+                return _ability_wire(ability.key, entry_kind), None, set()
     if ability.event == "continuous":
         return None, None, _lower_keywords(ability, activated_keywords=True)
     if ability.event == "intrinsic_ability" and "land" in types:
@@ -135,15 +156,20 @@ def _lower_v2_ability(context, ability, types, subtypes):
         color = next(symbol for symbol, name in COLORS.items() if name == fixed["kind"]["output"])
         return _ability_wire(ability.key, activated_actions.fixed_one(color)), None, set()
 
+    cost = None
     if ability.event == "resolve" and "land" not in types:
         spell_form = bool(types.intersection(("instant", "sorcery")))
-        _simple_shell(ability, target_free=not spell_form)
+        if v3 and ability.cost_schema is not None:
+            cost = costs.lower_spell(context, ability)
+        _simple_shell(ability, target_free=not spell_form and not (v3 and "aura" in subtypes), costs=cost is not None)
         destination = "graveyard" if spell_form else "battlefield"
         if (structural_catalog or ability.active_zone != "stack" or ability.destination != destination
                 or spell_form != bool(ability.effects)):
             raise PackError("unsupported spell body, timing or destination")
         kind = {"kind": "spell"}
     elif ability.event == "activate":
+        if types.intersection(("instant", "sorcery")):
+            raise PackError("spell-side activated ability has no admitted source scope")
         kind = activated_actions.lower(context, ability)
     elif ability.event == "cast.cost.modify":
         kind = activated_actions.lower_cast_cost(context, ability)
@@ -163,23 +189,35 @@ def _lower_v2_ability(context, ability, types, subtypes):
         target_requirements, instructions = payload
         return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
 
-    if kind["kind"] in {"continuous", "damage_rule", "cast_cost"} and (ability.effects or ability.target_schema is not None):
+    if kind["kind"] in {"continuous", "qualified_continuous", "damage_rule", "cast_cost"} and (
+            ability.effects or ability.target_schema is not None):
         raise PackError("static descriptor cannot erase executable instructions or targets")
+    if v3 and kind["kind"] == "triggered":
+        attached = attachments.lower_attachment_trigger(context, ability)
+        if attached is not None:
+            target_requirements, instructions = attached
+            return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
     target_requirements = targets.lower(context, ability.target_schema)
     instructions = [_lower_effect(effect, target_requirements, context.for_instruction(index))
                     for index, effect in enumerate(ability.effects)]
-    return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions), None, set()
+    return _ability_wire(ability.key, kind, targets=target_requirements, instructions=instructions, costs=cost), None, set()
 
 
-def _stats(record, creature):
+def _stats(record, creature, defined):
     values = (record.power, record.toughness)
     if not creature and values == (None, None):
         return values
-    if not creature or any(type(value) is not str or re.fullmatch(r"-?[0-9]+", value) is None for value in values):
-        raise PackError("requires fixed printed power and toughness")
-    stats = tuple(int(value) for value in values)
-    if not all(_fixed_int(value) for value in stats):
-        raise PackError("printed power or toughness exceeds native bounds")
+    stats = []
+    for axis, value in zip(("power", "toughness"), values, strict=True):
+        if creature and axis in defined and value == "*":
+            stats.append(None)
+        elif creature and axis not in defined and type(value) is str and re.fullmatch(r"-?[0-9]+", value):
+            stat = int(value)
+            if not _fixed_int(stat):
+                raise PackError("printed power or toughness exceeds native bounds")
+            stats.append(stat)
+        else:
+            raise PackError("requires fixed printed power and toughness or an exact admitted definition")
     return stats
 
 
@@ -238,7 +276,7 @@ def inspect_abilities(record, program, *, context=None):
                 abilities.append(wire)
                 finding["native_kind"] = wire["kind"]["kind"]
                 finding["native_ops"] = [node["op"] for node in wire["instructions"]]
-                if context.schema_version == 2 and finding["native_kind"] == "triggered":
+                if context.schema_version >= 2 and finding["native_kind"] == "triggered":
                     label = _compiled_ability_word(record, ability)
                     if label is not None:
                         finding["nonfunctional_ability_word"] = label
@@ -272,9 +310,8 @@ def lower_card(record, program, *, inspected=None, context=None):
     if complex_symbols or any(not 0 <= amount <= 65535 for amount in fixed.values()):
         raise PackError(f"unsupported printed mana price {record.mana_cost!r}")
     if (not set(record.color_identity) <= set(COLORS).difference(("C",))
-            or context.schema_version == 2 and not set(record.colors) <= set(record.color_identity)):
+            or context.schema_version >= 2 and not set(record.colors) <= set(record.color_identity)):
         raise PackError("unsupported printed color identity")
-    power, toughness = _stats(record, "creature" in types)
 
     abilities, static_modifiers, keywords, findings = inspected if inspected is not None else inspect_abilities(record, program, context=context)
     for finding in findings:
@@ -283,7 +320,7 @@ def lower_card(record, program, *, inspected=None, context=None):
             raise PackError(f"{location}: {finding['reason']}")
     printed_keywords = {keyword.casefold() for keyword in record.keywords}
     nonfunctional = {finding["nonfunctional_ability_word"] for finding in findings if "nonfunctional_ability_word" in finding}
-    if (keywords != printed_keywords - nonfunctional or keywords - {"equip"} and "creature" not in types):
+    if (keywords != printed_keywords - nonfunctional or keywords - {"equip", "enchant"} and "creature" not in types):
         raise PackError("printed keywords do not match the supported, compiled keyword closure")
     if "equip" in keywords and not any(
         instruction["op"] == "attach_source" for ability in abilities for instruction in ability["instructions"]
@@ -295,8 +332,22 @@ def lower_card(record, program, *, inspected=None, context=None):
                      and ability["kind"]["activation"]["result"]["kind"] == "mana" for ability in abilities)
     if spell_count > 1 or mana_count > 1 or (land and (spell_count or mana_count != 1)) or (spell_form and spell_count != 1):
         raise PackError("unsupported or incomplete casting or fixed mana program inventory")
+    defined = [ability["kind"]["definition"]["characteristic"] for ability in abilities if ability["kind"]["kind"] == "stat_definition"]
+    if len(set(defined)) != len(defined):
+        raise PackError("ambiguous characteristic definitions on the same printed axis")
+    power, toughness = _stats(record, "creature" in types, defined)
+    aura = context.aura_enchant
+    if ("aura" in subtypes) != (aura is not None):
+        raise PackError("Aura card requires a complete versioned Enchant declaration")
+    aura_target = [{"object": {"predicate": aura["predicate"]}}] if aura is not None else None
     if not land and not spell_count:
-        abilities.insert(0, _ability_wire(f"{record.oracle_id}:spell:front", {"kind": "spell"}))
+        abilities.insert(0, _ability_wire(f"{record.oracle_id}:spell:front", {"kind": "spell"}, targets=aura_target))
+    elif aura_target is not None:
+        spell = next(ability for ability in abilities if ability["kind"]["kind"] == "spell")
+        if not spell["targets"]:
+            spell["targets"] = aura_target
+        elif spell["targets"] != aura_target:
+            raise PackError("Aura spell and Enchant declaration require identical typed targets")
     wire = {
         "id": record.oracle_id, "name": record.name, "card_types": sorted(types),
         "legendary": "legendary" in super_types, "basic": "basic" in super_types, "token": False,
@@ -312,4 +363,6 @@ def lower_card(record, program, *, inspected=None, context=None):
         wire["static_modifiers"] = static_modifiers
     else:
         wire["colors"] = [color for symbol, color in COLORS.items() if symbol in record.colors]
+    if aura is not None:
+        wire["aura_enchant"] = aura
     return wire

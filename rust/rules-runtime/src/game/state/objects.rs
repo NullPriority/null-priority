@@ -152,6 +152,8 @@ impl State {
             known_to,
             revealed_to,
             attached_to: None,
+            attachment_timestamp: None,
+            last_activation_turn: None,
             attachments: Default::default(),
             has_left_battlefield: false,
             legacy_identity: None,
@@ -385,6 +387,7 @@ impl State {
         card.deathtouch_damage = false;
         card.counters.clear();
         card.face_down = false;
+        card.last_activation_turn = None;
         card.phased_out = false;
         card.known_to = known_to;
         card.revealed_to = revealed_to;
@@ -558,6 +561,7 @@ impl State {
             .get_mut(&reference.id)
             .expect("validated card disappeared");
         let target = card.attached_to.take();
+        card.attachment_timestamp = None;
         let attachments = std::mem::take(&mut card.attachments);
         match target {
             Some(AttachmentTarget::Object(target)) => {
@@ -575,6 +579,7 @@ impl State {
         for child in attachments {
             if let Ok(child) = self.object_mut(child) {
                 child.attached_to = None;
+                child.attachment_timestamp = None;
             }
         }
     }
@@ -664,6 +669,26 @@ impl State {
 
     pub(crate) fn validate(&self, catalog: &Catalog) -> Result<(), StateError> {
         self.config.check()?;
+        catalog
+            .require_profile(self.config.review_profile)
+            .map_err(|error| {
+                StateError::Deck(super::super::wire::Error::new(
+                    super::super::wire::ErrorCode::InvalidArtifact,
+                    error.to_string(),
+                ))
+            })?;
+        let profile = self.config.review_profile;
+        use super::super::artifacts::CapabilityProfile;
+        if profile != self.config.format.capability_profile()
+            && !(self.config.format == super::GameFormat::Commander
+                && profile == CapabilityProfile::CommanderDuel
+                && self.players.len() == 2)
+        {
+            return Err(StateError::Unsupported(
+                "review profile does not apply to this format and roster",
+            ));
+        }
+        self.validate_mana_lots()?;
         self.rng.validate()?;
         self.validate_token_tombstones(catalog)?;
         if self.game_id.trim().is_empty() || !(2..=6).contains(&self.players.len()) {
@@ -673,6 +698,7 @@ impl State {
         self.events
             .validate()
             .and_then(|()| self.events.validate_catalog(catalog))
+            .and_then(|()| self.events.validate_timing(self.turn_sequence()))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
@@ -811,10 +837,11 @@ impl State {
             }
             self.validate_object_links(
                 card,
-                definition
-                    .subtypes
-                    .iter()
-                    .any(|kind| kind.eq_ignore_ascii_case("equipment")),
+                definition.aura_enchant.is_some()
+                    || definition
+                        .subtypes
+                        .iter()
+                        .any(|kind| kind.eq_ignore_ascii_case("equipment")),
             )?;
             if card
                 .counters
@@ -825,7 +852,10 @@ impl State {
                     "this counter has no native state owner",
                 ));
             }
-            if card.control_timestamp > self.timestamp
+            if card
+                .last_activation_turn
+                .is_some_and(|turn| card.zone != Zone::Battlefield || turn > self.turn_sequence())
+                || card.control_timestamp > self.timestamp
                 || card.control_since > self.turn_sequence()
                 || card.entered_on > self.turn_sequence()
             {

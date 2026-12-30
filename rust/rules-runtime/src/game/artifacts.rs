@@ -2,12 +2,17 @@
 
 pub mod action_targets;
 pub mod activation;
+pub mod attachment;
 pub mod continuous;
+pub mod cost;
 pub mod damage_rules;
+pub mod entry;
 pub mod instruction;
 mod legacy;
 pub mod object_predicate;
 mod program;
+pub mod quantity;
+pub mod recipient;
 pub mod token;
 pub mod trigger;
 mod validation;
@@ -22,17 +27,51 @@ pub use activation::{
     ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaBundle,
     ManaColorDomain, ManaOutput,
 };
-pub use continuous::{ContinuousModifier, RecipientBinding};
+pub use attachment::AuraEnchant;
+pub use continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
+pub use cost::CostSpec;
 pub use damage_rules::DamageRule;
+pub use entry::EntryRule;
 pub use instruction::{CounterKind, Operation, RecipientRef};
 pub use object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
 pub use program::{AbilityDefinition, AbilityKind};
+pub use quantity::{DefinedStat, EffectiveStat, QueryQuantity};
 pub use token::TokenDefinition;
 pub use trigger::TriggerEvent;
 
-pub const PACK_SCHEMA_VERSION: u16 = 2;
+pub const PACK_SCHEMA_VERSION: u16 = 3;
 pub type CardId = String;
 pub type AbilityId = String;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityProfile {
+    Traditional,
+    CommanderDuel,
+    #[default]
+    CommanderReview,
+}
+
+impl CapabilityProfile {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Traditional => "traditional",
+            Self::CommanderDuel => "commander_duel",
+            Self::CommanderReview => "commander_review",
+        }
+    }
+
+    fn from_name(name: &str) -> Result<Self, ArtifactError> {
+        match name {
+            "traditional" => Ok(Self::Traditional),
+            "commander_duel" => Ok(Self::CommanderDuel),
+            "commander_review" => Ok(Self::CommanderReview),
+            _ => Err(ArtifactError::new(format!(
+                "Unknown capability profile {name:?}"
+            ))),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,6 +153,8 @@ pub struct CardDefinition {
     pub colors: Vec<ManaColor>,
     pub color_identity: Vec<ManaColor>,
     pub mana_cost: Option<ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura_enchant: Option<AuraEnchant>,
     pub abilities: Vec<AbilityDefinition>,
     pub source: CardProvenance,
 }
@@ -152,6 +193,15 @@ impl CardDefinition {
             .iter()
             .filter_map(|ability| match &ability.kind {
                 AbilityKind::DamageRule { rule } => Some(rule),
+                _ => None,
+            })
+    }
+
+    pub fn entry_rules(&self) -> impl Iterator<Item = &EntryRule> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::Entry { rule } => Some(rule),
                 _ => None,
             })
     }
@@ -197,6 +247,15 @@ pub struct PackProvenance {
     pub authoring_inputs_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub producer_extension_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_receipt: Option<ProfileReceipt>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileReceipt {
+    pub profile: CapabilityProfile,
+    pub card_programs_sha256: String,
 }
 
 #[derive(Debug)]
@@ -260,6 +319,7 @@ struct Pack {
 #[derive(Debug)]
 pub struct Catalog {
     schema_version: u16,
+    profile: CapabilityProfile,
     pack_fingerprint: String,
     provenance: PackProvenance,
     cards: Vec<CardDefinition>,
@@ -270,7 +330,11 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn from_json(bytes: &[u8]) -> Result<Self, ArtifactError> {
-        let catalog = Self::decode_verified(bytes)?;
+        Self::from_json_for(bytes, CapabilityProfile::CommanderReview)
+    }
+
+    pub fn from_json_for(bytes: &[u8], expected: CapabilityProfile) -> Result<Self, ArtifactError> {
+        let catalog = Self::decode_verified(bytes, expected)?;
         validation::visit_issues(&catalog, |issue| Err(ArtifactError::new(issue.detail)))?;
         Ok(catalog)
     }
@@ -279,7 +343,14 @@ impl Catalog {
     /// Digest, source, index or derivative-closure failures stop before the walk.
     /// This API never returns a catalog that could start a match.
     pub fn diagnose_json(bytes: &[u8]) -> Result<ArtifactAdmissionReport, ArtifactError> {
-        let catalog = Self::decode_verified(bytes)?;
+        Self::diagnose_json_for(bytes, CapabilityProfile::CommanderReview)
+    }
+
+    pub fn diagnose_json_for(
+        bytes: &[u8],
+        expected: CapabilityProfile,
+    ) -> Result<ArtifactAdmissionReport, ArtifactError> {
+        let catalog = Self::decode_verified(bytes, expected)?;
         let mut issues = Vec::new();
         validation::visit_issues(&catalog, |issue| {
             issues.push(issue);
@@ -297,7 +368,7 @@ impl Catalog {
         })
     }
 
-    fn decode_verified(bytes: &[u8]) -> Result<Self, ArtifactError> {
+    fn decode_verified(bytes: &[u8], expected: CapabilityProfile) -> Result<Self, ArtifactError> {
         #[derive(Deserialize)]
         struct Header {
             schema_version: u16,
@@ -307,7 +378,7 @@ impl Catalog {
         })?;
         let mut pack = match header.schema_version {
             1 => legacy::load_v1(bytes)?,
-            PACK_SCHEMA_VERSION => {
+            2 | PACK_SCHEMA_VERSION => {
                 let pack: Pack = serde_json::from_slice(bytes).map_err(|error| {
                     ArtifactError::new(format!("Invalid native card pack: {error}"))
                 })?;
@@ -324,6 +395,11 @@ impl Catalog {
             }
         };
         validation::validate_provenance(&pack.provenance, pack.schema_version)?;
+        let profile = CapabilityProfile::from_name(&pack.provenance.profile)?;
+        if expected != profile {
+            return Err(profile_mismatch(expected, profile));
+        }
+        validation::verify_profile_receipt(&pack, profile)?;
         if pack.cards.is_empty() {
             return Err(ArtifactError::new(
                 "Native card pack has no card definitions",
@@ -361,6 +437,7 @@ impl Catalog {
         }
         Ok(Self {
             schema_version: pack.schema_version,
+            profile,
             pack_fingerprint: pack.fingerprint,
             provenance: pack.provenance,
             cards: pack.cards,
@@ -380,12 +457,29 @@ impl Catalog {
             .map(|&(card, ability)| &self.cards[card].abilities[ability])
     }
 
+    pub fn card_for_ability(&self, id: &str) -> Option<&CardDefinition> {
+        self.ability_index
+            .get(id)
+            .map(|&(card, _)| &self.cards[card])
+    }
+
     pub fn token(&self, id: &str) -> Option<&CardDefinition> {
         self.card(id).filter(|definition| definition.token)
     }
 
     pub fn schema_version(&self) -> u16 {
         self.schema_version
+    }
+
+    pub fn profile(&self) -> CapabilityProfile {
+        self.profile
+    }
+
+    pub fn require_profile(&self, expected: CapabilityProfile) -> Result<(), ArtifactError> {
+        if expected != self.profile {
+            return Err(profile_mismatch(expected, self.profile));
+        }
+        Ok(())
     }
 
     pub fn cards(&self) -> impl ExactSizeIterator<Item = &CardDefinition> {
@@ -418,6 +512,22 @@ impl Catalog {
     pub fn provenance(&self) -> &PackProvenance {
         &self.provenance
     }
+}
+
+fn profile_mismatch(expected: CapabilityProfile, actual: CapabilityProfile) -> ArtifactError {
+    ArtifactError::new(format!(
+        "Expected capability profile {} but pack proves {}",
+        expected.name(),
+        actual.name()
+    ))
+}
+
+pub(super) fn unique<T: Ord>(values: &[T]) -> bool {
+    values
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+        == values.len()
 }
 
 fn fingerprint(value: &impl Serialize, omitted_field: &str) -> Result<String, ArtifactError> {
@@ -472,11 +582,19 @@ pub(super) fn fixture_catalog_with_tokens(
             capability_evidence_fingerprint: "0".repeat(64),
             authoring_inputs_sha256: Some("0".repeat(64)),
             producer_extension_sha256: Some("0".repeat(64)),
+            profile_receipt: None,
         },
         cards,
         decks: Vec::new(),
         token_definitions,
     };
+    pack.provenance.profile_receipt = Some(ProfileReceipt {
+        profile: CapabilityProfile::CommanderReview,
+        card_programs_sha256: validation::profile_program_fingerprint(
+            &pack.cards,
+            CapabilityProfile::CommanderReview,
+        )?,
+    });
     pack.fingerprint = fingerprint(&pack, "fingerprint")?;
     let bytes = serde_json::to_vec(&pack)
         .map_err(|error| ArtifactError::new(format!("Cannot serialize native fixture: {error}")))?;

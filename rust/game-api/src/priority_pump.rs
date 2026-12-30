@@ -4,6 +4,7 @@ use crate::checkpoint_io::sha256_hex;
 use crate::fingerprint::write_value;
 use crate::priority_submission_contract as contract;
 use crate::{DecisionError, PriorityControl, PriorityDecisions, PriorityIssue};
+use _quorune_rules_native::priority::{window as neutral, yield_policy as typed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,7 +79,7 @@ struct ManaOfferId {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct YieldPolicy {
+struct LegacyYieldPolicy {
     mode: YieldMode,
     stop_phase: Option<String>,
     stop_step: Option<String>,
@@ -152,27 +153,21 @@ pub fn plan_priority_window(
     }
     let hints: OfferCatalog =
         serde_json::from_str(offers.get()).map_err(|_| PriorityWindowPlanError::InvalidCatalog)?;
-    let policy: YieldPolicy = serde_json::from_str(frame.yield_policy.get())
+    let policy: LegacyYieldPolicy = serde_json::from_str(frame.yield_policy.get())
         .map_err(|_| PriorityWindowPlanError::InvalidPolicy)?;
     let meaningful = !hints.cast.is_empty()
         || !hints.lands.is_empty()
         || !hints.abilities.is_empty()
         || (frame.special_actions && !hints.special_actions.is_empty());
     let action_signature = hints.action_signature()?;
-    let yield_invalidation = policy.invalidation(frame, &action_signature, meaningful)?;
-    let manual_active_main = frame.manual_main
-        && frame.active_player.as_deref() == Some(&frame.seat)
-        && frame.stack.is_empty()
-        && matches!(frame.phase.as_str(), "precombat_main" | "postcombat_main")
-        && frame.step == "main";
-    let outcome = if frame.auto_pass_empty && !meaningful && !frame.held && !manual_active_main {
-        WindowOutcome::PassOnlyAutoPass
-    } else if policy.mode != YieldMode::None && yield_invalidation.is_none() && !frame.held {
-        WindowOutcome::SafeYield
-    } else {
-        WindowOutcome::PilotTaskIssued
-    };
-
+    let (outcome, yield_invalidation) = classify_window(
+        frame,
+        &hints,
+        &policy,
+        control,
+        &action_signature,
+        meaningful,
+    )?;
     let mut optimization = frame.optimization.clone();
     for name in contract::OPTIMIZATION_KEYS {
         optimization.entry((*name).into()).or_default();
@@ -223,59 +218,6 @@ pub fn plan_priority_window(
         opportunity,
         decisions,
     })
-}
-
-impl YieldPolicy {
-    fn invalidation(
-        &self,
-        frame: &PriorityFrame,
-        action_signature: &str,
-        meaningful: bool,
-    ) -> Result<Option<&'static str>, PriorityWindowPlanError> {
-        if self.mode == YieldMode::None {
-            return Ok(None);
-        }
-        let seat_turn = frame.active_player.as_deref() == Some(&frame.seat);
-        let reached_stop = self.stop_phase.as_ref() == Some(&frame.phase)
-            && self
-                .stop_step
-                .as_ref()
-                .is_none_or(|step| step == &frame.step);
-        let changed_main = matches!(frame.phase.as_str(), "precombat_main" | "postcombat_main")
-            && (self.created_phase.as_ref() != Some(&frame.phase)
-                || self.created_step.as_deref() != Some("main"));
-        if reached_stop
-            || (seat_turn
-                && (self.mode == YieldMode::UntilMyTurn
-                    || self.created_active_player.as_ref() != Some(&frame.seat)
-                    || self.created_turn_sequence != frame.turn_sequence
-                    || self.created_priority_epoch != frame.priority_epoch
-                    || changed_main))
-        {
-            return Ok(Some("phase"));
-        }
-        if self.stack_signature.as_deref() != Some(frame.stack_signature()?.as_str())
-            || self.created_stack_change_epoch != frame.epochs.stack
-        {
-            return Ok(Some("stack"));
-        }
-        if self.created_draw_epoch != frame.epochs.draw {
-            return Ok(Some("draw"));
-        }
-        if self.created_action_change_epoch != frame.epochs.action {
-            return Ok(Some("action_change"));
-        }
-        if self.created_public_change_epoch != frame.epochs.public {
-            return Ok(Some("public_change"));
-        }
-        if self.created_land_plays_remaining != Some(frame.land_plays_remaining)
-            || self.action_signature.as_deref() != Some(action_signature)
-            || (self.mode == YieldMode::AutoIfNoResponse && meaningful)
-        {
-            return Ok(Some("action_change"));
-        }
-        Ok(None)
-    }
 }
 
 impl OfferCatalog {
@@ -429,4 +371,222 @@ fn increase(counts: &mut BTreeMap<String, u64>, name: &str) -> Result<(), Priori
         .checked_add(1)
         .ok_or(PriorityWindowPlanError::CounterOverflow)?;
     Ok(())
+}
+
+fn classify_window(
+    frame: &PriorityFrame,
+    hints: &OfferCatalog,
+    policy: &LegacyYieldPolicy,
+    control: PriorityControl<'_>,
+    action_signature: &str,
+    meaningful: bool,
+) -> Result<(WindowOutcome, Option<&'static str>), PriorityWindowPlanError> {
+    let step =
+        decode_step(&frame.phase, &frame.step).ok_or(PriorityWindowPlanError::InvalidPolicy)?;
+    let mode = match policy.mode {
+        YieldMode::None => typed::YieldMode::None,
+        YieldMode::UntilPublicChange => typed::YieldMode::UntilPublicChange,
+        YieldMode::UntilMyTurn => typed::YieldMode::UntilMyTurn,
+        YieldMode::AutoIfNoResponse => typed::YieldMode::AutoIfNoResponse,
+    };
+    let scope = typed::ControlScope {
+        seat: frame.seat.as_str(),
+        actor: control.controller.unwrap_or(&frame.seat),
+        timeline_generation: 0,
+        occupant_generation: 0,
+        control_generation: 0,
+    };
+    let owner_turn = frame.active_player.as_deref() == Some(scope.seat);
+    let active = frame
+        .active_player
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    let members = [scope.seat];
+    let ids = hints.meaningful_ids();
+    let offers = hints
+        .actions
+        .iter()
+        .map(|action| {
+            let id = action
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or(PriorityWindowPlanError::InvalidCatalog)?;
+            let meaning = match id {
+                "pass" => neutral::OfferMeaning::Pass,
+                "concede" => neutral::OfferMeaning::Concede,
+                id if meaningful && ids.contains(&id) => neutral::OfferMeaning::Meaningful,
+                _ => neutral::OfferMeaning::<()>::OrdinaryMana,
+            };
+            Ok(neutral::OfferFact { id, meaning })
+        })
+        .collect::<Result<Vec<_>, PriorityWindowPlanError>>()?;
+    if meaningful
+        && !offers
+            .iter()
+            .any(|offer| matches!(offer.meaning, neutral::OfferMeaning::Meaningful))
+    {
+        return Err(PriorityWindowPlanError::InvalidCatalog);
+    }
+    let holds = neutral::HoldSettings {
+        scope,
+        preserve_empty: frame.held,
+        stops: Vec::new(),
+        seat_stops: Vec::new(),
+        pass_turn: None,
+    };
+    let phase = policy.created_phase.as_deref().and_then(decode_phase);
+    let stop_phase = policy.stop_phase.as_deref().and_then(decode_phase);
+    let converted = typed::YieldPolicy {
+        mode,
+        stop_phase,
+        stop_step: policy
+            .stop_phase
+            .as_deref()
+            .zip(policy.stop_step.as_deref())
+            .and_then(|(phase, step)| {
+                let step = decode_step(phase, step)?;
+                Some(if step == typed::Step::CombatDamage {
+                    typed::YieldStopStep::EitherCombatDamage
+                } else {
+                    typed::YieldStopStep::Exact(step)
+                })
+            }),
+        created_active_player: policy.created_active_player.as_deref(),
+        created_turn_sequence: policy.created_turn_sequence,
+        created_priority_epoch: policy.created_priority_epoch,
+        created_phase: phase,
+        created_step: policy
+            .created_phase
+            .as_deref()
+            .zip(policy.created_step.as_deref())
+            .and_then(|(phase, step)| decode_step(phase, step)),
+        created_stack_change_epoch: policy.created_stack_change_epoch,
+        created_draw_epoch: policy.created_draw_epoch,
+        created_action_change_epoch: policy.created_action_change_epoch,
+        created_public_change_epoch: policy.created_public_change_epoch,
+        created_land_plays_remaining: policy.created_land_plays_remaining,
+        action_signature: policy.action_signature.as_deref().and_then(signature_bytes),
+        stack_signature: policy.stack_signature.as_deref().and_then(signature_bytes),
+        ..typed::YieldPolicy::default()
+    };
+    let action =
+        signature_bytes(action_signature).ok_or(PriorityWindowPlanError::InvalidCatalog)?;
+    let stack = if mode == typed::YieldMode::None {
+        [0; 32]
+    } else {
+        signature_bytes(&frame.stack_signature()?).ok_or(PriorityWindowPlanError::InvalidPolicy)?
+    };
+    let plan = neutral::plan_window(
+        &neutral::WindowFacts {
+            boundary: neutral::WindowBoundary::<_, u64>::Ready { members: &members },
+            position: typed::YieldWindow {
+                scope,
+                time: typed::WindowTime {
+                    revision: frame.revision,
+                    event_sequence: frame.event_sequence,
+                    opportunity_sequence: frame.opportunity_sequence,
+                    turn: typed::TurnClock {
+                        turn_sequence: frame.turn_sequence,
+                        step_occurrence: 0,
+                        step,
+                    },
+                    priority_epoch: frame.priority_epoch,
+                },
+                active_player: frame.active_player.as_deref(),
+                holder_on_active_turn: owner_turn,
+                epochs: typed::ChangeEpochs {
+                    stack: frame.epochs.stack,
+                    draw: frame.epochs.draw,
+                    action: frame.epochs.action,
+                    public: frame.epochs.public,
+                },
+                land_plays_remaining: frame.land_plays_remaining,
+                action_signature: &action,
+                stack_signature: &stack,
+            },
+            active_turn_members: &active,
+            next_turn: neutral::NextTurn::NoTurn,
+            stack_waiting: !frame.stack.is_empty(),
+            offers: &offers,
+        },
+        neutral::WindowPolicies {
+            rules: neutral::WindowRules {
+                auto_pass_empty: frame.auto_pass_empty,
+                manual_main: if frame.manual_main {
+                    neutral::ManualMain::AllowExplicitYield
+                } else {
+                    neutral::ManualMain::Disabled
+                },
+            },
+            holds: Some(&holds),
+            yielded: neutral::YieldInput::VerifiedLegacy(&converted),
+        },
+    )
+    .map_err(|_| PriorityWindowPlanError::InvalidPolicy)?;
+    use neutral::Disposition;
+    let outcome = match plan.outcome {
+        Disposition::Issue(_) => WindowOutcome::PilotTaskIssued,
+        Disposition::AutoEmpty => WindowOutcome::PassOnlyAutoPass,
+        Disposition::ConsentedYield => WindowOutcome::SafeYield,
+        _ => return Err(PriorityWindowPlanError::InvalidPolicy),
+    };
+    let invalidation = plan.yield_invalidation.map(|reason| match reason {
+        typed::YieldInvalidation::Authority => "action_change",
+        typed::YieldInvalidation::Phase => "phase",
+        typed::YieldInvalidation::Stack => "stack",
+        typed::YieldInvalidation::Draw => "draw",
+        typed::YieldInvalidation::ActionChange => "action_change",
+        typed::YieldInvalidation::PublicChange => "public_change",
+    });
+    Ok((outcome, invalidation))
+}
+
+fn signature_bytes(value: &str) -> Option<[u8; 32]> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return None;
+    }
+    let mut output = [0; 32];
+    for (index, byte) in output.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(output)
+}
+
+fn decode_phase(phase: &str) -> Option<typed::Phase> {
+    use typed::Phase::*;
+    Some(match phase {
+        "opening" => Opening,
+        "beginning" => Beginning,
+        "precombat_main" => PrecombatMain,
+        "combat" => Combat,
+        "postcombat_main" => PostcombatMain,
+        "ending" => Ending,
+        _ => return None,
+    })
+}
+
+fn decode_step(phase: &str, step: &str) -> Option<typed::Step> {
+    use typed::Step::*;
+    let step = match step {
+        "untap" => Untap,
+        "upkeep" => Upkeep,
+        "draw" => Draw,
+        "main" if phase == "precombat_main" => PrecombatMain,
+        "main" if phase == "postcombat_main" => PostcombatMain,
+        "beginning_combat" => BeginningCombat,
+        "declare_attackers" => DeclareAttackers,
+        "declare_blockers" => DeclareBlockers,
+        "first_strike_damage" => FirstStrikeDamage,
+        "combat_damage" => CombatDamage,
+        "end_combat" => EndCombat,
+        "end_step" => End,
+        "cleanup" => Cleanup,
+        _ => return None,
+    };
+    (decode_phase(phase) == Some(step.phase())).then_some(step)
 }

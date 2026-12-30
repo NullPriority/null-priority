@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use _quorune_rules_native::game::{
     Game,
-    artifacts::{CardType, Catalog},
+    artifacts::{CapabilityProfile, CardType, Catalog},
     policy::{PilotError, Policy, PolicyVersion},
     state::{DeckSetup, GameConfig, GameResult, PlayerSetup, SeatId, Snapshot},
     view::browser,
@@ -55,6 +55,7 @@ enum Source {
         seed: u64,
         first: SeatId,
         life: i32,
+        review_profile: CapabilityProfile,
     },
     Resume(PathBuf),
 }
@@ -76,8 +77,8 @@ struct Options {
     attempt_index: usize,
 }
 
-const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 | --resume PATH]
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--profile-out PATH]
+const HELP: &str = "np_native play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 [--review-profile commander_review|commander_duel] | --resume PATH]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
   proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]
@@ -106,9 +107,15 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     let artifact = take_required(&mut fields, "--artifact")?.into();
     let source = if let Some(path) = fields.remove("--resume") {
         if !decks.is_empty()
-            || ["--format", "--seed", "--first", "--life"]
-                .iter()
-                .any(|field| fields.contains_key(*field))
+            || [
+                "--format",
+                "--seed",
+                "--first",
+                "--life",
+                "--review-profile",
+            ]
+            .iter()
+            .any(|field| fields.contains_key(*field))
         {
             return Err("resume and fresh setup arguments cannot be combined".to_owned());
         }
@@ -134,12 +141,21 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
         if life != 40 && (!matches!(format, Format::Duel) || life != 20) {
             return Err("duels permit 20 or 40 starting life and pods use 40".to_owned());
         }
+        let review_profile = fields
+            .remove("--review-profile")
+            .map(|name| {
+                serde_json::from_value::<CapabilityProfile>(Value::String(name))
+                    .map_err(|_| "--review-profile is not a known capability profile".to_owned())
+            })
+            .transpose()?
+            .unwrap_or_default();
         Source::Fresh {
             format,
             decks,
             seed,
             first,
             life,
+            review_profile,
         }
     };
     let principal = if mode == Mode::Session {
@@ -275,18 +291,20 @@ enum StartingPosition {
         seed: u64,
         first: SeatId,
         life: i32,
+        review_profile: CapabilityProfile,
     },
     Resume(Snapshot),
 }
 
 impl StartingPosition {
-    fn read(catalog: &Catalog, source: &Source) -> Result<Self, String> {
+    fn read_fresh(catalog: &Catalog, source: &Source) -> Result<Self, String> {
         match source {
             Source::Fresh {
                 decks,
                 seed,
                 first,
                 life,
+                review_profile,
                 ..
             } => {
                 let mut players = Vec::with_capacity(decks.len());
@@ -327,9 +345,10 @@ impl StartingPosition {
                     seed: *seed,
                     first: *first,
                     life: *life,
+                    review_profile: *review_profile,
                 })
             }
-            Source::Resume(path) => Ok(Self::Resume(read_json(path)?)),
+            Source::Resume(_) => Err("expected freshly configured native setup".to_owned()),
         }
     }
 
@@ -347,6 +366,7 @@ impl StartingPosition {
                 first,
                 seed,
                 life,
+                review_profile,
                 ..
             } => Game::create(
                 catalog,
@@ -357,6 +377,7 @@ impl StartingPosition {
                     first_player: *first,
                     config: GameConfig {
                         starting_life: *life,
+                        review_profile: *review_profile,
                         ..GameConfig::default()
                     },
                 },
@@ -654,12 +675,19 @@ fn play(
                 seed,
                 first,
                 life,
+                review_profile,
             },
             StartingPosition::Fresh { land_counts, .. },
-        ) => json!({
-            "format": format, "decks": decks, "seed": seed, "first": first, "starting_life": life,
-            "land_counts_by_seat": land_counts,
-        }),
+        ) => {
+            let mut setup = json!({
+                "format": format, "decks": decks, "seed": seed, "first": first, "starting_life": life,
+                "land_counts_by_seat": land_counts,
+            });
+            if *review_profile != CapabilityProfile::CommanderReview {
+                setup["review_profile"] = json!(review_profile);
+            }
+            setup
+        }
         _ => json!({ "source": "native_checkpoint" }),
     };
     let summary = json!({
@@ -918,9 +946,20 @@ fn write_line(output: &mut impl Write, value: &Value) -> Result<(), String> {
 
 fn run(options: Options) -> Result<ExitCode, String> {
     let started = Instant::now();
+    // A resume selects the exact declared review profile before decoding the
+    // pack. Game::restore still verifies the checkpoint version, catalog pin,
+    // format, roster, and authoritative state.
+    let (review_profile, resume) = match &options.source {
+        Source::Fresh { review_profile, .. } => (*review_profile, None),
+        Source::Resume(path) => {
+            let snapshot: Snapshot = read_json(path)?;
+            (snapshot.state().config().review_profile, Some(snapshot))
+        }
+    };
+    let artifact_started = Instant::now();
     let bytes = fs::read(&options.artifact)
         .map_err(|error| format!("{}: {error}", options.artifact.display()))?;
-    let catalog = match Catalog::from_json(&bytes) {
+    let catalog = match Catalog::from_json_for(&bytes, review_profile) {
         Ok(catalog) => Arc::new(catalog),
         Err(error) => {
             let reply = json!({ "status": "artifact_rejected", "detail": error.to_string() });
@@ -928,8 +967,11 @@ fn run(options: Options) -> Result<ExitCode, String> {
             return Ok(ExitCode::from(3));
         }
     };
-    let artifact_load = started.elapsed();
-    let prepared = StartingPosition::read(&catalog, &options.source)?;
+    let artifact_load = artifact_started.elapsed();
+    let prepared = match resume {
+        Some(snapshot) => StartingPosition::Resume(snapshot),
+        None => StartingPosition::read_fresh(&catalog, &options.source)?,
+    };
     let commands: Option<Vec<Command>> = options.commands.as_deref().map(read_json).transpose()?;
     if options.mode == Mode::Play {
         return play(

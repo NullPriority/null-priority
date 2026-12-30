@@ -7,9 +7,14 @@ use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 
 mod damage;
+mod departures;
+mod entry;
+mod history;
 mod life;
 mod modifiers;
 mod occurrences;
+mod owner;
+mod subscriptions;
 mod triggers;
 mod zone;
 
@@ -22,11 +27,23 @@ pub use damage::{
     register_damage_modifier, resume_damage_with_catalog,
     validate_damage_continuation_with_catalog,
 };
-pub use life::apply_life_gain;
+pub use departures::{
+    CapturedDeparture, DepartureCause, DepartureDemand, DepartureHistory, DepartureReceipt,
+    PaidDepartureKind, QuantityDemand, departure, paid_departure,
+};
+pub(crate) use departures::{capture_elimination_departures, publish_elimination_departures};
+pub use history::event_at;
+pub use life::{LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain};
 pub use occurrences::{
     TriggerContext, TriggerReceiptId, attack_recipient_for_trigger, damage_source_for_object,
-    damage_source_for_resolution, has_waiting_triggers, publish_action_event,
-    publish_attack_declaration, validate_trigger_receipt, validate_waiting_trigger_receipts,
+    damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
+    publish_action_event, publish_attack_declaration, publish_committed_draw, publish_step,
+    validate_trigger_receipt, validate_waiting_trigger_receipts,
+};
+pub use owner::change_permanent_control;
+pub use subscriptions::{
+    BoundMember, Cardinality, DrawFacts, DrawMode, InterveningCondition, SourceRoster, StepPlayer,
+    SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
@@ -36,7 +53,8 @@ pub use triggers::{
 pub(crate) use zone::ResolvedZoneMoves;
 pub use zone::{
     ZoneArrival, ZoneChoice, ZoneContinuation, ZoneDeparture, ZoneDraft, ZoneProgress,
-    ZoneProposal, ZoneSelection, commit_zone_change, move_zone, move_zones, prepare_zone_change,
+    ZoneProposal, ZoneSelection, commit_zone_change, commit_zone_change_attached, move_zone,
+    move_zone_attached, move_zone_for_cost, move_zones, prepare_zone_change, publish_token_entries,
     publish_token_entry, publish_zone_change, resume_zone_change, validate_zone_continuation,
 };
 
@@ -45,7 +63,7 @@ pub enum EventError {
     Invalid(&'static str),
     Unsupported(&'static str),
     State(StateError),
-    Dependency(String),
+    Dependency(super::wire::Error),
 }
 
 impl Display for EventError {
@@ -72,6 +90,12 @@ impl From<StateError> for EventError {
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct EventId(pub u64);
+
+impl EventId {
+    fn is_zero(&self) -> bool {
+        self.0 == 0
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,6 +130,14 @@ pub enum EventKind {
         source: ObjectRef,
         ability: AbilityId,
         bundle: [u32; 6],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_spent: Option<crate::game::artifacts::ManaBundle>,
+    },
+    ManaUndone {
+        seat: SeatId,
+        source: ObjectRef,
+        ability: AbilityId,
+        bundle: crate::game::artifacts::ManaBundle,
     },
     AbilityActivated {
         seat: SeatId,
@@ -131,9 +163,16 @@ pub enum EventKind {
         destination: Zone,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entry: Option<CharacteristicFacts>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        details: Option<ZoneDetails>,
+    },
+    ZoneCohort {
+        members: Vec<BoundMember>,
     },
     CardDrawn {
         seat: SeatId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<DrawFacts>,
     },
     LifeChanged {
         seat: SeatId,
@@ -148,6 +187,12 @@ pub enum EventKind {
         seat: SeatId,
         amount: u32,
         source: DamageSource,
+    },
+    ControlChanged {
+        permanent: ObjectRef,
+        owner: SeatId,
+        previous: SeatId,
+        controller: SeatId,
     },
     AttachmentChanged {
         source: ObjectRef,
@@ -190,12 +235,20 @@ pub enum EventKind {
 #[serde(deny_unknown_fields)]
 pub struct EventState {
     journal: Vec<Event>,
+    #[serde(default, skip_serializing_if = "EventId::is_zero")]
+    prefix_through: EventId,
+    #[serde(default, skip_serializing_if = "DepartureHistory::is_empty")]
+    departures: DepartureHistory,
+    #[serde(default, skip_serializing_if = "subscriptions::TriggerUsage::is_empty")]
+    trigger_usage: subscriptions::TriggerUsage,
+    #[serde(default, skip_serializing_if = "subscriptions::DrawHistory::is_empty")]
+    draws: subscriptions::DrawHistory,
     damage: damage::ModifierState,
     triggers: triggers::TriggerState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    attack_departures: Vec<occurrences::AttackDeparture>,
+    attack_departures: Vec<departures::LegacyAttackDeparture>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    damage_departures: Vec<occurrences::DamageDeparture>,
+    damage_departures: Vec<departures::LegacyDamageDeparture>,
 }
 
 /// Uniquely owned history temporarily held by the state transaction.
@@ -224,10 +277,29 @@ impl EventState {
         self.journal = journal.0;
     }
 
+    /// Install a verified external prefix before any native causal publication.
+    /// Imported stock rows remain with the historical codec. Only real
+    /// retained rows can supply a typed fact through event_at().
+    pub fn install_verified_prefix(&mut self, through: EventId) -> Result<(), EventError> {
+        if !self.journal.is_empty() || !self.prefix_through.is_zero() {
+            return Err(EventError::Invalid(
+                "event prefix must be restored before native publication",
+            ));
+        }
+        self.prefix_through = through;
+        Ok(())
+    }
+
+    pub(crate) fn normalize_legacy_departures(&mut self) -> Result<(), EventError> {
+        self.departures.restore_legacy(
+            std::mem::take(&mut self.attack_departures),
+            std::mem::take(&mut self.damage_departures),
+        )
+    }
     /// Validate base receipts before admitting a restored native checkpoint.
     pub fn validate(&self) -> Result<(), EventError> {
         for (index, event) in self.journal.iter().enumerate() {
-            if event.id.0 != index as u64 + 1
+            if self.prefix_through.0.checked_add(index as u64 + 1) != Some(event.id.0)
                 || event
                     .cause
                     .is_some_and(|cause| cause.0 == 0 || cause >= event.id)
@@ -236,9 +308,19 @@ impl EventState {
             }
         }
         self.damage.validate()?;
-        occurrences::validate_attack_history(self)?;
-        occurrences::validate_damage_departure_history(self)?;
+        self.departures.validate(&self.journal)?;
+        self.draws.validate()?;
+        if !self.attack_departures.is_empty() || !self.damage_departures.is_empty() {
+            return Err(EventError::Invalid(
+                "legacy departure receipts require normalization",
+            ));
+        }
         self.triggers.validate(self.last_event())
+    }
+
+    pub fn validate_timing(&self, committed_turn: u64) -> Result<(), EventError> {
+        self.trigger_usage.validate(committed_turn)?;
+        self.draws.validate_turn(committed_turn)
     }
 
     pub fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
@@ -246,7 +328,9 @@ impl EventState {
     }
 
     fn last_event(&self) -> EventId {
-        self.journal.last().map_or(EventId(0), |event| event.id)
+        self.journal
+            .last()
+            .map_or(self.prefix_through, |event| event.id)
     }
 
     fn append(&mut self, cause: Option<EventId>, kind: EventKind) -> Result<EventId, EventError> {
@@ -298,7 +382,13 @@ mod transaction_tests {
     fn transferred_journal_rolls_back_its_suffix_and_preserves_causal_history() {
         let mut original = EventState::default();
         let start = original
-            .append(None, EventKind::CardDrawn { seat: SeatId(0) })
+            .append(
+                None,
+                EventKind::CardDrawn {
+                    seat: SeatId(0),
+                    facts: None,
+                },
+            )
             .unwrap();
         let cause = original
             .append(
@@ -321,7 +411,13 @@ mod transaction_tests {
         assert_eq!(staged.journal, sibling.journal);
 
         let rejected = staged
-            .append(Some(cause), EventKind::CardDrawn { seat: SeatId(1) })
+            .append(
+                Some(cause),
+                EventKind::CardDrawn {
+                    seat: SeatId(1),
+                    facts: None,
+                },
+            )
             .unwrap();
         let mut journal = staged.take_transaction_journal();
         journal.truncate(committed_len);

@@ -3,6 +3,7 @@
 mod facts;
 mod modifiers;
 mod predicates;
+mod quantities;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +23,7 @@ pub use modifiers::{
     expire_end_of_turn, prune_stale_modifiers, validate_journal,
 };
 pub use predicates::{MatchContext, matches, matches_source_facts, select_battlefield};
+pub use quantities::{ReadStage, public_condition_holds, read_quantity, read_source_stat};
 
 /// Original V1 pack value, converted after verifying that wire's digest.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

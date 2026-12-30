@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Room, Seat, StartingPlayer } from "./api";
+import type { MatchRules, RoomStartOptions } from "./api/types/rooms";
 import { tableSeat } from "./SeatLabel";
 import { worldFor, worldIds, worlds } from "./tabletop/scene/worlds";
 
@@ -69,7 +70,42 @@ export function RoomCoverage({ room }: { room: Room }) {
   </div>;
 }
 
-export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap, nativeMatches }: {
+export function matchRulesOptions(rules: MatchRules): RoomStartOptions {
+  if (rules === "reference") return {};
+  return { backend: "native", ...(rules === "native-priority" ? { native_priority_controls: true } : {}) };
+}
+
+export function MatchRulesPicker({ value, change, nativeMatches, nativePriority, disabled }: {
+  value: MatchRules;
+  change: (rules: MatchRules) => void;
+  nativeMatches?: boolean;
+  nativePriority?: boolean;
+  disabled: boolean;
+}) {
+  const description = useId();
+  if (!nativeMatches && value === "reference") return null;
+  return <div className="advanced-start-settings">
+    <label>
+      <input type="checkbox" checked={value !== "reference"} disabled={disabled || (!nativeMatches && value === "reference")}
+        aria-describedby={description} onChange={event => change(event.target.checked ? "native" : "reference")} />
+      Experimental native rules
+    </label>
+    {value !== "reference" && (nativePriority || value === "native-priority") && <label>
+      <input type="checkbox" checked={value === "native-priority"}
+        disabled={disabled || (!nativePriority && value !== "native-priority")}
+        onChange={event => change(event.target.checked ? "native-priority" : "native")} />
+      Native priority stops and Pass Turn
+    </label>}
+    <small id={description}>
+      {nativeMatches
+        ? "Two or four players, manual priority by default, and decks covered by the verified native pack. Each native profile uses one Local AI strategy."
+        : "The verified native profile is unavailable."}
+      {value === "native-priority" && !nativePriority && " The native priority profile is unavailable."}
+    </small>
+  </div>;
+}
+
+export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount, startBusy, startHold, onStart, selectTableMap, nativeMatches, nativePriority, initialRules = "reference" }: {
   room: Room;
   meridian: boolean;
   busy: boolean;
@@ -77,13 +113,15 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   readyCount: number;
   startBusy: boolean;
   startHold: string;
-  onStart: (seat: StartingPlayer, life?: number, useReviewedCardData?: boolean, useNative?: boolean) => Promise<void>;
+  onStart: (seat: StartingPlayer, life?: number, useReviewedCardData?: boolean, rules?: MatchRules) => Promise<void>;
   selectTableMap: (value: string) => Promise<void>;
   nativeMatches?: boolean;
+  nativePriority?: boolean;
+  initialRules?: MatchRules;
 }) {
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
   const [startingLifeInput, setStartingLifeInput] = useState("");
-  const [nativeSelected, setNativeSelected] = useState(false);
+  const [rules, setRules] = useState<MatchRules>(initialRules);
   const minimumPlayers = room.seat_count === 2 ? 2 : 3;
   const enoughPlayers = occupiedSeats.length >= minimumPlayers;
   const requiredDeckCount = Math.max(minimumPlayers, occupiedSeats.length);
@@ -93,7 +131,7 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
   const canSelectNative = nativeMatches && (occupiedSeats.length === 2 || occupiedSeats.length === 4);
-  const useNative = Boolean(canSelectNative && nativeSelected);
+  const unavailableRules = rules !== "reference" && (!canSelectNative || rules === "native-priority" && !nativePriority);
   const tableMap = meridian && room.status === "open" &&
     <TableMapPicker roomId={room.room_id} value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
   return (
@@ -117,19 +155,11 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
           </select>
         </label>
         <span title={startHold || undefined} tabIndex={startHold ? 0 : undefined} aria-label={startHold || undefined}>
-          <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void onStart(startingSeat, startingLife, false, useNative)}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+          <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady || unavailableRules} onClick={() => void onStart(startingSeat, startingLife, false, rules)}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
         </span>
       </div>
-      {nativeMatches && <div className="advanced-start-settings">
-        <label>
-          <input type="checkbox" checked={useNative} disabled={startBusy || !canSelectNative}
-            aria-describedby="native-match-profile" onChange={event => setNativeSelected(event.target.checked)} />
-          Experimental native rules
-        </label>
-        <small id="native-match-profile">
-          Two or four players, manual priority, and decks covered by the native card pack. Local AI uses the native strategy.
-        </small>
-      </div>}
+      <MatchRulesPicker value={rules} change={setRules} nativeMatches={nativeMatches}
+        nativePriority={nativePriority} disabled={startBusy || (rules === "reference" && !canSelectNative)} />
       <details className="advanced-start-settings">
         <summary>Advanced settings</summary>
         <label>Starting life per player

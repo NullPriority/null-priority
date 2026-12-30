@@ -3,9 +3,12 @@
 use super::AbilityId;
 use super::action_targets::{CastCostModifier, TargetRequirement};
 use super::activation::ActivationSpec;
-use super::continuous::ContinuousModifier;
+use super::continuous::{ContinuousModifier, QualifiedContinuousModifier};
+use super::cost::CostSpec;
 use super::damage_rules::DamageRule;
+use super::entry::EntryRule;
 use super::instruction::Operation;
+use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
 use serde::{Deserialize, Serialize};
 
@@ -13,11 +16,30 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AbilityKind {
     Spell,
-    Activated { activation: ActivationSpec },
-    Triggered { event: TriggerEvent },
-    Continuous { modifier: ContinuousModifier },
-    CastCost { modifier: CastCostModifier },
-    DamageRule { rule: DamageRule },
+    Activated {
+        activation: ActivationSpec,
+    },
+    Triggered {
+        event: TriggerEvent,
+    },
+    Continuous {
+        modifier: ContinuousModifier,
+    },
+    CastCost {
+        modifier: CastCostModifier,
+    },
+    DamageRule {
+        rule: DamageRule,
+    },
+    Entry {
+        rule: EntryRule,
+    },
+    StatDefinition {
+        definition: DefinedStat,
+    },
+    QualifiedContinuous {
+        modifier: QualifiedContinuousModifier,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -27,4 +49,6 @@ pub struct AbilityDefinition {
     pub kind: AbilityKind,
     pub targets: Vec<TargetRequirement>,
     pub instructions: Vec<Operation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub costs: Option<CostSpec>,
 }

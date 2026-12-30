@@ -154,6 +154,11 @@ pub fn attachment_state_based_action(
     }
 }
 
+/// CR 704.5i. A zero-loyalty planeswalker goes to graveyard without destruction.
+pub fn zero_loyalty_put_into_graveyard(loyalty: i64) -> bool {
+    loyalty <= 0
+}
+
 pub fn token_ceases(on_battlefield: bool, already_outside: bool) -> bool {
     !on_battlefield && !already_outside
 }
@@ -273,7 +278,10 @@ pub fn evaluate_with_influence(
                 None => {}
             }
         }
-        if (permanent.planeswalker && permanent.loyalty.is_some_and(|n| n <= 0))
+        if (permanent.planeswalker
+            && permanent
+                .loyalty
+                .is_some_and(zero_loyalty_put_into_graveyard))
             || (permanent.battle
                 && !permanent.battle_trigger_pending
                 && permanent.defense.is_some_and(|n| n <= 0))
@@ -659,5 +667,42 @@ mod tests {
         let batch = evaluate_with_influence(&permanents, [], Some(&scope)).unwrap();
         assert_eq!(batch.put_in_graveyard, ["aura", "curse", "other_zone_aura"]);
         assert_eq!(batch.detach, ["gear", "other_zone_gear"]);
+    }
+}
+
+#[cfg(test)]
+mod planeswalker_tests {
+    use super::*;
+
+    #[test]
+    fn multitype_zero_loyalty_is_unconditional_even_when_lethal_creature_damage_also_applies() {
+        let rows = [
+            PermanentSnapshot {
+                id: "zero-loyalty-creature".into(),
+                creature: true,
+                planeswalker: true,
+                toughness: Some(3),
+                marked_damage: 3,
+                loyalty: Some(0),
+                ..PermanentSnapshot::default()
+            },
+            PermanentSnapshot {
+                id: "positive-loyalty-creature".into(),
+                creature: true,
+                planeswalker: true,
+                toughness: Some(3),
+                marked_damage: 3,
+                loyalty: Some(1),
+                ..PermanentSnapshot::default()
+            },
+            PermanentSnapshot {
+                id: "zero-loyalty-ordinary-permanent".into(),
+                loyalty: Some(0),
+                ..PermanentSnapshot::default()
+            },
+        ];
+        let result = evaluate(&rows, []).unwrap();
+        assert_eq!(result.put_in_graveyard, ["zero-loyalty-creature"]);
+        assert_eq!(result.destroy, ["positive-loyalty-creature"]);
     }
 }

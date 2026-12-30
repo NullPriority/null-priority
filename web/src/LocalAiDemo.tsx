@@ -1,8 +1,9 @@
 import { useLayoutEffect, useState } from "react";
 import { useLocalTable, type TableLauncherProps } from "./useLocalTable";
-import type { LocalAiLevel } from "./api/types/rooms";
+import type { LocalAiLevel, MatchRules } from "./api/types/rooms";
 import { defaultDifficulty, LocalAiDifficulty } from "./LocalAiDifficulty";
 import { DeckChoice } from "./deckLibrary/DeckChoice";
+import { MatchRulesPicker } from "./RoomGameSetup";
 import mark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 import decks from "./localAiDecks.json";
 import styles from "./localAi.module.css";
@@ -16,21 +17,23 @@ type Mode = keyof typeof modes;
 export default function LocalAiDemo(props: TableLauncherProps) {
   const { guest, onRoom, onExit, initialDifficulty = defaultDifficulty, drafts } = props;
   const Shell = drafts ? "section" : "main";
-  const previous = drafts?.current.demo?.initial === initialDifficulty ? drafts.current.demo : undefined;
+  const memory = drafts ?? props.launcherDrafts;
+  const previous = memory?.current.demo?.initial === initialDifficulty ? memory.current.demo : undefined;
   const { phase, count, busy, problem, prepared, seconds, cancel, launch } = useLocalTable(props);
   const [mode, setMode] = useState<Mode>(previous?.mode ?? "duel");
   const [difficulty, setDifficulty] = useState<LocalAiLevel>(previous?.difficulty ?? initialDifficulty);
   const [life, setLife] = useState(previous?.life ?? 20);
   const [name, setName] = useState("");
   const [order, setOrder] = useState(previous?.order ?? [0, 1, 2, 3]);
+  const [rules, setRules] = useState<MatchRules>(previous?.rules ?? "reference");
   useLayoutEffect(() => {
-    if (drafts) drafts.current.demo = { initial: initialDifficulty, mode, difficulty, life, order };
-  }, [drafts, initialDifficulty, mode, difficulty, life, order]);
+    if (memory) memory.current.demo = { initial: initialDifficulty, mode, difficulty, life, order, rules };
+  }, [memory, initialDifficulty, mode, difficulty, life, order, rules]);
   const watch = mode === "watch";
   const { size, start } = modes[mode];
   const lineup = order.slice(0, size).map(index => decks[index]);
   const primary = lineup[0];
-  const setup = { lineup, life, name, watch, difficulty };
+  const setup = { lineup, life, name, watch, difficulty, rules };
 
   function choose(index: number) {
     // Keep the proposed matchup varied. The opponent menus still allow mirrors.
@@ -76,8 +79,8 @@ export default function LocalAiDemo(props: TableLauncherProps) {
           {size === 4 && <small>40 life each</small>}
         </h2>
         <fieldset disabled={busy || !!prepared}>
-          <LocalAiDifficulty value={difficulty} onChange={setDifficulty}
-            scope={watch ? "All four seats" : size === 4 ? "All three opponents" : "Your opponent"} />
+          {rules === "reference" && <LocalAiDifficulty value={difficulty} onChange={setDifficulty}
+            scope={watch ? "All four seats" : size === 4 ? "All three opponents" : "Your opponent"} />}
           <div className={styles.seat}>
             <b>A</b>
             <div><small>{watch ? "Local AI" : drafts ? "You" : guest?.display_name ?? "You"}</small><strong>{primary.commander}</strong></div>
@@ -105,13 +108,15 @@ export default function LocalAiDemo(props: TableLauncherProps) {
           {!guest && <label>Guest name
             <input required placeholder="Your name" autoComplete="nickname" maxLength={40} value={name} onChange={event => setName(event.target.value)} />
           </label>}
+          <MatchRulesPicker value={rules} change={setRules} nativeMatches={props.nativeMatches}
+            nativePriority={props.nativePriority} disabled={busy || !!prepared} />
         </fieldset>
         <div className={styles.launch}>
           {problem && <p role="alert" className="error-banner">{problem}</p>}
           {phase && <p role="status">{phase === "opening" ? "Opening private table…"
             : phase === "checking" ? `Checking decks · ${count} of ${size} ready`
             : phase === "starting" ? "Starting game…" : "Closing table…"} <span aria-hidden="true"> · {seconds}s</span></p>}
-          {prepared && guest ? <button type="button" onClick={() => onRoom(prepared.room, prepared.invite_code, guest)}>
+          {prepared && guest ? <button type="button" onClick={() => onRoom(prepared.room, prepared.invite_code, guest, prepared.rules)}>
             Open prepared table
           </button> : <>
             <button type="button" data-testid="local-ai-start" disabled={busy || (!guest && !name.trim())}

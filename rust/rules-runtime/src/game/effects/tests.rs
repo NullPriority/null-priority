@@ -64,11 +64,13 @@ fn fixture_definition(
             generic: 0,
             colored: [0, 0, 0, 1, 0, 0],
         }),
+        aura_enchant: None,
         abilities: vec![AbilityDefinition {
             id: format!("{id}{ABILITY_SUFFIX}"),
             kind: AbilityKind::Spell,
             targets,
             instructions,
+            costs: None,
         }],
         source: CardProvenance {
             oracle_source_hash: pin.clone(),
@@ -127,6 +129,8 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
     StackEntry {
         id: StackId(1),
         public_announcement: None,
+        paid_cost: None,
+        action_announcement: None,
         trigger_context: Default::default(),
         trigger_source_damage: None,
         trigger_occurrence: None,
@@ -227,7 +231,10 @@ fn ordered_fixed_draw_and_gain_life_commit_only_the_selected_instruction() {
     assert!(state.player(CASTER).unwrap().attempted_empty_draw);
     assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
     let draw = events::journal(&state).last().unwrap();
-    assert!(matches!(draw.kind, EventKind::CardDrawn { seat: CASTER }));
+    assert!(matches!(
+        draw.kind,
+        EventKind::CardDrawn { seat: CASTER, .. }
+    ));
 
     entry.instruction += 1;
     assert!(matches!(
@@ -344,6 +351,7 @@ fn malformed_effect_operands_fail_catalog_admission() {
         vec![Operation::CreateToken {
             token: CREATURE.into(),
             count: 1,
+            recipient: None,
         }],
     );
     let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
@@ -927,6 +935,7 @@ fn loaded_derived_tokens_create_distinct_nonphysical_objects() {
         vec![Operation::CreateToken {
             token: token_id.clone(),
             count: 2,
+            recipient: None,
         }],
     );
     let token = TokenDefinition {
@@ -1078,7 +1087,7 @@ fn real_expedite_draws_once_only_if_its_required_target_is_legal() {
         let draws = resolution
             .events
             .iter()
-            .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: CASTER }))
+            .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: CASTER, .. }))
             .count();
         let fizzle = resolution.events.iter().any(|event| matches!(event.kind, EventKind::Scheduler(SchedulerEvent::StackFizzled{stack}) if stack == expedite));
         assert_eq!(draws, usize::from(!counter_target));
@@ -1361,13 +1370,13 @@ fn real_self_entry_damage_uses_live_or_departure_source_and_never_damages_a_stal
 }
 
 #[test]
-fn unsealed_activated_damage_stays_outside_catalog_admission() {
+fn unadmitted_activation_timing_stays_outside_damage_admission() {
     let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
     creature.abilities.push(AbilityDefinition {
         id: format!("{CREATURE}:ability:damage"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
-                timing: ActivationTiming::Priority,
+                timing: ActivationTiming::Sorcery,
                 cost: ActivationCost {
                     mana: ManaCost {
                         generic: 0,
@@ -1384,6 +1393,7 @@ fn unsealed_activated_damage_stays_outside_catalog_admission() {
             amount: 1,
             target: 0,
         }],
+        costs: None,
     });
     let error = fixture_catalog_with_tokens(vec![creature], vec![])
         .unwrap_err()

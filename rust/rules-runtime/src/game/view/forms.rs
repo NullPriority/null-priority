@@ -13,6 +13,9 @@ pub(super) fn selection(
     offer: &Offer,
     raw: Map<String, Value>,
 ) -> Result<Selection, Error> {
+    if offer.action == crate::game::wire::Action::Pass {
+        return pass_selection(offer, raw);
+    }
     let mut selected = Vec::with_capacity(raw.len());
     for (key, input) in raw {
         let (_, slot) = offer
@@ -49,6 +52,48 @@ pub(super) fn selection(
     Ok(Selection { choices: selected })
 }
 
+fn pass_selection(offer: &Offer, raw: Map<String, Value>) -> Result<Selection, Error> {
+    let mut selected = Vec::with_capacity(raw.len());
+    for (key, input) in raw {
+        let ids = match key.as_str() {
+            "yield" => vec![input.as_str().ok_or_else(invalid_selection)?.to_owned()],
+            "pass_turn_sequence" => vec![
+                input
+                    .as_u64()
+                    .filter(|turn| *turn > 0 && *turn <= 9_007_199_254_740_991)
+                    .ok_or_else(invalid_selection)?
+                    .to_string(),
+            ],
+            "ignored_activation_ids" => input
+                .as_array()
+                .ok_or_else(invalid_selection)?
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(invalid_selection)
+                })
+                .collect::<Result<_, _>>()?,
+            _ => return Err(invalid_selection()),
+        };
+        let slot = offer
+            .choices
+            .iter()
+            .find(|slot| slot.id == key)
+            .ok_or_else(invalid_selection)?;
+        let values = ids
+            .into_iter()
+            .map(|id| ChoiceValue::Option { id })
+            .collect::<Vec<_>>();
+        if !values.iter().all(|value| slot.accepts(value)) {
+            return Err(invalid_selection());
+        }
+        selected.push(ChoiceInput { slot: key, values });
+    }
+    Ok(Selection { choices: selected })
+}
+
 pub(super) fn options<'a>(
     observation: &Observation,
     slot: &'a ChoiceSlot,
@@ -77,6 +122,18 @@ pub(super) fn options<'a>(
                         .and_then(|row| row.name.clone()),
                 };
                 (value.clone(), caption.unwrap_or(value))
+            }
+            ChoiceValue::CostObject { object } => {
+                let card = observation.visible_card(*object).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidState,
+                        "An issued cost object is outside the scoped view",
+                    )
+                })?;
+                (
+                    card.public_ref.clone(),
+                    card.name.clone().unwrap_or_else(|| "Card".into()),
+                )
             }
             ChoiceValue::Number { value } => (value.to_string(), value.to_string()),
             ChoiceValue::Option { id } => {
@@ -117,6 +174,27 @@ pub(super) fn options<'a>(
                     format!("{}-{}", card.public_ref, index + 1),
                     format!(
                         "{} · {}",
+                        card.name.as_deref().unwrap_or("Mana source"),
+                        mode_label(mode)
+                    ),
+                )
+            }
+            ChoiceValue::PaidManaSource {
+                source,
+                mode,
+                input,
+                ..
+            } => {
+                let card = observation.visible_card(*source).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidState,
+                        "An issued mana source is outside the scoped view",
+                    )
+                })?;
+                (
+                    format!("{}-{}", card.public_ref, index + 1),
+                    format!(
+                        "{} · Spend {input:?} · {}",
                         card.name.as_deref().unwrap_or("Mana source"),
                         mode_label(mode)
                     ),

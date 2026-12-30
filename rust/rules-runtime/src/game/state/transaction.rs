@@ -79,7 +79,7 @@ mod tests {
     fn unwind_before_clone_restores_transaction_journal_allocation() {
         let mut state = match_state(61, 2);
         let seat = SeatId(0);
-        events::emit(&mut state, EventKind::CardDrawn { seat }).unwrap();
+        events::emit(&mut state, EventKind::CardDrawn { seat, facts: None }).unwrap();
         let before = serde_json::to_vec(&state).unwrap();
         let allocation = events::journal(&state).as_ptr();
 

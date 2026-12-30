@@ -107,6 +107,11 @@ impl ActivationSpec {
             {
                 output.validate()
             }
+            ActivationResult::Mana(output) if self.timing == ActivationTiming::Priority => {
+                super::cost::validate_priced_mana_input(self.cost, output)
+                    .map_err(|_| "unsupported mana activation cost")?;
+                output.validate()
+            }
             ActivationResult::Mana(_) => Err("unsupported mana activation cost"),
         }
     }

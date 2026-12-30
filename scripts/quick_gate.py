@@ -61,14 +61,27 @@ _GENERATED_CHECK_ALIASES = frozenset(
 
 _RUST_TRIGGER_PREFIXES = ("rust/rules-runtime/", "rust/migration/")
 _RUST_TRIGGER_PATHS = frozenset({"schemas/command-envelope.schema.json"})
-_NATIVE_GAME_TRIGGER_PREFIXES = ("rust/rules-runtime/src/game/", "rust/rules-runtime/tests/game_")
+_NATIVE_GAME_TRIGGER_PREFIXES = (
+    ".agents/skills/native-migration/assets/",
+    "rust/rules-runtime/src/game/",
+    "rust/rules-runtime/tests/game_",
+    "scripts/native_pack/",
+)
 _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/run_paired.ps1",
+    ".agents/skills/native-migration/scripts/verify-native-app.ps1",
     "rust/rules-runtime/Cargo.toml",
     "rust/rules-runtime/Cargo.lock",
     "rust/rules-runtime/src/bin/np_native.rs",
     "rust/rules-runtime/src/python_game.rs",
     "rust/migration/build_native.py",
+    "rust/migration/verify_native_game.py",
+    "scripts/native_game_pack.py",
+    "server/native_game.py",
+    "server/native_game_control.py",
+    "tests/test_native_game_app.py",
+    "tests/test_native_game_pack.py",
+    "web/tests/native-game.spec.ts",
 })
 _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/legacy_fixture.py",
@@ -249,7 +262,10 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
                 "--no-default-features", "--features", "python,native-game", "--lib",
             )),
         ))
-    if any(path in _NATIVE_RECORD_TRIGGER_PATHS for path in paths):
+    if any(
+        path in _NATIVE_RECORD_TRIGGER_PATHS or path.startswith("rust/game-api/src/native_record/")
+        for path in paths
+    ):
         steps.append(QuickStep("rust-native-record", (
             "cargo", "test", "--locked", "--manifest-path", "rust/game-api/Cargo.toml",
             "--features", "native-game", "--test", "native_record",

@@ -24,7 +24,7 @@ import {
 
 type StopRun = { scope: string; label: string; source: "event" | "phase" };
 
-export function useTablePriorityLoop({ observer, busy, shortcutHold = false, responseQueued = false, lastMove, ...table }: {
+export function useTablePriorityLoop({ observer, busy, shortcutHold = false, responseQueued = false, lastMove, nativePriority = false, ...table }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
@@ -32,6 +32,7 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, res
   busy: boolean;
   shortcutHold?: boolean;
   responseQueued?: boolean;
+  nativePriority?: boolean;
   lastMove?: { action: string; receipt: string; revision?: number } | null;
   preferences: TablePreferences;
   prioritySession?: { stream: number; ready: boolean };
@@ -40,13 +41,14 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, res
 }) {
   const priorityHeld = useRef(false);
   const holdsSynced = useRef(false);
-  const loop = useTableLoop({ view: table.view, enabled: table.active && table.online, busy,
+  const loop = useTableLoop({ view: table.view, enabled: !nativePriority && table.active && table.online, busy,
     observer, priorityHeld, holdsSynced, act: table.act });
   const priorityAutomation = useTablePriority({
     ...table,
     blocked: busy || (loop.loop.kind !== "off" && loop.loop.kind !== "held"),
     externalHold: shortcutHold || loop.loop.kind === "held",
     preserveEmpty: responseQueued || shortcutHold || loop.loop.kind !== "off",
+    nativePriority,
     lastMove,
   });
   priorityHeld.current = Boolean(priorityAutomation.held) && loop.loop.kind !== "held";
@@ -55,7 +57,7 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, res
 }
 
 export function useTablePriority({ gameId, view, active, online, blocked, externalHold = false, preserveEmpty = false,
-    preferences: accountPreferences, prioritySession, act, lastMove }: {
+    preferences: accountPreferences, prioritySession, act, lastMove, nativePriority = false }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
@@ -63,6 +65,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   blocked: boolean;
   externalHold?: boolean;
   preserveEmpty?: boolean;
+  nativePriority?: boolean;
   lastMove?: { action: string; receipt: string; revision?: number } | null;
   preferences: TablePreferences;
   prioritySession?: { stream: number; ready: boolean };
@@ -114,6 +117,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const acknowledged = useRef<{ scope: string; activity: PriorityObservation } | null>(null);
   const phaseVisit = useRef<PriorityStopVisit | null>(null);
   const lastAutomaticAction = useRef("");
+  const nativePassIntent = useRef<{ scope: string; decision: string } | null>(null);
   const acknowledgedMove = useRef<typeof lastMove>(null);
   const yieldedSourceItems = useRef(new Set<string>());
   const passedCounters = useRef<{ scope: string; refs: Set<string> }>({ scope: policyScope, refs: new Set() });
@@ -155,7 +159,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     : undefined);
   const resolvingStack = stackInScope && !pendingChoice && !stackInterruption;
   const pausedStackChoice = passingTurn && pendingChoice && stackYield !== null;
-  const canResolveStack = priority && Boolean(explicitPass) && !blocked && !externalHold && stackFacts.length > 0;
+  const nativeResolve = nativePriority && asList(decision?.ctx.yield_modes).includes("until_public_change");
+  const canResolveStack = priority && Boolean(explicitPass) && !blocked && !externalHold && stackFacts.length > 0
+    && (!nativePriority || nativeResolve);
   const firstMainRequested = firstMainTurn === number;
   const beforeFirstMain = number > 0 && phase === "beginning";
   const advancingToFirstMain = firstMainRequested && beforeFirstMain;
@@ -169,7 +175,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const advancingPhase = Boolean(advanceMatches && phaseAdvance &&
     (beforePriorityDestination(phase, phaseAdvance.target) || enteringCombat));
   const reachedAdvance = Boolean(advanceMatches && phaseAdvance && !advancingPhase);
-  const canAdvancePhase = Boolean(online && active && ownSeat && ownSeat === activeSeat && priority
+  const canAdvancePhase = Boolean(!nativePriority && online && active && ownSeat && ownSeat === activeSeat && priority
     && explicitPass && !blocked && !externalHold && !advancingPhase
     && !passingTurn && !scheduledConcession && !resolvingStack);
   const activelyPassing = passingTurn || advancingToFirstMain || advancingPhase || Boolean(seeking);
@@ -181,7 +187,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const sourcePause = sourceStatus === "targeted" ? "Source became a target"
     : sourceStatus === "response" ? "Response available"
     : sourceStatus === "changed" ? "Stack changed" : undefined;
-  const canYieldSource = !blocked && !externalHold && !activelyPassing && !resolvingStack
+  const canYieldSource = !nativePriority && !blocked && !externalHold && !activelyPassing && !resolvingStack
     && sourcePriorityYieldStatus(sourceYieldOffer?.id, sourceYieldOffer, decision?.kind, offers) === "ready";
   const ignoredOffers = collectIgnoredOffers(number, ignored, offers, skippedForGame);
   const relevantStops = priorityStopsForTurn(preferences, tableSeat(turn.active));
@@ -287,15 +293,15 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   const offerTurnPass = meridian && number > 0 && ownSeat && tableSeat(activeSeat) && ownSeat !== activeSeat
     && priority && !activelyPassing && !scheduledConcession && !stackYield && !selectedSourceScope
-    && !held && (!preferences.autoPass || !pass) && Boolean(explicitPass);
+    && !held && (nativePriority || !preferences.autoPass || !pass) && Boolean(explicitPass);
   const canStartTurnPass = Boolean(offerTurnPass && active && online && !blocked && sync.synced);
 
   // Describe the current pilot's actual decision, never a pending automatic pass.
   const waitsForPlayer = meridian && priority && explicitPass && decision.cap && view?.principal === "pilot:" + decision.actor
-    && active && online && !blocked && !externalHold && (held || !pass
+    && active && online && !blocked && !externalHold && (nativePriority || held || !pass
       || (!preferences.autoPass && !activelyPassing && !resolvingStack && !sourcePassing));
   const responses = waitsForPlayer ? offers.filter(action => !(ownFetch && action.mana_ability === true)
-    && hasPriorityResponse([action], autoMana) && !skipsOptionalActivation(action, window)) : [];
+    && hasPriorityResponse([action], autoMana) && (nativePriority || !skipsOptionalActivation(action, window))) : [];
   // Ordinary main-phase plays are already marked on the player's cards.
   const showPrompt = waitsForPlayer && (configuredHold || ownSeat !== activeSeat || stack.length > 0 ||
     (responses.length > 0 && responses.every(action => action.action === "activate")));
@@ -357,6 +363,24 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       if (stackInterruption) setPriorityPause(stackInterruption);
       return;
     }
+    if (nativePriority) {
+      // Only the one Pass explicitly requested through Pass Turn leaves this
+      // controller. The native scheduler owns every later automatic window.
+      const intent = nativePassIntent.current;
+      if (!intent) return;
+      if (intent.scope !== policyScope || intent.decision !== decisionKey || !active || !online || sync.error || sync.conflict) {
+        nativePassIntent.current = null;
+        return;
+      }
+      if (!sync.synced || blocked || !explicitPass || !passingTurn) return;
+      const waiver = explicitPass.native_waivable_activations;
+      const ignored = Array.isArray(waiver) ? waiver.filter((id: unknown): id is string => typeof id === "string") : [];
+      const turn = explicitPass.native_pass_turn_sequence;
+      nativePassIntent.current = null;
+      if (ignored.length > 0 && (typeof turn !== "number" || !Number.isSafeInteger(turn) || turn !== number)) return;
+      act(explicitPass, ignored.length ? { pass_turn_sequence: number, ignored_activation_ids: ignored } : {});
+      return;
+    }
     if (!active || !online || blocked || !sync.synced
       || (!preferences.autoPass && !activelyPassing && !resolvingStack && !sourcePassing)
       || held || lastAutomaticAction.current === decisionKey) return;
@@ -398,6 +422,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   function toggleStackResolve() {
+    if (nativePriority) {
+      if (nativeResolve && canResolveStack && canSubmitYield && explicitPass) {
+        act(explicitPass, { yield: "until_public_change" });
+      }
+      return;
+    }
     if (resolvingStack) {
       setStackYield(null);
       setPriorityPause("Resolve stack canceled");
@@ -425,6 +455,13 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   function setTurnPassing(cancel: boolean, concedeAtReturn = false) {
     if (!cancel && !canSubmitYield) return;
+    if (nativePriority) {
+      nativePassIntent.current = null;
+      if (!cancel && !concedeAtReturn) {
+        if (!priority || !explicitPass || !decisionKey) return;
+        nativePassIntent.current = { scope: policyScope, decision: decisionKey };
+      }
+    }
     setStopRun(undefined);
     setPhaseAdvance(null);
     setSourceYield(null);
@@ -534,6 +571,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   function resetYield() {
+    nativePassIntent.current = null;
     setStopRun(undefined);
     setPhaseAdvance(null);
     sessionStorage.removeItem(concessionKey);
@@ -556,7 +594,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       reason: configuredHold ?? (held !== manualMainHold ? held : undefined),
     } : undefined,
     seekStop(label?: string, source: StopRun["source"] = "phase") {
-      if (!meridian || scheduledConcession) return;
+      if (nativePriority || !meridian || scheduledConcession) return;
       if (!label) {
         if (seeking) setTurnPassing(true);
         return;
@@ -581,12 +619,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     stopSummary,
     phaseStopCount: stops.priorityStops.length + Object.values(stops.seatPriorityStops).flat().length,
     routineYield: stopsOnly,
-    armed, turnYieldSelected: passingTurn, advancingToFirstMain, canAdvanceToFirstMain: canSubmitYield && beforeFirstMain && !advancingToFirstMain,
-    canAdvanceAtPriority: canSubmitYield && beforeFirstMain && ownSeat === activeSeat && priority && Boolean(explicitPass)
+    armed, turnYieldSelected: passingTurn, advancingToFirstMain, canAdvanceToFirstMain: !nativePriority && canSubmitYield && beforeFirstMain && !advancingToFirstMain,
+    canAdvanceAtPriority: !nativePriority && canSubmitYield && beforeFirstMain && ownSeat === activeSeat && priority && Boolean(explicitPass)
       && !blocked && !externalHold && !advancingToFirstMain,
     advanceToFirstMain, advanceToPhase, canAdvancePhase: canAdvancePhase && canSubmitYield, advancingPhase, held, phaseStop, protectionHeld: Boolean(protectionHold), turnNumber: number, toggleTurnYield, acknowledgeManualPass, resetYield,
     canResolveStack: canResolveStack && canSubmitYield, resolvingStack, toggleStackResolve, acknowledgeCommittedCast,
-    canArmPassTurn: Boolean(canSubmitYield && ownSeat && (!decision || priority || emptyAttack)),
+    canArmPassTurn: Boolean(canSubmitYield && ownSeat && (nativePriority ? priority && explicitPass : !decision || priority || emptyAttack)),
     canScheduleConcession: Boolean(canSubmitYield && ownSeat && active && online && number > 0),
     scheduledConcession,
     scheduleConcession: () => setTurnPassing(false, true),

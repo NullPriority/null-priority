@@ -1,15 +1,17 @@
 use super::choices::validate_prefix;
 use super::{
-    CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaSelection, emit, event_error,
-    invalid_state, state_error, unsupported,
+    CommanderZoneDecision, Error, SbaChoice, SbaCommit, SbaEvent, SbaSelection, emit,
+    invalid_state, unsupported,
 };
 use crate::game::artifacts::{CardType, Catalog, Keyword};
+use crate::game::attachments::ongoing_attachment_is_legal_in;
 use crate::game::events::{self, ZoneDraft, ZoneProgress, ZoneProposal};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::state::{AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::state_based::{
     AttachmentStateBasedAction, CreatureStateBasedAction, attachment_state_based_action,
     creature_state_based_action, opposing_counter_pairs, token_ceases,
+    zero_loyalty_put_into_graveyard,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,7 +77,7 @@ pub(super) fn capture(
     };
     let config = state.config();
     for &seat in apnap {
-        let player = state.player(seat).map_err(state_error)?;
+        let player = state.player(seat)?;
         if player.life <= 0
             || player.attempted_empty_draw
             || player.poison >= config.poison_to_lose
@@ -106,6 +108,13 @@ pub(super) fn capture(
                 .entry((card.controller, facts.name.clone()))
                 .or_default()
                 .push(object);
+        }
+        if facts.has_type(CardType::Planeswalker)
+            && zero_loyalty_put_into_graveyard(i64::from(
+                card.counters.get("loyalty").copied().unwrap_or(0),
+            ))
+        {
+            basis.graveyard.insert(object);
         }
         if let Some(toughness) = facts.toughness {
             match creature_state_based_action(
@@ -141,9 +150,10 @@ pub(super) fn capture(
             i64::from(card.counters.get("-1/-1").copied().unwrap_or(0)),
         );
         if opposing > 0 {
-            basis
-                .opposed_counters
-                .push((object, u32::try_from(opposing).map_err(state_error)?));
+            basis.opposed_counters.push((
+                object,
+                u32::try_from(opposing).map_err(|error| invalid_state(error.to_string()))?,
+            ));
         }
     }
 
@@ -206,20 +216,10 @@ fn attachment_outcome(
     let creature_or_battle =
         facts.types.contains(&CardType::Creature) || facts.types.contains(&CardType::Battle);
     let illegal = match card.attached_to {
-        Some(_) if aura => {
-            return Err(unsupported(
-                "The current Aura enchant restriction has no native predicate",
-            ));
-        }
-        Some(AttachmentTarget::Object(target)) if equipment || fortification => {
-            let target = characteristics.current(target)?;
-            !target.is_some_and(|target| {
-                target.zone == Zone::Battlefield
-                    && ((equipment && target.types.contains(&CardType::Creature))
-                        || (fortification && target.types.contains(&CardType::Land)))
-            })
-        }
         Some(AttachmentTarget::Player(_)) => true,
+        Some(AttachmentTarget::Object(_)) if aura || equipment || fortification => {
+            !ongoing_attachment_is_legal_in(characteristics, facts)?
+        }
         _ => false,
     };
     Ok(attachment_state_based_action(
@@ -293,15 +293,13 @@ pub(super) fn plan(
     let proposals = destinations
         .into_iter()
         .map(|(object, zone)| {
-            ZoneProposal::for_object(state, object, zone, None).map_err(event_error)
+            ZoneProposal::for_object(state, object, zone, None).map_err(Error::from)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let zone = if proposals.is_empty() {
         None
     } else {
-        let ZoneProgress::Complete(draft) =
-            events::prepare_zone_change(state, proposals).map_err(event_error)?
-        else {
+        let ZoneProgress::Complete(draft) = events::prepare_zone_change(state, proposals)? else {
             return Err(unsupported(
                 "This state-based zone batch requires a replacement response",
             ));
@@ -350,25 +348,19 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
     // This pass only moves cards to the graveyard or command zone. Commit
     // canonical departures against the unmodified, pre-pass characteristics.
     if let Some(draft) = plan.zone {
-        performed |= !events::commit_zone_change(state, catalog, draft)
-            .map_err(event_error)?
-            .is_empty();
+        performed |= !events::commit_zone_change(state, catalog, draft)?.is_empty();
     }
     let mut non_zone_events = Vec::new();
     for object in plan.commander_declines {
-        state
-            .clear_commander_zone_pending(object)
-            .map_err(state_error)?;
+        state.clear_commander_zone_pending(object)?;
     }
     for object in plan.basis.deathtouch.difference(&plan.movers) {
-        state
-            .clear_deathtouch_damage(*object)
-            .map_err(state_error)?;
+        state.clear_deathtouch_damage(*object)?;
         state_changed = true;
     }
     for (object, target) in plan.basis.detach {
         if !plan.movers.contains(&object) {
-            if state.detach(object).map_err(state_error)? != Some(target) {
+            if state.detach(object)? != Some(target) {
                 return Err(invalid_state(
                     "State-based detach endpoint changed before commit",
                 ));
@@ -378,7 +370,7 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
     }
     for (object, each) in plan.basis.opposed_counters {
         if !plan.movers.contains(&object) {
-            if state.cancel_opposed_counters(object).map_err(state_error)? != each {
+            if state.cancel_opposed_counters(object)? != each {
                 return Err(invalid_state(
                     "Opposing counters changed before state-based removal",
                 ));
@@ -387,7 +379,7 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
         }
     }
     for object in plan.basis.cease {
-        let ceased = state.cease_object(object).map_err(state_error)?;
+        let ceased = state.cease_object(object)?;
         non_zone_events.push(SbaEvent::ObjectCeased {
             object,
             origin: ceased.zone,

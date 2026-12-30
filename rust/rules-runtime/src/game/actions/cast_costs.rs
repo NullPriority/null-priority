@@ -3,7 +3,9 @@
 use super::payment::Price;
 use super::{PriorityContext, definition};
 use crate::game::artifacts::{AbilityDefinition, CardDefinition, CardType, Catalog};
-use crate::game::layers::{CastingSubject, MatchContext, casting_characteristics, matches};
+use crate::game::layers::{
+    CastingSubject, MatchContext, ReadStage, casting_characteristics, matches, read_quantity,
+};
 use crate::game::state::{Card, CommanderDesignationId, Player, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
@@ -67,11 +69,15 @@ fn generic_reduction(
 ) -> Result<i64, Error> {
     let mut subject = None;
     let mut total = 0i64;
-    for source in state
+    let ambient = state
         .battlefield()
         .filter(|source| source.controller == player.id && !source.phased_out && !source.face_down)
-    {
+        .map(|source| (source, false));
+    for (source, own_spell) in std::iter::once((card, true)).chain(ambient) {
         for modifier in definition(catalog, source)?.cast_cost_modifiers() {
+            if modifier.applies_to_self != own_spell {
+                continue;
+            }
             if subject.is_none() {
                 subject = Some(casting_characteristics(
                     state,
@@ -86,16 +92,25 @@ fn generic_reduction(
             let facts = subject
                 .as_ref()
                 .expect("the first modifier prepares spell facts");
-            if matches(
-                facts,
-                &modifier.predicate,
-                MatchContext {
-                    controller: player.id,
-                    source: Some(source.reference()),
-                },
-            ) {
+            let context = MatchContext {
+                controller: player.id,
+                source: Some(source.reference()),
+            };
+            if matches(facts, &modifier.predicate, context) {
+                let units = match &modifier.quantity {
+                    Some(quantity) => {
+                        read_quantity(state, catalog, quantity, context, ReadStage::StablePublic)?
+                            .ok_or_else(|| {
+                            Error::new(
+                                ErrorCode::InvalidArtifact,
+                                "Cast reduction count is unavailable",
+                            )
+                        })?
+                    }
+                    None => 1,
+                };
                 total = total
-                    .checked_add(i64::from(modifier.generic_reduction))
+                    .checked_add(i64::from(modifier.generic_reduction) * i64::from(units))
                     .ok_or_else(|| {
                         Error::new(ErrorCode::InvalidState, "Cast price reduction overflow")
                     })?;

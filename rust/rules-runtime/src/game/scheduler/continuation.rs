@@ -2,8 +2,8 @@ use super::choices::decision_for;
 use super::turn::directed_from;
 use super::types::AfterChecks;
 use super::{
-    PendingKind, StackEntry, StackKind, Step, apnap_order, event_error, execution, invalid_state,
-    live, placement, stack, turn, validate_pending_header,
+    PendingKind, StackEntry, StackKind, Step, apnap_order, execution, invalid_state, live,
+    placement, stack, turn, validate_pending_header,
 };
 use crate::game::artifacts::{AbilityKind, ActivationResult, Catalog};
 use crate::game::events;
@@ -13,10 +13,11 @@ use crate::game::{combat, effects, sba};
 use std::collections::BTreeSet;
 pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), Error> {
     combat::validate_checkpoint(catalog, state)?;
-    events::validate_waiting_trigger_receipts(state, catalog).map_err(event_error)?;
+    super::policies::validate_restored(state)?;
+    events::validate_waiting_trigger_receipts(state, catalog)?;
     let scheduler = &state.scheduler;
     let turn = turn(state);
-    state.player(turn.active).map_err(invalid_state)?;
+    state.player(turn.active)?;
     if !scheduler.initialized || (turn.number == 0) != (turn.step == Step::Opening) {
         return Err(invalid_state("Invalid saved turn boundary"));
     }
@@ -82,7 +83,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             let opening = &scheduler.opening;
             let mut seen = BTreeSet::new();
             for actor in opening.remaining.iter().chain(&opening.redrawing) {
-                let player = state.player(*actor).map_err(invalid_state)?;
+                let player = state.player(*actor)?;
                 if !player.in_game || player.kept_hand || !seen.insert(actor) {
                     return Err(invalid_state("Invalid opening round roster"));
                 }
@@ -99,7 +100,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         }
         PendingKind::CommanderZone { request, resume } => {
             validate_check_resume(state, resume)?;
-            let card = state.object(request.object).map_err(invalid_state)?;
+            let card = state.object(request.object)?;
             if request.owner != pending.actor
                 || card.owner != request.owner
                 || card.commander.is_none()
@@ -123,22 +124,21 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             if turn.step != Step::CombatDamage || continuation.choice().actor != pending.actor {
                 return Err(invalid_state("Combat replacement decision changed"));
             }
-            events::validate_damage_continuation_with_catalog(state, catalog, continuation)
-                .map_err(event_error)?;
+            events::validate_damage_continuation_with_catalog(state, catalog, continuation)?;
         }
         PendingKind::TriggerOrder { request, resume } => {
             if request.actor != pending.actor {
                 return Err(invalid_state("Trigger order decision changed"));
             }
             validate_check_resume(state, resume)?;
-            events::validate_trigger_order(state, request).map_err(event_error)?;
+            events::validate_trigger_order(state, request)?;
             for trigger in &request.triggers {
                 if occurrences.contains(&trigger.id) {
                     return Err(invalid_state(
                         "Waiting trigger order contains an already placed trigger",
                     ));
                 }
-                events::validate_trigger_receipt(state, catalog, trigger).map_err(event_error)?;
+                events::validate_trigger_receipt(state, catalog, trigger)?;
             }
         }
         PendingKind::TriggerTarget {
@@ -150,7 +150,7 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
             placement::validate_target_request(catalog, state, pending.actor, trigger, remaining)?;
         }
         PendingKind::CleanupDiscard { count } => {
-            let player = state.player(pending.actor).map_err(invalid_state)?;
+            let player = state.player(pending.actor)?;
             let expected = state
                 .objects_in(pending.actor, Zone::Hand)
                 .len()
@@ -176,8 +176,10 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
 
 fn validate_check_resume(state: &State, resume: &AfterChecks) -> Result<(), Error> {
     match resume {
-        AfterChecks::Priority { anchor } if turn(state).step != Step::Opening => {
-            state.player(*anchor).map_err(invalid_state)?;
+        AfterChecks::Priority { anchor } | AfterChecks::RetainedPriority { anchor }
+            if turn(state).step != Step::Opening =>
+        {
+            state.player(*anchor)?;
             Ok(())
         }
         AfterChecks::Cleanup { .. } if turn(state).step == Step::Cleanup => Ok(()),
@@ -219,7 +221,7 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
         let source = object
             .source
             .ok_or_else(|| invalid_state("Spell has no physical card"))?;
-        let source = state.object(source).map_err(invalid_state)?;
+        let source = state.object(source)?;
         if source.zone != Zone::Stack
             || source.controller != object.controller
             || source.definition != object.program.card
@@ -267,12 +269,123 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                 return Err(invalid_state("Stack operation does not match its artifact"));
             }
             placement::validate_stack_receipt(catalog, state, entry, ability)?;
+            validate_paid_action(state, entry, ability)?;
             ability.instructions.len()
         }
         None => return Err(invalid_state("Stack object has no executable ability")),
     };
     if entry.instruction > instruction_count || (!entry.targets_checked && entry.instruction != 0) {
         return Err(invalid_state("Stack instruction cursor is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_paid_action(
+    state: &State,
+    entry: &StackEntry,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) -> Result<(), Error> {
+    use crate::game::artifacts::{Operation, cost::ObjectCost};
+    use crate::game::events::{EventKind, PaidDepartureKind};
+
+    let announcement = entry
+        .action_announcement
+        .map(|event| {
+            events::event_at(state, event)
+                .filter(|row| placement::action_matches(entry, &row.kind))
+                .ok_or_else(|| invalid_state("Stack action lost its committed announcement"))
+        })
+        .transpose()?;
+    let activated_damage = entry.object.kind == StackKind::ActivatedAbility
+        && ability.instructions.iter().any(|op| {
+            matches!(
+                op,
+                Operation::Damage { .. }
+                    | Operation::DamageAmount { .. }
+                    | Operation::DamageBatch { .. }
+            )
+        });
+    let Some(paid) = &entry.paid_cost else {
+        if activated_damage || ability.costs.is_some() {
+            return Err(invalid_state(
+                "Stack action requires its exact paid-cost receipt",
+            ));
+        }
+        return Ok(());
+    };
+    paid.validate_for(ability.costs.as_ref())?;
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("Paid stack action has no original source binding"))?;
+    let source_matches = if entry.object.kind == StackKind::Spell {
+        paid.announced_source.id == source.id
+            && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+    } else {
+        paid.announced_source == source
+    };
+    let spent = match announcement.map(|row| &row.kind) {
+        Some(EventKind::SpellCast { spent, .. } | EventKind::AbilityActivated { spent, .. }) => {
+            spent
+        }
+        _ => {
+            return Err(invalid_state(
+                "Paid action is missing its announced mana receipt",
+            ));
+        }
+    };
+    if !source_matches
+        || paid.payer != entry.object.controller
+        || paid.ability != ability.id
+        || paid.mana_spent != *spent
+        || activated_damage && paid.source_damage.is_none()
+    {
+        return Err(invalid_state(
+            "Stack payment differs from its announce binding",
+        ));
+    }
+    for choice in &paid.objects {
+        let kind = match ability
+            .costs
+            .as_ref()
+            .and_then(|cost| cost.object(choice.slot))
+        {
+            Some(ObjectCost::Discard) => PaidDepartureKind::Discard,
+            Some(ObjectCost::Sacrifice { .. }) => PaidDepartureKind::Sacrifice,
+            _ => {
+                return Err(invalid_state(
+                    "Paid departure does not name a committed price slot",
+                ));
+            }
+        };
+        events::paid_departure(
+            state,
+            choice.object,
+            choice.departure_event,
+            paid.payer,
+            &paid.ability,
+            choice.slot,
+            kind,
+        )?;
+    }
+    if let Some(payment) = paid.source_payment {
+        let receipt = events::paid_departure(
+            state,
+            payment.object,
+            payment.departure_event,
+            paid.payer,
+            &paid.ability,
+            payment.slot,
+            PaidDepartureKind::Sacrifice,
+        )?;
+        if paid
+            .source_damage
+            .is_some_and(|damage| receipt.damage_source() != Some(damage))
+        {
+            return Err(invalid_state(
+                "Sacrificed damage source differs from its pre-cost receipt",
+            ));
+        }
     }
     Ok(())
 }

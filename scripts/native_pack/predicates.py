@@ -73,7 +73,7 @@ def lower_object_predicate(spec, *, zones=None, controller=None, power=None, exc
         exclude_source is not None and (type(exclude_source) is not bool or inferred_exclusion and not exclude_source)
     ):
         raise PackError("unsupported exact source exclusion")
-    if (not set(query.types_all).union(query.types_any) <= CARD_TYPES
+    if (not set(query.types_all).union(query.types_any) <= CARD_TYPES.union(("planeswalker", "battle"))
             or not set(query.colors_all) <= set(COLORS).difference(("C",))
             or query.supertypes_all not in ((), ("legendary",))):
         raise PackError("unsupported object predicate characteristic qualifier")

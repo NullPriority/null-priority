@@ -71,3 +71,98 @@ pub(super) fn publish_loss(
     discover_life(state, catalog, event, seat, LifeDirection::Loss)?;
     Ok(())
 }
+
+#[derive(Clone, Copy, Debug)]
+pub enum LifeGainPlan {
+    None,
+    Fixed { seat: SeatId, amount: u32 },
+    ActualLossSum { seat: SeatId },
+}
+
+pub struct LifeBatch {
+    pub losses: Vec<(SeatId, u32)>,
+    pub gain: LifeGainPlan,
+    pub source: Option<DamageSource>,
+    pub cause: Option<EventId>,
+}
+
+/// Stage all affected seats and publish each positive actual change. In the
+/// represented profile no admitted rule can replace a life-loss leg. A future
+/// replacement owner can supply its actual result before this commit.
+pub fn apply_life_batch(
+    state: &mut State,
+    catalog: &Catalog,
+    batch: LifeBatch,
+) -> Result<(), EventError> {
+    if batch
+        .cause
+        .is_some_and(|event| super::event_at(state, event).is_none())
+    {
+        return Err(EventError::Invalid("life batch has no committed cause"));
+    }
+    let mut changes = std::collections::BTreeMap::<SeatId, i64>::new();
+    let mut total = 0u32;
+    for &(seat, amount) in &batch.losses {
+        if !state.player(seat)?.in_game {
+            return Err(EventError::Invalid("life loss recipient has departed"));
+        }
+        total = total
+            .checked_add(amount)
+            .ok_or(EventError::Invalid("life loss total overflow"))?;
+        let delta = changes.entry(seat).or_default();
+        *delta = delta
+            .checked_sub(i64::from(amount))
+            .ok_or(EventError::Invalid("life result overflow"))?;
+    }
+    let gain = match batch.gain {
+        LifeGainPlan::None => None,
+        LifeGainPlan::Fixed { seat, amount } => Some((seat, amount)),
+        LifeGainPlan::ActualLossSum { seat } => Some((seat, total)),
+    };
+    if let Some((seat, amount)) = gain {
+        if !state.player(seat)?.in_game {
+            return Err(EventError::Invalid("life gain recipient has departed"));
+        }
+        let delta = changes.entry(seat).or_default();
+        *delta = delta
+            .checked_add(i64::from(amount))
+            .ok_or(EventError::Invalid("life result overflow"))?;
+    }
+    let commits = changes
+        .into_iter()
+        .map(|(seat, delta)| {
+            let final_value = i64::from(state.player(seat)?.life) + delta;
+            i32::try_from(final_value).map_err(|_| EventError::Invalid("life total overflow"))?;
+            Ok((
+                seat,
+                i32::try_from(delta).map_err(|_| EventError::Invalid("life change overflow"))?,
+            ))
+        })
+        .collect::<Result<Vec<_>, EventError>>()?;
+    for (seat, delta) in commits {
+        if delta != 0 {
+            state.add_life(seat, delta)?;
+        }
+    }
+    for (seat, amount) in batch.losses {
+        if amount == 0 {
+            continue;
+        }
+        if let (Some(source), Some(cause)) = (batch.source, batch.cause) {
+            publish_loss(state, catalog, seat, amount, source, cause)?;
+        } else {
+            let delta = i32::try_from(-i64::from(amount))
+                .map_err(|_| EventError::Invalid("individual life loss overflow"))?;
+            let kind = EventKind::LifeChanged { seat, delta };
+            let event = match batch.cause {
+                Some(cause) => emit_caused(state, cause, kind)?,
+                None => emit(state, kind)?,
+            };
+            discover_life(state, catalog, event, seat, LifeDirection::Loss)?;
+        }
+    }
+    if let Some((seat, amount)) = gain {
+        publish_gain(state, catalog, seat, amount, batch.source, batch.cause)?;
+    }
+    Ok(())
+}

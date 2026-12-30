@@ -5,11 +5,13 @@ from quorune.object_predicate import ObjectQuerySpec
 
 from .context import KEYWORDS, PackError
 from .predicates import lower_object_predicate
+from .quantities import lower_conditional_receiver, lower_public_condition, lower_quantified_modifier
 
 
 _EVENT = "characteristics.evaluate"
 _ANTHEM = "continuous.anthem.fixed-query.v2"
 _ATTACHED = "continuous.attached.fixed-characteristics.v1"
+_CONDITIONAL = "continuous.characteristics.fixed-public-state.v1"
 _BARE_CREATURE = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict()
 _CONTROLLER = {
     "any": "any",
@@ -45,7 +47,7 @@ def _modifier(power, toughness, keywords):
     return {"power": power, "toughness": toughness, "keywords": keywords}
 
 
-def _anthem(ability, condition, modifier):
+def _anthem(context, ability, condition, modifier):
     if ("continuous.power_toughness.fixed_anthem" not in ability.capability_dependencies
             or not _fields(condition, ("target_controller", "predicate", "exclude_source"))
             or type(condition["target_controller"]) is not str
@@ -53,40 +55,90 @@ def _anthem(ability, condition, modifier):
             or type(condition["exclude_source"]) is not bool
             or not _fields(modifier, ("power", "toughness"))):
         raise PackError("unsupported fixed-query anthem descriptor")
-    predicate = lower_object_predicate(
-        condition["predicate"],
-        zones=["battlefield"],
-        controller=_CONTROLLER[condition["target_controller"]],
-        exclude_source=condition["exclude_source"],
-    )
+    controller = _CONTROLLER[condition["target_controller"]]
+    if context.schema_version >= 3:
+        predicate, guard = lower_conditional_receiver(
+            condition["predicate"], controller=controller, exclude_source=condition["exclude_source"],
+        )
+    else:
+        predicate = lower_object_predicate(
+            condition["predicate"], zones=["battlefield"], controller=controller,
+            exclude_source=condition["exclude_source"],
+        )
+        guard = None
     if (predicate.get("power") is not None
             or ("creature" not in predicate.get("types_all", ())
                 and predicate.get("types_any") != ["creature"])):
         raise PackError("anthem needs a creature predicate available before stat modifiers")
-    return {"kind": "battlefield", "predicate": predicate}, _modifier(
-        modifier["power"], modifier["toughness"], [],
+    return _envelope(
+        {"kind": "battlefield", "predicate": predicate},
+        _modifier(modifier["power"], modifier["toughness"], []), condition=guard,
     )
 
 
-def _equipment(context, ability, condition, modifier):
-    card_types, subtypes, _ = type_parts(context.record.type_line)
-    if ("artifact" not in card_types or "equipment" not in subtypes
-            or "continuous.attached.fixed_characteristics" not in ability.capability_dependencies
-            or condition != {"relation": "source_attached_object", "types_all": ["creature"]}
-            or not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "power", "toughness"))
-            or any(type(modifier[key]) is not type(value) or modifier[key] != value
-                   for key, value in _ATTACHMENT_DEFAULTS.items())
-            or not isinstance(modifier["add_abilities"], list)):
-        raise PackError("unsupported attached characteristic descriptor or attachment form")
-    keywords = []
-    for value in modifier["add_abilities"]:
+def _envelope(recipients, modifier, *, condition=None, quantity=None):
+    base = {"recipients": recipients, "modifier": modifier}
+    if condition is None and quantity is None:
+        return {"kind": "continuous", "modifier": base}
+    qualified = {"base": base}
+    if condition is not None:
+        qualified["condition"] = condition
+    if quantity is not None:
+        qualified["quantity"] = quantity
+    return {"kind": "qualified_continuous", "modifier": qualified}
+
+
+def _keywords(values):
+    if not isinstance(values, list):
+        raise PackError("continuous grant requires its typed keyword list")
+    result = []
+    for value in values:
         keyword = KEYWORDS.get(value.casefold()) if type(value) is str else None
-        if keyword is None or keyword in keywords:
-            raise PackError("unsupported or repeated attached keyword")
-        keywords.append(keyword)
-    predicate = lower_object_predicate(_BARE_CREATURE, zones=["battlefield"])
-    return {"kind": "attached_object", "predicate": predicate}, _modifier(
-        modifier["power"], modifier["toughness"], keywords,
+        if keyword is None or keyword in result:
+            raise PackError("unsupported or repeated continuous keyword")
+        result.append(keyword)
+    return result
+
+
+def _attachment(context, ability, handler):
+    card_types, subtypes, _ = type_parts(context.record.type_line)
+    equipment = "artifact" in card_types and "equipment" in subtypes
+    aura = context.schema_version >= 3 and "enchantment" in card_types and "aura" in subtypes
+    if (not (equipment or aura) or "continuous.attached.fixed_characteristics" not in ability.capability_dependencies
+            or handler["condition"] != {"relation": "source_attached_object", "types_all": ["creature"]}):
+        raise PackError("unsupported attached characteristic descriptor or attachment form")
+    recipients = {"kind": "attached_object", "predicate": lower_object_predicate(_BARE_CREATURE)}
+    modifier = handler["modifier"]
+    if context.schema_version >= 3 and isinstance(modifier, dict) and modifier.get("quantity") is not None:
+        return _envelope(
+            recipients, {"power": 0, "toughness": 0, "keywords": []},
+            quantity=lower_quantified_modifier(handler),
+        )
+    if (not _fields(modifier, (*_ATTACHMENT_DEFAULTS, "add_abilities", "power", "toughness"))
+            or any(type(modifier[key]) is not type(value) or modifier[key] != value
+                   for key, value in _ATTACHMENT_DEFAULTS.items())):
+        raise PackError("unsupported additional attached modifier")
+    return _envelope(
+        recipients, _modifier(modifier["power"], modifier["toughness"], _keywords(modifier["add_abilities"])),
+    )
+
+
+def _conditional(context, ability, handler):
+    if (not _fields(handler, {"handler_id", "schema_version", "event", "source_condition", "target", "modifier"})
+            or "continuous.characteristics.fixed_public_state" not in ability.capability_dependencies
+            or not _fields(handler["modifier"], {"add_abilities", "power", "toughness"})):
+        raise PackError("unsupported continuous public condition or modifier")
+    target = handler["target"]
+    if target != {"exclude_source": False, "kind": "source", "predicate": None, "target_controller": None, "types_all": []}:
+        raise PackError("unsupported public-state recipient domain")
+    types, _, _ = type_parts(context.record.type_line)
+    if "creature" not in types:
+        raise PackError("source-scoped public modifier requires a creature source")
+    recipients = {"kind": "source_object", "predicate": lower_object_predicate(_BARE_CREATURE)}
+    modifier = handler["modifier"]
+    return _envelope(
+        recipients, _modifier(modifier["power"], modifier["toughness"], _keywords(modifier["add_abilities"])),
+        condition=lower_public_condition(handler["source_condition"]),
     )
 
 
@@ -100,16 +152,19 @@ def lower(context, ability):
             or len(ability.handlers) != 1):
         raise PackError("unsupported continuous source scope or additional semantic operands")
     handler = ability.handlers[0]
-    if (not _fields(handler, ("handler_id", "schema_version", "event", "condition", "modifier"))
-            or handler["event"] != _EVENT or type(handler["schema_version"]) is not int):
+    if (not isinstance(handler, dict)
+            or handler.get("event") != _EVENT or type(handler.get("schema_version")) is not int):
         raise PackError("unsupported continuous handler envelope")
-    if (handler["handler_id"], handler["schema_version"]) == (_ANTHEM, 2):
-        recipients, modifier = _anthem(ability, handler["condition"], handler["modifier"])
-    elif (handler["handler_id"], handler["schema_version"]) == (_ATTACHED, 1):
-        recipients, modifier = _equipment(context, ability, handler["condition"], handler["modifier"])
-    else:
-        raise PackError("unsupported continuous handler family or version")
-    return {"kind": "continuous", "modifier": {"recipients": recipients, "modifier": modifier}}
+    identity = handler.get("handler_id"), handler["schema_version"]
+    if identity == (_CONDITIONAL, 1) and context.schema_version >= 3:
+        return _conditional(context, ability, handler)
+    if not _fields(handler, ("handler_id", "schema_version", "event", "condition", "modifier")):
+        raise PackError("unsupported continuous handler envelope")
+    if identity == (_ANTHEM, 2):
+        return _anthem(context, ability, handler["condition"], handler["modifier"])
+    if identity == (_ATTACHED, 1):
+        return _attachment(context, ability, handler)
+    raise PackError("unsupported continuous handler family or version")
 
 
 def lower_v1(context, ability):

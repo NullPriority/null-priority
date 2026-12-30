@@ -164,3 +164,216 @@ fn verified_game_record_v3_pass_matches_stock_checkpoint_and_rejects_foreign_act
         rejected_bytes
     );
 }
+
+#[derive(Deserialize)]
+struct CastFrame {
+    directory: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct CastResponseFixture {
+    id: String,
+    frames: std::collections::BTreeMap<String, CastFrame>,
+}
+
+#[test]
+#[ignore = "requires isolated stock cast-response Game Record v3 fixture"]
+fn historical_cast_and_response_restore_nonempty_stack_and_match_stock() {
+    use null_priority_game_api::native_record::{NativeRecordAction, submit_ordinary};
+
+    fn copy_record(
+        source: &std::path::Path,
+        into: &std::path::Path,
+        id: &str,
+    ) -> GameRecordDirectory {
+        let directory = into.join(id);
+        fs::create_dir(&directory).unwrap();
+        for entry in fs::read_dir(source).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+            }
+        }
+        GameRecordDirectory::open(into, id).unwrap()
+    }
+
+    fn compare(
+        actual: &GameRecordDirectory,
+        actual_path: &std::path::Path,
+        expected_path: &std::path::Path,
+        id: &str,
+    ) {
+        let actual = actual.read_verified_checkpoint().unwrap();
+        let expected = GameRecordDirectory::open(expected_path.parent().unwrap(), id)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap();
+        for member in expected.state_member_names() {
+            let left: Value =
+                serde_json::from_str(actual.state_member(member).unwrap().get()).unwrap();
+            let right: Value =
+                serde_json::from_str(expected.state_member(member).unwrap().get()).unwrap();
+            if let Some(path) = first_difference(&left, &right, member) {
+                panic!("first differing cast-response v3 path: {path}");
+            }
+        }
+        assert_eq!(actual.state_hash(), expected.state_hash());
+        for file in ["commands.jsonl", "events.jsonl", "opportunities.jsonl"] {
+            let read = |path: &std::path::Path| {
+                fs::read_to_string(path.join(file))
+                    .unwrap()
+                    .lines()
+                    .map(|line| {
+                        let mut row: Value = serde_json::from_str(line).unwrap();
+                        if file == "commands.jsonl" {
+                            row.as_object_mut().unwrap().remove("capability_id");
+                        }
+                        row
+                    })
+                    .collect::<Vec<_>>()
+            };
+            if let Some(path) = first_difference(
+                &Value::Array(read(actual_path)),
+                &Value::Array(read(expected_path)),
+                file,
+            ) {
+                panic!("first differing cast-response journal path: {path}");
+            }
+        }
+    }
+
+    let receipt = std::env::var_os("NP_NATIVE_LEGACY_STACK_FIXTURE")
+        .expect("stock cast-response fixture receipt");
+    let fixture: CastResponseFixture = serde_json::from_slice(&fs::read(receipt).unwrap()).unwrap();
+    let pack = std::env::var_os("NP_NATIVE_GAME_PACK_V3")
+        .expect("review V3 pack with witnessed reversible mana");
+    let catalog = Arc::new(Catalog::from_json(&fs::read(pack).unwrap()).unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let mut imported = copy_record(
+        &fixture.frames["a-land"].directory,
+        root.path(),
+        &fixture.id,
+    );
+    let mut revision = imported.read_verified_checkpoint().unwrap().revision();
+    let actual_dir = root.path().join(&fixture.id);
+    revision = submit_ordinary(
+        &mut imported,
+        Arc::clone(&catalog),
+        "A",
+        revision,
+        NativeRecordAction::ActivateMana { source: "A48" },
+    )
+    .unwrap()
+    .revision;
+    compare(
+        &imported,
+        &actual_dir,
+        &fixture.frames["a-mana"].directory,
+        &fixture.id,
+    );
+    let before = fs::read(actual_dir.join("checkpoint.json")).unwrap();
+
+    let invalid = submit_ordinary(
+        &mut imported,
+        Arc::clone(&catalog),
+        "A",
+        revision,
+        NativeRecordAction::CastPlayer {
+            source: "A93",
+            target: "absent",
+        },
+    )
+    .unwrap_err();
+    assert_eq!(invalid.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(
+        fs::read(actual_dir.join("checkpoint.json")).unwrap(),
+        before
+    );
+
+    revision = submit_ordinary(
+        &mut imported,
+        Arc::clone(&catalog),
+        "A",
+        revision,
+        NativeRecordAction::CastPlayer {
+            source: "A93",
+            target: "B",
+        },
+    )
+    .unwrap()
+    .revision;
+    compare(
+        &imported,
+        &actual_dir,
+        &fixture.frames["a-cast"].directory,
+        &fixture.id,
+    );
+    submit_priority_pass(&mut imported, Arc::clone(&catalog), "A", revision).unwrap();
+    compare(
+        &imported,
+        &actual_dir,
+        &fixture.frames["offer-b"].directory,
+        &fixture.id,
+    );
+
+    revision = imported.read_verified_checkpoint().unwrap().revision();
+    revision = submit_ordinary(
+        &mut imported,
+        Arc::clone(&catalog),
+        "B",
+        revision,
+        NativeRecordAction::ActivateMana { source: "B23" },
+    )
+    .unwrap()
+    .revision;
+    compare(
+        &imported,
+        &actual_dir,
+        &fixture.frames["b-mana"].directory,
+        &fixture.id,
+    );
+    submit_ordinary(
+        &mut imported,
+        Arc::clone(&catalog),
+        "B",
+        revision,
+        NativeRecordAction::CastPlayer {
+            source: "B93",
+            target: "A",
+        },
+    )
+    .unwrap();
+    compare(
+        &imported,
+        &actual_dir,
+        &fixture.frames["b-cast"].directory,
+        &fixture.id,
+    );
+
+    // Reimport the verified stock response boundary with one actual live
+    // spell on the stack and the responding pilot's paid mana already held.
+    let response_root = tempfile::tempdir().unwrap();
+    let mut response = copy_record(
+        &fixture.frames["b-mana"].directory,
+        response_root.path(),
+        &fixture.id,
+    );
+    let revision = response.read_verified_checkpoint().unwrap().revision();
+    submit_ordinary(
+        &mut response,
+        catalog,
+        "B",
+        revision,
+        NativeRecordAction::CastPlayer {
+            source: "B93",
+            target: "A",
+        },
+    )
+    .unwrap();
+    compare(
+        &response,
+        &response_root.path().join(&fixture.id),
+        &fixture.frames["b-cast"].directory,
+        &fixture.id,
+    );
+}

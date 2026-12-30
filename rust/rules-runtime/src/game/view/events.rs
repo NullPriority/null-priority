@@ -1,12 +1,14 @@
 //! Principal-admitted activity pages derived from committed native events.
 
+use crate::game::artifacts::{AbilityKind, Catalog};
 use crate::game::combat::CombatEvent;
 use crate::game::events::{self, DamageTarget, Event, EventKind};
 use crate::game::sba::{SbaEvent, SbaPublicChoice};
 use crate::game::scheduler::SchedulerEvent;
-use crate::game::state::{GameResult, SeatId, State, Zone};
+use crate::game::state::{AttachmentTarget, GameResult, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Viewer};
 use serde::Serialize;
+use serde_json::{Value, json};
 
 #[derive(Debug, Serialize)]
 pub struct EventPage {
@@ -29,11 +31,27 @@ struct Activity {
     public_ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     selection: Option<SbaPublicChoice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_ref: Option<String>,
+}
+
+impl EventPage {
+    pub(crate) fn packet_tail(self, after: u64) -> Vec<Value> {
+        self.events.into_iter().rev().filter(|item| item.id > after).map(|item| {
+            let mut packet = json!({"id": item.id, "c": item.code, "a": item.actor, "s": item.summary, "pub": true});
+            if let Some(source) = item.source_ref { packet["source_ref"] = json!(source); }
+            if let Some(target) = item.target_ref { packet["target_ref"] = json!(target); }
+            packet
+        }).collect()
+    }
 }
 
 /// Activity is public match narrative. Authenticate scoped seats without
 /// broadening access to any private event, even for a participating pilot.
 pub fn page(
+    catalog: &Catalog,
     state: &State,
     viewer: Viewer,
     after: u64,
@@ -63,14 +81,14 @@ pub fn page(
         journal[..end]
             .iter()
             .rev()
-            .filter_map(|event| activity(state, event))
+            .filter_map(|event| activity(catalog, state, event))
             .take(limit + 1)
             .collect::<Vec<_>>()
     } else {
         let start = journal.partition_point(|event| event.id.0 <= after);
         journal[start..]
             .iter()
-            .filter_map(|event| activity(state, event))
+            .filter_map(|event| activity(catalog, state, event))
             .take(limit + 1)
             .collect::<Vec<_>>()
     };
@@ -87,7 +105,7 @@ pub fn page(
     })
 }
 
-fn activity(state: &State, event: &Event) -> Option<Activity> {
+fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity> {
     let player = |seat| format!("Seat {}", label(state, seat).unwrap_or("unknown"));
     let actor = |seat| label(state, seat).map(str::to_owned);
     if let EventKind::StateBased(SbaEvent::ChoiceAnnounced {
@@ -114,10 +132,14 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
             importance: 1,
             public_ref: Some(public_ref.clone()),
             selection: Some(*selection),
+            source_ref: None,
+            target_ref: None,
         });
     }
     let (code, actor, summary, importance) = match &event.kind {
         EventKind::Scheduler(kind) => match kind {
+            SchedulerEvent::PriorityControlEdited { .. }
+            | SchedulerEvent::PriorityOpportunity { .. } => return None,
             SchedulerEvent::TurnBegan { active, number } => (
                 "turn.begin",
                 actor(*active),
@@ -140,6 +162,29 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
                 format!("{} passed priority.", player(*seat)),
                 0,
             ),
+            SchedulerEvent::StackAdded {
+                controller,
+                disclosure: Some(disclosure),
+                ..
+            } => {
+                let card = catalog.card(&disclosure.program.card)?;
+                let ability = disclosure.program.ability.as_ref()?;
+                if !card.abilities.iter().any(|row| {
+                    row.id == *ability && matches!(row.kind, AbilityKind::Triggered { .. })
+                }) {
+                    return None;
+                }
+                (
+                    "stack.trigger",
+                    actor(*controller),
+                    format!(
+                        "{} triggered an ability of {}.",
+                        player(*controller),
+                        card.name
+                    ),
+                    1,
+                )
+            }
             SchedulerEvent::StackAdded { .. } => return None,
             SchedulerEvent::StackResolved { .. } => {
                 ("stack.resolve", None, "A stack item resolved.".into(), 1)
@@ -154,6 +199,12 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
                 "stack.counter",
                 None,
                 "A stack item was countered.".into(),
+                1,
+            ),
+            SchedulerEvent::StackTriggerConditionFailed { .. } => (
+                "stack.trigger_condition_failed",
+                None,
+                "A triggered ability's condition was no longer true.".into(),
                 1,
             ),
             SchedulerEvent::TriggerUnavailable { .. } => return None,
@@ -229,13 +280,19 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
             format!("{} activated an ability.", player(*seat)),
             1,
         ),
+        EventKind::ManaUndone { seat, .. } => (
+            "mana.undo",
+            actor(*seat),
+            format!("{} undid a mana activation.", player(*seat)),
+            0,
+        ),
         EventKind::SpellCast { seat, .. } => (
             "stack.cast",
             actor(*seat),
             format!("{} cast a spell.", player(*seat)),
             1,
         ),
-        EventKind::CardDrawn { seat } => (
+        EventKind::CardDrawn { seat, .. } => (
             "card.draw",
             actor(*seat),
             format!("{} drew a card.", player(*seat)),
@@ -266,6 +323,15 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
             format!("{} lost {amount} life.", player(*seat)),
             1,
         ),
+        EventKind::AttachmentChanged { .. } => (
+            "attachment.changed",
+            None,
+            "A permanent became attached.".into(),
+            1,
+        ),
+        EventKind::ZoneChanged { from, to, .. } if from.is_some() || to.is_some() => {
+            ("zone.move", None, "A card moved between zones.".into(), 1)
+        }
         EventKind::StateBased(SbaEvent::CommanderZone {
             owner, moved: true, ..
         }) => (
@@ -328,13 +394,33 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
         // These event families require historical visibility facts beyond an
         // incarnation reference. Never infer public visibility from today's zone.
         EventKind::ZoneChanged { .. }
-        | EventKind::AttachmentChanged { .. }
+        | EventKind::ZoneCohort { .. }
+        | EventKind::ControlChanged { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
         | EventKind::CounterPlaced { .. }
         | EventKind::DamageReplaced { .. }
         | EventKind::DamagePrevented { .. }
         | EventKind::DelayedTriggerFired { .. } => return None,
+    };
+    let (source, target) = match &event.kind {
+        EventKind::AttachmentChanged { source, target, .. } => (Some(*source), Some(*target)),
+        EventKind::StateBased(SbaEvent::Detached {
+            object,
+            target: AttachmentTarget::Object(target),
+        }) => (Some(*object), Some(*target)),
+        EventKind::ZoneChanged { from, to, .. } => (*from, *to),
+        EventKind::LifeGained {
+            source: Some(source),
+            ..
+        }
+        | EventKind::LifeLost { source, .. } => (source.object, None),
+        EventKind::Damage {
+            source,
+            target: DamageTarget::Object(target),
+            ..
+        } => (source.object, Some(*target)),
+        _ => (None, None),
     };
     Some(Activity {
         id: event.id.0,
@@ -344,7 +430,19 @@ fn activity(state: &State, event: &Event) -> Option<Activity> {
         importance,
         public_ref: None,
         selection: None,
+        source_ref: source.and_then(|reference| public_alias(state, reference)),
+        target_ref: target.and_then(|reference| public_alias(state, reference)),
     })
+}
+
+fn public_alias(state: &State, reference: ObjectRef) -> Option<String> {
+    let card = state.object(reference).ok()?;
+    (!card.face_down
+        && matches!(
+            card.zone,
+            Zone::Battlefield | Zone::Stack | Zone::Graveyard | Zone::Command | Zone::Exile
+        ))
+    .then(|| card.public_ref.clone())
 }
 
 fn label(state: &State, seat: SeatId) -> Option<&str> {

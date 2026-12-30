@@ -124,8 +124,14 @@ impl State {
             ));
         }
         if !already_attached {
+            self.timestamp
+                .checked_add(1)
+                .ok_or(StateError::Limit("attachment timestamp"))?;
             self.detach(source)?;
-            self.object_mut(source)?.attached_to = Some(AttachmentTarget::Object(target));
+            let timestamp = self.next_timestamp()?;
+            let attachment = self.object_mut(source)?;
+            attachment.attached_to = Some(AttachmentTarget::Object(target));
+            attachment.attachment_timestamp = Some(timestamp);
             self.object_mut(target)?.attachments.insert(source);
         }
         Ok(())
@@ -153,21 +159,29 @@ impl State {
     pub(super) fn validate_object_links(
         &self,
         card: &Card,
-        equipment: bool,
+        supported_attachment: bool,
     ) -> Result<(), StateError> {
         let reference = card.reference();
+        if card
+            .attachment_timestamp
+            .is_some_and(|stamp| stamp == 0 || stamp > self.timestamp || card.attached_to.is_none())
+        {
+            return Err(StateError::InvalidSnapshot(
+                "invalid attachment relationship timestamp",
+            ));
+        }
         if let Some(target) = card.attached_to {
             let AttachmentTarget::Object(target) = target else {
                 return Err(StateError::Unsupported("attachment to a player"));
             };
             let receiver = self.object(target)?;
-            if !equipment
+            if !supported_attachment
                 || card.zone != Zone::Battlefield
                 || receiver.zone != Zone::Battlefield
                 || !receiver.attachments.contains(&reference)
             {
                 return Err(StateError::InvalidSnapshot(
-                    "invalid or non-reciprocal equipment attachment",
+                    "invalid or non-reciprocal attachment",
                 ));
             }
             self.validate_attachment_chain(reference, target)?;
@@ -209,7 +223,9 @@ impl State {
             }
             None => return Ok(None),
         }
-        self.object_mut(reference)?.attached_to = None;
+        let source = self.object_mut(reference)?;
+        source.attached_to = None;
+        source.attachment_timestamp = None;
         Ok(target)
     }
 

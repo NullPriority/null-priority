@@ -272,7 +272,12 @@ export function SessionToolbar({
   } = lifecycleActions;
 
   const automationSwitches = !isSpectator && (lifecycle?.runtime === "native"
-    ? <span role="status">Manual priority</span>
+    ? lifecycle.native_priority_controls
+      ? <button type="button" className="table-control-toggle" aria-pressed={priorityAutomation.autoPass}
+        onClick={() => setTablePreference("autoPass", !priorityAutomation.autoPass)}>
+        {priorityAutomation.autoPass ? "Auto-pass empty priority" : "Manual priority"}
+      </button>
+      : <span role="status">Manual priority</span>
     : tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
     onManaToggle={guidedTurn ? lesson.toggle : () => setTablePreference("autoMana", manualMana)}
     guided={guidedTurn} manaLocked={guidedTurn && lesson.stage !== "tap"} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
@@ -281,6 +286,9 @@ export function SessionToolbar({
       onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />);
 
   const playTools = <>
+    {!isTerminal && lifecycle?.native_pilot_recovery_required && <p role="status">
+      {lifecycle.owner ? "Native Local AI needs recovery. You can stop this match from the game menu." : "The match needs Local AI recovery."}
+    </p>}
     {!isTerminal && (!isSpectator || lifecycle?.seat) && <div className="routine-table-actions" aria-label="Match controls">
       {!teachingMana && automationSwitches}
       {rewindSeat && <RewindControl gameId={gameId} seat={rewindSeat}
@@ -290,7 +298,7 @@ export function SessionToolbar({
   </>;
 
   const talkTools = <>
-    {tabletop && priorityTools}
+    {(tabletop || lifecycle?.native_priority_controls) && priorityTools}
     {!offline && <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
       avatarMenu={showEmotes} compact={foldTools} onPreviewLayout={setPreviewCompact}
       deckFigure={tabletop ? deckLook?.figure : undefined}

@@ -1,0 +1,758 @@
+//! Shape-checked event subscriptions over the single committed event stream.
+
+use super::{EventError, EventId};
+use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+use crate::game::artifacts::trigger::PlayerRelation;
+use crate::game::artifacts::{AbilityId, CardType, Catalog, ObjectPredicate, TriggerEvent};
+use crate::game::layers::{CharacteristicFacts, MatchContext, ReadStage, matches, read_quantity};
+use crate::game::scheduler::Step;
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceRoster {
+    Battlefield,
+    Graveyard,
+}
+
+impl SourceRoster {
+    fn zone(self) -> Zone {
+        match self {
+            Self::Battlefield => Zone::Battlefield,
+            Self::Graveyard => Zone::Graveyard,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubjectRelation {
+    Any,
+    Source,
+    Other,
+}
+
+impl SubjectRelation {
+    fn matches(self, source: ObjectRef, subject: ObjectRef) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Source => source == subject,
+            Self::Other => source != subject,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneTiming {
+    Enter,
+    Leave,
+    Dies,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservationWindow {
+    BeforeDeparture,
+    AfterCommit,
+}
+
+impl ZoneTiming {
+    fn window(self) -> ObservationWindow {
+        match self {
+            Self::Enter => ObservationWindow::AfterCommit,
+            Self::Leave | Self::Dies => ObservationWindow::BeforeDeparture,
+        }
+    }
+}
+
+/// Event actor relations use the existing controller matcher. Owner-relative
+/// upkeep is separate because control is not physical ownership.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "relation", rename_all = "snake_case")]
+pub enum StepPlayer {
+    Controller(PlayerRelation),
+    Owner,
+}
+
+impl StepPlayer {
+    fn matches(self, observer: Observer, active: SeatId) -> bool {
+        match self {
+            Self::Controller(relation) => relation.matches(observer.controller, active),
+            Self::Owner => observer.owner == active,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cardinality {
+    EachMember,
+    OneOrMore,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageLimit {
+    OncePerTurnLiveIncarnation,
+    OncePerTurnEventIncarnation,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Timing {
+    Zone {
+        transition: ZoneTiming,
+        subject: SubjectRelation,
+        predicate: ObjectPredicate,
+        token: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mana_value_at_most: Option<u32>,
+    },
+    Step {
+        step: Step,
+        player: StepPlayer,
+    },
+    Draw {
+        player: PlayerRelation,
+        ordinal: Option<u32>,
+    },
+}
+
+/// Common subscription for the new entry/departure and actual-step forms.
+/// The existing cast, attack and result variants should enter this same
+/// envelope at integration instead of creating a second observer registry.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscription {
+    pub source: SourceRoster,
+    pub timing: Timing,
+    pub cardinality: Cardinality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<UsageLimit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intervening: Option<InterveningCondition>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum InterveningCondition {
+    BattlefieldCountAtMost {
+        quantity: QueryQuantity,
+        maximum: i32,
+    },
+    BattlefieldCountAtLeast {
+        quantity: QueryQuantity,
+        minimum: i32,
+    },
+}
+
+impl InterveningCondition {
+    fn validate(&self) -> Result<(), EventError> {
+        let (quantity, bound) = match self {
+            Self::BattlefieldCountAtMost { quantity, maximum } => (quantity, *maximum),
+            Self::BattlefieldCountAtLeast { quantity, minimum } => (quantity, *minimum),
+        };
+        quantity.validate().map_err(EventError::Dependency)?;
+        if bound < 0
+            || quantity.domain != QueryDomain::Battlefield
+            || quantity.reduction != QueryReduction::Count
+        {
+            return Err(EventError::Unsupported(
+                "intervening condition needs a closed battlefield count",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn holds(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        context: MatchContext,
+    ) -> Result<bool, EventError> {
+        let quantity = match self {
+            Self::BattlefieldCountAtMost { quantity, .. }
+            | Self::BattlefieldCountAtLeast { quantity, .. } => quantity,
+        };
+        let count = read_quantity(state, catalog, quantity, context, ReadStage::Complete)
+            .map_err(EventError::Dependency)?
+            .ok_or(EventError::Invalid(
+                "intervening count has no authorized public facts",
+            ))?;
+        Ok(match self {
+            Self::BattlefieldCountAtMost { maximum, .. } => count <= *maximum,
+            Self::BattlefieldCountAtLeast { minimum, .. } => count >= *minimum,
+        })
+    }
+}
+impl Subscription {
+    pub fn validate(&self) -> Result<(), EventError> {
+        if let Some(condition) = &self.intervening {
+            if !matches!(self.timing, Timing::Step { .. }) {
+                return Err(EventError::Unsupported(
+                    "intervening query requires actual step timing",
+                ));
+            }
+            condition.validate()?;
+        }
+        match &self.timing {
+            Timing::Zone {
+                transition,
+                predicate,
+                mana_value_at_most,
+                ..
+            } => {
+                if mana_value_at_most.is_some() && *transition != ZoneTiming::Enter {
+                    return Err(EventError::Unsupported(
+                        "prior mana-value lookback is not represented",
+                    ));
+                }
+                if self.source != SourceRoster::Battlefield
+                    || predicate.zones != [Zone::Battlefield]
+                {
+                    return Err(EventError::Unsupported(
+                        "zone trigger requires its fixed observation stage",
+                    ));
+                }
+                predicate.validate().map_err(EventError::Dependency)?;
+                let expected = match transition {
+                    ZoneTiming::Enter => UsageLimit::OncePerTurnLiveIncarnation,
+                    ZoneTiming::Leave | ZoneTiming::Dies => UsageLimit::OncePerTurnEventIncarnation,
+                };
+                if self.limit.is_some_and(|limit| limit != expected) {
+                    return Err(EventError::Unsupported(
+                        "trigger limit has the wrong source stage",
+                    ));
+                }
+            }
+            Timing::Step { step, player } => {
+                if *step == Step::Opening
+                    || self.cardinality != Cardinality::EachMember
+                    || self.limit.is_some()
+                    || (self.source == SourceRoster::Graveyard
+                        && (*step != Step::Upkeep || !matches!(player, StepPlayer::Owner)))
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented actual step subscription",
+                    ));
+                }
+            }
+            Timing::Draw { ordinal, .. } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                    || *ordinal == Some(0)
+                {
+                    return Err(EventError::Unsupported("unrepresented draw subscription"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn window(&self) -> ObservationWindow {
+        match &self.timing {
+            Timing::Zone { transition, .. } => transition.window(),
+            Timing::Step { .. } | Timing::Draw { .. } => ObservationWindow::AfterCommit,
+        }
+    }
+}
+
+/// Normalize the shipped entry event shape at artifact decode so the live
+/// matcher can retire its pre-subscription entry branching.
+pub fn normalize_shipped_entry(event: &TriggerEvent) -> Option<Subscription> {
+    let (subject, predicate) = match event {
+        TriggerEvent::SelfEnteredBattlefield => (
+            SubjectRelation::Source,
+            ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..Default::default()
+            },
+        ),
+        TriggerEvent::EnteredBattlefield { predicate } => (SubjectRelation::Any, predicate.clone()),
+        _ => return None,
+    };
+    Some(Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Zone {
+            transition: ZoneTiming::Enter,
+            subject,
+            predicate,
+            token: None,
+            mana_value_at_most: None,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    })
+}
+/// The caller supplies the source from the correct before/after roster.
+/// Current ability access and visibility are checked when building that roster.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Observer {
+    pub source: ObjectRef,
+    pub owner: SeatId,
+    pub controller: SeatId,
+    pub zone: Zone,
+}
+
+/// Facts are attached only to actual committed move members. LKI is read
+/// from the before window; an entering object uses its new incarnation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneDetails {
+    pub before: Option<CharacteristicFacts>,
+    pub token: bool,
+    pub mana_value: Option<u32>,
+}
+pub struct ZoneMember<'a> {
+    pub event: EventId,
+    pub origin: Zone,
+    pub destination: Zone,
+    pub before: Option<&'a CharacteristicFacts>,
+    pub arrival: Option<&'a CharacteristicFacts>,
+    pub token: bool,
+    pub mana_value: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundMember {
+    pub event: EventId,
+    pub subject: ObjectRef,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SubscriptionContext {
+    Zone {
+        members: Vec<BoundMember>,
+    },
+    ActualStep {
+        event: EventId,
+        turn: u64,
+        active: SeatId,
+        step: Step,
+    },
+}
+
+pub fn match_zone_batch(
+    subscription: &Subscription,
+    observer: Observer,
+    window: ObservationWindow,
+    members: &[ZoneMember<'_>],
+) -> Result<Vec<SubscriptionContext>, EventError> {
+    let Timing::Zone {
+        transition,
+        subject,
+        predicate,
+        token,
+        mana_value_at_most,
+    } = &subscription.timing
+    else {
+        return Ok(Vec::new());
+    };
+    if transition.window() != window || subscription.source.zone() != observer.zone {
+        return Ok(Vec::new());
+    }
+    let relative = MatchContext {
+        controller: observer.controller,
+        source: Some(observer.source),
+    };
+    let mut matched = Vec::new();
+    let mut events = BTreeSet::new();
+    for member in members {
+        if member.event.0 == 0 || !events.insert(member.event) {
+            return Err(EventError::Invalid(
+                "zone subscription has a missing or repeated committed member",
+            ));
+        }
+        let facts = match transition {
+            ZoneTiming::Enter
+                if member.origin != Zone::Battlefield
+                    && member.destination == Zone::Battlefield =>
+            {
+                member.arrival
+            }
+            ZoneTiming::Leave
+                if member.origin == Zone::Battlefield
+                    && member.destination != Zone::Battlefield =>
+            {
+                member.before
+            }
+            ZoneTiming::Dies
+                if member.origin == Zone::Battlefield && member.destination == Zone::Graveyard =>
+            {
+                member.before
+            }
+            _ => continue,
+        }
+        .ok_or(EventError::Invalid(
+            "zone subscription is missing its observation-stage facts",
+        ))?;
+        if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        if mana_value_at_most
+            .is_none_or(|limit| member.mana_value.is_some_and(|value| value <= limit))
+            && token.is_none_or(|value| value == member.token)
+            && subject.matches(observer.source, facts.reference)
+            && matches(facts, predicate, relative)
+        {
+            matched.push(BoundMember {
+                event: member.event,
+                subject: facts.reference,
+            });
+        }
+    }
+    Ok(match subscription.cardinality {
+        Cardinality::EachMember => matched
+            .into_iter()
+            .map(|member| SubscriptionContext::Zone {
+                members: vec![member],
+            })
+            .collect(),
+        Cardinality::OneOrMore if !matched.is_empty() => {
+            vec![SubscriptionContext::Zone { members: matched }]
+        }
+        Cardinality::OneOrMore => Vec::new(),
+    })
+}
+
+/// The scheduler calls this only for the actual step boundary it committed.
+pub fn match_actual_step(
+    subscription: &Subscription,
+    observer: Observer,
+    event: EventId,
+    turn: u64,
+    active: SeatId,
+    actual: Step,
+) -> Result<Option<SubscriptionContext>, EventError> {
+    if event.0 == 0 {
+        return Err(EventError::Invalid("actual step lacks a committed event"));
+    }
+    let Timing::Step { step, player } = &subscription.timing else {
+        return Ok(None);
+    };
+    Ok((*step == actual
+        && subscription.source.zone() == observer.zone
+        && player.matches(observer, active))
+    .then_some(SubscriptionContext::ActualStep {
+        event,
+        turn,
+        active,
+        step: actual,
+    }))
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UsageKey {
+    source: ObjectRef,
+    ability: AbilityId,
+}
+
+/// Charge admitted occurrences once in the global turn, independently of
+/// trigger target placement, later countering or declined optional effects.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TriggerUsage {
+    turn: Option<u64>,
+    used: Vec<UsageKey>,
+}
+
+impl TriggerUsage {
+    pub(super) fn is_empty(&self) -> bool {
+        self.used.is_empty()
+    }
+
+    pub fn validate(&self, committed_turn: u64) -> Result<(), EventError> {
+        if self.turn.is_none() != self.used.is_empty()
+            || self.turn.is_some_and(|turn| turn > committed_turn)
+            || self.used.iter().any(|key| key.ability.is_empty())
+            || self.used.windows(2).any(|keys| keys[0] >= keys[1])
+        {
+            return Err(EventError::Invalid(
+                "trigger usage does not match its global turn",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Call only after condition and scope admission and in the same staged
+    /// transaction as publishing the trigger. Event-incarnation observers
+    /// already come from an authenticated prior window; live limits require
+    /// the exact current incarnation to be supplied by that owner.
+    pub fn claim(
+        &mut self,
+        limit: UsageLimit,
+        turn: u64,
+        event_source: ObjectRef,
+        live_source: Option<ObjectRef>,
+        ability: &str,
+    ) -> Result<bool, EventError> {
+        if self.turn.is_some_and(|recorded| recorded > turn) || ability.is_empty() {
+            return Err(EventError::Invalid(
+                "trigger usage source or turn is invalid",
+            ));
+        }
+        if limit == UsageLimit::OncePerTurnLiveIncarnation && live_source != Some(event_source) {
+            return Ok(false);
+        }
+        if self.turn != Some(turn) {
+            self.used.clear();
+            self.turn = Some(turn);
+        }
+        let key = UsageKey {
+            source: event_source,
+            ability: ability.into(),
+        };
+        let index = match self.used.binary_search(&key) {
+            Ok(_) => return Ok(false),
+            Err(index) => index,
+        };
+        self.used.insert(index, key);
+        Ok(true)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DrawMode {
+    Opening,
+    DuringPlay,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawFacts {
+    pub turn: u64,
+    pub ordinal: u32,
+    pub own_step_ordinal: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DrawCounts {
+    total: u32,
+    own_step: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct DrawHistory {
+    turn: Option<u64>,
+    seats: std::collections::BTreeMap<SeatId, DrawCounts>,
+}
+
+impl DrawHistory {
+    pub fn is_empty(&self) -> bool {
+        self.turn.is_none()
+    }
+
+    pub fn validate_turn(&self, committed_turn: u64) -> Result<(), EventError> {
+        if self.turn.is_some_and(|turn| turn > committed_turn) {
+            return Err(EventError::Invalid("draw ordinal refers to a future turn"));
+        }
+        self.validate()
+    }
+
+    pub fn advance(
+        &mut self,
+        seat: SeatId,
+        turn: u64,
+        in_own_step: bool,
+    ) -> Result<DrawFacts, EventError> {
+        if self.turn.is_some_and(|previous| previous > turn) {
+            return Err(EventError::Invalid(
+                "draw occurrence cannot rewind its turn",
+            ));
+        }
+        if self.turn != Some(turn) {
+            self.turn = Some(turn);
+            self.seats.clear();
+        }
+        let counts = self.seats.entry(seat).or_default();
+        let total = counts
+            .total
+            .checked_add(1)
+            .ok_or(EventError::Invalid("draw occurrence ordinal overflow"))?;
+        let own_step = if in_own_step {
+            counts
+                .own_step
+                .checked_add(1)
+                .ok_or(EventError::Invalid("own draw step ordinal overflow"))?
+        } else {
+            counts.own_step
+        };
+        *counts = DrawCounts { total, own_step };
+        Ok(DrawFacts {
+            turn,
+            ordinal: total,
+            own_step_ordinal: in_own_step.then_some(own_step),
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), EventError> {
+        if self.turn.is_none() != self.seats.is_empty()
+            || self
+                .seats
+                .values()
+                .any(|counts| counts.total == 0 || counts.own_step > counts.total)
+        {
+            return Err(EventError::Invalid(
+                "draw history has inconsistent committed ordinals",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn matches_draw(
+    subscription: &Subscription,
+    observer: Observer,
+    seat: SeatId,
+    facts: DrawFacts,
+) -> bool {
+    let Timing::Draw { player, ordinal } = subscription.timing else {
+        return false;
+    };
+    subscription.source.zone() == observer.zone
+        && player.matches(observer.controller, seat)
+        && ordinal.is_none_or(|expected| expected == facts.ordinal)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::state::ObjectId;
+
+    fn reference(id: u64, incarnation: u32) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        }
+    }
+
+    fn creature(id: u64, controller: SeatId) -> CharacteristicFacts {
+        CharacteristicFacts {
+            reference: reference(id, 2),
+            zone: Zone::Battlefield,
+            controller,
+            name: "fixture".into(),
+            types: vec![CardType::Creature],
+            subtypes: Vec::new(),
+            legendary: false,
+            colors: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn prior_death_cohort_uses_actual_graveyard_routes_and_excludes_source() {
+        let controller = SeatId(0);
+        let observer = Observer {
+            source: reference(1, 2),
+            owner: SeatId(2),
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let subscription = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Dies,
+                subject: SubjectRelation::Other,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    ..Default::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+            intervening: None,
+        };
+        subscription.validate().unwrap();
+        let rows = [
+            creature(1, controller),
+            creature(2, controller),
+            creature(3, controller),
+            creature(4, SeatId(1)),
+            creature(5, controller),
+        ];
+        let members: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, facts)| ZoneMember {
+                event: EventId(index as u64 + 10),
+                origin: Zone::Battlefield,
+                destination: if index == 2 {
+                    Zone::Exile
+                } else {
+                    Zone::Graveyard
+                },
+                before: Some(facts),
+                arrival: None,
+                token: index == 4,
+                mana_value: None,
+            })
+            .collect();
+        assert_eq!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::BeforeDeparture,
+                &members
+            )
+            .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![
+                    BoundMember {
+                        event: EventId(11),
+                        subject: reference(2, 2)
+                    },
+                    BoundMember {
+                        event: EventId(14),
+                        subject: reference(5, 2)
+                    },
+                ]
+            }],
+        );
+        assert!(
+            match_zone_batch(
+                &subscription,
+                observer,
+                ObservationWindow::AfterCommit,
+                &members
+            )
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn global_turn_usage_distinguishes_incarnation_and_live_from_prior_limit() {
+        let old = reference(1, 4);
+        let new = reference(1, 6);
+        let mut usage = TriggerUsage::default();
+        let prior = UsageLimit::OncePerTurnEventIncarnation;
+        let live = UsageLimit::OncePerTurnLiveIncarnation;
+        assert!(!usage.claim(live, 17, old, Some(new), "ability").unwrap());
+        assert!(usage.claim(prior, 17, old, None, "ability").unwrap());
+        assert!(!usage.claim(prior, 17, old, None, "ability").unwrap());
+        assert!(usage.claim(live, 17, new, Some(new), "ability").unwrap());
+        assert!(!usage.claim(live, 17, new, Some(new), "ability").unwrap());
+        assert!(usage.claim(live, 18, new, Some(new), "ability").unwrap());
+        assert!(usage.validate(17).is_err());
+        let restored: TriggerUsage =
+            serde_json::from_slice(&serde_json::to_vec(&usage).unwrap()).unwrap();
+        restored.validate(18).unwrap();
+        assert_eq!(usage, restored);
+    }
+}

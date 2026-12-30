@@ -1,0 +1,640 @@
+#![cfg(feature = "native-game")]
+
+use _quorune_rules_native::game::artifacts::{Catalog, Keyword};
+use _quorune_rules_native::game::attachments::{
+    AuraEntry, AuraEntryFailure, AuraEntryProgress, AuraPlacement, current_object_attachment,
+    prepare_aura_entry, resume_aura_entry,
+};
+use _quorune_rules_native::game::events::{EventKind, ZoneProposal, move_zone_attached};
+use _quorune_rules_native::game::layers::current_characteristics;
+use _quorune_rules_native::game::scheduler::{self, SchedulerEvent};
+use _quorune_rules_native::game::state::{
+    AttachmentTarget, Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectKind, ObjectRef,
+    SeatId, Snapshot, State, Zone,
+};
+use _quorune_rules_native::game::wire::{
+    Action, ChoiceInput, ChoiceValue, Command, Decision, Selection, Target,
+};
+use _quorune_rules_native::game::{ErrorCode, Game, Transition, Viewer};
+use std::sync::Arc;
+
+const A: SeatId = SeatId(0);
+const B: SeatId = SeatId(1);
+
+fn catalog() -> Arc<Catalog> {
+    let path =
+        std::env::var_os("NP_NATIVE_GAME_PACK_V3").expect("set the audited M2.1 combined pack");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+fn definition(catalog: &Catalog, name: &str) -> String {
+    catalog
+        .cards()
+        .find(|card| card.name == name)
+        .unwrap_or_else(|| panic!("{name} is absent from the audited M2.1 pack"))
+        .id
+        .clone()
+}
+
+fn card(catalog: &Catalog, name: &str, owner: SeatId, zone: Zone) -> FixtureCard {
+    FixtureCard {
+        definition: definition(catalog, name),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    }
+}
+
+fn fixture(cards: Vec<FixtureCard>) -> Fixture {
+    Fixture {
+        game_id: "attachment-contract".into(),
+        seed: 173,
+        first_player: A,
+        config: GameConfig::default(),
+        players: vec![
+            FixturePlayer {
+                label: "A".into(),
+                life: 40,
+            },
+            FixturePlayer {
+                label: "B".into(),
+                life: 40,
+            },
+        ],
+        cards,
+    }
+}
+
+fn current(game: &Game) -> Decision {
+    let actor = game.decision_owner().expect("game has a live decision");
+    game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap()
+}
+
+fn command(
+    game: &Game,
+    matches_action: impl Fn(&Action) -> bool,
+    choices: Vec<ChoiceInput>,
+) -> Command {
+    let decision = current(game);
+    let offer = decision
+        .offers
+        .iter()
+        .find(|offer| matches_action(&offer.action))
+        .unwrap_or_else(|| panic!("missing expected offer in {:?}", decision.offers));
+    Command {
+        pilot: decision.actor,
+        expected_revision: decision.revision,
+        decision_id: decision.id,
+        offer_id: offer.id,
+        selection: Selection { choices },
+    }
+}
+
+fn select_target(target: ObjectRef) -> Vec<ChoiceInput> {
+    vec![ChoiceInput {
+        slot: "target_0".into(),
+        values: vec![ChoiceValue::Target {
+            target: Target::Object { object: target },
+        }],
+    }]
+}
+
+fn pass(game: &mut Game) -> Transition {
+    let response = command(game, |action| *action == Action::Pass, vec![]);
+    game.submit(&response).unwrap()
+}
+
+fn resolve_top(game: &mut Game) -> Transition {
+    let top = scheduler::stack(game.snapshot().state()).last().unwrap().id;
+    for _ in 0..8 {
+        let transition = pass(game);
+        if scheduler::stack(game.snapshot().state())
+            .iter()
+            .all(|entry| entry.id != top)
+        {
+            return transition;
+        }
+    }
+    panic!("top stack item did not resolve in the bounded witness");
+}
+
+fn objects(state: &State, catalog: &Catalog, name: &str, seat: SeatId) -> Vec<ObjectRef> {
+    let key = definition(catalog, name);
+    state
+        .cards()
+        .filter(|card| card.definition == key && card.controller == seat)
+        .map(|card| card.reference())
+        .collect()
+}
+
+fn object(game: &Game, catalog: &Catalog, name: &str, seat: SeatId) -> ObjectRef {
+    let [exact] = *objects(game.snapshot().state(), catalog, name, seat).as_slice() else {
+        panic!("expected exactly one {name} for {seat:?}");
+    };
+    exact
+}
+
+fn tap_mana(game: &mut Game, source: ObjectRef) {
+    let activate = command(
+        game,
+        |action| {
+            matches!(
+                action, Action::Activate { source: candidate, .. } if *candidate == source
+            )
+        },
+        vec![],
+    );
+    game.submit(&activate).unwrap();
+}
+
+fn cast(game: &mut Game, source: ObjectRef, target: Option<ObjectRef>) -> Transition {
+    let choose = command(
+        game,
+        |action| matches!(action, Action::Cast { source: candidate, .. } if *candidate == source),
+        target.map_or_else(Vec::new, select_target),
+    );
+    game.submit(&choose).unwrap()
+}
+
+fn bytes(game: &Game) -> Vec<u8> {
+    serde_json::to_vec(&game.snapshot()).unwrap()
+}
+
+fn assert_browser_attachment(
+    game: &Game,
+    source: ObjectRef,
+    zone: &str,
+    target: Option<ObjectRef>,
+) {
+    let visible = game.observe(Viewer::Seat(B)).unwrap();
+    let packet = _quorune_rules_native::game::view::browser::capture(&visible).unwrap();
+    let players = &packet["state"]["players"];
+    let card_row = |reference, zone: &str| {
+        let card = visible.visible_card(reference).unwrap();
+        let label = &visible.player(card.controller).unwrap().label;
+        players[label.as_str()][zone]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"].as_str() == Some(card.public_ref.as_str()))
+            .unwrap()
+    };
+    let source = card_row(source, zone);
+    if let Some(target) = target {
+        assert_eq!(source["at"], card_row(target, "bf")["id"]);
+    } else {
+        assert!(source.get("at").is_none());
+    }
+}
+
+#[test]
+#[ignore = "requires the audited native V3 stateful roster"]
+fn real_angelic_gift_enters_attached_and_distinguishes_targeting_at_resolution() {
+    let catalog = catalog();
+    for response in [
+        None,
+        Some(("Unsummon", "Island")),
+        Some(("Blacksmith's Skill", "Plains")),
+    ] {
+        let (response_card, response_land) = response.unwrap_or(("Unsummon", "Island"));
+        let mut game = Game::from_checked_fixture(
+            Arc::clone(&catalog),
+            fixture(vec![
+                card(&catalog, "Angelic Gift", A, Zone::Hand),
+                card(&catalog, "Plains", A, Zone::Battlefield),
+                card(&catalog, "Plains", A, Zone::Battlefield),
+                card(&catalog, "Mountain", A, Zone::Library),
+                card(&catalog, "Vampire Nighthawk", A, Zone::Battlefield),
+                card(&catalog, "Grizzly Bears", B, Zone::Battlefield),
+                card(&catalog, response_land, B, Zone::Battlefield),
+                card(&catalog, response_card, B, Zone::Hand),
+            ]),
+        )
+        .unwrap();
+        let aura = object(&game, &catalog, "Angelic Gift", A);
+        let foreign = object(&game, &catalog, "Grizzly Bears", B);
+        let lands = objects(game.snapshot().state(), &catalog, "Plains", A);
+        for land in lands {
+            tap_mana(&mut game, land);
+        }
+        let paid = cast(&mut game, aura, Some(foreign));
+        assert!(!paid.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ZoneChanged {
+                destination: Zone::Battlefield,
+                ..
+            }
+        )));
+        if let Some((instant, land)) = response {
+            pass(&mut game);
+            assert_eq!(game.decision_owner(), Some(B));
+            let source = object(&game, &catalog, land, B);
+            tap_mana(&mut game, source);
+            let spell = object(&game, &catalog, instant, B);
+            cast(&mut game, spell, Some(foreign));
+            resolve_top(&mut game);
+            let resolved = resolve_top(&mut game);
+            assert!(resolved.events.iter().any(|event| matches!(
+                event.kind,
+                EventKind::Scheduler(SchedulerEvent::StackFizzled { .. })
+            )));
+            let snapshot = game.snapshot();
+            assert_eq!(
+                snapshot.state().card(aura.id).unwrap().zone,
+                Zone::Graveyard
+            );
+            let fizzled_aura = snapshot.state().card(aura.id).unwrap().reference();
+            assert_browser_attachment(&game, fizzled_aura, "gy", None);
+            assert_eq!(snapshot.state().objects_in(A, Zone::Library).len(), 1);
+            assert!(scheduler::stack(snapshot.state()).is_empty());
+            if instant == "Blacksmith's Skill" {
+                let state = snapshot.state();
+                assert!(
+                    current_characteristics(state, &catalog, foreign)
+                        .unwrap()
+                        .unwrap()
+                        .has_keyword(Keyword::Hexproof)
+                );
+                let grave = state.card(aura.id).unwrap();
+                let enchant = catalog
+                    .card(&grave.definition)
+                    .unwrap()
+                    .aura_enchant
+                    .as_ref()
+                    .unwrap();
+                let noncast = prepare_aura_entry(
+                    state,
+                    &catalog,
+                    enchant,
+                    grave.reference(),
+                    A,
+                    AuraEntry::EffectRecipient(foreign),
+                )
+                .unwrap();
+                assert!(matches!(noncast, AuraEntryProgress::Attach(prepared)
+                    if prepared.recipient == foreign && prepared.placement == AuraPlacement::Effect));
+            }
+            continue;
+        }
+
+        let entry = resolve_top(&mut game);
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        let new_aura = state.card(aura.id).unwrap();
+        assert_eq!((new_aura.zone, new_aura.controller), (Zone::Battlefield, A));
+        assert_eq!(
+            new_aura.attached_to,
+            Some(AttachmentTarget::Object(foreign))
+        );
+        assert!(
+            state
+                .object(foreign)
+                .unwrap()
+                .attachments
+                .contains(&new_aura.reference())
+        );
+        assert!(new_aura.attachment_timestamp.is_some());
+        assert_browser_attachment(&game, new_aura.reference(), "bf", Some(foreign));
+        assert!(
+            current_characteristics(state, &catalog, foreign)
+                .unwrap()
+                .unwrap()
+                .has_keyword(Keyword::Flying)
+        );
+        assert!(entry.events.iter().any(|event| matches!(event.kind,
+            EventKind::ZoneChanged { to: Some(target), destination: Zone::Battlefield, .. }
+                if target == new_aura.reference())));
+        assert_eq!(
+            scheduler::stack(state).len(),
+            1,
+            "one already-attached Aura arrival placed the draw"
+        );
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        let mut restored = Game::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<Snapshot>(&bytes(&game)).unwrap(),
+        )
+        .unwrap();
+        resolve_top(&mut game);
+        resolve_top(&mut restored);
+        assert_eq!(bytes(&game), bytes(&restored));
+        assert_eq!(
+            game.observe(Viewer::Seat(A))
+                .unwrap()
+                .player(A)
+                .unwrap()
+                .hand_count,
+            1
+        );
+        let opponent = game.observe(Viewer::Seat(B)).unwrap();
+        assert_eq!(opponent.player(A).unwrap().hand_count, 1);
+        assert!(
+            opponent
+                .player(A)
+                .unwrap()
+                .hand
+                .iter()
+                .all(|row| row.definition.is_none())
+        );
+        let attached_incarnation = new_aura.reference();
+        pass(&mut game);
+        assert_eq!(game.decision_owner(), Some(B));
+        let island = object(&game, &catalog, "Island", B);
+        tap_mana(&mut game, island);
+        let unsummon = object(&game, &catalog, "Unsummon", B);
+        cast(&mut game, unsummon, Some(foreign));
+        let settled = resolve_top(&mut game);
+        let host_left = settled.events.iter().position(|event| matches!(
+            event.kind,
+            EventKind::ZoneChanged { from: Some(object), destination: Zone::Hand, .. } if object == foreign
+        )).unwrap();
+        let aura_died = settled
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::ZoneChanged { from: Some(object), destination: Zone::Graveyard, .. }
+                        if object == attached_incarnation
+                )
+            })
+            .unwrap();
+        assert!(host_left < aura_died);
+        let after = game.snapshot();
+        let departed = after.state().card(aura.id).unwrap();
+        assert_eq!(departed.zone, Zone::Graveyard);
+        assert!(departed.attached_to.is_none());
+        assert!(departed.attachment_timestamp.is_none());
+    }
+}
+
+#[test]
+#[ignore = "requires the audited native V3 stateful roster"]
+fn creature_auras_bind_current_controller_stats_and_single_token_result() {
+    let catalog = catalog();
+    for (aura_name, land, expected_power, expected_toughness, keyword) in [
+        ("Goblin War Paint", "Mountain", 2, 4, Some(Keyword::Haste)),
+        (
+            "Cartouche of Solidarity",
+            "Plains",
+            1,
+            3,
+            Some(Keyword::FirstStrike),
+        ),
+        ("All That Glitters", "Plains", 3, 5, None),
+    ] {
+        let mut game = Game::from_checked_fixture(
+            Arc::clone(&catalog),
+            fixture(vec![
+                card(&catalog, aura_name, A, Zone::Hand),
+                card(&catalog, land, A, Zone::Battlefield),
+                card(&catalog, land, A, Zone::Battlefield),
+                card(&catalog, "Ornithopter", A, Zone::Battlefield),
+                card(&catalog, "Ornithopter", B, Zone::Battlefield),
+                card(&catalog, "Bonesplitter", A, Zone::Battlefield),
+                card(&catalog, "Bonesplitter", B, Zone::Battlefield),
+            ]),
+        )
+        .unwrap();
+        let aura = object(&game, &catalog, aura_name, A);
+        let own = object(&game, &catalog, "Ornithopter", A);
+        let foreign = object(&game, &catalog, "Ornithopter", B);
+        for source in objects(game.snapshot().state(), &catalog, land, A) {
+            tap_mana(&mut game, source);
+        }
+        let selected = if aura_name == "All That Glitters" {
+            foreign
+        } else {
+            own
+        };
+        if aura_name == "Cartouche of Solidarity" {
+            let forbidden = command(
+                &game,
+                |action| {
+                    matches!(
+                        action, Action::Cast { source, .. } if *source == aura
+                    )
+                },
+                select_target(foreign),
+            );
+            let before = bytes(&game);
+            assert_eq!(
+                game.submit(&forbidden).unwrap_err().code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(bytes(&game), before);
+        }
+        cast(&mut game, aura, Some(selected));
+        resolve_top(&mut game);
+        let facts = current_characteristics(game.snapshot().state(), &catalog, selected)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (facts.power, facts.toughness),
+            (Some(expected_power), Some(expected_toughness))
+        );
+        if let Some(keyword) = keyword {
+            assert!(facts.has_keyword(keyword));
+        }
+        if aura_name == "Cartouche of Solidarity" {
+            resolve_top(&mut game);
+            let snapshot = game.snapshot();
+            let tokens: Vec<_> = snapshot
+                .state()
+                .cards()
+                .filter(|card| {
+                    card.kind == ObjectKind::Token
+                        && card.owner == A
+                        && card.zone == Zone::Battlefield
+                })
+                .collect();
+            assert_eq!(tokens.len(), 1);
+            let warrior = catalog.card(&tokens[0].definition).unwrap();
+            assert!(
+                warrior
+                    .subtypes
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case("warrior"))
+            );
+            assert!(warrior.keywords.contains(&Keyword::Vigilance));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the audited native V3 stateful roster"]
+fn maul_targets_on_entry_and_equipment_stamps_change_only_for_new_links() {
+    let catalog = catalog();
+    let mut cards = vec![
+        card(&catalog, "Maul of the Skyclaves", A, Zone::Hand),
+        card(&catalog, "Ornithopter", A, Zone::Battlefield),
+        card(&catalog, "Vampire Nighthawk", A, Zone::Battlefield),
+        card(&catalog, "Bonesplitter", A, Zone::Battlefield),
+    ];
+    cards.extend((0..6).map(|_| card(&catalog, "Plains", A, Zone::Battlefield)));
+    let mut game = Game::from_checked_fixture(Arc::clone(&catalog), fixture(cards)).unwrap();
+    let maul = object(&game, &catalog, "Maul of the Skyclaves", A);
+    let first = object(&game, &catalog, "Ornithopter", A);
+    let second = object(&game, &catalog, "Vampire Nighthawk", A);
+    let splitter = object(&game, &catalog, "Bonesplitter", A);
+    let lands = objects(game.snapshot().state(), &catalog, "Plains", A);
+    for &land in &lands[..3] {
+        tap_mana(&mut game, land);
+    }
+    cast(&mut game, maul, None);
+    resolve_top(&mut game);
+    let new_maul = object(&game, &catalog, "Maul of the Skyclaves", A);
+    assert!(
+        game.snapshot()
+            .state()
+            .object(new_maul)
+            .unwrap()
+            .attached_to
+            .is_none()
+    );
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let triggered = command(
+        &game,
+        |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+        select_target(first),
+    );
+    game.submit(&triggered).unwrap();
+    let arrived = resolve_top(&mut game);
+    assert!(arrived.events.iter().any(|event| matches!(event.kind,
+        EventKind::AttachmentChanged { source, target, previous: None }
+            if source == new_maul && target == first)));
+    assert_browser_attachment(&game, new_maul, "bf", Some(first));
+    let facts = current_characteristics(game.snapshot().state(), &catalog, first)
+        .unwrap()
+        .unwrap();
+    assert_eq!((facts.power, facts.toughness), (Some(2), Some(4)));
+    assert!(facts.has_keyword(Keyword::FirstStrike));
+
+    let mut old_stamp = None;
+    for (&land, target) in lands[3..].iter().zip([first, first, second]) {
+        tap_mana(&mut game, land);
+        let previous = current_object_attachment(game.snapshot().state(), splitter).unwrap();
+        let activate = command(
+            &game,
+            |action| {
+                matches!(
+                    action, Action::Activate { source, .. } if *source == splitter
+                )
+            },
+            select_target(target),
+        );
+        game.submit(&activate).unwrap();
+        let resolved = resolve_top(&mut game);
+        let link = current_object_attachment(game.snapshot().state(), splitter)
+            .unwrap()
+            .unwrap();
+        let stamp = link
+            .timestamp
+            .expect("a real attachment has an ordering stamp");
+        assert_eq!(link.recipient, target);
+        if previous.is_some_and(|link| link.recipient == target) {
+            assert_eq!(Some(stamp), old_stamp);
+            assert!(
+                !resolved
+                    .events
+                    .iter()
+                    .any(|event| matches!(event.kind, EventKind::AttachmentChanged { .. }))
+            );
+        } else if let Some(old) = old_stamp {
+            assert!(stamp > old);
+        }
+        old_stamp = Some(stamp);
+    }
+    let snapshot = game.snapshot();
+    assert!(
+        !snapshot
+            .state()
+            .object(first)
+            .unwrap()
+            .attachments
+            .contains(&splitter)
+    );
+    assert!(
+        snapshot
+            .state()
+            .object(second)
+            .unwrap()
+            .attachments
+            .contains(&splitter)
+    );
+    Game::restore(catalog, snapshot).unwrap();
+}
+
+#[test]
+#[ignore = "requires the audited native V3 stateful roster"]
+fn real_aura_noncast_preflight_keeps_zero_distinct_from_a_single_mandatory_choice() {
+    let catalog = catalog();
+    let aura = definition(&catalog, "Angelic Gift");
+    let spec = catalog.card(&aura).unwrap().aura_enchant.as_ref().unwrap();
+    for (recipients, expected) in [(0, 0), (1, 1), (2, 2)] {
+        let mut rows = vec![card(&catalog, "Angelic Gift", A, Zone::Graveyard)];
+        rows.extend(
+            (0..recipients).map(|_| card(&catalog, "Vampire Nighthawk", B, Zone::Battlefield)),
+        );
+        let mut state = State::from_fixture(&catalog, fixture(rows)).unwrap();
+        let source = state
+            .cards()
+            .find(|card| card.definition == aura)
+            .unwrap()
+            .reference();
+        let before = state.timestamp();
+        let progress =
+            prepare_aura_entry(&state, &catalog, spec, source, B, AuraEntry::Unspecified).unwrap();
+        if expected == 0 {
+            assert_eq!(
+                progress,
+                AuraEntryProgress::NoEntry(AuraEntryFailure::RemainInOrigin)
+            );
+        } else {
+            let AuraEntryProgress::Choose(choice) = progress else {
+                panic!("expected a mandatory noncast recipient choice");
+            };
+            assert_eq!(choice.controller, B);
+            assert_eq!(choice.candidates.len(), expected);
+            let selected = choice.candidates[0];
+            let prepared = resume_aura_entry(&state, &catalog, spec, &choice, selected).unwrap();
+            assert_eq!(
+                (prepared.source, prepared.recipient, prepared.placement),
+                (source, selected, AuraPlacement::Effect)
+            );
+            assert_eq!(
+                resume_aura_entry(&state, &catalog, spec, &choice, source)
+                    .unwrap_err()
+                    .code,
+                ErrorCode::InvalidSelection
+            );
+            assert_eq!(state.object(source).unwrap().zone, Zone::Graveyard);
+            assert_eq!(state.timestamp(), before);
+
+            let request =
+                ZoneProposal::for_object(&state, source, Zone::Battlefield, Some(B)).unwrap();
+            let arrival =
+                move_zone_attached(&mut state, &catalog, request, spec, prepared).unwrap();
+            assert_eq!(arrival.previous, source);
+            let entered = state.object(arrival.object).unwrap();
+            assert_eq!((entered.owner, entered.controller), (A, B));
+            assert_eq!(
+                entered.attached_to,
+                Some(AttachmentTarget::Object(selected))
+            );
+            assert!(entered.attachment_timestamp.is_some());
+            assert!(
+                state
+                    .object(selected)
+                    .unwrap()
+                    .attachments
+                    .contains(&arrival.object)
+            );
+            continue;
+        }
+        assert_eq!(state.object(source).unwrap().zone, Zone::Graveyard);
+        assert_eq!(state.timestamp(), before);
+    }
+}

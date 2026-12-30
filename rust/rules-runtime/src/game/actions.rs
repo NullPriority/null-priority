@@ -3,9 +3,11 @@
 mod activation;
 mod cast_costs;
 mod funding;
+mod object_payment;
 mod payment;
 mod targets;
 
+pub use super::artifacts::cost::PaidCostReceipt;
 pub(crate) use activation::creature_can_attack_or_use_tap;
 pub use payment::PaymentQuote;
 pub use targets::{TargetContext, target_index, target_is_legal};
@@ -14,12 +16,13 @@ pub(crate) use targets::{announced_targets, target_slots};
 use super::artifacts::{
     AbilityKind, ActivationResult, CardDefinition, CardType, Catalog, TargetRequirement,
 };
-use super::events::{EventError, EventKind, ZoneProposal, move_zone};
+use super::events::{EventKind, ZoneProposal, move_zone};
 use super::layers::CharacteristicRead;
 use super::scheduler::{ProgramRef, StackKind, StackObject};
 use super::state::{Card, ManaPool, ObjectRef, Player, SeatId, State, Zone};
 use super::wire::{
-    Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, OfferId, Selection, Target,
+    Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Offer, OfferId, Selection,
+    Target,
 };
 use cast_costs::cast_quote;
 use payment::{PaymentWindow, Price};
@@ -40,6 +43,7 @@ impl PriorityContext {
 pub struct ActionOutcome {
     pub stack: Option<StackObject>,
     pub events: Vec<EventKind>,
+    pub paid_cost: Option<PaidCostReceipt>,
 }
 
 impl ActionOutcome {
@@ -47,16 +51,9 @@ impl ActionOutcome {
         Self {
             stack: None,
             events: vec![event],
+            paid_cost: None,
         }
     }
-}
-
-fn event_error(error: EventError) -> Error {
-    let code = match error {
-        EventError::Unsupported(_) => ErrorCode::UnsupportedCapability,
-        _ => ErrorCode::InvalidState,
-    };
-    Error::new(code, error.to_string())
 }
 
 fn reject(message: &str) -> Error {
@@ -140,6 +137,9 @@ pub(crate) fn priority_offers(
     let funding = funding::discover(state, catalog, player)?;
     let frame = CharacteristicRead::new(state, catalog);
     let mut offers = Vec::new();
+    if let Some(source) = activation::undo_source(state, catalog, *actor)? {
+        add_offer(&mut offers, Action::UndoMana { source }, Vec::new())?;
+    }
     for zone in [Zone::Hand, Zone::Command] {
         for &id in state.objects_in(*actor, zone) {
             let card = state.card(id).ok_or_else(|| {
@@ -166,6 +166,13 @@ pub(crate) fn priority_offers(
             else {
                 continue;
             };
+            if let Some(cost) = quote.ability.costs.as_ref() {
+                let Some(additional) = object_payment::offer_slots(&frame, *actor, source, cost)?
+                else {
+                    continue;
+                };
+                choices.extend(additional);
+            }
             choices.extend(payment.slots()?);
             add_offer(
                 &mut offers,
@@ -243,10 +250,11 @@ fn play_land(
         return Err(reject("The selected land cannot be played in this window"));
     }
     let proposal = ZoneProposal::for_object(state, source, Zone::Battlefield, Some(actor))
-        .map_err(event_error)?;
-    state.spend_land_play(actor).map_err(super::state_error)?;
+        .map_err(Error::from)?;
+    state.clear_mana_reversibility(actor).map_err(Error::from)?;
+    state.spend_land_play(actor).map_err(Error::from)?;
     let land = move_zone(state, catalog, proposal)
-        .map_err(event_error)?
+        .map_err(Error::from)?
         .object;
     Ok(ActionOutcome::complete(EventKind::LandPlayed {
         seat: actor,
@@ -280,18 +288,38 @@ fn cast(
         selection,
     )?;
     let fuel = funding::discover(state, catalog, player)?;
+    let declaration = object_payment::declare(
+        &CharacteristicRead::new(state, catalog),
+        actor,
+        source,
+        quote.ability.costs.as_ref(),
+        selection,
+    )?;
     let plan = spell_payment(player, catalog, quote.price, &fuel)?.plan(selection)?;
 
+    state.clear_mana_reversibility(actor).map_err(Error::from)?;
     let movement =
-        ZoneProposal::for_object(state, source, Zone::Stack, Some(actor)).map_err(event_error)?;
+        ZoneProposal::for_object(state, source, Zone::Stack, Some(actor)).map_err(Error::from)?;
     let spell = move_zone(state, catalog, movement)
-        .map_err(event_error)?
+        .map_err(Error::from)?
         .object;
     let spent = activation::commit_payment(state, catalog, actor, plan)?;
+    let objects =
+        object_payment::commit(state, catalog, actor, source, quote.ability, &declaration)?;
+    let paid_cost = (catalog.schema_version() >= 3).then(|| PaidCostReceipt {
+        payer: actor,
+        announced_source: source,
+        ability: quote.ability.id.clone(),
+        declaration,
+        mana_spent: spent,
+        objects,
+        source_damage: None,
+        source_payment: None,
+    });
     if let Some(commander) = quote.commander {
         state
             .record_commander_cast(actor, commander)
-            .map_err(super::state_error)?;
+            .map_err(Error::from)?;
     }
     Ok(ActionOutcome {
         stack: Some(StackObject {
@@ -313,6 +341,7 @@ fn cast(
             spent,
             facts: None,
         }],
+        paid_cost,
     })
 }
 
@@ -325,8 +354,9 @@ pub(crate) fn apply_priority_offer(
     offer: &Offer,
     selection: &Selection,
 ) -> Result<ActionOutcome, Error> {
-    match &offer.action {
+    let result = match &offer.action {
         Action::PlayLand { source } => play_land(state, catalog, *actor, context, *source),
+        Action::UndoMana { source } => activation::undo(state, catalog, *actor, *source),
         Action::Activate { source, ability } => {
             activation::activate(state, catalog, *actor, context, *source, ability, selection)
         }
@@ -336,7 +366,22 @@ pub(crate) fn apply_priority_offer(
         _ => Err(reject(
             "The selected offer is not a native casting, land or activation action",
         )),
-    }
+    };
+    result.map_err(|error| {
+        let (source, ability) = match &offer.action {
+            Action::PlayLand { source } | Action::UndoMana { source } => (Some(*source), None),
+            Action::Cast { source, ability } | Action::Activate { source, ability } => {
+                (Some(*source), Some(ability.clone()))
+            }
+            _ => (None, None),
+        };
+        error.with_context(ErrorContext {
+            source,
+            ability,
+            controller: Some(*actor),
+            ..ErrorContext::default()
+        })
+    })
 }
 
 /// Offers and their independent target/output choices are already authorized by the scheduler.
@@ -355,7 +400,9 @@ pub(crate) fn quote_payment(
         .choices
         .iter()
         .filter(|slot| {
-            (target_index(&slot.id).is_some() || slot.id == activation::OUTPUT_SLOT)
+            (target_index(&slot.id).is_some()
+                || slot.id == activation::OUTPUT_SLOT
+                || object_payment::is_slot(&slot.id))
                 && choice_values(prefix, &slot.id).len() < usize::from(slot.min)
         })
         .cloned()
@@ -400,7 +447,7 @@ pub(crate) fn quote_payment(
             if !activation::available(state, catalog, player, card, spec, Some(context))? {
                 return Err(reject("Ability is no longer usable"));
             }
-            if matches!(spec.result, ActivationResult::Mana(_)) {
+            if matches!(spec.result, ActivationResult::Mana(_)) && !spec.cost.costs_mana() {
                 return Ok(PaymentQuote {
                     next: required,
                     can_finish: complete,
@@ -421,6 +468,8 @@ pub(crate) fn quote_payment(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ActionAdvice {
     pub is_mana: bool,
+    pub tap_source: bool,
+    pub sacrifice_source: bool,
     pub mana_cost: Option<(ManaPool, u64)>,
 }
 
@@ -435,7 +484,7 @@ pub(crate) fn offer_advice(
     let player = live_player(state, actor)?;
     match &offer.action {
         Action::Cast { source, ability } => {
-            let card = state.object(*source).map_err(super::state_error)?;
+            let card = state.object(*source).map_err(Error::from)?;
             Ok(cast_quote(
                 state,
                 catalog,
@@ -447,11 +496,13 @@ pub(crate) fn offer_advice(
             .filter(|quote| quote.ability.id == *ability)
             .map(|quote| ActionAdvice {
                 is_mana: false,
+                tap_source: false,
+                sacrifice_source: false,
                 mana_cost: Some(quote.price.advice()),
             }))
         }
         Action::Activate { source, ability } => {
-            let card = state.object(*source).map_err(super::state_error)?;
+            let card = state.object(*source).map_err(Error::from)?;
             Ok(definition(catalog, card)?
                 .abilities
                 .iter()
@@ -459,6 +510,8 @@ pub(crate) fn offer_advice(
                 .and_then(|entry| match &entry.kind {
                     AbilityKind::Activated { activation } => Some(ActionAdvice {
                         is_mana: matches!(activation.result, ActivationResult::Mana(_)),
+                        tap_source: activation.cost.tap_source,
+                        sacrifice_source: activation.cost.sacrifice_source,
                         mana_cost: Some(Price::new(&activation.cost.mana, 0).advice()),
                     }),
                     _ => None,
