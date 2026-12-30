@@ -257,7 +257,8 @@ pub(crate) fn write_config_marker_presence(
 }
 
 /// Validate that a manifest `format` marker matches the checkpoint state marker.
-/// - `allow_manifest_null`: whether an explicit `null` key in `manifest.format` is legal.
+/// - `allow_manifest_null`: whether an explicit `null` key in `manifest.format` is legal
+///   (normalizing to `missing_maps_to`, matching absent/null state markers).
 /// - `missing_maps_to`: optional sentinel value (e.g. `Some(0)` or `Some(1)` for
 ///   `commander_damage_identity_version`) that an absent state/manifest key represents.
 pub(crate) fn validate_manifest_marker_parity(
@@ -281,7 +282,7 @@ pub(crate) fn validate_manifest_marker_parity(
         None => missing_maps_to,
         Some(raw) if is_json_null(raw) => {
             if allow_manifest_null {
-                None
+                missing_maps_to
             } else {
                 return Err(malformed(path));
             }
@@ -1018,4 +1019,253 @@ pub(crate) fn admit_full_record_snapshot(
         history,
         yield_policies,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_record::dialect::{ConfigMarker, StateMarker};
+
+    fn raw(json: &str) -> Box<RawValue> {
+        RawValue::from_string(json.to_owned()).expect("valid JSON snippet")
+    }
+
+    #[test]
+    fn marker_strict_distinguishes_absent_null_historical_current_unsupported_and_malformed() {
+        let hist_spec = MarkerSpec::new(
+            "control_history_version",
+            "state.control_history_version",
+            AbsentPolicy::AcceptAsNone,
+            NullPolicy::AcceptAsNone,
+            &[1, 2],
+        );
+        let strict_spec = MarkerSpec::new(
+            "state_version",
+            "state.state_version",
+            AbsentPolicy::RejectMalformed,
+            NullPolicy::RejectMalformed,
+            &[3],
+        );
+
+        let null_raw = raw("null");
+        let v1_raw = raw("1");
+        let v2_raw = raw("2");
+        let v3_raw = raw("3");
+        let zero_raw = raw("0");
+        let future_raw = raw("99");
+
+        // Absent and explicit null remain distinct under AcceptAsNone.
+        assert_eq!(read_marker_strict(None, hist_spec).unwrap(), MarkerPresence::Absent);
+        assert_eq!(
+            read_marker_strict(Some(null_raw.as_ref()), hist_spec).unwrap(),
+            MarkerPresence::Null
+        );
+        // Supported historical and current values decode verbatim.
+        assert_eq!(
+            read_marker_strict(Some(v1_raw.as_ref()), hist_spec).unwrap(),
+            MarkerPresence::Version(1)
+        );
+        assert_eq!(
+            read_marker_strict(Some(v2_raw.as_ref()), hist_spec).unwrap(),
+            MarkerPresence::Version(2)
+        );
+        // Zero and unknown integers are Unsupported, never defaulted.
+        for bad_ver in [zero_raw.as_ref(), v3_raw.as_ref(), future_raw.as_ref()] {
+            assert_eq!(
+                read_marker_strict(Some(bad_ver), hist_spec).unwrap_err().kind(),
+                io::ErrorKind::Unsupported
+            );
+        }
+        // Non-canonical JSON literals are InvalidData.
+        for bad_lit in ["\"2\"", "2.0", "true", "-1", "1e1"] {
+            let bad = raw(bad_lit);
+            assert_eq!(
+                read_marker_strict(Some(bad.as_ref()), hist_spec)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData,
+                "bad literal {bad_lit}"
+            );
+        }
+        // Leading-zero numbers are rejected by JSON parsing itself before marker decoding.
+        assert!(RawValue::from_string("02".to_owned()).is_err());
+
+        // Strict policy rejects both absence and explicit null as InvalidData.
+        assert_eq!(
+            read_marker_strict(None, strict_spec).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            read_marker_strict(Some(null_raw.as_ref()), strict_spec)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            read_marker_strict(Some(v3_raw.as_ref()), strict_spec).unwrap(),
+            MarkerPresence::Version(3)
+        );
+        assert_eq!(
+            read_marker_strict(Some(v2_raw.as_ref()), strict_spec)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn marker_adapter_and_dialect_registry_cover_all_78_markers() {
+        assert_eq!(StateMarker::ALL.len(), 72);
+        assert_eq!(ConfigMarker::ALL.len(), 6);
+        for &marker in StateMarker::ALL {
+            assert!(dialect_knows_state_marker(marker.wire_name()));
+            assert!(!dialect_knows_config_marker(marker.wire_name()));
+        }
+        for &marker in ConfigMarker::ALL {
+            assert!(dialect_knows_config_marker(marker.wire_name()));
+            assert!(!dialect_knows_state_marker(marker.wire_name()));
+        }
+
+        let unknown = MarkerSpec::new(
+            "mystery_future_version",
+            "state.mystery_future_version",
+            AbsentPolicy::AcceptAsNone,
+            NullPolicy::AcceptAsNone,
+            &[1],
+        );
+        assert_eq!(
+            read_marker_via_adapter(MarkerAdapterTarget::State, None, unknown)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            read_marker_via_adapter(MarkerAdapterTarget::Config, None, unknown)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+
+        let cfg_spec = MarkerSpec::new(
+            "mulligan_bottom_on_keep_version",
+            "config.mulligan_bottom_on_keep_version",
+            AbsentPolicy::AcceptAsNone,
+            NullPolicy::RejectMalformed,
+            &[1],
+        );
+        // Cross-table target fails closed as Unsupported.
+        assert_eq!(
+            read_marker_via_adapter(MarkerAdapterTarget::State, None, cfg_spec)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+        let one = raw("1");
+        assert_eq!(
+            read_marker_via_adapter(MarkerAdapterTarget::Config, Some(one.as_ref()), cfg_spec)
+                .unwrap(),
+            MarkerPresence::Version(1)
+        );
+    }
+
+    #[test]
+    fn manifest_parity_normalizes_allowed_null_to_missing_sentinel() {
+        let mut fmt = BTreeMap::new();
+        fmt.insert("control_history_version".to_owned(), raw("null"));
+
+        // Allowed manifest null matches Absent/Null state when missing_maps_to is Some(0).
+        validate_manifest_marker_parity(
+            Some(&fmt),
+            "control_history_version",
+            "state.control_history_version",
+            MarkerPresence::Absent,
+            true,
+            Some(0),
+            &[0, 1, 2],
+        )
+        .unwrap();
+        validate_manifest_marker_parity(
+            Some(&fmt),
+            "control_history_version",
+            "state.control_history_version",
+            MarkerPresence::Null,
+            true,
+            Some(0),
+            &[0, 1, 2],
+        )
+        .unwrap();
+        // Allowed manifest null still disagrees with an explicit Version(1) state.
+        assert_eq!(
+            validate_manifest_marker_parity(
+                Some(&fmt),
+                "control_history_version",
+                "state.control_history_version",
+                MarkerPresence::Version(1),
+                true,
+                Some(0),
+                &[0, 1, 2],
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // Disallowed manifest null is InvalidData.
+        assert_eq!(
+            validate_manifest_marker_parity(
+                Some(&fmt),
+                "control_history_version",
+                "state.control_history_version",
+                MarkerPresence::Absent,
+                false,
+                Some(0),
+                &[0, 1, 2],
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // Unsupported manifest integer is Unsupported.
+        let mut bad_ver_fmt = BTreeMap::new();
+        bad_ver_fmt.insert("control_history_version".to_owned(), raw("99"));
+        assert_eq!(
+            validate_manifest_marker_parity(
+                Some(&bad_ver_fmt),
+                "control_history_version",
+                "state.control_history_version",
+                MarkerPresence::Version(2),
+                false,
+                Some(0),
+                &[0, 1, 2],
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn map_marker_and_config_writer_preserve_exact_presence() {
+        let spec = MarkerSpec::new(
+            "identical_trigger_order_version",
+            "config.identical_trigger_order_version",
+            AbsentPolicy::AcceptAsNone,
+            NullPolicy::RejectMalformed,
+            &[1, 2],
+        );
+        let mut raw_map = BTreeMap::new();
+        assert_eq!(read_map_marker(&raw_map, spec).unwrap(), MarkerPresence::Absent);
+        raw_map.insert("identical_trigger_order_version".to_owned(), raw("1"));
+        assert_eq!(
+            read_map_marker(&raw_map, spec).unwrap(),
+            MarkerPresence::Version(1)
+        );
+
+        let mut cfg = BTreeMap::new();
+        write_config_marker_presence(&mut cfg, spec.wire_name, MarkerPresence::Version(2));
+        assert_eq!(cfg.get(spec.wire_name), Some(&Value::from(2u64)));
+        write_config_marker_presence(&mut cfg, spec.wire_name, MarkerPresence::Null);
+        assert_eq!(cfg.get(spec.wire_name), Some(&Value::Null));
+        write_config_marker_presence(&mut cfg, spec.wire_name, MarkerPresence::Absent);
+        assert!(!cfg.contains_key(spec.wire_name));
+    }
 }

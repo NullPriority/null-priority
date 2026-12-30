@@ -25,7 +25,7 @@ use super::read::*;
 
 const FETCH_ENTRY_PLACEMENT_SPEC: MarkerSpec = MarkerSpec::new(
     "fetch_entry_placement_version",
-    "fetch_entry_placement_version",
+    "state.fetch_entry_placement_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::RejectMalformed,
     &[1],
@@ -33,7 +33,7 @@ const FETCH_ENTRY_PLACEMENT_SPEC: MarkerSpec = MarkerSpec::new(
 
 const COMMITTED_LIBRARY_SEARCH_SPEC: MarkerSpec = MarkerSpec::new(
     "committed_library_search_version",
-    "committed_library_search_version",
+    "state.committed_library_search_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::RejectMalformed,
     &[1],
@@ -41,7 +41,7 @@ const COMMITTED_LIBRARY_SEARCH_SPEC: MarkerSpec = MarkerSpec::new(
 
 const EXPLORE_ACTION_SPEC: MarkerSpec = MarkerSpec::new(
     "explore_action_version",
-    "explore_action_version",
+    "state.explore_action_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::AcceptAsNone,
     &[1],
@@ -49,7 +49,7 @@ const EXPLORE_ACTION_SPEC: MarkerSpec = MarkerSpec::new(
 
 const EVOLVE_ENTRANT_LKI_SPEC: MarkerSpec = MarkerSpec::new(
     "evolve_entrant_lki_version",
-    "evolve_entrant_lki_version",
+    "state.evolve_entrant_lki_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::AcceptAsNone,
     &[1],
@@ -57,7 +57,7 @@ const EVOLVE_ENTRANT_LKI_SPEC: MarkerSpec = MarkerSpec::new(
 
 const ENTRY_TIMESTAMP_SPEC: MarkerSpec = MarkerSpec::new(
     "entry_timestamp_version",
-    "entry_timestamp_version",
+    "state.entry_timestamp_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::RejectMalformed,
     &[1],
@@ -65,7 +65,7 @@ const ENTRY_TIMESTAMP_SPEC: MarkerSpec = MarkerSpec::new(
 
 const LIBRARY_SELECTION_KNOWLEDGE_SPEC: MarkerSpec = MarkerSpec::new(
     "library_selection_knowledge_version",
-    "library_selection_knowledge_version",
+    "state.library_selection_knowledge_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::AcceptAsNone,
     &[1],
@@ -73,7 +73,7 @@ const LIBRARY_SELECTION_KNOWLEDGE_SPEC: MarkerSpec = MarkerSpec::new(
 
 const LAND_ENTRY_AFFORDABILITY_SPEC: MarkerSpec = MarkerSpec::new(
     "land_entry_affordability_version",
-    "land_entry_affordability_version",
+    "state.land_entry_affordability_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::AcceptAsNone,
     &[1],
@@ -81,7 +81,7 @@ const LAND_ENTRY_AFFORDABILITY_SPEC: MarkerSpec = MarkerSpec::new(
 
 const BATTLEFIELD_ENTRY_PLAYER_SPEC: MarkerSpec = MarkerSpec::new(
     "battlefield_entry_player_version",
-    "battlefield_entry_player_version",
+    "state.battlefield_entry_player_version",
     AbsentPolicy::AcceptAsNone,
     NullPolicy::RejectMalformed,
     &[1, 2],

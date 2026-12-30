@@ -126,20 +126,53 @@ impl FundingStep {
         })
     }
 
-    pub(super) fn proposal(
+    pub(super) fn proposal_with_tap(
         &self,
         actor: SeatId,
         paid_input: Option<ManaBundle>,
+        paid_tap: bool,
     ) -> ManaProductionProposal {
         ManaProductionProposal {
             actor,
             source: self.source,
             ability: self.ability.clone(),
-            paid_tap: true,
+            paid_tap,
             replaced_bundle: self.bundle,
             input_spent: self.input_bundle().or(paid_input),
             restriction: self.restriction,
         }
+    }
+
+    pub(super) fn proposal_for_catalog(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        actor: SeatId,
+        paid_input: Option<ManaBundle>,
+    ) -> ManaProductionProposal {
+        let paid_tap = state
+            .object(self.source)
+            .ok()
+            .and_then(|card| definition(catalog, card).ok())
+            .and_then(|def| {
+                def.abilities
+                    .iter()
+                    .find(|ability| ability.id == self.ability)
+            })
+            .and_then(|ability| match &ability.kind {
+                AbilityKind::Activated { activation } => Some(activation),
+                _ => None,
+            })
+            .map_or(true, |spec| spec.cost.tap_source);
+        self.proposal_with_tap(actor, paid_input, paid_tap)
+    }
+
+    pub(super) fn proposal(
+        &self,
+        actor: SeatId,
+        paid_input: Option<ManaBundle>,
+    ) -> ManaProductionProposal {
+        self.proposal_with_tap(actor, paid_input, true)
     }
 
     fn solver_price(&self) -> Option<(Pool, i64)> {
@@ -232,7 +265,7 @@ pub(super) fn discover(
                 let production = prepare_mana_production(
                     state,
                     catalog,
-                    &step.proposal(player.id, None),
+                    &step.proposal_for_catalog(state, catalog, player.id, None),
                     &BTreeSet::new(),
                 )
                 .map_err(Error::from)?;
@@ -841,7 +874,14 @@ fn exact_ordered_outcome(
         shape.sort_unstable();
         by_table.entry(shape).or_default().push(group);
     }
-    let classes: Vec<_> = by_table.into_values().collect();
+    let mut classes: Vec<_> = by_table.into_values().collect();
+    if snow_required > 0 {
+        classes.sort_by_key(|groups| {
+            !groups
+                .iter()
+                .any(|group| group.modes.iter().any(|mode| mode.snow_gain() != [0; 6]))
+        });
+    }
     let mut used = vec![0; classes.len()];
     let mut visited = HashSet::new();
     let mut witness = Vec::new();

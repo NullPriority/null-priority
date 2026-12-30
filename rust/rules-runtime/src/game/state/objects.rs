@@ -280,7 +280,7 @@ impl State {
             .map(Card::reference)
     }
 
-    pub(super) fn insert_card(
+    pub(crate) fn insert_card(
         &mut self,
         input: FixtureCard,
         kind: ObjectKind,

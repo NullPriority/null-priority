@@ -75,12 +75,6 @@ fn validate_creation_flags(
             "tapped, attacking, or cleanup token creation flags require catalog schema v6 or newer",
         ));
     }
-    if attacking && !tapped {
-        return Err(Error::new(
-            ErrorCode::UnsupportedCapability,
-            "entering the battlefield attacking without entering tapped is not supported by combat::aims::prepare_attacking_entry",
-        ));
-    }
     Ok(())
 }
 
@@ -413,17 +407,14 @@ fn finalize_created_tokens(
             ));
         }
         for (&arrival, &arrival_event) in created.iter().zip(arrival_events.iter()) {
-            combat::commit_attacking_entry(
-                state,
-                catalog,
-                EnteringAttack {
-                    controller: actor,
-                    arrival,
-                    arrival_event,
-                    combat: combat_epoch,
-                    aim: EntryAim::Chosen(aim),
-                },
-            )?;
+            EnteringAttack {
+                controller: actor,
+                arrival,
+                arrival_event,
+                combat: combat_epoch,
+                aim: EntryAim::Chosen(aim),
+            }
+            .commit_with_tap_requirement(state, catalog, mark_tapped)?;
         }
     }
     if let Some(cleanup) = cleanup {
@@ -767,8 +758,8 @@ mod tests {
             assert_eq!(err.code, ErrorCode::UnsupportedCapability);
             validate_creation_flags(&v6, false, false, Some(cleanup)).unwrap();
         }
-        let err = validate_creation_flags(&v6, false, true, None).unwrap_err();
-        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        let err = validate_creation_flags(&v6, false, true, None);
+        assert!(err.is_ok());
     }
 
     #[test]

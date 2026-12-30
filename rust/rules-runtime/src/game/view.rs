@@ -168,7 +168,7 @@ pub struct CardView {
     pub(crate) paired_with: Option<ObjectRef>,
     pub(crate) battle_protector: Option<SeatId>,
     pub(crate) face_down_form: Option<FaceDownForm>,
-    pub(crate) ward_two: bool,
+    pub ward_two: bool,
     pub(crate) has_equip_grant: bool,
     pub(crate) is_copy: bool,
     pub(crate) world: bool,

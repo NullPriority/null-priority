@@ -344,16 +344,29 @@ fn target_slots_within_limit(
         || (version >= grouped_min_version && is_creature_power_damage_pair(targets, instructions))
 }
 
+fn is_ordinary_equip_target_for_version(targets: &[TargetRequirement], version: u16) -> bool {
+    let [TargetRequirement::Object { predicate }] = targets else {
+        return false;
+    };
+    let ordinary = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    if *predicate == ordinary {
+        return true;
+    }
+    version >= 6
+        && *predicate
+            == ObjectPredicate {
+                legendary: Some(true),
+                ..ordinary
+            }
+}
+
 fn is_ordinary_equip_target(targets: &[TargetRequirement]) -> bool {
-    targets
-        == [TargetRequirement::Object {
-            predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield],
-                controller: ControllerRelation::ContextController,
-                types_all: vec![CardType::Creature],
-                ..ObjectPredicate::default()
-            },
-        }]
+    is_ordinary_equip_target_for_version(targets, 0)
 }
 
 fn is_v6_non_creature_keyword_allowed(keyword: super::Keyword) -> bool {
@@ -746,8 +759,12 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     let mut referenced_granted_equips = BTreeSet::new();
     let mut defined_granted_equips = BTreeSet::new();
     let reconfigure = (version >= 6).then(|| reconfigure_pair(card)).flatten();
-    let has_equip =
-        equipped_source && (card.abilities.iter().any(ordinary_equip) || reconfigure.is_some());
+    let has_equip = equipped_source
+        && (card
+            .abilities
+            .iter()
+            .any(|ability| ordinary_equip_for_version(ability, version))
+            || reconfigure.is_some());
     let has_color_designation = card.abilities.iter().any(|ability| {
         matches!(
             ability.kind,
@@ -1032,7 +1049,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     .map_err(|error| invalid(&error.to_string()))?;
             }
             AbilityKind::Entry { rule } => {
-                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                let shell_forbidden = instant_or_sorcery
+                    && !matches!(rule, super::EntryRule::MadnessDiscard { .. });
+                check_static_shell(shell_forbidden, ability, &invalid)?;
                 validate_entry_rule(card, rule, version, has_kicker, &mut entry_axes, &invalid)?;
             }
             AbilityKind::StatDefinition { definition } => {
@@ -1802,7 +1821,7 @@ pub(super) fn reconfigure_pair(card: &CardDefinition) -> Option<[&super::Ability
     Some([attach?, unattach?])
 }
 
-pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
+pub(super) fn ordinary_equip_for_version(ability: &super::AbilityDefinition, version: u16) -> bool {
     matches!(&ability.kind, AbilityKind::Activated { activation }
         if activation.timing == ActivationTiming::Sorcery
             && activation.access == super::ActivationAccess::BattlefieldController
@@ -1811,11 +1830,15 @@ pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
             && !activation.cost.sacrifice_source
             && activation.requirements.is_empty()
             && activation.spend_restriction.is_none())
-        && is_ordinary_equip_target(&ability.targets)
+        && is_ordinary_equip_target_for_version(&ability.targets, version)
         && matches!(
             ability.instructions.as_slice(),
             [Operation::AttachSource { target: 0 }]
         )
+}
+
+pub(super) fn ordinary_equip(ability: &super::AbilityDefinition) -> bool {
+    ordinary_equip_for_version(ability, 0)
 }
 
 fn nonmana_search_land(ability: &super::AbilityDefinition) -> bool {

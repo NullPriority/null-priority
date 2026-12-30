@@ -550,8 +550,11 @@ impl LayerOperation {
     }
 }
 
-/// Deterministic Layer 7c delta for recipient-local quantities.
-/// Fails closed when external context (mana symbols, shared types, same-name peers) is absent.
+/// Deterministic Layer 7c delta for recipient-local quantities only.
+/// This state-free helper evaluates `Colors`, `Counters`, and `CreatureTypes`
+/// from the supplied recipient facts and fails closed on kinds that require
+/// external context (`ManaSymbols`, `SharedCreatureTypes`, `OtherSameNameCreatures`).
+/// Live layer projection evaluates all six kinds via `recipient_quantity_stat_deltas`.
 pub fn evaluate_recipient_quantity_delta(
     card: &Card,
     colors: &[ManaColor],
@@ -579,7 +582,7 @@ pub fn evaluate_recipient_quantity_delta(
         | RecipientQuantityKind::OtherSameNameCreatures => {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "recipient quantity kind requires external mana-cost or peer-name context",
+                "recipient quantity kind requires external state/catalog context (use recipient_quantity_stat_deltas)",
             ));
         }
     };
@@ -1170,15 +1173,77 @@ fn binding_matches(
                 recipient.reference() == source.reference() || recipient.reference() == partner
             })
         }
-        RecipientBinding::SourceRingBearerObject { .. }
-        | RecipientBinding::SourceControlledAuraRecipient { .. }
-        | RecipientBinding::SourceBlockCounterpartObject { .. }
-        | RecipientBinding::SourceCounterPlacementRecipient { .. }
-        | RecipientBinding::SourceAttackHistoryRecipient { .. }
-        | RecipientBinding::SourceNamedLandRecipient { .. } => {
+        RecipientBinding::SourceControlledAuraRecipient { .. } => {
+            if recipient.zone != Zone::Battlefield || recipient.phased_out {
+                return Ok(false);
+            }
+            let mut matched = false;
+            for &aura_ref in &recipient.attachments {
+                let Some(link) = current_object_attachment(state, aura_ref)? else {
+                    continue;
+                };
+                if link.recipient != recipient.reference() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidState,
+                        "Aura attachment endpoint does not match recipient",
+                    ));
+                }
+                let aura = state.object(aura_ref)?;
+                if aura.controller != source.controller {
+                    continue;
+                }
+                let aura_early = early_facts(state, catalog, aura)?;
+                if aura_early.has_type(CardType::Enchantment)
+                    && aura_early
+                        .subtypes
+                        .iter()
+                        .any(|subtype| subtype.eq_ignore_ascii_case("aura"))
+                {
+                    matched = true;
+                    break;
+                }
+            }
+            matched
+        }
+        RecipientBinding::SourceBlockCounterpartObject { .. } => {
+            let source_ref = source.reference();
+            let recipient_ref = recipient.reference();
+            if source_ref == recipient_ref
+                || source.zone != Zone::Battlefield
+                || recipient.zone != Zone::Battlefield
+                || source.phased_out
+                || recipient.phased_out
+            {
+                return Ok(false);
+            }
+            state.combat.effective_blocks().into_iter().any(|block| {
+                state.combat.is_attacking(block.attacker)
+                    && ((block.attacker == source_ref && block.blocker == recipient_ref)
+                        || (block.blocker == source_ref && block.attacker == recipient_ref))
+            })
+        }
+        RecipientBinding::SourceRingBearerObject { .. } => {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "relationship-scoped continuous recipient requires a live relationship index",
+                "ring-bearer continuous recipient requires a live Ring-bearer index",
+            ));
+        }
+        RecipientBinding::SourceCounterPlacementRecipient { .. } => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "counter-placement continuous recipient requires a live counter-placement index",
+            ));
+        }
+        RecipientBinding::SourceAttackHistoryRecipient { .. } => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "attack-history continuous recipient requires a live per-creature attack-history index",
+            ));
+        }
+        RecipientBinding::SourceNamedLandRecipient { .. } => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "named-land continuous recipient requires a live chosen-name index",
             ));
         }
     })
@@ -1825,5 +1890,498 @@ mod tests {
             tied.iter().map(|x| x.0).collect::<Vec<_>>(),
             vec!['X', 'Y', 'Z']
         );
+    }
+
+    fn test_provenance() -> crate::game::artifacts::CardProvenance {
+        crate::game::artifacts::CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        }
+    }
+
+    fn test_card_def(id: &str, name: &str, card_type: CardType) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: (card_type == CardType::Creature).then_some(2),
+            toughness: (card_type == CardType::Creature).then_some(2),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::AbilityDefinition {
+                id: format!("{id}:fixture:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: test_provenance(),
+        }
+    }
+
+    fn test_state_and_catalog() -> (State, Catalog) {
+        use crate::game::artifacts::attachment::{AuraEnchant, creature_predicate};
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let creature = test_card_def(
+            "91000000-0000-0000-0000-000000000001",
+            "Test Creature",
+            CardType::Creature,
+        );
+        let mut aura = test_card_def(
+            "91000000-0000-0000-0000-000000000002",
+            "Test Aura",
+            CardType::Enchantment,
+        );
+        aura.subtypes = vec!["aura".into()];
+        let enchant = AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id),
+            predicate: Some(creature_predicate(ControllerRelation::Any, true)),
+            player: None,
+        };
+        aura.abilities[0].targets = vec![enchant.target_requirement()];
+        aura.aura_enchant = Some(enchant);
+        let mut equipment = test_card_def(
+            "91000000-0000-0000-0000-000000000003",
+            "Test Equipment",
+            CardType::Artifact,
+        );
+        equipment.subtypes = vec!["equipment".into()];
+        let catalog = fixture_catalog_v6(vec![creature, aura, equipment]).unwrap();
+        let state = State::empty(
+            "modifiers-audit-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        (state, catalog)
+    }
+
+    fn insert_bf(state: &mut State, def_id: &str, seat: crate::game::state::SeatId) -> ObjectRef {
+        use crate::game::state::{FixtureCard, ObjectKind};
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: def_id.into(),
+                    owner: seat,
+                    controller: seat,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn binding_matches_source_controlled_aura_recipient_checks_live_owner_type_and_link() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::{AttachmentTarget, SeatId};
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let seat_b = SeatId(1);
+        let source = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let recipient = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let other = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let aura = insert_bf(&mut state, "91000000-0000-0000-0000-000000000002", seat_a);
+        let equip = insert_bf(&mut state, "91000000-0000-0000-0000-000000000003", seat_a);
+        let binding = RecipientBinding::SourceControlledAuraRecipient {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+
+        // No attachment does not match.
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Equipment (non-Aura) does not match.
+        state.attach_to_object(equip, recipient).unwrap();
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Source-controlled Aura matches.
+        state.attach_to_object(aura, recipient).unwrap();
+        assert!(
+            binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Opponent-controlled Aura does not match.
+        state.change_control(aura, seat_b).unwrap();
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Phased-out source-controlled Aura does not match.
+        state.change_control(aura, seat_a).unwrap();
+        state.object_mut(aura).unwrap().phased_out = true;
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Corrupt reciprocal attachment link fails closed with InvalidState.
+        state.object_mut(aura).unwrap().phased_out = false;
+        state.object_mut(other).unwrap().attachments.insert(aura);
+        state.object_mut(aura).unwrap().attached_to = Some(AttachmentTarget::Object(other));
+        let err = binding_matches(
+            &state,
+            &catalog,
+            state.object(source).unwrap(),
+            state.object(recipient).unwrap(),
+            &binding,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidState);
+    }
+
+    #[test]
+    fn binding_matches_source_block_counterpart_is_bidirectional_and_excludes_detached() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let seat_b = SeatId(1);
+        let attacker = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let blocker = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_b);
+        let bystander = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_b);
+        let binding = RecipientBinding::SourceBlockCounterpartObject {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+
+        state.combat = serde_json::from_value(serde_json::json!({
+            "attacking_player": seat_a,
+            "attackers_declared": true,
+            "had_attackers": true,
+            "blockers_declared": [seat_b],
+            "attacks": [{
+                "assignment": { "attacker": attacker, "defender": seat_b },
+                "was_blocked": true
+            }],
+            "blocks": [{
+                "assignment": { "blocker": blocker, "attacker": attacker },
+                "controller": seat_b
+            }],
+            "ordinary_second_damage": [],
+            "damage": null
+        }))
+        .unwrap();
+
+        assert!(
+            binding_matches(
+                &state,
+                &catalog,
+                state.object(attacker).unwrap(),
+                state.object(blocker).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+        assert!(
+            binding_matches(
+                &state,
+                &catalog,
+                state.object(blocker).unwrap(),
+                state.object(attacker).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(attacker).unwrap(),
+                state.object(attacker).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(attacker).unwrap(),
+                state.object(bystander).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+
+        // Removing the attacker from combat detaches the block row.
+        state.combat = serde_json::from_value(serde_json::json!({
+            "attacking_player": seat_a,
+            "attackers_declared": true,
+            "had_attackers": true,
+            "blockers_declared": [seat_b],
+            "attacks": [],
+            "blocks": [{
+                "assignment": { "blocker": blocker, "attacker": attacker },
+                "controller": seat_b
+            }],
+            "ordinary_second_damage": [],
+            "damage": null
+        }))
+        .unwrap();
+        assert!(
+            !binding_matches(
+                &state,
+                &catalog,
+                state.object(blocker).unwrap(),
+                state.object(attacker).unwrap(),
+                &binding,
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn unbacked_relationship_bindings_fail_closed_with_unsupported_capability() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let source = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let recipient = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let creature_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let land_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        for binding in [
+            RecipientBinding::SourceRingBearerObject {
+                predicate: creature_pred.clone(),
+            },
+            RecipientBinding::SourceCounterPlacementRecipient {
+                predicate: creature_pred.clone(),
+            },
+            RecipientBinding::SourceAttackHistoryRecipient {
+                predicate: creature_pred,
+            },
+            RecipientBinding::SourceNamedLandRecipient {
+                predicate: land_pred,
+            },
+        ] {
+            let err = binding_matches(
+                &state,
+                &catalog,
+                state.object(source).unwrap(),
+                state.object(recipient).unwrap(),
+                &binding,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
+    }
+
+    #[test]
+    fn unsupported_capability_quantity_and_predicate_paths_fail_closed() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        state.add_counters(creature, "+1/+1", 2).unwrap();
+        let card = state.object(creature).unwrap();
+
+        // State-free helper evaluates recipient-local kinds.
+        let color_delta = evaluate_recipient_quantity_delta(
+            card,
+            &[ManaColor::White, ManaColor::Colorless, ManaColor::Blue],
+            &[],
+            &RecipientQuantityOperand {
+                kind: RecipientQuantityKind::Colors,
+                counter: None,
+                mana_color: None,
+                maximum: None,
+                power_coeff: 1,
+                toughness_coeff: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(color_delta, (2, 2));
+
+        let counter_delta = evaluate_recipient_quantity_delta(
+            card,
+            &[],
+            &[],
+            &RecipientQuantityOperand {
+                kind: RecipientQuantityKind::Counters,
+                counter: Some("+1/+1".into()),
+                mana_color: None,
+                maximum: None,
+                power_coeff: 1,
+                toughness_coeff: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(counter_delta, (2, 0));
+
+        let subtype_delta = evaluate_recipient_quantity_delta(
+            card,
+            &[],
+            &["elf".into(), "warrior".into()],
+            &RecipientQuantityOperand {
+                kind: RecipientQuantityKind::CreatureTypes,
+                counter: None,
+                mana_color: None,
+                maximum: None,
+                power_coeff: 0,
+                toughness_coeff: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(subtype_delta, (0, 2));
+
+        // State-free helper rejects external-context kinds with UnsupportedCapability.
+        for operand in [
+            RecipientQuantityOperand {
+                kind: RecipientQuantityKind::ManaSymbols,
+                counter: None,
+                mana_color: Some(ManaColor::White),
+                maximum: None,
+                power_coeff: 1,
+                toughness_coeff: 1,
+            },
+            RecipientQuantityOperand {
+                kind: RecipientQuantityKind::SharedCreatureTypes,
+                counter: None,
+                mana_color: None,
+                maximum: None,
+                power_coeff: 1,
+                toughness_coeff: 1,
+            },
+            RecipientQuantityOperand {
+                kind: RecipientQuantityKind::OtherSameNameCreatures,
+                counter: None,
+                mana_color: None,
+                maximum: None,
+                power_coeff: 1,
+                toughness_coeff: 1,
+            },
+        ] {
+            let err = evaluate_recipient_quantity_delta(card, &[], &[], &operand).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
+
+        // Unbounded Changeling creature-type count fails closed with UnsupportedCapability.
+        let mut early = early_facts(&state, &catalog, card).unwrap();
+        early.all_creature_types = true;
+        let err = recipient_quantity_stat_deltas(
+            &state,
+            &catalog,
+            card,
+            &early,
+            &RecipientQuantityModifier {
+                kind: ContinuousRecipientQuantityKind::CreatureTypes,
+                maximum: None,
+                power_per: 1,
+                toughness_per: 1,
+            },
+            MatchContext {
+                controller: seat_a,
+                source: Some(creature),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+        // Static modifier predicate requiring completed facts fails closed.
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let completed_mod = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        };
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![(card, StaticEffect::Fixed(&completed_mod))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let err = current_values(&state, card, &early, &sources).err().unwrap();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
     }
 }

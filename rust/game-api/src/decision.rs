@@ -33,7 +33,7 @@ impl PriorityDecision {
         &self.decision_id
     }
 
-    pub(crate) fn actor(&self) -> &str {
+    pub fn actor(&self) -> &str {
         &self.actors[0]
     }
 

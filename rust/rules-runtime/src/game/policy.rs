@@ -567,9 +567,7 @@ impl Policy {
                 Action::Choose if self.needs_action_advice() && slot.id == "trigger_order" => {
                     choices::trigger_order(slot)?
                 }
-                Action::Choose
-                    if self.version != PolicyVersion::V1 && slot.id == "optional_effect" =>
-                {
+                Action::Choose if slot.id == "optional_effect" => {
                     vec![choices::optional_effect(view, self.seat, offer, slot)?]
                 }
                 _ if slot.id.starts_with("cost_") || choices::is_cost_object(slot) => {

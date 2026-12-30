@@ -203,12 +203,56 @@ pub struct CheckedEnteringAttack {
     pub recipient_removed: bool,
 }
 
+/// Existing struct layout is preserved intentionally so struct-literal callers
+/// (such as `effects::tokens`) keep compiling unchanged and default to
+/// `require_tapped = true`, protecting CR 702.49a Ninjutsu and
+/// tapped-and-attacking invariants. Use
+/// [`EnteringAttack::prepare_with_tap_requirement`] or
+/// [`EnteringAttack::commit_with_tap_requirement`] for CR 508.4 effects that
+/// put a creature onto the battlefield attacking without tapping it.
+impl EnteringAttack {
+    /// Validate an attacking entry with an explicit tap requirement.
+    ///
+    /// Passing `require_tapped = false` allows CR 508.4 attacking-without-tapped
+    /// entry for [`EntryAim::Chosen`], while [`EntryAim::FromPaidAttacker`]
+    /// (Ninjutsu, CR 702.49a) is always rejected unless `require_tapped = true`.
+    pub fn prepare_with_tap_requirement(
+        self,
+        state: &State,
+        catalog: &Catalog,
+        require_tapped: bool,
+    ) -> Result<Option<CheckedEnteringAttack>, CombatError> {
+        prepare_attacking_entry_inner(state, catalog, self, require_tapped)
+    }
+
+    /// Commit an attacking entry with an explicit tap requirement.
+    ///
+    /// See [`Self::prepare_with_tap_requirement`] for invariant details.
+    pub fn commit_with_tap_requirement(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        require_tapped: bool,
+    ) -> Result<Option<EventId>, CombatError> {
+        commit_attacking_entry_inner(state, catalog, self, require_tapped)
+    }
+}
+
 /// The caller supplies a binding checked against the in-flight instruction and
 /// actual committed cause/cost descriptor. This function owns combat membership.
 pub fn prepare_attacking_entry(
     state: &State,
     catalog: &Catalog,
     input: EnteringAttack,
+) -> Result<Option<CheckedEnteringAttack>, CombatError> {
+    prepare_attacking_entry_inner(state, catalog, input, true)
+}
+
+fn prepare_attacking_entry_inner(
+    state: &State,
+    catalog: &Catalog,
+    input: EnteringAttack,
+    require_tapped: bool,
 ) -> Result<Option<CheckedEnteringAttack>, CombatError> {
     if state.combat.beginning != Some(input.combat)
         || state.combat.attacking_player != Some(input.controller)
@@ -225,11 +269,16 @@ pub fn prepare_attacking_entry(
             "Entering attack no longer belongs to the actual combat",
         ));
     }
+    if !require_tapped && matches!(input.aim, EntryAim::FromPaidAttacker(_)) {
+        return Err(invalid_state(
+            "Paid unblocked departure (Ninjutsu) entry must require tapped arrival",
+        ));
+    }
     let arrived = state.object(input.arrival)?;
     if arrived.zone != Zone::Battlefield
         || arrived.controller != input.controller
         || arrived.phased_out
-        || !arrived.tapped
+        || (require_tapped && !arrived.tapped)
     {
         return Ok(None);
     }
@@ -290,7 +339,17 @@ pub fn commit_attacking_entry(
     catalog: &Catalog,
     input: EnteringAttack,
 ) -> Result<Option<EventId>, CombatError> {
-    let Some(checked) = prepare_attacking_entry(state, catalog, input)? else {
+    commit_attacking_entry_inner(state, catalog, input, true)
+}
+
+fn commit_attacking_entry_inner(
+    state: &mut State,
+    catalog: &Catalog,
+    input: EnteringAttack,
+    require_tapped: bool,
+) -> Result<Option<EventId>, CombatError> {
+    let Some(checked) = prepare_attacking_entry_inner(state, catalog, input, require_tapped)?
+    else {
         return Ok(None);
     };
     let publication = state.rules_profile().combat_modes().attacking_entry;
@@ -333,6 +392,7 @@ mod tests {
         AbilityKind, CardDefinition, CardProvenance, CounterKind, EntryRule, ManaColor, ManaCost,
         fixture_ability, fixture_catalog_v6_with_tokens,
     };
+    use crate::game::scheduler::SchedulerEvent;
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
     const A: SeatId = SeatId(0);
@@ -530,5 +590,353 @@ mod tests {
         // Protector change invalidates the previous Battle aim.
         state.object_mut(siege_b).unwrap().battle_protector = Some(C);
         assert!(!object_aim_is_current(&state, &catalog, expected_siege).unwrap());
+    }
+
+    fn creature_def(id: &str) -> CardDefinition {
+        let mut def = permanent_def(id, vec![CardType::Creature]);
+        def.power = Some(2);
+        def.toughness = Some(2);
+        def
+    }
+
+    struct EnteringAttackFixture {
+        catalog: Catalog,
+        state: State,
+        stale_combat: EventId,
+        combat: EventId,
+        cause: EventId,
+        paid_attacker: ObjectRef,
+        untapped: ObjectRef,
+        untapped_arrival: EventId,
+        tapped: ObjectRef,
+        tapped_arrival: EventId,
+    }
+
+    fn setup_entering_attack_fixture() -> EnteringAttackFixture {
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                creature_def("paid_attacker"),
+                creature_def("untapped_entry"),
+                creature_def("tapped_entry"),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let fixture = Fixture {
+            game_id: "entering-attack-tests".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+                FixturePlayer { label: "C".into(), life: 40 },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: test_uuid("paid_attacker"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("untapped_entry"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("tapped_entry"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: true,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let find_in = |state: &State, zone: Zone, def: &str| {
+            let uuid = test_uuid(def);
+            state
+                .cards()
+                .find(|card| card.zone == zone && card.definition == uuid)
+                .unwrap()
+                .reference()
+        };
+        let paid_attacker = find_in(&state, Zone::Hand, "paid_attacker");
+        let untapped = find_in(&state, Zone::Battlefield, "untapped_entry");
+        let tapped = find_in(&state, Zone::Battlefield, "tapped_entry");
+
+        let stale_combat = events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: A,
+                step: Step::BeginningCombat,
+            }),
+        )
+        .unwrap();
+        state.scheduler.turn.step = Step::BeginningCombat;
+        let combat = events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active: A,
+                step: Step::BeginningCombat,
+            }),
+        )
+        .unwrap();
+        super::super::begin_combat_with_receipt(&mut state, combat).unwrap();
+        state.scheduler.turn.step = Step::DeclareBlockers;
+
+        let cause = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(paid_attacker),
+                origin: Zone::Battlefield,
+                to: Some(paid_attacker),
+                destination: Zone::Hand,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+        let untapped_arrival = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(untapped),
+                destination: Zone::Battlefield,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+        let tapped_arrival = events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(tapped),
+                destination: Zone::Battlefield,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+
+        EnteringAttackFixture {
+            catalog,
+            state,
+            stale_combat,
+            combat,
+            cause,
+            paid_attacker,
+            untapped,
+            untapped_arrival,
+            tapped,
+            tapped_arrival,
+        }
+    }
+
+    #[test]
+    fn tapped_and_untapped_attacking_entry_respect_tap_requirement() {
+        let mut f = setup_entering_attack_fixture();
+        let untapped_chosen = EnteringAttack {
+            controller: A,
+            arrival: f.untapped,
+            arrival_event: f.untapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(B)),
+        };
+        let tapped_chosen = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(B)),
+        };
+        let untapped_ninjutsu = EnteringAttack {
+            controller: A,
+            arrival: f.untapped,
+            arrival_event: f.untapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::FromPaidAttacker(PaidUnblockedDeparture {
+                attacker: f.paid_attacker,
+                combat: f.combat,
+                aim: AttackRecipient::Player(B),
+                cause: f.cause,
+            }),
+        };
+        let tapped_ninjutsu = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::FromPaidAttacker(PaidUnblockedDeparture {
+                attacker: f.paid_attacker,
+                combat: f.combat,
+                aim: AttackRecipient::Player(C),
+                cause: f.cause,
+            }),
+        };
+
+        // Default prepare_attacking_entry continues to require tapped arrival.
+        assert_eq!(
+            prepare_attacking_entry(&f.state, &f.catalog, untapped_chosen).unwrap(),
+            None
+        );
+        assert_eq!(
+            prepare_attacking_entry(&f.state, &f.catalog, untapped_ninjutsu).unwrap(),
+            None
+        );
+
+        // CR 702.49a Ninjutsu cannot opt out of tapped arrival.
+        assert!(
+            untapped_ninjutsu
+                .prepare_with_tap_requirement(&f.state, &f.catalog, false)
+                .is_err()
+        );
+        assert!(
+            tapped_ninjutsu
+                .prepare_with_tap_requirement(&f.state, &f.catalog, false)
+                .is_err()
+        );
+        let checked_ninjutsu = prepare_attacking_entry(&f.state, &f.catalog, tapped_ninjutsu)
+            .unwrap()
+            .expect("tapped ninjutsu entry should be accepted");
+        assert_eq!(checked_ninjutsu.assignment.defender, C);
+        assert!(!checked_ninjutsu.recipient_removed);
+
+        // CR 508.4 chosen entry accepts untapped arrival without tapping it.
+        let receipt = untapped_chosen
+            .commit_with_tap_requirement(&mut f.state, &f.catalog, false)
+            .unwrap()
+            .expect("untapped chosen entry should commit");
+        assert!(matches!(
+            events::event_at(&f.state, receipt).map(|event| &event.kind),
+            Some(EventKind::Combat(CombatEvent::EnteredAttacking { assignment, arrival, .. }))
+                if assignment.attacker == f.untapped
+                    && assignment.defender == B
+                    && *arrival == f.untapped_arrival
+        ));
+        assert!(!f.state.object(f.untapped).unwrap().tapped);
+        assert!(f.state.combat.is_attacking(f.untapped));
+        assert!(f.state.combat.had_attackers);
+
+        // Default tapped chosen entry continues to commit cleanly.
+        assert!(
+            commit_attacking_entry(&mut f.state, &f.catalog, tapped_chosen)
+                .unwrap()
+                .is_some()
+        );
+        assert!(f.state.object(f.tapped).unwrap().tapped);
+        assert!(f.state.combat.is_attacking(f.tapped));
+    }
+
+    #[test]
+    fn entering_attack_rejects_wrong_combat_epoch() {
+        let f = setup_entering_attack_fixture();
+        let wrong_epoch = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.stale_combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(B)),
+        };
+        assert!(prepare_attacking_entry(&f.state, &f.catalog, wrong_epoch).is_err());
+        assert!(
+            wrong_epoch
+                .prepare_with_tap_requirement(&f.state, &f.catalog, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn entering_attack_handles_defending_player_removal() {
+        let mut f = setup_entering_attack_fixture();
+        f.state.eliminate_many(&[B]).unwrap();
+
+        let chosen_tapped = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(B)),
+        };
+        let chosen_untapped = EnteringAttack {
+            controller: A,
+            arrival: f.untapped,
+            arrival_event: f.untapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(B)),
+        };
+        let paid_removed = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::FromPaidAttacker(PaidUnblockedDeparture {
+                attacker: f.paid_attacker,
+                combat: f.combat,
+                aim: AttackRecipient::Player(B),
+                cause: f.cause,
+            }),
+        };
+
+        assert!(prepare_attacking_entry(&f.state, &f.catalog, chosen_tapped).is_err());
+        assert!(
+            chosen_untapped
+                .prepare_with_tap_requirement(&f.state, &f.catalog, false)
+                .is_err()
+        );
+        let checked = prepare_attacking_entry(&f.state, &f.catalog, paid_removed)
+            .unwrap()
+            .expect("paid unblocked departure keeps removed defending player");
+        assert!(checked.recipient_removed);
+        assert_eq!(checked.assignment.defender, B);
+    }
+
+    #[test]
+    fn entering_attack_rejects_invalid_self_attack() {
+        let f = setup_entering_attack_fixture();
+        let self_tapped = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(A)),
+        };
+        let self_untapped = EnteringAttack {
+            controller: A,
+            arrival: f.untapped,
+            arrival_event: f.untapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::Chosen(AttackRecipient::Player(A)),
+        };
+        let self_paid = EnteringAttack {
+            controller: A,
+            arrival: f.tapped,
+            arrival_event: f.tapped_arrival,
+            combat: f.combat,
+            aim: EntryAim::FromPaidAttacker(PaidUnblockedDeparture {
+                attacker: f.paid_attacker,
+                combat: f.combat,
+                aim: AttackRecipient::Player(A),
+                cause: f.cause,
+            }),
+        };
+
+        assert!(prepare_attacking_entry(&f.state, &f.catalog, self_tapped).is_err());
+        assert!(
+            self_untapped
+                .prepare_with_tap_requirement(&f.state, &f.catalog, false)
+                .is_err()
+        );
+        assert!(prepare_attacking_entry(&f.state, &f.catalog, self_paid).is_err());
     }
 }

@@ -66,8 +66,9 @@ pub use quantities::{
     BASIC_LAND_TYPES, ExtendedReduction, ReadStage, count_controlled_distinct_basic_land_types,
     count_controlled_type, count_devotion, count_graveyard_distinct_types, count_zone_objects,
     object_exceeds_reference_stats, public_condition_holds, quantity_stat_deltas, read_quantity,
-    read_quantity_wide, read_source_stat, read_target_stat, reduce_extended,
+    read_quantity_wide, read_source_stat, read_target_stat,
 };
+pub(crate) use quantities::reduce_extended;
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};
 pub use soulbond::{PreparedSoulbond, SoulbondMember, SoulbondPair};
 pub(crate) use soulbond::{

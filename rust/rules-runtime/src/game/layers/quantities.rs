@@ -135,14 +135,7 @@ pub fn read_quantity_wide(
         }
         QueryDomain::BasicLandTypes { scope } => {
             quantity.validate()?;
-            match scope {
-                ZoneScope::Controller => {
-                    count_controlled_distinct_basic_land_types(state, catalog, context.controller)
-                }
-                ZoneScope::Opponent | ZoneScope::AllPlayers => Err(unsupported(
-                    "basic land types query currently supports only controller scope",
-                )),
-            }
+            count_scoped_distinct_basic_land_types(state, catalog, context.controller, scope)
         }
         QueryDomain::Graveyard {
             scope: ZoneScope::Controller,
@@ -166,9 +159,55 @@ pub fn read_quantity_wide(
                 .expected_zone()
                 .ok_or_else(|| invalid_state("zone domain lacks expected zone"))?;
             if quantity.reduction != QueryReduction::Count {
-                return Err(unsupported(
-                    "non-count zone reduction requires an admitted helper",
-                ));
+                let seats: Vec<SeatId> = match scope {
+                    ZoneScope::Controller => {
+                        let Some(controller) = active_controller(
+                            state,
+                            context.controller,
+                            "zone count requires a known active seat",
+                        )?
+                        else {
+                            return Ok(None);
+                        };
+                        vec![controller]
+                    }
+                    ZoneScope::AllPlayers => state
+                        .players()
+                        .iter()
+                        .filter(|player| player.in_game)
+                        .map(|player| player.id)
+                        .collect(),
+                    ZoneScope::Opponent => {
+                        let Some(controller) = active_controller(
+                            state,
+                            context.controller,
+                            "zone count requires a known active seat",
+                        )?
+                        else {
+                            return Ok(None);
+                        };
+                        state
+                            .players()
+                            .iter()
+                            .filter(|player| player.in_game && player.id != controller)
+                            .map(|player| player.id)
+                            .collect()
+                    }
+                };
+                let mut card_ids = Vec::new();
+                for seat in seats {
+                    card_ids.extend_from_slice(state.objects_in(seat, zone));
+                }
+                let members = card_ids.into_iter().map(|id| Ok(state.card(id)));
+                return reduce_extended(
+                    &frame,
+                    &quantity.predicate,
+                    ExtendedReduction::from(quantity.reduction),
+                    context,
+                    stage,
+                    members,
+                )
+                .map(Some);
             }
             match scope {
                 ZoneScope::Controller => count_zone_objects(
@@ -426,16 +465,28 @@ pub fn count_controlled_distinct_basic_land_types(
     catalog: &Catalog,
     controller: SeatId,
 ) -> Result<Option<i64>, Error> {
+    count_scoped_distinct_basic_land_types(state, catalog, controller, ZoneScope::Controller)
+}
+
+fn count_scoped_distinct_basic_land_types(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    scope: ZoneScope,
+) -> Result<Option<i64>, Error> {
     let Some(controller) =
         active_controller(state, controller, "domain requires a known controller")?
     else {
         return Ok(None);
     };
     let mut found = [false; 5];
-    for card in state
-        .battlefield()
-        .filter(|card| card.controller == controller && !card.phased_out)
-    {
+    for card in state.battlefield().filter(|card| {
+        !card.phased_out
+            && state
+                .player(card.controller)
+                .is_ok_and(|player| player.in_game)
+            && scope.matches(controller, card.controller)
+    }) {
         let early = early_facts(state, catalog, card)?;
         if !early.has_type(CardType::Land) {
             continue;
@@ -487,7 +538,7 @@ fn live_creature_stats(
         .map(Some)
 }
 
-pub fn reduce_extended<'a>(
+pub(crate) fn reduce_extended<'a>(
     frame: &CharacteristicRead<'a>,
     predicate: &ObjectPredicate,
     reduction: ExtendedReduction,
@@ -1193,5 +1244,365 @@ mod tests {
         );
         assert!(checked_add_i64(i64::MAX, 1, "overflow").is_err());
         assert!(checked_mul_i64(i64::MAX, 2, "overflow").is_err());
+    }
+
+    #[test]
+    fn scoped_domain_non_count_zone_reductions_and_fail_closed_unsupported_paths() {
+        use crate::game::artifacts::Keyword;
+        use crate::game::artifacts::quantity::TurnMetric;
+
+        const SWAMP_LAND: &str = "30000000-0000-0000-0000-000000000005";
+        let catalog = fixture_catalog(vec![
+            def(
+                DUAL_LAND,
+                "Breeding Pool",
+                vec![CardType::Land],
+                vec!["forest", "island"],
+                vec![],
+                None,
+                None,
+                AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Green),
+                },
+            ),
+            def(
+                SWAMP_LAND,
+                "Swamp",
+                vec![CardType::Land],
+                vec!["swamp"],
+                vec![],
+                None,
+                None,
+                AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Black),
+                },
+            ),
+            def(
+                CREATURE_UG,
+                "Simic Hybrid",
+                vec![CardType::Creature],
+                vec!["elf"],
+                vec![ManaColor::Blue, ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 2, 0],
+                }),
+                Some((4, 5)),
+                AbilityKind::Spell,
+            ),
+            def(
+                ENCHANTMENT_CARD,
+                "Study",
+                vec![CardType::Enchantment],
+                vec![],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                None,
+                AbilityKind::Spell,
+            ),
+        ])
+        .unwrap();
+        let make = |id: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: id.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "quantities-unsupported-test".into(),
+                seed: 7,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(DUAL_LAND, A, Zone::Battlefield),
+                    make(CREATURE_UG, A, Zone::Battlefield),
+                    make(SWAMP_LAND, B, Zone::Battlefield),
+                    make(DUAL_LAND, A, Zone::Graveyard),
+                    make(ENCHANTMENT_CARD, A, Zone::Graveyard),
+                    make(CREATURE_UG, B, Zone::Graveyard),
+                ],
+            },
+        )
+        .unwrap();
+        let land_ref = state
+            .battlefield()
+            .find(|card| card.definition == DUAL_LAND)
+            .unwrap()
+            .reference();
+        let ctx = MatchContext {
+            controller: A,
+            source: Some(land_ref),
+        };
+        let bf_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let gy_pred = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..ObjectPredicate::default()
+        };
+
+        // Newly closed: BasicLandTypes Opponent / AllPlayers scopes.
+        assert_eq!(
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::BasicLandTypes {
+                        scope: ZoneScope::Controller,
+                    },
+                    predicate: bf_pred.clone(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::BasicLandTypes {
+                        scope: ZoneScope::Opponent,
+                    },
+                    predicate: bf_pred.clone(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::BasicLandTypes {
+                        scope: ZoneScope::AllPlayers,
+                    },
+                    predicate: bf_pred.clone(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(3)
+        );
+
+        // Newly closed: non-count zone reductions routed through reduce_extended.
+        assert_eq!(
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::Graveyard {
+                        scope: ZoneScope::AllPlayers,
+                    },
+                    predicate: gy_pred.clone(),
+                    reduction: QueryReduction::DistinctTypes,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::Graveyard {
+                        scope: ZoneScope::Opponent,
+                    },
+                    predicate: gy_pred,
+                    reduction: QueryReduction::DistinctTypes,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap(),
+            Some(1)
+        );
+
+        // Fail-closed unsupported sites.
+        let completed_bf = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            keywords_all: vec![Keyword::Flying],
+            ..ObjectPredicate::default()
+        };
+        let wrong_zone_qty = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        assert_eq!(
+            read_quantity_wide(&state, &catalog, &wrong_zone_qty, ctx, ReadStage::Complete)
+                .unwrap_err()
+                .code,
+            ErrorCode::UnsupportedCapability
+        );
+        let turn_history_qty = QueryQuantity {
+            domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                scope: ZoneScope::Controller,
+            }),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert_eq!(
+            read_quantity_wide(&state, &catalog, &turn_history_qty, ctx, ReadStage::Complete)
+                .unwrap_err()
+                .code,
+            ErrorCode::UnsupportedCapability
+        );
+        assert_eq!(
+            count_zone_objects(
+                &state,
+                &catalog,
+                Some(A),
+                Zone::Stack,
+                &bf_pred,
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        assert_eq!(
+            count_zone_objects(
+                &state,
+                &catalog,
+                Some(A),
+                Zone::Battlefield,
+                &completed_bf,
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        assert_eq!(
+            read_target_stat(&state, &catalog, land_ref, EffectiveStat::Power)
+                .unwrap_err()
+                .code,
+            ErrorCode::UnsupportedCapability
+        );
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let land_only = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(
+            reduce_extended(
+                &frame,
+                &bf_pred,
+                ExtendedReduction::Maximum(EffectiveStat::Power),
+                ctx,
+                ReadStage::StablePublic,
+                state.battlefield().map(|card| Ok(Some(card))),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        assert_eq!(
+            reduce_extended(
+                &frame,
+                &land_only,
+                ExtendedReduction::Maximum(EffectiveStat::Power),
+                ctx,
+                ReadStage::Complete,
+                state.battlefield().map(|card| Ok(Some(card))),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        assert_eq!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ObjectMatches {
+                    subject: ConditionSubject::Source,
+                    predicate: completed_bf.clone(),
+                },
+                ctx,
+                None,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        let completed_bf_qty = QuantityModifier {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: completed_bf.clone(),
+                reduction: QueryReduction::Count,
+            },
+            power_per: 1,
+            toughness_per: 1,
+        };
+        assert_eq!(
+            quantity_stat_deltas_excluding_recipient(
+                &state,
+                &catalog,
+                &completed_bf_qty,
+                ctx,
+                Some(land_ref),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        let completed_attached_qty = QuantityModifier {
+            quantity: QueryQuantity {
+                domain: QueryDomain::AttachedToSource,
+                predicate: completed_bf,
+                reduction: QueryReduction::Count,
+            },
+            power_per: 1,
+            toughness_per: 1,
+        };
+        assert_eq!(
+            quantity_stat_deltas_excluding_recipient(
+                &state,
+                &catalog,
+                &completed_attached_qty,
+                ctx,
+                Some(land_ref),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
     }
 }

@@ -416,16 +416,21 @@ pub fn prepare_mana_production(
         ));
     }
     let sacrifice = if spec.cost.sacrifice_source {
-        if catalog.schema_version() < 5
-            || !proposal.paid_tap
-            || spec.cost.costs_mana()
-            || proposal.restriction.is_some()
-            || card.kind != ObjectKind::Token
-            || !definition.card_types.contains(&CardType::Artifact)
-            || definition.card_types.contains(&CardType::Land)
-            || !matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
-                if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color)))
-        {
+        let is_five_color_artifact_token = catalog.schema_version() >= 5
+            && !spec.cost.costs_mana()
+            && proposal.restriction.is_none()
+            && card.kind == ObjectKind::Token
+            && definition.card_types.contains(&CardType::Artifact)
+            && !definition.card_types.contains(&CardType::Land)
+            && matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+                if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color)));
+        let valid_gold_sacrifice = !spec.cost.tap_source
+            && !proposal.paid_tap
+            && definition
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("gold"));
+        if !is_five_color_artifact_token || (!proposal.paid_tap && !valid_gold_sacrifice) {
             return Err(EventError::Unsupported(
                 "unrepresented sacrificial mana production",
             ));

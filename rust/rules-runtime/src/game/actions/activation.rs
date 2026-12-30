@@ -1476,7 +1476,7 @@ fn produce(
         let production = prepare_mana_production(
             state,
             catalog,
-            &selected.proposal(actor, input_spent),
+            &selected.proposal_for_catalog(state, catalog, actor, input_spent),
             &BTreeSet::new(),
         )
         .map_err(Error::from)?;

@@ -989,7 +989,7 @@ impl State {
         Ok(state)
     }
 
-    fn empty(
+    pub(crate) fn empty(
         game_id: String,
         seed: u64,
         first_player: SeatId,
