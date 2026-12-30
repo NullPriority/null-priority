@@ -1,4 +1,5 @@
 import unittest
+from copy import copy
 from dataclasses import replace
 from types import SimpleNamespace as NS
 from unittest.mock import Mock

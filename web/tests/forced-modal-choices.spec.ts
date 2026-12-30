@@ -3665,6 +3665,8 @@ test("@browser-lifecycle @T18 Meridian puts spectator status beside the board vi
 });
 
 test("@browser-lifecycle @T26 Meridian counts turns by active seat and keeps sequence IDs separate", async ({ page }) => {
+  await quietTable(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const fixture = await table(page, { autoPass: false }, "C", "/tabletop");
   const hud = page.locator("[data-meridian-turn]");
   const turn = hud.getByTestId("active-turn-label");
@@ -3683,14 +3685,16 @@ test("@browser-lifecycle @T26 Meridian counts turns by active seat and keeps seq
   await advance("C", 8, 2);
   for (const [width, height] of [[1366, 768], [1680, 1050], [1920, 1080], [2560, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width, height });
-    const row = await hud.evaluate(bar => {
+    await expect.poll(() => hud.evaluate(bar => {
       const rail = bar.querySelector("ol")!;
-      const controls = [...bar.querySelectorAll(".rewind-toggle,[data-priority-stops],[data-testid=hold-priority-toggle],.game-status-line > details > summary")];
+      const selectors = [".rewind-toggle", "[data-priority-stops]", "[data-testid=hold-priority-toggle]",
+        ".game-status-line > details > summary"];
+      const controls = [...bar.querySelectorAll(selectors.join(","))];
       const bounds = controls.map(control => control.getBoundingClientRect());
       return { overflow: bar.scrollWidth > bar.clientWidth || rail.scrollWidth > rail.clientWidth,
-        aligned: bounds.every(box => box.height > 0 && Math.abs(box.top - bounds[0].top) < 1 && Math.abs(box.height - bounds[0].height) < 1) };
-    });
-    expect(row, String(width)).toEqual({ overflow: false, aligned: true });
+        aligned: selectors.every(selector => bar.querySelector(selector) !== null) &&
+          bounds.every(box => box.height > 0 && Math.abs(box.top - bounds[0].top) < 1 && Math.abs(box.height - bounds[0].height) < 1) };
+    }), { message: `Turn bar at ${width}×${height}` }).toEqual({ overflow: false, aligned: true });
   }
   expect(fixture.commands).toHaveLength(0);
 });
@@ -8350,6 +8354,7 @@ test("@browser-lifecycle @T35 holds the first frame for a revealed print, includ
 
 for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and cast reveal only decoded saved prints, chapter "
   + (early ? "before decode" : "after landing"), async ({ page }) => {
+  await quietTable(page);
   await page.clock.install();
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -8423,15 +8428,13 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
         landed: Boolean(document.querySelector("[data-landing=C20]")),
         tableau: Boolean(document.querySelector("[data-tableau-ref=S5][data-custom-print]")), wrong });
     }
-    // A software renderer can spend the whole animation interval in a
-    // single frame. Also observe the real contact node at insertion so
-    // a stalled compositor cannot erase evidence of the landing.
+    // Sample the actual mesh and contact markers between animation frames.
     const contacts = new MutationObserver(changes => {
-      if (changes.some(change => [...change.addedNodes].some(node =>
+      if (changes.some(change => change.attributeName === "data-physical-drop" || [...change.addedNodes].some(node =>
         node instanceof HTMLElement && (node.dataset.landing === "C20"
           || node.dataset.fanLand === "C20" || node.dataset.fanSleeve !== undefined)))) sample();
     });
-    contacts.observe(document.body,{subtree:true,childList:true});
+    contacts.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["data-physical-drop"]});
     function frame() {
       sample();
       if (frames.length < 1600) requestAnimationFrame(frame);
@@ -8440,44 +8443,51 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
     requestAnimationFrame(frame);
   }, pixels);
   const frames = () => page.evaluate(() => (window as Window & { printFrames: Frame[] }).printFrames);
+  // Keep the five-second artwork deadline independent of CI renderer speed.
+  // Advance real app frames in small steps while the fixture controls decoding.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+  const advance = async <T,>(observe: () => T | Promise<T>) => {
+    await page.clock.runFor(64);
+    return observe();
+  };
   fixture.showMotionEvents([
     { id: 170, c: "land.play", a: "C", pub: true, motion: { v: 1, kind: "land", ref: "C20" },
       entry_cues: { v: 1, cards: [{ ref: "C20", seat: "C" }] } },
     { id: 171, c: "stack.trigger", a: "C", pub: true, motion: { v: 1, kind: "stack", ref: "S4" } },
   ]);
-  await publishOnFreshFrames(page, () => publish(3, [land], [trigger]));
-  await expect.poll(() => gates.has("C20")).toBe(true);
-  await expect.poll(async () => (await frames()).filter(frame => frame.pending.includes("C20")).length).toBeGreaterThan(3);
+  await publish(3, [land], [trigger]);
+  await expect.poll(() => advance(() => gates.has("C20"))).toBe(true);
+  await expect.poll(() => advance(async () => (await frames()).filter(frame => frame.pending.includes("C20")).length)).toBeGreaterThan(3);
   await expect(field.locator("[data-zone-cue-ref=C20]")).toHaveCount(0);
   // Chapter I can resolve before this public face finishes decoding.
   const chapter = () => {
     fixture.showMotionEvents([{ id: 175, c: "stack.resolve", a: "C", pub: true, motion: { v: 1, kind: "stack", ref: "S4" } }]);
     return publish(3, [land]);
   };
-  if (early) await chapter();
+  if (early) await advance(chapter);
   await expect(field.locator("[data-waiting-land][data-landing-destination=C20]")).toHaveCount(1);
   gates.get("C20")!();
+  await expect.poll(() => advance(async () => (await frames()).some(frame => frame.drop === "C20"))).toBe(true);
   await expect(canvas).toHaveAttribute("data-painted-prints", /C20/);
-  await expect.poll(async () => (await frames()).some(frame => frame.drop === "C20")).toBe(true);
-  await expect.poll(async () => (await frames()).some(frame => frame.landed)).toBe(true);
+  await expect.poll(() => advance(async () => (await frames()).some(frame => frame.landed))).toBe(true);
   if (!early) {
     await expect(page.getByTestId("artwork-card-face").first()).toBeVisible();
-    await chapter();
+    await advance(chapter);
   }
   fixture.showMotionEvents([{ id: 178, c: "stack.cast", a: "C", pub: true, motion: { v: 1, kind: "stack", ref: "S5" } }]);
-  await publishOnFreshFrames(page, () => publish(2, [land], [spell]));
-  await expect.poll(() => gates.has("S5")).toBe(true);
+  await advance(() => publish(2, [land], [spell]));
+  await expect.poll(() => advance(() => gates.has("S5"))).toBe(true);
   await expect(field.locator("[data-tableau-ref=S5]")).toHaveCount(0);
   gates.get("S5")!();
-  await expect.poll(async () => (await frames()).some(frame => frame.tableau)).toBe(true);
+  await expect.poll(() => advance(async () => (await frames()).some(frame => frame.tableau))).toBe(true);
   fixture.showMotionEvents([{ id: 181, c: "stack.resolve", a: "C", pub: true,
     motion: { v: 1, kind: "stack", ref: "S5", arrival: { ref: "C93", seat: "C", zone: "bf" } },
     entry_cues: { v: 1, cards: [{ ref: "C93", seat: "C" }] } }]);
-  await publishOnFreshFrames(page, () => publish(2, [land, spear]));
-  await expect.poll(() => gates.has("C93")).toBe(true);
-  await expect(canvas).toHaveAttribute("data-painted-prints", /C93/);
+  await advance(() => publish(2, [land, spear]));
+  await expect.poll(() => advance(() => gates.has("C93"))).toBe(true);
+  await expect.poll(() => advance(async () => (await frames()).some(frame => frame.mesh.includes("C93")))).toBe(true);
   gates.get("C93")!();
-  await expect.poll(async () => (await frames()).some(frame => frame.drop === "C93")).toBe(true);
+  await expect.poll(() => advance(async () => (await frames()).some(frame => frame.drop === "C93"))).toBe(true);
   const seen = await frames();
   const lift = seen.findIndex(frame => frame.landFlip);
   const fall = seen.findIndex(frame => frame.drop === "C20");

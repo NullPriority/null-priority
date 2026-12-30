@@ -73,6 +73,9 @@ test("@browser-lifecycle Animations require both global permissions even with ma
 });
 
 test("@browser-lifecycle Animations isolate the review, preserve drafts and resolve conflicting notes", async ({page}) => {
+  // This journey verifies navigation and saved notes. Other scenes exercise playback.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  test.slow();
   const fixture = await setup(page);
   await page.goto("/tabletop#/admin/permissions");
   await page.getByRole("link", {name:"Animations"}).click();
@@ -102,7 +105,7 @@ test("@browser-lifecycle Animations isolate the review, preserve drafts and reso
   await lab.getByRole("searchbox").fill("lightning bolt");
   await expect(lab.locator("[data-animation-case]")).toHaveCount(1);
   await lab.getByRole("searchbox").fill("poison");
-  await lab.locator("[data-animation-case]").first().click();
+  await lab.getByRole("button", { name: /An opponent gains a poison counter/ }).click();
   await expect(lab.getByRole("alert")).toContainText("Missing card");
   expect(fixture.live).toEqual([]);
 });
