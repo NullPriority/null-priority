@@ -17,7 +17,7 @@ use crate::native_record::admission::{
     validate_manifest_marker_parity, write_state_marker_presence,
 };
 use crate::native_record::dialect::MarkerPresence;
-use crate::native_record_state::malformed;
+use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 #[allow(unused_imports)]
@@ -140,7 +140,8 @@ pub(crate) fn from_verified_with_source_markers(
 /// Write all 10 `GameState.*_version` markers verbatim into `draft` and write
 /// `strict_mana` into `config_out`.
 ///
-/// Guarantees:
+/// Validates ALL 10 markers AND `strict_mana` BEFORE mutating either `draft`
+/// or `config_out` (atomic rollback-on-error):
 /// - `MarkerPresence::Absent` removes the key (never inserts `null` or a version).
 /// - `MarkerPresence::Null` writes explicit JSON `null` (only valid on
 ///   null-allowed specs).
@@ -153,18 +154,26 @@ pub(crate) fn apply_to_draft(
     draft: &mut CheckpointDraft<'_>,
     config_out: &mut BTreeMap<String, Value>,
 ) -> io::Result<()> {
-    for (spec, presence) in projection.marker_entries() {
+    // Phase 1: validate every single marker and config operand before ANY write.
+    let entries = projection.marker_entries();
+    for (spec, presence) in entries {
         if presence == MarkerPresence::Null && spec.null == NullPolicy::RejectMalformed {
             return Err(malformed(spec.path));
         }
-        if let MarkerPresence::Version(v) = presence {
-            if !spec.supported.contains(&v) {
-                return Err(malformed(spec.path));
-            }
+        if let MarkerPresence::Version(v) = presence
+            && !spec.supported.contains(&v)
+        {
+            return Err(unsupported(spec.path));
         }
-        write_state_marker_presence(draft, spec.wire_name, presence)?;
+    }
+    if !projection.strict_mana {
+        return Err(unsupported("config.strict_mana"));
     }
 
+    // Phase 2: apply all validated writes.
+    for (spec, presence) in entries {
+        write_state_marker_presence(draft, spec.wire_name, presence)?;
+    }
     config_out.insert("strict_mana".to_owned(), Value::Bool(projection.strict_mana));
     Ok(())
 }
@@ -172,26 +181,44 @@ pub(crate) fn apply_to_draft(
 /// Verify that a cold-reopened checkpoint, config map, and optional manifest
 /// `format` object preserve every marker presence and `strict_mana` value
 /// recorded in `projection`.
+///
+/// Manifest provenance parity checks the exact same 8-marker subset as
+/// `mana/read.rs` (deliberately omitting `spell_mana_counts_version` and
+/// `mana_undo_version`, which stock `record_state_provenance.py` omits even
+/// when the checkpoint carries values `1` and `2`).
 pub(crate) fn verify_round_trip(
     projection: &ManaProjection,
     reopened: &VerifiedCheckpoint,
     config_raw: &BTreeMap<String, Box<RawValue>>,
     manifest_format: Option<&BTreeMap<String, Box<RawValue>>>,
 ) -> io::Result<()> {
+    // Re-decode the full reopened checkpoint with the exact same reader rules.
+    let _reopened_admission = super::read::read_mana(reopened, config_raw, manifest_format)?;
+
     for (spec, expected) in projection.marker_entries() {
         let actual = read_checkpoint_marker(reopened, spec)?;
         if actual != expected {
             return Err(malformed(spec.path));
         }
-        validate_manifest_marker_parity(
-            manifest_format,
+        let check_manifest = !matches!(
             spec.wire_name,
-            spec.path,
-            actual,
-            spec.null == NullPolicy::AcceptAsNone,
-            None,
-            spec.supported,
-        )?;
+            "spell_mana_counts_version" | "mana_undo_version"
+        );
+        if check_manifest {
+            let allow_manifest_null = !matches!(
+                spec.wire_name,
+                "treasure_mana_origin_version" | "life_payment_log_version"
+            ) && spec.null == NullPolicy::AcceptAsNone;
+            validate_manifest_marker_parity(
+                manifest_format,
+                spec.wire_name,
+                spec.path,
+                actual,
+                allow_manifest_null,
+                None,
+                spec.supported,
+            )?;
+        }
     }
 
     let strict_raw = config_raw

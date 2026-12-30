@@ -9,14 +9,12 @@
 //! `arbitrary_precision` feature.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::io;
 
 use _quorune_rules_native::game::{
     artifacts::{CapabilityProfile, CardPrinting, Catalog, PrintingMarks},
     state::GameFormat,
 };
-use serde::de::{DeserializeSeed, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -304,12 +302,23 @@ pub(crate) struct VerifiedConfigRegistration {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct VerifiedCardRegistration {
     pub(crate) object_id: String,
+    pub(crate) owner: String,
     pub(crate) oracle_id: String,
     pub(crate) printed_name: String,
     pub(crate) is_commander: bool,
+    pub(crate) commander_designation_id: Option<String>,
     pub(crate) is_physical_card: bool,
+    pub(crate) face_down: bool,
+    pub(crate) zone: String,
     pub(crate) printing: Option<VerifiedPrinting>,
     pub(crate) initial_identity: Option<IdentitySnapshot>,
+}
+
+/// Whether `format` requires Commander-specific registration invariants
+/// (non-empty physical commander bindings, pairing declarations for two
+/// commanders, and frozen commander identity snapshots).
+pub(crate) const fn requires_commander_registration(format: GameFormat) -> bool {
+    matches!(format, GameFormat::Commander)
 }
 
 /// Complete verified registration projection extracted from a `VerifiedCheckpoint`.
@@ -393,55 +402,32 @@ pub(crate) fn read_registration(
 
     let config = read_config_registration(verified, turn_order.len(), manifest_format)?;
     let deck_names = read_deck_names(verified, &seat_set)?;
-    let commander_oracle_ids = read_commander_oracle_ids(verified, &seat_set)?;
-    let commander_pairings =
-        read_commander_pairings(verified, &turn_order, &seat_set, &commander_oracle_ids)?;
+    let is_commander_format = requires_commander_registration(config.format);
+
+    let commander_oracle_ids = if is_commander_format {
+        read_commander_oracle_ids(verified, &seat_set)?
+    } else {
+        BTreeMap::new()
+    };
+    let commander_pairings = if is_commander_format {
+        read_commander_pairings(verified, &turn_order, &seat_set, &commander_oracle_ids)?
+    } else {
+        BTreeMap::new()
+    };
 
     let (cards, physical_commanders_by_seat, any_initial_identity) =
         read_cards_registration(verified, &seat_set)?;
 
-    // Exact match between state.commander_oracle_ids and physical commander cards in owner order.
-    for seat in &turn_order {
-        let declared = commander_oracle_ids
-            .get(seat)
-            .ok_or_else(|| malformed("state.commander_oracle_ids"))?;
-        let physical = physical_commanders_by_seat
-            .get(seat.as_str())
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        if declared.len() != physical.len()
-            || !declared
-                .iter()
-                .zip(physical.iter())
-                .all(|(expected, (_, oracle_id))| expected == oracle_id)
-        {
-            return Err(malformed(&format!("state.commander_oracle_ids.{seat}")));
-        }
-    }
-
-    // Frozen registration invariant: if registered_identity_version == 1 OR any card
-    // carries initial_identity, every physical commander card must carry a valid initial_identity.
-    let frozen = matches!(identity_mode, RegisteredIdentityMode::FrozenV1) || any_initial_identity;
-    if frozen {
-        for seat in &turn_order {
-            if let Some(commanders) = physical_commanders_by_seat.get(seat.as_str()) {
-                for (object_id, oracle_id) in commanders {
-                    let card = cards
-                        .get(object_id)
-                        .ok_or_else(|| malformed("state.cards"))?;
-                    let Some(snapshot) = &card.initial_identity else {
-                        return Err(malformed(&format!(
-                            "state.cards.{object_id}.initial_identity"
-                        )));
-                    };
-                    if !snapshot.is_valid(oracle_id) {
-                        return Err(malformed(&format!(
-                            "state.cards.{object_id}.initial_identity"
-                        )));
-                    }
-                }
-            }
-        }
+    if is_commander_format {
+        validate_commander_registration(
+            &turn_order,
+            &commander_oracle_ids,
+            &commander_pairings,
+            &physical_commanders_by_seat,
+            &cards,
+            identity_mode,
+            any_initial_identity,
+        )?;
     }
 
     Ok(VerifiedRegistration {
@@ -452,6 +438,86 @@ pub(crate) fn read_registration(
         identity_mode,
         cards,
     })
+}
+
+fn validate_commander_registration(
+    turn_order: &[String],
+    commander_oracle_ids: &BTreeMap<String, Vec<String>>,
+    commander_pairings: &BTreeMap<String, CommanderPairingKind>,
+    physical_commanders_by_seat: &BTreeMap<String, Vec<String>>,
+    cards: &BTreeMap<String, VerifiedCardRegistration>,
+    identity_mode: RegisteredIdentityMode,
+    any_initial_identity: bool,
+) -> io::Result<()> {
+    // Frozen registration invariant: if registered_identity_version == 1 OR any card
+    // carries initial_identity, every physical commander card must carry a valid initial_identity.
+    let frozen =
+        matches!(identity_mode, RegisteredIdentityMode::FrozenV1) || any_initial_identity;
+
+    for seat in turn_order {
+        let declared = commander_oracle_ids
+            .get(seat)
+            .ok_or_else(|| malformed("state.commander_oracle_ids"))?;
+        let physical_ids = physical_commanders_by_seat
+            .get(seat.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
+        // A Commander registration must declare and provide at least one physical commander.
+        if declared.is_empty() || physical_ids.is_empty() {
+            return Err(malformed(&format!("state.commander_oracle_ids.{seat}")));
+        }
+
+        // Exact multiset match between declared oracle_ids and physical commander cards
+        // owned by `seat`, independent of JSON object key iteration order.
+        let mut declared_sorted: Vec<&str> = declared.iter().map(String::as_str).collect();
+        declared_sorted.sort_unstable();
+        let mut physical_sorted: Vec<&str> = physical_ids
+            .iter()
+            .map(|object_id| {
+                cards
+                    .get(object_id)
+                    .map(|card| card.oracle_id.as_str())
+                    .ok_or_else(|| malformed("state.cards"))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        physical_sorted.sort_unstable();
+        if declared_sorted != physical_sorted {
+            return Err(malformed(&format!("state.commander_oracle_ids.{seat}")));
+        }
+
+        // Two commanders on a seat require a legal commander_pairing declaration.
+        if declared.len() == MAX_COMMANDERS_PER_SEAT && !commander_pairings.contains_key(seat) {
+            return Err(malformed(&format!("state.players.{seat}.commander_pairing")));
+        }
+
+        if frozen {
+            for object_id in physical_ids {
+                let card = cards
+                    .get(object_id)
+                    .ok_or_else(|| malformed("state.cards"))?;
+                if matches!(identity_mode, RegisteredIdentityMode::FrozenV1)
+                    && card.commander_designation_id.is_none()
+                {
+                    return Err(malformed(&format!(
+                        "state.cards.{object_id}.commander_designation_id"
+                    )));
+                }
+                let Some(snapshot) = &card.initial_identity else {
+                    return Err(malformed(&format!(
+                        "state.cards.{object_id}.initial_identity"
+                    )));
+                };
+                if !snapshot.is_valid(&card.oracle_id) {
+                    return Err(malformed(&format!(
+                        "state.cards.{object_id}.initial_identity"
+                    )));
+                }
+            }
+        }
+    }
+
+    Ok(())
 }
 
 fn read_turn_order(verified: &VerifiedCheckpoint) -> io::Result<Vec<String>> {
@@ -660,9 +726,25 @@ fn read_commander_pairings(
 
 type CardRegistrationScan = (
     BTreeMap<String, VerifiedCardRegistration>,
-    BTreeMap<String, Vec<(String, String)>>,
+    BTreeMap<String, Vec<String>>,
     bool,
 );
+
+fn is_valid_commander_designation_for_owner(designation: &str, owner: &str) -> bool {
+    let Some(rest) = designation
+        .strip_prefix("cmd:")
+        .or_else(|| designation.strip_prefix("commander:"))
+    else {
+        return false;
+    };
+    let Some(after_seat) = rest.strip_prefix(owner) else {
+        return false;
+    };
+    let Some(suffix) = after_seat.strip_prefix(':') else {
+        return false;
+    };
+    !suffix.trim().is_empty()
+}
 
 fn read_cards_registration(
     verified: &VerifiedCheckpoint,
@@ -671,10 +753,11 @@ fn read_cards_registration(
     let raw_cards = verified
         .state_member("cards")
         .ok_or_else(|| malformed("state.cards"))?;
-    let card_entries = read_unique_raw_entries(raw_cards, "state.cards")?;
+    let card_entries = read_unique_raw_map(raw_cards, "state.cards")?;
 
     let mut cards = BTreeMap::new();
-    let mut physical_commanders_by_seat: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut physical_commanders_by_seat: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut seen_designations: BTreeSet<String> = BTreeSet::new();
     let mut any_initial_identity = false;
 
     for (key, raw_card) in card_entries {
@@ -689,6 +772,11 @@ fn read_cards_registration(
         let owner = read_required_string(&card_map, "owner", &format!("{path}.owner"))?;
         if !seat_set.contains(owner.as_str()) {
             return Err(malformed(&format!("{path}.owner")));
+        }
+
+        let zone = read_required_string(&card_map, "zone", &format!("{path}.zone"))?;
+        if zone.trim().is_empty() {
+            return Err(malformed(&format!("{path}.zone")));
         }
 
         let oracle_id = read_required_string(&card_map, "oracle_id", &format!("{path}.oracle_id"))?;
@@ -717,22 +805,35 @@ fn read_cards_registration(
             Some(raw) => parse_exact_bool(raw, &format!("{path}.is_token"))?,
         };
 
+        let face_down = match card_map.get("face_down") {
+            None => false,
+            Some(raw) => parse_exact_bool(raw, &format!("{path}.face_down"))?,
+        };
+
         let is_commander = match card_map.get("is_commander") {
             Some(raw) => parse_exact_bool(raw, &format!("{path}.is_commander"))?,
             None => return Err(malformed(&format!("{path}.is_commander"))),
         };
 
-        if let Some(raw_designation) = card_map.get("commander_designation_id")
-            && !is_json_null(raw_designation)
-        {
-            let designation =
-                parse_exact_string(raw_designation, &format!("{path}.commander_designation_id"))?;
-            if designation.is_empty() || !is_commander {
-                return Err(malformed(&format!("{path}.commander_designation_id")));
-            }
-        }
-
         let is_physical_card = object_kind == "card" && !is_token;
+
+        let commander_designation_id = match card_map.get("commander_designation_id") {
+            None => None,
+            Some(raw) if is_json_null(raw) => None,
+            Some(raw) => {
+                let designation_path = format!("{path}.commander_designation_id");
+                let designation = parse_exact_string(raw, &designation_path)?;
+                if designation.is_empty()
+                    || !is_commander
+                    || !is_physical_card
+                    || !is_valid_commander_designation_for_owner(&designation, &owner)
+                    || !seen_designations.insert(designation.clone())
+                {
+                    return Err(malformed(&designation_path));
+                }
+                Some(designation)
+            }
+        };
 
         let printing = match card_map.get("printing") {
             None => None,
@@ -756,19 +857,23 @@ fn read_cards_registration(
                 return Err(malformed(&format!("{path}.oracle_id")));
             }
             physical_commanders_by_seat
-                .entry(owner)
+                .entry(owner.clone())
                 .or_default()
-                .push((object_id.clone(), oracle_id.clone()));
+                .push(object_id.clone());
         }
 
         cards.insert(
             key,
             VerifiedCardRegistration {
                 object_id,
+                owner,
                 oracle_id,
                 printed_name,
                 is_commander,
+                commander_designation_id,
                 is_physical_card,
+                face_down,
+                zone,
                 printing,
                 initial_identity,
             },
@@ -1031,58 +1136,5 @@ fn parse_exact_string_array(raw: &RawValue, path: &str) -> io::Result<Vec<String
     for (index, item) in items.into_iter().enumerate() {
         out.push(parse_exact_string(&item, &format!("{path}[{index}]"))?);
     }
-    Ok(out)
-}
-
-/// Strictly deserialize a JSON object preserving insertion order while rejecting
-/// duplicate keys and non-object inputs. Used for `state.cards` so physical
-/// commander matching checks exact owner order.
-fn read_unique_raw_entries(
-    raw: &RawValue,
-    path: &str,
-) -> io::Result<Vec<(String, Box<RawValue>)>> {
-    struct UniqueEntriesVisitor;
-
-    impl<'de> Visitor<'de> for UniqueEntriesVisitor {
-        type Value = Vec<(String, Box<RawValue>)>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON object with unique keys")
-        }
-
-        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-        where
-            A: MapAccess<'de>,
-        {
-            let mut seen = BTreeSet::new();
-            let mut out = Vec::new();
-            while let Some((key, value)) = map.next_entry::<String, Box<RawValue>>()? {
-                if !seen.insert(key.clone()) {
-                    return Err(serde::de::Error::custom("duplicate JSON object key"));
-                }
-                out.push((key, value));
-            }
-            Ok(out)
-        }
-    }
-
-    struct UniqueEntriesSeed;
-
-    impl<'de> DeserializeSeed<'de> for UniqueEntriesSeed {
-        type Value = Vec<(String, Box<RawValue>)>;
-
-        fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-        where
-            D: serde::Deserializer<'de>,
-        {
-            deserializer.deserialize_map(UniqueEntriesVisitor)
-        }
-    }
-
-    let mut de = serde_json::Deserializer::from_str(raw.get());
-    let out = UniqueEntriesSeed
-        .deserialize(&mut de)
-        .map_err(|_| malformed(path))?;
-    de.end().map_err(|_| malformed(path))?;
     Ok(out)
 }

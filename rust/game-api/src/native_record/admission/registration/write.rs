@@ -9,20 +9,18 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use serde::de::DeserializeOwned;
+use _quorune_rules_native::game::artifacts::Catalog;
 use serde_json::{Value, value::RawValue};
 
-use crate::native_record::admission::{
-    read_unique_raw_map, write_state_marker_presence,
-};
+use crate::native_record::admission::write_state_marker_presence;
 use crate::native_record::dialect::MarkerPresence;
 use crate::native_record_state::malformed;
 use crate::{CheckpointDraft, VerifiedCheckpoint};
 
 use super::read::{
-    CommanderPairingKind, RawFormatProfile, RegisteredIdentityMode,
-    REGISTERED_IDENTITY_VERSION_SPEC, VerifiedCardRegistration,
-    VerifiedConfigRegistration, VerifiedRegistration,
+    CommanderPairingKind, REGISTERED_IDENTITY_VERSION_SPEC, RawFormatProfile,
+    RegisteredIdentityMode, VerifiedCardRegistration, VerifiedConfigRegistration,
+    VerifiedRegistration,
 };
 
 /// Immutable, validated registration metadata retained across an ordinary
@@ -57,29 +55,20 @@ pub(crate) fn from_verified(verified: VerifiedRegistration) -> RegistrationProje
 
 /// Apply the immutable registration projection onto `draft` and `config_out`.
 ///
+/// - Writes validated `deck_names` and `commander_oracle_ids` onto `draft`,
+///   restoring them if dropped or replaced in a transient draft.
 /// - Writes `registered_identity_version` verbatim via
 ///   [`write_state_marker_presence`] without coercing `Absent`, `Null`, or
 ///   `Version(1)`.
-/// - Writes `format_name`, `review_profile`, `profile`, and `max_players` with
-///   their exact validated wire values.
-/// - Fails closed with `malformed` if `deck_names` or `commander_oracle_ids`
-///   are missing, contain duplicate keys, or mutated on `draft`.
+/// - Populates all 4 `config_out` keys (`format_name`, `review_profile`,
+///   `profile`, and `max_players`) with their exact validated wire values.
 pub(crate) fn apply_to_draft(
     projection: &RegistrationProjection,
     draft: &mut CheckpointDraft<'_>,
     config_out: &mut BTreeMap<String, Value>,
 ) -> io::Result<()> {
-    let draft_deck_names: BTreeMap<String, String> =
-        read_draft_object_typed(draft, "deck_names")?;
-    if draft_deck_names != projection.deck_names {
-        return Err(malformed("deck_names"));
-    }
-
-    let draft_commander_oracle_ids: BTreeMap<String, Vec<String>> =
-        read_draft_object_typed(draft, "commander_oracle_ids")?;
-    if draft_commander_oracle_ids != projection.commander_oracle_ids {
-        return Err(malformed("commander_oracle_ids"));
-    }
+    draft.set("deck_names", &projection.deck_names)?;
+    draft.set("commander_oracle_ids", &projection.commander_oracle_ids)?;
 
     write_state_marker_presence(
         draft,
@@ -107,6 +96,29 @@ pub(crate) fn apply_to_draft(
     Ok(())
 }
 
+/// Refuse any disagreement between the immutable `projection` and a verified
+/// checkpoint (and optional pinned `Catalog`).
+///
+/// Unlike [`apply_to_draft`], which writes validated projection values onto a
+/// transient draft, this check strictly fails closed whenever a checkpoint's
+/// registration metadata — including `initial_identity`, `printing`,
+/// `commander_oracle_ids`, `deck_names`, `config`, `players.commander_pairing`,
+/// or `registered_identity_version` — disagrees with the verified registration
+/// or catalog.
+pub(crate) fn verify_immutable_registration_against_state(
+    projection: &RegistrationProjection,
+    checkpoint: &VerifiedCheckpoint,
+    manifest_format: Option<&BTreeMap<String, Box<RawValue>>>,
+    catalog: Option<&Catalog>,
+) -> io::Result<()> {
+    let verified = super::read::read_registration(checkpoint, manifest_format)?;
+    if let Some(catalog) = catalog {
+        verified.validate_against_catalog(catalog)?;
+    }
+    let actual_projection = from_verified(verified);
+    compare_projections(projection, &actual_projection)
+}
+
 /// Re-decode all 11 registration fields from a cold-reopened checkpoint and
 /// confirm exact equality with `projection`.
 pub(crate) fn verify_round_trip(
@@ -116,45 +128,69 @@ pub(crate) fn verify_round_trip(
 ) -> io::Result<()> {
     let reopened_verified = super::read::read_registration(reopened, manifest_format)?;
     let reopened_projection = from_verified(reopened_verified);
+    compare_projections(projection, &reopened_projection)
+}
 
-    if reopened_projection.registered_identity_version
-        != projection.registered_identity_version
-        || reopened_projection.identity_mode != projection.identity_mode
+fn compare_projections(
+    expected: &RegistrationProjection,
+    actual: &RegistrationProjection,
+) -> io::Result<()> {
+    if actual.registered_identity_version != expected.registered_identity_version
+        || actual.identity_mode != expected.identity_mode
     {
         return Err(malformed(REGISTERED_IDENTITY_VERSION_SPEC.path));
     }
-    if reopened_projection.config != projection.config {
+    if actual.config != expected.config {
         return Err(malformed("config"));
     }
-    if reopened_projection.deck_names != projection.deck_names {
+    if actual.deck_names != expected.deck_names {
         return Err(malformed("deck_names"));
     }
-    if reopened_projection.commander_oracle_ids != projection.commander_oracle_ids {
+    if actual.commander_oracle_ids != expected.commander_oracle_ids {
         return Err(malformed("commander_oracle_ids"));
     }
-    if reopened_projection.commander_pairings != projection.commander_pairings {
+    if actual.commander_pairings != expected.commander_pairings {
         return Err(malformed("players.commander_pairing"));
     }
-    if reopened_projection.cards != projection.cards {
+    if actual.cards != expected.cards {
         return Err(malformed("cards"));
     }
 
     Ok(())
 }
 
-/// Visibility boundary for card registration metadata.
+/// Verified view-capability and object-visibility facts supplied by the native
+/// projection owner when checking registration metadata disclosure.
 ///
-/// `commander_oracle_ids` is public for designated commanders; `printing` and
-/// `initial_identity` are visible for public zones and the object's owner, and
-/// must never leak for hidden opponent non-commander cards.
-pub(crate) fn should_expose_private_registration(
-    zone: &str,
-    is_owner: bool,
-    is_revealed: bool,
-) -> bool {
-    matches!(zone, "command" | "battlefield" | "graveyard" | "stack")
-        || is_owner
-        || is_revealed
+/// The native projection owner decides visibility and aliases; this admission
+/// module never grants disclosure authority from raw zone strings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct RegistrationVisibilityFacts {
+    pub(crate) is_public_zone: bool,
+    pub(crate) viewer_is_owner: bool,
+    pub(crate) is_face_down: bool,
+    pub(crate) viewer_can_view_face_down: bool,
+    pub(crate) is_explicitly_revealed_to_viewer: bool,
+    pub(crate) is_designated_commander_oracle_id: bool,
+}
+
+/// Whether card-level `printing` and `initial_identity` metadata may be
+/// exposed to the viewer described by `facts`.
+///
+/// A face-down object (including a face-down battlefield or stack card) ALWAYS
+/// denies `printing` and `initial_identity` unless
+/// `viewer_can_view_face_down || is_explicitly_revealed_to_viewer`.
+pub(crate) const fn registration_metadata_visible(facts: RegistrationVisibilityFacts) -> bool {
+    if facts.is_face_down {
+        return facts.viewer_can_view_face_down || facts.is_explicitly_revealed_to_viewer;
+    }
+    facts.is_public_zone || facts.viewer_is_owner || facts.is_explicitly_revealed_to_viewer
+}
+
+/// Whether a registered commander `oracle_id` entry may be exposed to the
+/// viewer described by `facts`.
+pub(crate) const fn commander_oracle_id_visible(facts: RegistrationVisibilityFacts) -> bool {
+    facts.is_designated_commander_oracle_id || registration_metadata_visible(facts)
 }
 
 fn identity_mode_marker(mode: RegisteredIdentityMode) -> MarkerPresence {
@@ -170,19 +206,4 @@ fn raw_profile_wire(profile: RawFormatProfile) -> &'static str {
         RawFormatProfile::CommanderDuel => "commander_duel",
         RawFormatProfile::CommanderMultiplayer => "commander_multiplayer",
     }
-}
-
-fn read_draft_object_typed<T: DeserializeOwned>(
-    draft: &CheckpointDraft<'_>,
-    key: &str,
-) -> io::Result<BTreeMap<String, T>> {
-    let raw = draft.state_member(key).ok_or_else(|| malformed(key))?;
-    let map = read_unique_raw_map(raw, key)?;
-    let mut out = BTreeMap::new();
-    for (entry_key, entry_raw) in map {
-        let value: T =
-            serde_json::from_str(entry_raw.get()).map_err(|_| malformed(key))?;
-        out.insert(entry_key, value);
-    }
-    Ok(out)
 }

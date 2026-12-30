@@ -494,3 +494,68 @@ fn privacy_boundary_blocks_non_public_undo_fields_and_errors_leave_draft_unchang
         "original verified checkpoint must remain unchanged after rollback error"
     );
 }
+
+#[test]
+fn apply_to_draft_is_atomic_when_late_marker_is_invalid_and_manifest_omits_spell_and_undo() {
+    // 1. Valid early marker edit (spell_mana_counts_version = 1) + invalid late marker
+    //    (life_payment_log_version = 99) MUST fail WITHOUT mutating draft OR config_out.
+    let state = current_mana_state();
+    let verified = test_verified_from_json(&serde_json::to_string(&state).unwrap());
+    let admitted = read_mana(&verified, &config_raw_map(&state), None).expect("admit valid state");
+    let mut bad_projection = from_verified(admitted);
+    // Change an early valid field so any partial write would be immediately visible.
+    bad_projection.spell_mana_counts_version = MarkerPresence::Absent;
+    bad_projection.life_payment_log_version = MarkerPresence::Version(99);
+
+    let mut draft = verified.draft();
+    let before_hash = verified.state_hash().to_owned();
+    let mut config_out = BTreeMap::new();
+    config_out.insert("existing".to_owned(), json!("keep"));
+
+    let err = apply_to_draft(&bad_projection, &mut draft, &mut config_out)
+        .expect_err("invalid late marker must reject atomically");
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
+    assert_eq!(
+        config_out.get("existing"),
+        Some(&json!("keep")),
+        "config_out must remain untouched on error"
+    );
+    assert!(
+        !config_out.contains_key("strict_mana"),
+        "strict_mana must not be written when apply_to_draft fails"
+    );
+    let encoded_after = draft.encode().expect("encode untouched draft");
+    assert_eq!(
+        encoded_after.state_hash, before_hash,
+        "draft state_hash must remain byte-identical after late-marker failure"
+    );
+
+    // 2. Real stock manifest.format omits spell_mana_counts_version and mana_undo_version
+    //    even though checkpoint state supplies 1 and 2 — verify_round_trip must accept!
+    let manifest_stock = manifest_format_map(json!({
+        "treasure_mana_origin_version": 1,
+        "mana_origin_version": 1,
+        "mana_source_counter_payment_version": 1,
+        "mana_cost_order_version": 1,
+        "mana_auto_payment_preference_version": 3,
+        "printed_mana_cost_version": 4,
+        "land_mana_tap_event_version": 1,
+        "life_payment_log_version": 1
+    }));
+    let ok_admitted = read_mana(&verified, &config_raw_map(&state), Some(&manifest_stock))
+        .expect("stock manifest omitting spell_mana_counts_version and mana_undo_version must admit");
+    let ok_projection = from_verified(ok_admitted);
+    let mut ok_draft = verified.draft();
+    let mut ok_config = BTreeMap::new();
+    apply_to_draft(&ok_projection, &mut ok_draft, &mut ok_config).expect("apply valid projection");
+    let ok_encoded = ok_draft.encode().expect("encode valid draft");
+    let ok_reopened = test_reopen_encoded(&ok_encoded, TEST_GAME_ID).expect("cold reopen");
+    let ok_config_raw = value_map_to_raw(&ok_config);
+    verify_round_trip(
+        &ok_projection,
+        &ok_reopened,
+        &ok_config_raw,
+        Some(&manifest_stock),
+    )
+    .expect("verify_round_trip must match read_mana manifest subset");
+}

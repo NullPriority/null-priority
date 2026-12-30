@@ -8,9 +8,12 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use serde_json::value::RawValue;
+use serde_json::value::{RawValue, to_raw_value};
 
-use crate::native_record::admission::write_state_marker_presence;
+use crate::native_record::admission::{
+    is_json_null, parse_exact_bool, parse_exact_string, parse_exact_u64, read_unique_raw_map,
+    write_state_marker_presence,
+};
 use crate::native_record::dialect::MarkerPresence;
 use crate::native_record_state::{malformed, unsupported};
 use crate::{CheckpointDraft, VerifiedCheckpoint};
@@ -91,7 +94,192 @@ fn verify_object_identity_match(
     if !presence_matches {
         return Err(malformed("cards.object_kind"));
     }
+    if actual.zone_change_counter != expected.zone_change_counter {
+        return Err(malformed("cards.zone_change_counter"));
+    }
+    if actual.zone != expected.zone {
+        return Err(malformed("cards.zone"));
+    }
+    if actual.owner != expected.owner {
+        return Err(malformed("cards.owner"));
+    }
+    if actual.controller != expected.controller {
+        return Err(malformed("cards.controller"));
+    }
+    if actual.is_commander != expected.is_commander {
+        return Err(malformed("cards.is_commander"));
+    }
+    if actual.commander_designation_id != expected.commander_designation_id {
+        return Err(malformed("cards.commander_designation_id"));
+    }
+    if actual.logical_object_id() != expected.logical_object_id() {
+        return Err(malformed("cards.logical_object_id"));
+    }
     Ok(())
+}
+
+/// Verify that an event or alias reference binds strictly to the exact admitted
+/// object incarnation (`object_id@zone_change_counter`), stable `object_id`, and
+/// live public `ref`. Rejects stale incarnations after zone changes and any
+/// mismatched ID or alias.
+pub(crate) fn verify_event_or_alias_binding(
+    expected: &ValidatedCardIdentity,
+    claimed_object_id: &str,
+    claimed_logical_id: &str,
+    claimed_ref: &str,
+) -> io::Result<()> {
+    if claimed_object_id.is_empty() || claimed_object_id != expected.object_id {
+        return Err(malformed("cards.object_id"));
+    }
+    if claimed_logical_id.is_empty() || claimed_logical_id != expected.logical_object_id() {
+        return Err(malformed("cards.logical_object_id"));
+    }
+    if claimed_ref.is_empty() || claimed_ref != expected.public_ref {
+        return Err(malformed("cards.ref"));
+    }
+    Ok(())
+}
+
+/// Perform a zone-change mutation for `object_id` on `draft`'s `state.cards`
+/// map using `permanent_entry_counter(old.zone_change_counter, dialect)`,
+/// incrementing incarnation under `V1Successor` and failing closed on unknown
+/// objects, same-zone no-ops, invalid inputs, dungeon invariant violations,
+/// draft/projection drift, or counter overflow without modifying `draft`.
+pub(crate) fn transition_object_zone_on_draft(
+    projection: &IdentityProjection,
+    draft: &mut CheckpointDraft<'_>,
+    object_id: &str,
+    new_zone: &str,
+    new_controller: Option<&str>,
+) -> io::Result<ValidatedCardIdentity> {
+    if new_zone.is_empty() || new_zone.trim() != new_zone {
+        return Err(malformed("cards.zone"));
+    }
+    if let Some(controller) = new_controller
+        && (controller.is_empty() || controller.trim() != controller)
+    {
+        return Err(malformed("cards.controller"));
+    }
+    let dialect =
+        PermanentEntryDialect::from_presence(projection.permanent_entry_identity_version)?;
+    let old = projection
+        .objects
+        .get(object_id)
+        .ok_or_else(|| malformed("cards.object_id"))?;
+    if new_zone == old.zone {
+        return Err(malformed("cards.zone"));
+    }
+    let next_controller = new_controller.unwrap_or(old.controller.as_str());
+    if old.kind == StockObjectKind::Dungeon
+        && (new_zone != "command" || old.owner != next_controller || old.is_commander)
+    {
+        return Err(malformed("cards.object_kind"));
+    }
+    let next_zcc_u64 = permanent_entry_counter(u64::from(old.zone_change_counter), dialect)?;
+    let next_zcc =
+        u32::try_from(next_zcc_u64).map_err(|_| malformed("cards.zone_change_counter"))?;
+
+    let raw_cards = draft
+        .state_member("cards")
+        .ok_or_else(|| malformed("state.cards"))?;
+    let mut cards_map = read_unique_raw_map(raw_cards, "state.cards")?;
+    let card_path = format!("cards.{object_id}");
+    let raw_card = cards_map
+        .get(object_id)
+        .ok_or_else(|| malformed(&format!("{card_path}.object_id")))?;
+    let mut card_map = read_unique_raw_map(raw_card, &card_path)?;
+
+    let draft_object_id = card_map
+        .get("object_id")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.object_id")))?;
+    if parse_exact_string(draft_object_id, &format!("{card_path}.object_id"))? != old.object_id {
+        return Err(malformed(&format!("{card_path}.object_id")));
+    }
+    let draft_ref = card_map
+        .get("ref")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.ref")))?;
+    if parse_exact_string(draft_ref, &format!("{card_path}.ref"))? != old.public_ref {
+        return Err(malformed(&format!("{card_path}.ref")));
+    }
+    let draft_zone = card_map
+        .get("zone")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.zone")))?;
+    if parse_exact_string(draft_zone, &format!("{card_path}.zone"))? != old.zone {
+        return Err(malformed(&format!("{card_path}.zone")));
+    }
+    let draft_zcc = card_map
+        .get("zone_change_counter")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.zone_change_counter")))?;
+    let draft_zcc_val = u32::try_from(parse_exact_u64(
+        draft_zcc,
+        &format!("{card_path}.zone_change_counter"),
+    )?)
+    .map_err(|_| malformed(&format!("{card_path}.zone_change_counter")))?;
+    if draft_zcc_val != old.zone_change_counter {
+        return Err(malformed(&format!("{card_path}.zone_change_counter")));
+    }
+    let draft_owner = card_map
+        .get("owner")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.owner")))?;
+    if parse_exact_string(draft_owner, &format!("{card_path}.owner"))? != old.owner {
+        return Err(malformed(&format!("{card_path}.owner")));
+    }
+    let draft_controller = card_map
+        .get("controller")
+        .map(Box::as_ref)
+        .ok_or_else(|| malformed(&format!("{card_path}.controller")))?;
+    if parse_exact_string(draft_controller, &format!("{card_path}.controller"))? != old.controller
+    {
+        return Err(malformed(&format!("{card_path}.controller")));
+    }
+    let draft_is_commander = match card_map.get("is_commander").map(Box::as_ref) {
+        None => false,
+        Some(raw) => parse_exact_bool(raw, &format!("{card_path}.is_commander"))?,
+    };
+    if draft_is_commander != old.is_commander {
+        return Err(malformed(&format!("{card_path}.is_commander")));
+    }
+    let draft_designation = match card_map.get("commander_designation_id").map(Box::as_ref) {
+        None => None,
+        Some(raw) if is_json_null(raw) => None,
+        Some(raw) => {
+            let value = parse_exact_string(raw, &format!("{card_path}.commander_designation_id"))?;
+            if value.is_empty() || value.trim() != value || !draft_is_commander {
+                return Err(malformed(&format!("{card_path}.commander_designation_id")));
+            }
+            Some(value)
+        }
+    };
+    if draft_designation != old.commander_designation_id {
+        return Err(malformed(&format!("{card_path}.commander_designation_id")));
+    }
+
+    card_map.insert(
+        "zone".to_owned(),
+        to_raw_value(new_zone).map_err(io::Error::other)?,
+    );
+    card_map.insert(
+        "zone_change_counter".to_owned(),
+        to_raw_value(&next_zcc).map_err(io::Error::other)?,
+    );
+    card_map.insert(
+        "controller".to_owned(),
+        to_raw_value(next_controller).map_err(io::Error::other)?,
+    );
+    let updated_raw = to_raw_value(&card_map).map_err(io::Error::other)?;
+    cards_map.insert(object_id.to_owned(), updated_raw);
+    draft.set("cards", &cards_map)?;
+
+    let mut updated = old.clone();
+    updated.zone_change_counter = next_zcc;
+    updated.zone = new_zone.to_owned();
+    updated.controller = next_controller.to_owned();
+    Ok(updated)
 }
 
 /// Build an exact `IdentityProjection` from validated `read_identities` output
@@ -184,7 +372,9 @@ pub(crate) fn apply_to_draft(
 
 /// Re-decode `reopened` via `read_identities` and verify exact preservation of
 /// `game_id`, all 5 version markers, every `ref_counters` key (never dropped or
-/// regressed), and all `object_id`/`ref`/`object_kind` identities.
+/// regressed), and all bound object identity fields (stable ID, ref, kind,
+/// `is_token`, incarnation, zone, owner, controller, commander role and
+/// designation, and `logical_object_id`).
 pub(crate) fn verify_round_trip(
     projection: &IdentityProjection,
     reopened: &VerifiedCheckpoint,

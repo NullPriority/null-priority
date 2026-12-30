@@ -14,7 +14,8 @@ use super::read::{
 };
 use super::write::{
     IdentityProjection, advance_ref_counters, apply_to_draft, from_verified,
-    permanent_entry_counter, verify_round_trip,
+    permanent_entry_counter, transition_object_zone_on_draft, verify_event_or_alias_binding,
+    verify_round_trip,
 };
 
 const GAME_ID: &str = "game-identities-test-001";
@@ -803,4 +804,454 @@ fn native_object_ref_incarnation_and_zone_kind_semantics() {
     assert_ne!(first_entry, reentered);
     assert_ne!(Zone::Command, Zone::Battlefield);
     assert_ne!(ObjectKind::Card, ObjectKind::Token);
+}
+
+fn state_with_commander() -> Value {
+    let mut state = base_current_state();
+    let mut commander = make_card(
+        "10000000-0000-5000-8000-000000000007",
+        "C7",
+        "p1",
+        "p1",
+        "command",
+        Some(json!("card")),
+        false,
+        true,
+    );
+    commander
+        .as_object_mut()
+        .expect("commander object")
+        .insert("commander_designation_id".to_owned(), json!("cmd:p1:c7"));
+    state
+        .get_mut("cards")
+        .and_then(Value::as_object_mut)
+        .expect("cards map")
+        .insert("10000000-0000-5000-8000-000000000007".to_owned(), commander);
+    state
+        .get_mut("ref_counters")
+        .and_then(Value::as_object_mut)
+        .expect("ref_counters")
+        .insert("C".to_owned(), json!(7));
+    state
+}
+
+fn assert_invalid_data_containing<T: std::fmt::Debug>(
+    result: io::Result<T>,
+    expected_substring: &str,
+    context: &str,
+) {
+    let err = result.expect_err(context);
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{context}: {err}");
+    assert!(
+        err.to_string().contains(expected_substring),
+        "{context}: expected error containing {expected_substring:?}, got {err}"
+    );
+}
+
+#[test]
+fn commander_designation_id_validation_and_round_trip() {
+    let manifest = current_manifest_format();
+    let commander_id = "10000000-0000-5000-8000-000000000007";
+    let verified = verified_from_value(&state_with_commander());
+    let validated = read_identities(&verified, Some(&manifest))
+        .expect("state with valid commander_designation_id should validate");
+    assert_eq!(
+        validated.objects[commander_id].commander_designation_id.as_deref(),
+        Some("cmd:p1:c7")
+    );
+    assert!(validated.objects[commander_id].is_commander);
+
+    let projection = from_verified(validated);
+    let mut draft = verified.draft();
+    apply_to_draft(&projection, &mut draft).expect("apply projection");
+    let encoded = draft.encode().expect("encode checkpoint");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen");
+    verify_round_trip(&projection, &reopened, Some(&manifest))
+        .expect("commander_designation_id must survive round-trip");
+
+    // Empty string, whitespace-padded string, non-string, and non-commander carrying designation fail closed.
+    for (bad_val, is_commander, label) in [
+        (json!(""), true, "empty commander_designation_id"),
+        (
+            json!(" cmd:p1:c7 "),
+            true,
+            "whitespace-padded commander_designation_id",
+        ),
+        (json!(42), true, "integer commander_designation_id"),
+        (json!(true), true, "bool commander_designation_id"),
+        (
+            json!("cmd:p1:c7"),
+            false,
+            "non-commander carrying commander_designation_id",
+        ),
+    ] {
+        let mut tampered = state_with_commander();
+        let card = tampered
+            .get_mut("cards")
+            .and_then(|c| c.get_mut(commander_id))
+            .and_then(Value::as_object_mut)
+            .expect("commander card");
+        card.insert("is_commander".to_owned(), json!(is_commander));
+        card.insert("commander_designation_id".to_owned(), bad_val);
+        assert_invalid_data_containing(
+            read_identities(&verified_from_value(&tampered), Some(&manifest)),
+            "commander_designation_id",
+            label,
+        );
+    }
+}
+
+#[test]
+fn verify_round_trip_rejects_tampered_incarnation_zone_owner_controller_and_commander_fields() {
+    let manifest = current_manifest_format();
+    let card_id = "10000000-0000-5000-8000-000000000001";
+    let commander_id = "10000000-0000-5000-8000-000000000007";
+    let base_state = state_with_commander();
+    let verified = verified_from_value(&base_state);
+    let baseline_hash = verified.state_hash().to_owned();
+    let projection = from_verified(
+        read_identities(&verified, Some(&manifest)).expect("baseline state valid"),
+    );
+
+    let cases: [(&str, &str, Value, &str, &str); 8] = [
+        (
+            card_id,
+            "zone_change_counter",
+            json!(1),
+            "cards.zone_change_counter",
+            "tampered zone_change_counter",
+        ),
+        (
+            card_id,
+            "zone",
+            json!("graveyard"),
+            "cards.zone",
+            "tampered zone",
+        ),
+        (
+            card_id,
+            "owner",
+            json!("p2"),
+            "cards.owner",
+            "tampered owner",
+        ),
+        (
+            card_id,
+            "controller",
+            json!("p2"),
+            "cards.controller",
+            "tampered controller",
+        ),
+        (
+            card_id,
+            "is_commander",
+            json!(true),
+            "cards.is_commander",
+            "tampered is_commander on non-commander",
+        ),
+        (
+            commander_id,
+            "commander_designation_id",
+            json!("cmd:p1:other"),
+            "cards.commander_designation_id",
+            "tampered commander_designation_id value",
+        ),
+        (
+            commander_id,
+            "commander_designation_id",
+            Value::Null,
+            "cards.commander_designation_id",
+            "tampered commander_designation_id to null",
+        ),
+        (
+            commander_id,
+            "commander_designation_id",
+            Value::Null,
+            "cards.commander_designation_id",
+            "removed commander_designation_id key",
+        ),
+    ];
+
+    for (idx, (target_id, field, value, expected_path, label)) in cases.into_iter().enumerate() {
+        let mut tampered_state = base_state.clone();
+        let card = tampered_state
+            .get_mut("cards")
+            .and_then(|c| c.get_mut(target_id))
+            .and_then(Value::as_object_mut)
+            .expect("target card");
+        if idx == 7 {
+            card.remove(field);
+        } else {
+            card.insert(field.to_owned(), value);
+        }
+        let tampered_verified = verified_from_value(&tampered_state);
+        let tampered_draft = tampered_verified.draft();
+        let encoded = tampered_draft.encode().expect("encode tampered checkpoint");
+        let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen tampered");
+
+        // Ensure read_identities accepts the tampered checkpoint on its own so we
+        // prove verify_round_trip itself binds the tampered field.
+        read_identities(&reopened, Some(&manifest))
+            .expect("tampered checkpoint must remain structurally admissible");
+        assert_invalid_data_containing(
+            verify_round_trip(&projection, &reopened, Some(&manifest)),
+            expected_path,
+            label,
+        );
+    }
+
+    assert_eq!(verified.state_hash(), baseline_hash);
+}
+
+#[test]
+fn zone_change_transition_advances_incarnation_and_rejects_stale_events_and_aliases() {
+    let manifest = current_manifest_format();
+    let stack_card_id = "10000000-0000-5000-8000-000000000005";
+    let verified = verified_from_value(&base_current_state());
+    let original_hash = verified.state_hash().to_owned();
+    let pre_projection = from_verified(
+        read_identities(&verified, Some(&manifest)).expect("baseline valid"),
+    );
+    let pre_identity = pre_projection.objects[stack_card_id].clone();
+    assert_eq!(pre_identity.zone, "stack");
+    assert_eq!(pre_identity.zone_change_counter, 0);
+    assert_eq!(
+        pre_identity.logical_object_id(),
+        format!("{stack_card_id}@0")
+    );
+
+    // Genuine stack -> battlefield transition with controller change on a draft.
+    let mut draft = verified.draft();
+    let post_identity = transition_object_zone_on_draft(
+        &pre_projection,
+        &mut draft,
+        stack_card_id,
+        "battlefield",
+        Some("p2"),
+    )
+    .expect("stack -> battlefield transition should succeed");
+    assert_eq!(post_identity.zone, "battlefield");
+    assert_eq!(post_identity.controller, "p2");
+    assert_eq!(post_identity.owner, "p1");
+    assert_eq!(post_identity.zone_change_counter, 1);
+    assert_eq!(
+        post_identity.logical_object_id(),
+        format!("{stack_card_id}@1")
+    );
+    apply_to_draft(&pre_projection, &mut draft).expect("apply identity markers");
+
+    let encoded = draft.encode().expect("encode transitioned checkpoint");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen transitioned");
+    let reopened_identities = read_identities(&reopened, Some(&manifest))
+        .expect("cold-reopened transitioned checkpoint must validate");
+    let reopened_card = &reopened_identities.objects[stack_card_id];
+    assert_eq!(reopened_card, &post_identity);
+
+    // Pre-transition projection must fail round-trip against the post-transition checkpoint.
+    assert_invalid_data_containing(
+        verify_round_trip(&pre_projection, &reopened, Some(&manifest)),
+        "cards.zone_change_counter",
+        "pre-transition projection must reject post-transition checkpoint",
+    );
+
+    // Updated projection must pass round-trip against the post-transition checkpoint.
+    let mut post_projection = pre_projection.clone();
+    post_projection
+        .objects
+        .insert(stack_card_id.to_owned(), post_identity.clone());
+    verify_round_trip(&post_projection, &reopened, Some(&manifest))
+        .expect("post-transition projection must verify against cold-reopened checkpoint");
+
+    // New incarnation passes event/alias binding.
+    verify_event_or_alias_binding(
+        reopened_card,
+        stack_card_id,
+        &format!("{stack_card_id}@1"),
+        "O5",
+    )
+    .expect("new incarnation binding must succeed");
+
+    // Stale pre-change incarnation and wrong/stale aliases fail closed.
+    assert_invalid_data_containing(
+        verify_event_or_alias_binding(
+            reopened_card,
+            stack_card_id,
+            &format!("{stack_card_id}@0"),
+            "O5",
+        ),
+        "cards.logical_object_id",
+        "stale incarnation obj@0 must be rejected",
+    );
+    assert_invalid_data_containing(
+        verify_event_or_alias_binding(
+            reopened_card,
+            stack_card_id,
+            &format!("{stack_card_id}@2"),
+            "O5",
+        ),
+        "cards.logical_object_id",
+        "future incarnation obj@2 must be rejected",
+    );
+    assert_invalid_data_containing(
+        verify_event_or_alias_binding(
+            reopened_card,
+            stack_card_id,
+            &format!("{stack_card_id}@1"),
+            "o5",
+        ),
+        "cards.ref",
+        "case-mismatched ref alias must be rejected",
+    );
+    assert_invalid_data_containing(
+        verify_event_or_alias_binding(
+            reopened_card,
+            stack_card_id,
+            &format!("{stack_card_id}@1"),
+            "C1",
+        ),
+        "cards.ref",
+        "wrong object ref alias must be rejected",
+    );
+    assert_invalid_data_containing(
+        verify_event_or_alias_binding(
+            reopened_card,
+            "10000000-0000-5000-8000-000000000001",
+            &format!("{stack_card_id}@1"),
+            "O5",
+        ),
+        "cards.object_id",
+        "mismatched object_id must be rejected",
+    );
+    assert_invalid_data(
+        verify_event_or_alias_binding(reopened_card, "", &format!("{stack_card_id}@1"), "O5"),
+        "empty claimed_object_id must be rejected",
+    );
+
+    // Original VerifiedCheckpoint must be completely unchanged.
+    assert_eq!(verified.state_hash(), original_hash);
+}
+
+#[test]
+fn transition_object_zone_fails_closed_and_rolls_back_draft() {
+    let manifest = current_manifest_format();
+    let stack_card_id = "10000000-0000-5000-8000-000000000005";
+    let dungeon_id = "10000000-0000-5000-8000-000000000004";
+    let verified = verified_from_value(&base_current_state());
+    let original_hash = verified.state_hash().to_owned();
+    let projection = from_verified(
+        read_identities(&verified, Some(&manifest)).expect("baseline valid"),
+    );
+
+    let mut draft = verified.draft();
+    let before_cards = draft.state_member("cards").map(|raw| raw.get().to_owned());
+
+    // Unknown object, same-zone no-op, empty zone, empty controller, dungeon leaving command.
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(
+            &projection,
+            &mut draft,
+            "10000000-0000-5000-8000-999999999999",
+            "battlefield",
+            None,
+        ),
+        "cards.object_id",
+        "unknown object must fail",
+    );
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(&projection, &mut draft, stack_card_id, "stack", None),
+        "cards.zone",
+        "same-zone no-op must fail",
+    );
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(&projection, &mut draft, stack_card_id, "  ", None),
+        "cards.zone",
+        "whitespace zone must fail",
+    );
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(
+            &projection,
+            &mut draft,
+            stack_card_id,
+            "battlefield",
+            Some(""),
+        ),
+        "cards.controller",
+        "empty controller must fail",
+    );
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(&projection, &mut draft, dungeon_id, "battlefield", None),
+        "cards.object_kind",
+        "dungeon leaving command zone must fail",
+    );
+
+    assert_eq!(
+        draft.state_member("cards").map(|raw| raw.get().to_owned()),
+        before_cards
+    );
+    drop(draft);
+    assert_eq!(verified.state_hash(), original_hash);
+
+    // u32::MAX incarnation overflow under V1Successor fails closed and preserves hash.
+    let mut overflow_state = base_current_state();
+    overflow_state
+        .get_mut("cards")
+        .and_then(|c| c.get_mut(stack_card_id))
+        .and_then(Value::as_object_mut)
+        .expect("stack card")
+        .insert("zone_change_counter".to_owned(), json!(u32::MAX));
+    let overflow_verified = verified_from_value(&overflow_state);
+    let overflow_hash = overflow_verified.state_hash().to_owned();
+    let overflow_projection = from_verified(
+        read_identities(&overflow_verified, Some(&manifest)).expect("u32::MAX counter readable"),
+    );
+    let mut overflow_draft = overflow_verified.draft();
+    assert_invalid_data_containing(
+        transition_object_zone_on_draft(
+            &overflow_projection,
+            &mut overflow_draft,
+            stack_card_id,
+            "battlefield",
+            None,
+        ),
+        "cards.zone_change_counter",
+        "u32::MAX incarnation overflow must fail closed",
+    );
+    drop(overflow_draft);
+    assert_eq!(overflow_verified.state_hash(), overflow_hash);
+
+    // LegacyAbsent keeps zone_change_counter unchanged on zone change.
+    let mut legacy_state = base_current_state();
+    legacy_state
+        .as_object_mut()
+        .expect("state object")
+        .remove("permanent_entry_identity_version");
+    let legacy_manifest = manifest_format_map(json!({
+        "control_history_version": 2,
+        "token_copy_value_version": 1,
+        "predefined_token_name_version": 1,
+    }));
+    let legacy_verified = verified_from_value(&legacy_state);
+    let legacy_projection = from_verified(
+        read_identities(&legacy_verified, Some(&legacy_manifest)).expect("legacy state valid"),
+    );
+    let mut legacy_draft = legacy_verified.draft();
+    let legacy_post = transition_object_zone_on_draft(
+        &legacy_projection,
+        &mut legacy_draft,
+        stack_card_id,
+        "battlefield",
+        None,
+    )
+    .expect("legacy zone transition succeeds");
+    assert_eq!(legacy_post.zone, "battlefield");
+    assert_eq!(legacy_post.zone_change_counter, 0);
+    assert_eq!(legacy_post.controller, "p1");
+    let legacy_encoded = legacy_draft.encode().expect("encode legacy transition");
+    let legacy_reopened = test_reopen_encoded(&legacy_encoded, GAME_ID).expect("reopen legacy");
+    let mut expected_legacy = legacy_projection;
+    expected_legacy
+        .objects
+        .insert(stack_card_id.to_owned(), legacy_post);
+    verify_round_trip(&expected_legacy, &legacy_reopened, Some(&legacy_manifest))
+        .expect("legacy transition must verify on cold reopen");
 }

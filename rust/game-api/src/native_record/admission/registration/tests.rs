@@ -1,18 +1,21 @@
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 
+use _quorune_rules_native::game::state::GameFormat;
 use serde_json::{Value, json, value::RawValue};
 
-use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 use crate::VerifiedCheckpoint;
+use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
 
 use super::read::{
     CommanderPairingKind, IdentitySnapshot, REGISTERED_IDENTITY_VERSION_SPEC, RawFormatProfile,
     ResolvedFormatProfile, VerifiedRegistration, is_canonical_uuid, read_registration,
+    requires_commander_registration,
 };
 use super::write::{
-    RegistrationProjection, apply_to_draft, from_verified, should_expose_private_registration,
-    verify_round_trip,
+    RegistrationProjection, RegistrationVisibilityFacts, apply_to_draft,
+    commander_oracle_id_visible, from_verified, registration_metadata_visible,
+    verify_immutable_registration_against_state, verify_round_trip,
 };
 
 const GAME_ID: &str = "game-reg-test-001";
@@ -664,16 +667,354 @@ fn reg_config_deck_names_duplicate_key_and_rollback_invariants() {
 }
 
 #[test]
-fn reg_privacy_helper_gates_hidden_registration_metadata() {
-    // Public zones (command, battlefield, graveyard, stack, revealed) expose registration.
-    assert!(should_expose_private_registration("command", true, false));
-    assert!(should_expose_private_registration("command", false, false));
-    assert!(should_expose_private_registration("battlefield", false, false));
-    assert!(should_expose_private_registration("graveyard", false, false));
-    // Hidden zones (library, hand) only expose to owner or when explicitly revealed.
-    assert!(should_expose_private_registration("library", true, false));
-    assert!(!should_expose_private_registration("library", false, false));
-    assert!(should_expose_private_registration("library", false, true));
-    assert!(!should_expose_private_registration("hand", false, false));
-    assert!(should_expose_private_registration("hand", true, false));
+fn reg_apply_to_draft_restores_dropped_and_mutated_fields_and_populates_config_out() {
+    let state = base_duel_state();
+    let manifest = manifest_format_map(json!({ "registered_identity_version": 1 }));
+    let verified = verified_from_value(&state);
+    let projection = from_verified(read_reg(&verified, Some(&manifest)).expect("valid registration"));
+
+    // Case 1: drop marker and deck_names, mutate commander_oracle_ids, poison config_out.
+    let mut draft = verified.draft();
+    draft
+        .remove("registered_identity_version")
+        .expect("drop registered_identity_version");
+    draft.remove("deck_names").expect("drop deck_names");
+    draft
+        .set(
+            "commander_oracle_ids",
+            &json!({ "p1": [OID_FOREST], "p2": [OID_ISLAND] }),
+        )
+        .expect("mutate commander_oracle_ids");
+
+    let mut config_out = BTreeMap::new();
+    config_out.insert("format_name".to_owned(), json!("standard"));
+    config_out.insert("max_players".to_owned(), json!(99));
+
+    apply_to_draft(&projection, &mut draft, &mut config_out)
+        .expect("apply_to_draft restores dropped and mutated fields");
+
+    assert_eq!(config_out.get("format_name"), Some(&json!("commander")));
+    assert_eq!(
+        config_out.get("review_profile"),
+        Some(&json!("commander_review"))
+    );
+    assert_eq!(config_out.get("profile"), Some(&json!("commander_duel")));
+    assert_eq!(config_out.get("max_players"), Some(&json!(2)));
+
+    let encoded = draft.encode().expect("encode restored draft");
+    let reopened = test_reopen_encoded(&encoded, GAME_ID).expect("cold reopen restored draft");
+    verify_round_trip(&projection, &reopened, Some(&manifest))
+        .expect("verify_round_trip succeeds after restore");
+
+    // Case 2: replace marker and deck_names with bogus values and verify overwrite.
+    let mut draft_replaced = verified.draft();
+    draft_replaced
+        .set("registered_identity_version", &99u64)
+        .expect("replace registered_identity_version");
+    draft_replaced
+        .set("deck_names", &json!({ "p1": "Tampered", "p2": "Other" }))
+        .expect("replace deck_names");
+    let mut config_out_2 = BTreeMap::new();
+    apply_to_draft(&projection, &mut draft_replaced, &mut config_out_2)
+        .expect("apply_to_draft overwrites mutated draft fields");
+    assert_eq!(config_out_2.len(), 4);
+    let encoded_2 = draft_replaced.encode().expect("encode overwritten draft");
+    let reopened_2 = test_reopen_encoded(&encoded_2, GAME_ID).expect("cold reopen overwritten");
+    verify_round_trip(&projection, &reopened_2, Some(&manifest))
+        .expect("verify_round_trip succeeds after overwrite");
+}
+
+#[test]
+fn reg_verify_immutable_registration_refuses_disagreement() {
+    let state = base_duel_state();
+    let manifest = manifest_format_map(json!({ "registered_identity_version": 1 }));
+    let verified = verified_from_value(&state);
+    let projection = from_verified(read_reg(&verified, Some(&manifest)).expect("valid registration"));
+
+    // Exact match passes.
+    verify_immutable_registration_against_state(&projection, &verified, Some(&manifest), None)
+        .expect("matching checkpoint passes immutable check");
+
+    // Mutated initial_identity.printed (still structurally valid) must be refused.
+    let mut bad_identity = base_duel_state();
+    bad_identity["cards"]["c1"]["initial_identity"] =
+        json!({"oracle_id": OID_ELMAR, "printed": ["B", "G"]});
+    assert_eq!(
+        verify_immutable_registration_against_state(
+            &projection,
+            &verified_from_value(&bad_identity),
+            Some(&manifest),
+            None,
+        )
+        .expect_err("mismatched initial_identity must reject")
+        .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Mutated printing metadata must be refused.
+    let mut bad_printing = base_duel_state();
+    bad_printing["cards"]["c1"]["printing"]["set_code"] = json!("ltr");
+    assert_eq!(
+        verify_immutable_registration_against_state(
+            &projection,
+            &verified_from_value(&bad_printing),
+            Some(&manifest),
+            None,
+        )
+        .expect_err("mismatched printing must reject")
+        .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Dropped printing metadata must be refused.
+    let mut dropped_printing = base_duel_state();
+    dropped_printing["cards"]["c1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("printing");
+    assert_eq!(
+        verify_immutable_registration_against_state(
+            &projection,
+            &verified_from_value(&dropped_printing),
+            Some(&manifest),
+            None,
+        )
+        .expect_err("dropped printing must reject")
+        .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Mismatched commander_oracle_ids (with matching physical card) must be refused.
+    let mut bad_cmd = base_duel_state();
+    bad_cmd["commander_oracle_ids"]["p1"] = json!([OID_HARGILDE]);
+    bad_cmd["cards"]["c1"]["oracle_id"] = json!(OID_HARGILDE);
+    bad_cmd["cards"]["c1"]["initial_identity"] =
+        json!({"oracle_id": OID_HARGILDE, "printed": ["U", "W"]});
+    assert_eq!(
+        verify_immutable_registration_against_state(
+            &projection,
+            &verified_from_value(&bad_cmd),
+            Some(&manifest),
+            None,
+        )
+        .expect_err("mismatched commander_oracle_ids must reject")
+        .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Mismatched deck_names must be refused.
+    let mut bad_deck = base_duel_state();
+    bad_deck["deck_names"]["p1"] = json!("Different Deck");
+    assert_eq!(
+        verify_immutable_registration_against_state(
+            &projection,
+            &verified_from_value(&bad_deck),
+            Some(&manifest),
+            None,
+        )
+        .expect_err("mismatched deck_names must reject")
+        .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn reg_reversed_cards_key_order_passes() {
+    let raw_reversed = format!(
+        "{{\"game_id\":\"{GAME_ID}\",\"revision\":3,\"turn_order\":[\"p1\",\"p2\",\"p3\",\"p4\"],\"events\":[],\"capabilities\":{{}},\
+\"registered_identity_version\":1,\
+\"config\":{{\"format_name\":\"commander\",\"review_profile\":\"commander_review\",\"profile\":\"commander_multiplayer\",\"max_players\":6}},\
+\"deck_names\":{{\"p1\":\"Thrasios Tymna\",\"p2\":\"Elmar Solo\",\"p3\":\"Hargilde Solo\",\"p4\":\"Greymond Mono-White\"}},\
+\"commander_oracle_ids\":{{\"p1\":[\"{OID_THRASIOS}\",\"{OID_TYMNA}\"],\"p2\":[\"{OID_ELMAR}\"],\"p3\":[\"{OID_HARGILDE}\"],\"p4\":[\"{OID_GREYMOND}\"]}},\
+\"players\":{{\"p1\":{{\"seat\":\"p1\",\"name\":\"Seat 1\",\"commander_pairing\":\"partner\"}},\"p2\":{{\"seat\":\"p2\",\"name\":\"Seat 2\"}},\"p3\":{{\"seat\":\"p3\",\"name\":\"Seat 3\"}},\"p4\":{{\"seat\":\"p4\",\"name\":\"Seat 4\"}}}},\
+\"cards\":{{\
+\"c5\":{{\"object_id\":\"c5\",\"owner\":\"p4\",\"controller\":\"p4\",\"oracle_id\":\"{OID_GREYMOND}\",\"printed_name\":\"Greymond, Avacyn's Stalwart\",\"is_commander\":true,\"commander_designation_id\":\"commander:p4:1\",\"is_token\":false,\"zone\":\"command\",\"initial_identity\":{{\"oracle_id\":\"{OID_GREYMOND}\",\"printed\":[\"W\"]}}}},\
+\"c4\":{{\"object_id\":\"c4\",\"owner\":\"p3\",\"controller\":\"p3\",\"oracle_id\":\"{OID_HARGILDE}\",\"printed_name\":\"Hargilde, Kindly Runechanter\",\"is_commander\":true,\"commander_designation_id\":\"commander:p3:1\",\"is_token\":false,\"zone\":\"command\",\"initial_identity\":{{\"oracle_id\":\"{OID_HARGILDE}\",\"printed\":[\"U\",\"W\"]}}}},\
+\"c3\":{{\"object_id\":\"c3\",\"owner\":\"p2\",\"controller\":\"p2\",\"oracle_id\":\"{OID_ELMAR}\",\"printed_name\":\"Elmar, Ulvenwald Informant\",\"is_commander\":true,\"commander_designation_id\":\"commander:p2:1\",\"is_token\":false,\"zone\":\"command\",\"initial_identity\":{{\"oracle_id\":\"{OID_ELMAR}\",\"printed\":[\"G\",\"R\"]}}}},\
+\"c2\":{{\"object_id\":\"c2\",\"owner\":\"p1\",\"controller\":\"p1\",\"oracle_id\":\"{OID_TYMNA}\",\"printed_name\":\"Tymna the Weaver\",\"is_commander\":true,\"commander_designation_id\":\"commander:p1:2\",\"is_token\":false,\"zone\":\"command\",\"initial_identity\":{{\"oracle_id\":\"{OID_TYMNA}\",\"printed\":[\"B\",\"W\"]}}}},\
+\"c1\":{{\"object_id\":\"c1\",\"owner\":\"p1\",\"controller\":\"p1\",\"oracle_id\":\"{OID_THRASIOS}\",\"printed_name\":\"Thrasios, Triton Hero\",\"is_commander\":true,\"commander_designation_id\":\"commander:p1:1\",\"is_token\":false,\"zone\":\"command\",\"initial_identity\":{{\"oracle_id\":\"{OID_THRASIOS}\",\"printed\":[\"G\",\"U\"]}}}}\
+}}}}"
+    );
+    let verified = test_verified_from_json(&raw_reversed);
+    let manifest = manifest_format_map(json!({ "registered_identity_version": 1 }));
+    let (_, projection) = round_trip_and_verify(&verified, Some(&manifest));
+    assert_eq!(projection.cards["c1"].owner, "p1");
+    assert_eq!(
+        projection.cards["c1"].commander_designation_id.as_deref(),
+        Some("commander:p1:1")
+    );
+    assert_eq!(
+        projection.cards["c2"].commander_designation_id.as_deref(),
+        Some("commander:p1:2")
+    );
+    assert_eq!(projection.cards["c1"].zone, "command");
+    assert!(!projection.cards["c1"].face_down);
+}
+
+#[test]
+fn reg_swapped_commanders_and_mismatched_designation_seat_rejected() {
+    // Swapped commander_oracle_ids declarations across p1 and p2.
+    let mut swapped = base_duel_state();
+    swapped["commander_oracle_ids"]["p1"] = json!([OID_GREYMOND]);
+    swapped["commander_oracle_ids"]["p2"] = json!([OID_ELMAR]);
+    assert_eq!(
+        read_reg(&verified_from_value(&swapped), None)
+            .expect_err("swapped commander declarations across seats must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // commander_designation_id referencing another seat (cmd:p2:c1 on p1-owned card).
+    let mut wrong_seat_cmd = base_duel_state();
+    wrong_seat_cmd["cards"]["c1"]["commander_designation_id"] = json!("cmd:p2:c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&wrong_seat_cmd), None)
+            .expect_err("designation referencing different seat must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Prefix collision: cmd:p10:c1 on p1-owned card must reject.
+    let mut prefix_collision = base_duel_state();
+    prefix_collision["cards"]["c1"]["commander_designation_id"] = json!("cmd:p10:c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&prefix_collision), None)
+            .expect_err("prefix-colliding designation seat must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn reg_missing_physical_commander_rejected() {
+    // Declared commander without a corresponding physical card.
+    let mut missing_card = base_duel_state();
+    missing_card["cards"].as_object_mut().unwrap().remove("c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&missing_card), None)
+            .expect_err("missing physical commander card must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Empty commander declaration and no physical commander in Commander format.
+    let mut empty_seat = base_duel_state();
+    empty_seat["commander_oracle_ids"]["p1"] = json!([]);
+    empty_seat["cards"].as_object_mut().unwrap().remove("c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&empty_seat), None)
+            .expect_err("empty commander list in Commander format must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn reg_duplicate_commander_designation_rejected() {
+    // Duplicate non-null commander_designation_id across two seats.
+    let mut dup_cross_seat = base_duel_state();
+    dup_cross_seat["cards"]["c3"]["commander_designation_id"] = json!("cmd:p1:c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&dup_cross_seat), None)
+            .expect_err("duplicate commander_designation_id across cards must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    // Duplicate non-null commander_designation_id on the same seat.
+    let mut dup_same_seat = base_four_seat_state();
+    dup_same_seat["cards"]["c2"]["commander_designation_id"] = json!("cmd:p1:c1");
+    assert_eq!(
+        read_reg(&verified_from_value(&dup_same_seat), None)
+            .expect_err("duplicate commander_designation_id on same seat must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn reg_two_commanders_without_pairing_rejected() {
+    let mut missing_pairing = base_four_seat_state();
+    missing_pairing["players"]["p1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("commander_pairing");
+    assert_eq!(
+        read_reg(&verified_from_value(&missing_pairing), None)
+            .expect_err("two commanders without commander_pairing must reject")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn reg_commander_gate_excludes_non_commander_formats() {
+    assert!(requires_commander_registration(GameFormat::Commander));
+    assert!(!requires_commander_registration(GameFormat::Traditional));
+    assert!(!requires_commander_registration(GameFormat::Constructed));
+}
+
+#[test]
+fn reg_visibility_facts_conceal_face_down_battlefield_and_stack() {
+    let face_down_public_non_owner = RegistrationVisibilityFacts {
+        is_public_zone: true,
+        viewer_is_owner: false,
+        is_face_down: true,
+        viewer_can_view_face_down: false,
+        is_explicitly_revealed_to_viewer: false,
+        is_designated_commander_oracle_id: false,
+    };
+    // Face-down battlefield or stack card denies printing/initial_identity for non-owner.
+    assert!(!registration_metadata_visible(face_down_public_non_owner));
+    assert!(!commander_oracle_id_visible(face_down_public_non_owner));
+
+    // Face-down card still denies without face-down view capability even if viewer is owner.
+    let face_down_owner_no_cap = RegistrationVisibilityFacts {
+        viewer_is_owner: true,
+        ..face_down_public_non_owner
+    };
+    assert!(!registration_metadata_visible(face_down_owner_no_cap));
+
+    // Explicit face-down view capability or explicit reveal grants visibility.
+    assert!(registration_metadata_visible(RegistrationVisibilityFacts {
+        viewer_can_view_face_down: true,
+        ..face_down_public_non_owner
+    }));
+    assert!(registration_metadata_visible(RegistrationVisibilityFacts {
+        is_explicitly_revealed_to_viewer: true,
+        ..face_down_public_non_owner
+    }));
+
+    // Designated commander oracle_id stays visible while face-down card metadata remains hidden.
+    let face_down_designated_cmd = RegistrationVisibilityFacts {
+        is_designated_commander_oracle_id: true,
+        ..face_down_public_non_owner
+    };
+    assert!(!registration_metadata_visible(face_down_designated_cmd));
+    assert!(commander_oracle_id_visible(face_down_designated_cmd));
+
+    // Face-up public zone exposes registration; hidden zone requires owner or explicit reveal.
+    let face_up_public = RegistrationVisibilityFacts {
+        is_public_zone: true,
+        viewer_is_owner: false,
+        is_face_down: false,
+        viewer_can_view_face_down: false,
+        is_explicitly_revealed_to_viewer: false,
+        is_designated_commander_oracle_id: false,
+    };
+    assert!(registration_metadata_visible(face_up_public));
+
+    let face_up_hidden = RegistrationVisibilityFacts {
+        is_public_zone: false,
+        ..face_up_public
+    };
+    assert!(!registration_metadata_visible(face_up_hidden));
+    assert!(registration_metadata_visible(RegistrationVisibilityFacts {
+        viewer_is_owner: true,
+        ..face_up_hidden
+    }));
+    assert!(registration_metadata_visible(RegistrationVisibilityFacts {
+        is_explicitly_revealed_to_viewer: true,
+        ..face_up_hidden
+    }));
 }

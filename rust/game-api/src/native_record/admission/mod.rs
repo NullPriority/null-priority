@@ -118,12 +118,62 @@ pub(crate) fn is_json_null(raw: &RawValue) -> bool {
     raw.get().trim() == "null"
 }
 
+/// Single boundary adapter between `admission` submodules and the parent
+/// `native_record::dialect::LegacyDialect` / future `game::rules_profile`
+/// owner (`StateMarker`, `ConfigMarker`, `MarkerPresence`, `stock_wire_probe()`).
+///
+/// On issued base `ec8e46604fcd`, `LegacyDialect` keeps its maps private,
+/// exposes only `knows_state_marker`, and rejects multi-version integers and
+/// `ConfigMarker::MulliganBottomOnKeepVersion`. Once Codex integrates active W
+/// (`game::rules_profile::{StateMarker, ConfigMarker, MarkerPresence}` and
+/// typed `LegacyDialect` getters), replace the `read_marker_strict` dispatch
+/// inside this single module rather than maintaining per-team version tables.
+///
+/// Error classification contract:
+/// - `io::ErrorKind::InvalidData` (`malformed`): wrong JSON type, leading zero,
+///   float/exponent/bool/string, forbidden key omission, forbidden explicit `null`,
+///   or manifest/state provenance mismatch.
+/// - `io::ErrorKind::Unsupported` (`unsupported`): syntactically valid unsigned
+///   integer outside `spec.supported` (including unknown version numbers or `0`
+///   where absent/null is the legacy encoding), or an unknown `*_version` key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MarkerAdapterTarget {
+    /// Wire marker belongs to `StateMarker` (`state.<wire_name>`).
+    State,
+    /// Wire marker belongs to `ConfigMarker` (`config.<wire_name>`).
+    Config,
+}
+
+/// Checks whether a state marker name is registered in the parent
+/// `native_record::dialect::LegacyDialect` table (single source of truth).
+pub(crate) fn dialect_knows_state_marker(wire_name: &str) -> bool {
+    crate::native_record::dialect::LegacyDialect::knows_state_marker(wire_name)
+}
+
+/// Read a marker strictly through the single coordinator adapter, rejecting
+/// unregistered state marker names as `Unsupported` before decoding.
+#[allow(dead_code)]
+pub(crate) fn read_marker_via_adapter(
+    target: MarkerAdapterTarget,
+    raw: Option<&RawValue>,
+    spec: MarkerSpec,
+) -> io::Result<MarkerPresence> {
+    if target == MarkerAdapterTarget::State && !dialect_knows_state_marker(spec.wire_name) {
+        return Err(unsupported(spec.path));
+    }
+    read_marker_strict(raw, spec)
+}
+
 /// Strictly decode one version marker according to `spec`:
 /// - `None` (absent): `MarkerPresence::Absent` or `InvalidData`
 /// - `null`: `MarkerPresence::Null` or `InvalidData`
 /// - non-integer / negative / bool / float / string: `InvalidData`
 /// - integer in `spec.supported`: `MarkerPresence::Version(v)`
 /// - integer outside `spec.supported` (including `0` or future): `Unsupported`
+///
+/// Note: codec acceptance of a historical integer does NOT grant operational
+/// live-rules support — callers must gate execution explicitly on the decoded
+/// dialect variant.
 pub(crate) fn read_marker_strict(raw: Option<&RawValue>, spec: MarkerSpec) -> io::Result<MarkerPresence> {
     let Some(raw) = raw else {
         return match spec.absent {

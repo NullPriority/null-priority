@@ -292,6 +292,7 @@ pub(crate) struct ValidatedCardIdentity {
     pub(crate) owner: String,
     pub(crate) controller: String,
     pub(crate) is_commander: bool,
+    pub(crate) commander_designation_id: Option<String>,
 }
 
 impl ValidatedCardIdentity {
@@ -494,6 +495,20 @@ fn read_card_identities(
             Some(raw) => parse_exact_bool(raw, &is_commander_path)?,
         };
 
+        let commander_designation_path = format!("{path}.commander_designation_id");
+        let commander_designation_id =
+            match card_map.get("commander_designation_id").map(Box::as_ref) {
+                None => None,
+                Some(raw) if is_json_null(raw) => None,
+                Some(raw) => {
+                    let value = parse_exact_string(raw, &commander_designation_path)?;
+                    if value.is_empty() || value.trim() != value || !is_commander {
+                        return Err(malformed(&commander_designation_path));
+                    }
+                    Some(value)
+                }
+            };
+
         if kind == StockObjectKind::Dungeon
             && (zone != "command" || owner != controller || is_commander)
         {
@@ -515,6 +530,7 @@ fn read_card_identities(
                 owner,
                 controller,
                 is_commander,
+                commander_designation_id,
             },
         );
     }
