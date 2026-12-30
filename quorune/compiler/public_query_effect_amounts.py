@@ -742,6 +742,23 @@ def _fixed_shape_effects(
     return ({**wrapper, "effects": projected},) if wrapper is not None else tuple(projected)
 
 
+def project_public_query_token_quantity(
+    effect: Mapping[str, Any], mechanics: Sequence[str],
+) -> Mapping[str, Any]:
+    """Project a validated public token quantity for fixed definition checks."""
+    quantity = effect.get("quantity")
+    if (
+        effect.get("op") == "create_token"
+        and PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanics
+        and isinstance(quantity, Mapping)
+        and quantity.get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+    ):
+        projected = _fixed_shape_effects((effect,))
+        if projected is not None:
+            return projected[0]
+    return effect
+
+
 def _composed_query_shape_context(effects, mechanics):
     if not {'closed-effect-program', 'bound-effect-program'}.intersection(mechanics):
         return None
@@ -1014,6 +1031,7 @@ __all__ = [
     "PUBLIC_QUERY_AMOUNT_CAPABILITY",
     "contains_public_query_characteristic_amount",
     "contains_public_query_effect_amount",
+    "project_public_query_token_quantity",
     "public_query_amount_shape_context",
     "public_query_effect_amount_template",
 ]
