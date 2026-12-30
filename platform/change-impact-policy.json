@@ -2993,6 +2993,7 @@
         "test_fixed_token_creation_effects",
         "test_fixed_token_production",
         "test_fixed_toxic_token_definitions",
+        "test_number_of_token_amounts",
         "test_public_state_condition_compiler",
         "test_public_state_condition_runtime",
         "test_public_state_event_counter_actions",

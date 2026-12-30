@@ -19,6 +19,7 @@ PROCESSOR_TEXT = (
 )
 LINKED_PAYMENT = "artifact.etb_pay_any_life_linked_token_factory"
 MINION = "Phyrexian Minion Token"
+COUNTED_POWERSTONE = "Counted Powerstone Witness"
 
 
 class NumberOfTokenCompilerTests(unittest.TestCase):
@@ -135,13 +136,68 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
             "type_line": "Enchantment", "power": None, "toughness": None,
             "oracle_text": "If an opponent would lose life during your turn, that player loses twice that much life instead.",
         }
+        counted_powerstone = {
+            **base,
+            "oracle_id": "00000000-0000-4000-8000-000000012246",
+            "name": COUNTED_POWERSTONE,
+            "mana_cost": "{2}{W}",
+            "mana_value": 3,
+            "colors": ["W"],
+            "color_identity": ["W"],
+            "oracle_text": "When this creature enters, create a tapped Powerstone token for each other creature you control.",
+        }
         ledger = path.parent / "payment-modifier.json"
-        ledger.write_text(json.dumps({**stock, "cards": [modifier], "rulings": []}), encoding="utf-8")
+        ledger.write_text(json.dumps({**stock, "cards": [modifier, counted_powerstone], "rulings": []}), encoding="utf-8")
         build_fixture_database([*inputs, ledger], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Scalar token quantities',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Isamaru, Hound of Konda'])
 
     def tokens(self,s,name):return [c for c in s.state.cards.values() if c.zone=='battlefield' and c.is_token and c.printed_name==name]
+
+    def test_public_count_powerstone_keeps_typed_quantity_and_restricted_token(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.fixed_token_production import POWERSTONE_TOKEN_CHARACTERISTICS
+        from quorune.oracle_ir import generated_programs
+        from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
+
+        profile = "commander_review"
+        record = self.db.lookup(COUNTED_POWERSTONE, fuzzy=False)
+        program, = generated_programs(self.db, record, capability_registry=self.registry, capability_profile=profile)
+        effect, = program.effects
+        amount = effect["quantity"]
+        self.assertEqual(PUBLIC_QUERY_AMOUNT_KIND, amount["kind"])
+        token_profile = POWERSTONE_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+        self.assertEqual(token_profile, effect["characteristics"]["activated_ability_profile"])
+        binding = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(binding["strict"], binding["blockers"])
+
+        for invalid in (
+            {**effect, "quantity": {**amount, "coefficient": 0}},
+            {**effect, "characteristics": {**effect["characteristics"], "activated_ability_profile": "tap_any_color_v1"}},
+        ):
+            with self.subTest(invalid=invalid):
+                forged = replace(program, effects=(invalid,))
+                denied = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile=profile)
+                self.assertFalse(denied["strict"])
+                self.assertTrue(any(blocker.startswith("runtime_typed_result_amount:invalid:") for blocker in denied["blockers"]))
+
+        invalid_bound = {**effect, "quantity": {**amount, "quantity": {**amount["quantity"], "maximum": -1}}}
+        with self.assertRaisesRegex(ValueError, "Live battlefield quantity fields are incomplete or unknown"):
+            bind_semantic_program_runtime(
+                replace(program, effects=(invalid_bound,)), capability_registry=self.registry, profile=profile,
+            )
+
+        game = self.session(608200408)
+        source = self.add(game.engine, COUNTED_POWERSTONE, zone="hand")
+        self.add(game.engine, "Generic Bound Body", seat="A", ref="stone-count-ally-1")
+        self.add(game.engine, "Generic Bound Body", seat="A", ref="stone-count-ally-2")
+        self.add(game.engine, "Generic Bound Body", seat="B", ref="stone-count-opponent")
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"W": 1, "C": 2})
+        self.cast(game, "A", source, [])
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([("A", True)] * 2, [(card.controller, card.tapped) for card in self.tokens(game, "Powerstone Token")])
+        self.replay(game, load=True)
 
     def _rionya_copies_from_committed_casts(self, seed):
         from quorune.haste import has_effective_haste

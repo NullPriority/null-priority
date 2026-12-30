@@ -378,6 +378,18 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
                 fixed = _rebind_target_to_controller(value)
             else:
                 fixed = dict(value)
+            quantity = fixed.get("quantity")
+            if isinstance(quantity, Mapping):
+                from ..compiler.public_query_effect_amounts import (
+                    PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, public_query_amount_shape_context,
+                )
+                from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
+
+                if (quantity.get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+                        and PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanics):
+                    projection = public_query_amount_shape_context((fixed,), set(mechanics))
+                    if projection is not None:
+                        (fixed,), _ = projection
             closure = _fixed_predefined_effect_is_closed(fixed)
             if not fixed_token_effect_shape_is_closed(fixed) or closure is None:
                 raise ValueError("Unrepresented predefined token payload")
