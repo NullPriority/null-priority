@@ -389,10 +389,14 @@ def reviewed_contextual_effect_template(
     from .reanimation_templates import (
         reanimate_then_exile_owner_graveyard_template, returned_creature_counters_template,
     )
+    from .choose_per_power_destroy_rest_templates import choose_per_power_destroy_template
+    from .reanimate_each_player_decayed_zombie_templates import reanimate_each_player_decayed_zombie_template
 
     whole = (
         reanimate_then_exile_owner_graveyard_template(text)
         or returned_creature_counters_template(text)
+        or choose_per_power_destroy_template(text, source_is_spell=source_context.get("source_is_permanent") is False)
+        or reanimate_each_player_decayed_zombie_template(text, source_is_spell=source_context.get("source_is_permanent") is False)
         or _whole_contextual_effect_template(text, card_name=card_name, cast_x_available=cast_x_available and not source_context.get("source_is_permanent"))
     )
     if whole is not None:

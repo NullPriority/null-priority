@@ -2043,6 +2043,8 @@ HANDLERS = {
         replacement_selections=effect.get('_replacement_selections') or effect.get('replacement_selections') or (),
     ),
     'equipped_combat_damage_connive_x': lambda host, effect, *, actor, operation, reason: None,
+    'choose_per_power_destroy_rest': lambda host, effect, *, actor, operation, reason: None,
+    'reanimate_each_player_decayed_zombie': lambda host, effect, *, actor, operation, reason: None,
     'opponent_turn_spell_suspend': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_turn_spell_suspend',
         fromlist=('mark_resolving_spell_from_effect',),

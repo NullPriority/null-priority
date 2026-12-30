@@ -1328,6 +1328,16 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
         commander_return_node_capabilities,
     )
+    from .choose_per_power_destroy_rest import (
+        DEPENDENCIES as CPPDR_DEPS,
+        MECHANIC as CPPDR_MECH,
+        OPERATION as CPPDR_OP,
+    )
+    from .reanimate_each_player_decayed_zombie import (
+        DEPENDENCIES as REPDZ_DEPS,
+        MECHANIC as REPDZ_MECH,
+        OPERATION as REPDZ_OP,
+    )
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1505,6 +1515,20 @@ def _extended_node_capabilities(effects, target_schema, mechanics, cost_schema):
         return commander_return_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    if (
+        CPPDR_MECH in mechanics
+        and target_schema is None
+        and len(effects) == 1
+        and effects[0].get("op") == CPPDR_OP
+    ):
+        return CPPDR_DEPS
+    if (
+        REPDZ_MECH in mechanics
+        and target_schema is None
+        and len(effects) == 1
+        and effects[0].get("op") == REPDZ_OP
+    ):
+        return REPDZ_DEPS
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,

@@ -211,6 +211,14 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         COMMANDER_RETURN_CAPABILITY as CMD_RET_CAP,
         COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
     )
+    from .choose_per_power_destroy_rest import (
+        DEPENDENCIES as CPPDR_DEPS,
+        MECHANIC as CPPDR_MECH,
+    )
+    from .reanimate_each_player_decayed_zombie import (
+        DEPENDENCIES as REPDZ_DEPS,
+        MECHANIC as REPDZ_MECH,
+    )
     from .etb_if_madness_paid_return_gy import DEPENDENCIES as ETB_MADNESS_GY_DEPS, MECHANIC as ETB_MADNESS_GY_MECH
     from .variable_kicker_effects import (
         ETB_COUNTER_DEPENDENCIES as VK_ETB_CTR_DEPS,
@@ -244,6 +252,8 @@ def _wave_family_covered_mechanics(supplied: set[str]) -> set[str]:
         (VACT_DEPS, VACT_MECH),
         (OTSS_DEPS, OTSS_MECH),
         ((CMD_RET_CAP,), CMD_RET_MECH),
+        (CPPDR_DEPS, CPPDR_MECH),
+        (REPDZ_DEPS, REPDZ_MECH),
         (PAD_DEPS, PAD_MECH),
         (MAL_DEPS, MAL_MECH),
         (EPD_DEPS, EPD_MECH),

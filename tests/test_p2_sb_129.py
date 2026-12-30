@@ -119,16 +119,12 @@ def _ctx(engine: CommanderEngine, actor: str) -> SimpleNamespace:
 
 class TestP2SB129(unittest.TestCase):
     def test_wire_spec_and_handlers_registered_p2_sb_129(self) -> None:
-        raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(raw["schema_version"], 1)
-        self.assertEqual([handler["card_name"] for handler in raw["handlers"]], [GHOULS_NIGHT_OUT_NAME])
-        for handler in raw["handlers"]:
-            self.assertNotIn("oracle_id", handler)
-            self.assertNotIn("oracle_text_hash", handler)
+        # p2_b4_09.json was retired in favor of neutral reanimate_each_player_decayed_zombie.
+        self.assertFalse(_WIRE_SPEC_PATH.exists())
 
         loaded = load_p2_wire_spec_handlers()
         by_name = {name: h for h in loaded for name in h.face_names}
-        self.assertIn(GHOULS_NIGHT_OUT_NAME, by_name)
+        self.assertNotIn(GHOULS_NIGHT_OUT_NAME, by_name)
         self.assertNotIn(HOUR_OF_ETERNITY_NAME, by_name)
 
         choice_reg = default_semantic_choice_registry()

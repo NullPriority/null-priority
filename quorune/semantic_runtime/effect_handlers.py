@@ -877,6 +877,10 @@ def _domain_capabilities(operation):
             "zone.exile.resolving_spell",
             "zone.move.fixed_public_set",
         )
+    if operation == "choose_per_power_destroy_rest":
+        return ("permanent.destroy.effect",)
+    if operation == "reanimate_each_player_decayed_zombie":
+        return ("combat.trigger.decayed", "zone.change.destination_replacement")
     if operation == "return_nonland_or_suspended":
         return (
             "permanent.return.owner_hand",
@@ -1068,6 +1072,8 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "adjust_each_counter_kind_on_target",
                          "adjust_time_counter_choice",
                          "combat_damage_remove_time_counters",
+                         "choose_per_power_destroy_rest",
+                         "reanimate_each_player_decayed_zombie",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",
                          "tap_any_number_creatures_gain_life",

@@ -124,15 +124,12 @@ class TestP2SB127Registration(unittest.TestCase):
         handlers = load_p2_wire_spec_handlers()
         celebrate = [h for h in handlers if "Celebrate the Harvest" in h.face_names]
         judgment = [h for h in handlers if "Celestial Judgment" in h.face_names]
-        # Historical operations stay readable, but new spells use the generic search compiler.
+        # Historical operations stay readable, but new spells use the generic search / neutral sweep compilers.
         self.assertFalse(celebrate, "Legacy dispatch would shadow the query-bounded search")
-        self.assertTrue(judgment, "Celestial Judgment handler not loaded from wire specs")
+        self.assertFalse(judgment, "p2_b4_07.json retired in favor of neutral choose_per_power_destroy_rest")
 
         spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_07.json")
-        raw = json.loads(spec_path.read_text(encoding="utf-8"))
-        for handler in raw["handlers"]:
-            self.assertNotIn("oracle_id", handler)
-            self.assertNotIn("oracle_text_hash", handler)
+        self.assertFalse(spec_path.exists())
 
         reg = default_semantic_choice_registry()
         h1 = reg.handler_for_operation(CELEBRATE_THE_HARVEST_OP)

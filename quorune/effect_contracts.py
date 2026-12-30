@@ -162,6 +162,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "return_nonland_or_suspended",
                 "combat_damage_remove_time_counters",
                 "opponent_turn_spell_suspend",
+                "choose_per_power_destroy_rest",
+                "reanimate_each_player_decayed_zombie",
                 "equipped_combat_damage_connive_x",
                 "grant_damaged_player_graveyard_creature_cast",
                 "etb_sacrifice_unless_random_discard",

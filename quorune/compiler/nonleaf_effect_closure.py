@@ -145,6 +145,17 @@ def direct_effect_program_is_closed(program):
             return False
     if (
         len(program.effects) == 1
+        and isinstance(program.effects[0], Mapping)
+        and program.effects[0].get("op") in {"choose_per_power_destroy_rest", "reanimate_each_player_decayed_zombie"}
+        and (program.event, program.active_zone) == ("resolve", "stack")
+        and program.target_schema is None
+        and not program.handlers
+        and program.effects[0].get("version") == 1
+        and program.effects[0].get("player") == "$controller"
+    ):
+        return True
+    if (
+        len(program.effects) == 1
         and program.target_schema is None
         and set(program.effects[0]) == {"op", "card"}
         and program.effects[0].get("op") == "destroy"

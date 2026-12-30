@@ -42732,9 +42732,7 @@
     },
     {
       "id": "wire-p2-b4-09-owner-controls",
-      "patterns": [
-        "quorune/compiler/p2_wire_specs/p2_b4_09.json"
-      ],
+      "patterns": [],
       "test_modules": [
         "test_graveyard_target_token_copy",
         "test_neutral_face_handler_registry",

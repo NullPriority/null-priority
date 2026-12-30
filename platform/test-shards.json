@@ -5306,7 +5306,8 @@
       "tests.test_variable_kicker_effects_e2e",
       "test_vehicle_crew_attack_tokens_e2e",
       "test_suspend_remaining_owners_e2e",
-      "test_entwine_regrowth_or_commander_e2e"
+      "test_entwine_regrowth_or_commander_e2e",
+      "test_choose_and_reanimate_spells_e2e"
     ],
     "functional-12": [
       "test_a290_1_test_target_pair_private_search",
