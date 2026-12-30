@@ -50,7 +50,14 @@ their rulings. Each declared residual pair must be observed in a normally
 constructed program that rejects both strict and compatible admission without
 a construction failure. A separate closed original control must retain normal
 admission for each represented capability. These checks establish admission
-behavior; pairs of executable capabilities still require composition evidence.
+behavior. Pairs of executable capabilities still require composition evidence.
+
+When an original gains complete admission, its positive test checks the
+represented capabilities and both runtime admission modes. Constructed
+siblings retain the unresolved choices independently. These include devour
+beside variable-cost damage allocation, a regeneration prohibition restricted
+by greatest power, and upkeep charge counters used to size a prevention or
+destruction effect.
 
 Devour entry has an original-card target-revalidation witness: its entry
 counters and sacrifices persist when the triggered ability's sole target

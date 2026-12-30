@@ -296,13 +296,21 @@ class BoundEffectProgramCompilerTests(unittest.TestCase):
                 forged = _binding_probe(target_schema=node.target_schema, effects=(first, wrapper, draw), coverage=node.mechanics)
                 with self.assertRaisesRegex(ValueError, "preceding closed target instruction"):
                     closed_effect_program_runtime_dependencies(forged)
+        modal = "Choose one or both —\n• Draw a card.\n• Destroy target creature. " + tail
+        modal_ir = self.compile(modal)
+        self.assertEqual("exact", modal_ir.status, modal_ir.material_residuals)
+        modal_node, = modal_ir.faces[0].nodes
+        removal, choice = modal_node.target_schema["modes"]["mode_2"]["effects"]
+        self.assertEqual("destroy", removal["op"])
+        self.assertEqual(target_controller_reference(), choice["player"])
+        self.assertEqual(target_controller_reference(), choice["effects"][0]["searching_player"])
         for text in (
             "Destroy target creature. " + tail.replace("Its controller", "That player"),
             "Destroy target land. " + tail.replace("Its controller", "That creature's controller"),
             "Destroy up to one target creature. " + tail,
             "Tap target creature. " + tail,
             "Destroy target creature. " + tail + " Rewrite history.",
-            "Choose one or both —\n• Draw a card.\n• Destroy target creature. " + tail,
+            modal.replace("Its controller", "That player"),
         ):
             with self.subTest(text=text):
                 self.assertNotEqual("exact", self.compile(text).status)

@@ -499,6 +499,8 @@ def synthetic_target_effect_contract(
 def grammar_source_fingerprint() -> str:
     """Fingerprint the exact parser and capability-shape implementation."""
 
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .oracle_source_text import source_lines
     from .current_life_effect_amounts import current_life_effect_amount_template
     from ..current_life_effect_amount_model import CurrentLifeEffectAmountSpec
     from ..rules.current_life_effect_amounts import (
@@ -555,6 +557,7 @@ def grammar_source_fingerprint() -> str:
         targeted_controller_prevention_dependencies,targeted_controller_prevention_capabilities,
         spell_body_fingerprint,
         variant_spec,
+        _overload_pair_start, source_lines, is_intrinsically_uncounterable_spell,
         _paired_spell_resolution_body,
         _resolution_body,
         _independent_target_resolution_body,
@@ -621,14 +624,39 @@ def _without_parenthetical_reminder(text: str) -> str:
     return "".join(result).strip()
 
 
-def _paired_spell_resolution_body(record: CardRecord, node: OracleNode) -> str | None:
+def _overload_pair_start(text: str, nodes: tuple[OracleNode, ...]) -> int:
+    """Only a separately represented intrinsic prohibition may precede the pair."""
+    from ..stack_resolution_authority_model import INTRINSIC_COUNTER_PROHIBITION_TEMPLATE
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .oracle_source_text import source_lines
+
+    lines = tuple(source_lines(text))
+    if not lines or not is_intrinsically_uncounterable_spell(_without_parenthetical_reminder(lines[0][0])):
+        return 0
+    if len(lines) != 3 or len(nodes) != 3:
+        raise TargetEffectAssuranceError("Missing intrinsic prohibition or Overload pair")
+    prefix, normal, paid = nodes
+    line, span = lines[0]
+    if (span.start != 0 or prefix.text != line or prefix.span != span
+            or prefix.kind != "static_ability" or prefix.active_zone != "stack" or prefix.event != "continuous"
+            or prefix.template_id != INTRINSIC_COUNTER_PROHIBITION_TEMPLATE or not prefix.exact
+            or not prefix.lowerable or "stack.counter.prohibition.intrinsic" not in prefix.capability_dependencies
+            or normal.kind != "spell_ability" or paid.kind != "spell_variant"
+            or normal.span != paid.span or normal.span.line != lines[1][1].line
+            or any(SpellTextVariantKind.OVERLOAD.boundary not in n.runtime_coverage for n in (normal, paid))):
+        raise TargetEffectAssuranceError("Unbound intrinsic prohibition before Overload")
+    return lines[1][1].start
+
+
+def _paired_spell_resolution_body(record: CardRecord, node: OracleNode, face_nodes: tuple[OracleNode, ...]) -> str | None:
     """Recover a paid leaf from printed source, validating its role and price."""
     kinds = [kind for kind in SpellTextVariantKind if kind.boundary in node.runtime_coverage
         or isinstance(node.cost, Mapping) and kind.value in node.cost]
     if not kinds and node.kind != 'spell_variant':
         return None
+    start = _overload_pair_start(record.oracle_text, face_nodes) if kinds == [SpellTextVariantKind.OVERLOAD] else 0
     if (len(kinds) != 1 or record.layout != 'normal' or record.faces
-            or node.text != record.oracle_text or node.span.start != 0 or node.span.end != len(node.text)):
+            or node.text != record.oracle_text or node.span.start != start or node.span.end != len(node.text)):
         raise TargetEffectAssuranceError('Paid spell audit requires one complete printed source')
     kind = kinds[0]
     if kind is SpellTextVariantKind.AWAKEN:
@@ -644,6 +672,8 @@ def _paired_spell_resolution_body(record: CardRecord, node: OracleNode) -> str |
     pattern = re.compile(rf'{kind.value} (?P<cost>(?:\{{(?:0|[1-9]\d*|[WUBRGC])\}})+)\.?', re.I)
     rows = [(index, _without_parenthetical_reminder(line).strip()) for index,line in enumerate(node.text.splitlines(),1)]
     rows = [(index,line) for index,line in rows if line]
+    if start:
+        rows = rows[1:]  # Keep printed line numbers for the price identity.
     costs = [(index,pattern.fullmatch(line)) for index,line in rows if pattern.fullmatch(line)]
     if len(costs) != 1 or len(rows) < 2 or kind is SpellTextVariantKind.OVERLOAD and len(rows) != 2:
         raise TargetEffectAssuranceError('Paid spell audit has no closed printed price')
@@ -699,8 +729,9 @@ def _resolution_body(
     *,
     face_index: int,
     face_name: str,
+    face_nodes: tuple[OracleNode, ...],
 ) -> str | None:
-    paired_body = _paired_spell_resolution_body(record, node)
+    paired_body = _paired_spell_resolution_body(record, node, face_nodes)
     if paired_body is not None:
         return paired_body
     text = " ".join(
@@ -1166,6 +1197,7 @@ class TargetEffectCorpusCollector:
                     node,
                     face_index=face_index,
                     face_name=face.face_name,
+                    face_nodes=face.nodes,
                 )
                 compiled, costs = (
                     _compiled_source_template(body, record=record, node=node,

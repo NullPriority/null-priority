@@ -914,6 +914,26 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
                     with self.subTest(changed=changed), self.assertRaises(TargetEffectAssuranceError):
                         mutant = replace(ir, faces=(replace(ir.faces[0], nodes=(changed,*ir.faces[0].nodes[1:])),))
                         TargetEffectCorpusCollector().observe(record, mutant)
+        text = "This spell can't be countered.\nCounter target spell you don't control.\nOverload {1}{U}{U}{R}"
+        record = replace(self.record(text), mana_cost="{U}{U}{R}", keywords=("Overload",))
+        ir = compile_oracle_card(record, capability_registry=self.capabilities, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        prefix, normal, paid = face.nodes
+        self.assertEqual(text.index("Counter target"), normal.span.start)
+        self.assertEqual(normal.span, paid.span)
+        self.assertEqual("front:overload:line:3", normal.cost["overload"]["instance_id"])
+        collector.observe(record, ir)
+        for nodes in (
+            (normal, paid),
+            (replace(prefix, capability_dependencies=()), normal, paid),
+            (replace(prefix, text="Unrelated text."), normal, paid),
+            (prefix, replace(normal, span=replace(normal.span, line=1)), paid),
+            (prefix, replace(normal, span=replace(normal.span, start=0)), paid),
+            (prefix, normal, replace(paid, span=replace(paid.span, start=paid.span.start + 1))),
+        ):
+            with self.subTest(nodes=nodes), self.assertRaises(TargetEffectAssuranceError):
+                TargetEffectCorpusCollector().observe(record, replace(ir, faces=(replace(face, nodes=nodes),)))
         report = collector.report(compiler_version='paired-source-assurance', capability_registry=self.capabilities,
             capability_profile='commander_review', card_data_snapshot={'oracle_source_sha256':'a'*64}, commander_legal_only=True)
         self.assertEqual(5, report['total_nodes'])

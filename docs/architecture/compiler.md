@@ -5577,6 +5577,10 @@ then requires the source grammar, emitted effects, target relation, closed
 capability shape, and declared capability closure to agree. The normal pinned
 corpus includes the fixed source Exploit result as a composing carrier; its
 inner target effect retains the same independent grammar and shape checks.
+For Overload, a leading intrinsic counter prohibition must have its own
+exact stack ability and matching source span. Both spell variants then
+start at the next printed line and retain the original line number of the
+alternative cost.
 Transform event wrappers also reconstruct their printed event binding, including
 the paired entry or death event when present.
 A combat damage trigger can use the amount actually dealt as its optional

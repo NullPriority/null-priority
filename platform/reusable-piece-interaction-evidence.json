@@ -4389,7 +4389,7 @@
         "counter.producer.fixed_effect"
       ],
       "interaction_order": 2,
-      "assertion": "Vile Requiem compiles its optional upkeep counter body through the fixed counter effect owner while its separate variable mass-destruction and regeneration prohibition remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "A constructed charge-counter enchantment admits its optional upkeep counter effect. The unresolved activation for mass destruction with a regeneration prohibition still blocks whole-program admission."
     },
     {
       "evidence_class": "interaction",
@@ -4473,7 +4473,7 @@
         "counter.producer.optional_fixed_event_trigger"
       ],
       "interaction_order": 2,
-      "assertion": "Serra's Hymn compiles its optional upkeep counter trigger exactly while its separate variable divided damage-prevention activation remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "A constructed charge-counter enchantment admits its optional upkeep counter effect. The unresolved activation for damage prevention divided among targets still blocks whole-program admission."
     },
     {
       "evidence_class": "interaction",
@@ -4487,7 +4487,7 @@
         "counter.producer.optional_fixed_event_trigger"
       ],
       "interaction_order": 2,
-      "assertion": "Vile Requiem compiles its optional upkeep counter trigger exactly while its separate variable mass-destruction and regeneration prohibition remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "A constructed charge-counter enchantment admits its optional upkeep counter effect. The unresolved activation for mass destruction with a regeneration prohibition still blocks whole-program admission."
     },
     {
       "evidence_class": "interaction",
@@ -20016,7 +20016,7 @@
         "permanent.regeneration.fixed_effect"
       ],
       "interaction_order": 2,
-      "assertion": "Original Orcish Healer preserves an unresolved regeneration-prohibition sibling next to recognized qualified regeneration effects. Complete canonical runtime binding rejects the unresolved whole card."
+      "assertion": "A constructed creature combines qualified regeneration with a regeneration prohibition restricted to the creature with the greatest power. The unresolved restriction blocks whole-program admission."
     },
     {
       "evidence_class": "interaction",
@@ -20030,7 +20030,7 @@
         "permanent.regeneration.self_activation"
       ],
       "interaction_order": 2,
-      "assertion": "Original Orcish Healer preserves the same unsupported regeneration-prohibition sibling next to recognized regeneration activation ownership. Whole-program binding rejects the composition rather than granting complete gameplay trust."
+      "assertion": "A constructed creature combines qualified regeneration with a regeneration prohibition restricted to the creature with the greatest power. The unresolved restriction blocks whole-program admission."
     },
     {
       "evidence_class": "interaction",
@@ -22321,7 +22321,7 @@
     {
       "evidence_class": "interaction",
       "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
+      "test_id": "test_all_declared_residual_pairs_fail_closed_at_runtime_boundary",
       "piece_ids": [
         "capability.zone.entry.devour",
         "residual.target_or_choice.divided-damage-allocation"
@@ -22330,12 +22330,12 @@
         "zone.entry.devour"
       ],
       "interaction_order": 2,
-      "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."
+      "assertion": "A constructed creature with devour and a variable-cost activation for damage divided among one or two targets keeps an unresolved damage choice and fails strict and compatible program admission."
     },
     {
       "evidence_class": "interaction",
       "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
+      "test_id": "test_all_declared_residual_pairs_fail_closed_at_runtime_boundary",
       "piece_ids": [
         "capability.zone.entry.devour",
         "residual.target_or_choice.multiple-damage-recipients"
@@ -22344,7 +22344,7 @@
         "zone.entry.devour"
       ],
       "interaction_order": 2,
-      "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."
+      "assertion": "A constructed creature with devour and a variable-cost activation for damage to both a chosen target and the controller keeps an unresolved damage choice and fails strict and compatible program admission."
     },
     {
       "evidence_class": "interaction",

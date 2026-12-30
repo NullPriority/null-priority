@@ -236,7 +236,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         expected={"Rain of Rust","Mirage Mockery","Abuna's Chant","Dream's Grip","Flourishing Strike",
             "Roar of the Kha","One Dozen Eyes","Unbounded Potential","Reap and Sow","Barbed Lightning","Goblin War Party",
             "Gravedig","Twisted Reflection","Tooth and Nail","Temporal Cascade","Journey of Discovery",
-            "Savage Beating","Wail of the Nim","Plunge into Darkness"}
+            "Savage Beating","Wail of the Nim","Plunge into Darkness","Road of Return"}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
             if 'Entwine' not in raw.get('keywords',[]):continue
             with self.subTest(name=raw['name']):

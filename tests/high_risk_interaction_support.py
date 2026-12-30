@@ -615,6 +615,27 @@ _WITNESSES = {
         "player or planeswalker.\nDraw a card.",
         "{X}{U}{R}",
     ),
+    "devour-divided-damage-boundary": _Witness(
+        "Generic Devour Divided Damage Boundary",
+        "Creature — Beast",
+        "Devour 3\n"
+        "{X}, {T}: This creature deals X damage divided as you choose among one or two targets.",
+        "{2}{R}", keywords=("Devour",), power="2", toughness="2",
+    ),
+    "devour-multiple-damage-boundary": _Witness(
+        "Generic Devour Multiple Damage Boundary",
+        "Creature — Beast",
+        "Devour 3\n"
+        "{X}, {T}: This creature deals X damage to any target and 1 damage to you.",
+        "{2}{R}", keywords=("Devour",), power="2", toughness="2",
+    ),
+    "greatest-power-regeneration-boundary": _Witness(
+        "Generic Greatest Power Regeneration Boundary",
+        "Creature — Cleric",
+        "{R}{R}, {T}: Target creature with the greatest power can't be regenerated this turn.\n"
+        "{B}{B}{R}, {T}: Regenerate target black or green creature.",
+        "{2}{R}", power="2", toughness="2",
+    ),
     "source-move-variable-damage-boundary": _Witness(
         "Generic Source Move Variable Damage Boundary",
         "Creature — Wizard",
@@ -807,23 +828,23 @@ _WITNESSES = {
         "{4}{G}{U}",
         loyalty="4",
     ),
-    "serras-hymn": _Witness(
-        "Serra's Hymn",
+    "charge-counter-prevention-boundary": _Witness(
+        "Generic Charge Counter Prevention Boundary",
         "Enchantment",
-        "At the beginning of your upkeep, you may put a verse counter on "
+        "At the beginning of your upkeep, you may put a charge counter on "
         "this enchantment.\n"
         "Sacrifice this enchantment: Prevent the next X damage that would "
         "be dealt this turn to any number of targets, divided as you choose, "
-        "where X is the number of verse counters on this enchantment.",
+        "where X is the number of charge counters on this enchantment.",
         "{W}",
     ),
-    "vile-requiem": _Witness(
-        "Vile Requiem",
+    "charge-counter-destruction-boundary": _Witness(
+        "Generic Charge Counter Destruction Boundary",
         "Enchantment",
-        "At the beginning of your upkeep, you may put a verse counter on "
+        "At the beginning of your upkeep, you may put a charge counter on "
         "this enchantment.\n"
         "{1}{B}, Sacrifice this enchantment: Destroy up to X target nonblack "
-        "creatures, where X is the number of verse counters on this "
+        "creatures, where X is the number of charge counters on this "
         "enchantment. They can't be regenerated.",
         "{2}{B}{B}",
     ),
@@ -1508,6 +1529,11 @@ PROMOTED_GRAVEYARD_SAGA_SIBLING_PAIR = _pair(
     "residual.card_form.ordinary-saga-chapter-event-binding",
 )
 
+DEVOUR_AND_DAMAGE_CHOICE_PAIRS = (
+    _pair("capability.zone.entry.devour", "residual.target_or_choice.divided-damage-allocation"),
+    _pair("capability.zone.entry.devour", "residual.target_or_choice.multiple-damage-recipients"),
+)
+
 ALL_HIGH_RISK_BOUNDARY_PAIRS = tuple(
     sorted(
         {
@@ -1522,6 +1548,7 @@ ALL_HIGH_RISK_BOUNDARY_PAIRS = tuple(
             *FIXED_SET_DAMAGE_AND_REGENERATION_PAIRS,
             *FIXED_SET_DAMAGE_AND_REPLACEMENT_ORDERING_PAIRS,
             *ZONE_AND_CHOICE_PAIRS,
+            *DEVOUR_AND_DAMAGE_CHOICE_PAIRS,
             *FIXED_OWNER_ZONE_AND_CHOICE_PAIRS,
             *MADNESS_AND_CHOICE_PAIRS,
             *COST_AND_REPLACEMENT_PAIRS,
@@ -1667,7 +1694,7 @@ _bind(
     "fixed-characteristic-set-regeneration",
     FIXED_CHARACTERISTIC_SET_AND_REGENERATION_PAIR,
 )
-_bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[3])
+_bind("charge-counter-prevention-boundary", EFFECT_AND_REPLACEMENT_PAIRS[3])
 _bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[4:6])
 _bind("zabaz", *EFFECT_AND_REPLACEMENT_PAIRS[6:8])
 _bind("damage-result-and-coin-replacement", *EFFECT_AND_REPLACEMENT_PAIRS[8:12])
@@ -1679,9 +1706,9 @@ _bind("cleansing-meditation", *EFFECT_AND_REPLACEMENT_PAIRS[20:22])
 _bind("legacy-weapon", *EFFECT_AND_REPLACEMENT_PAIRS[22:24])
 _bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[24:26])
 _bind("oko-trickster", EFFECT_AND_REPLACEMENT_PAIRS[26])
-_bind("vile-requiem", EFFECT_AND_REPLACEMENT_PAIRS[27])
-_bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[28])
-_bind("vile-requiem", EFFECT_AND_REPLACEMENT_PAIRS[29])
+_bind("charge-counter-destruction-boundary", EFFECT_AND_REPLACEMENT_PAIRS[27])
+_bind("charge-counter-prevention-boundary", EFFECT_AND_REPLACEMENT_PAIRS[28])
+_bind("charge-counter-destruction-boundary", EFFECT_AND_REPLACEMENT_PAIRS[29])
 _bind(
     "fixed-life-upkeep-prevention",
     *EFFECT_AND_REPLACEMENT_PAIRS[30:33],
@@ -1700,6 +1727,8 @@ _bind("dauthi-voidwalker", ZONE_AND_CHOICE_PAIRS[0])
 _bind("sphinxs-insight", ZONE_AND_CHOICE_PAIRS[1])
 _bind("variable-divided-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[2], ZONE_AND_CHOICE_PAIRS[4])
 _bind("variable-role-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[3])
+_bind("devour-divided-damage-boundary", DEVOUR_AND_DAMAGE_CHOICE_PAIRS[0])
+_bind("devour-multiple-damage-boundary", DEVOUR_AND_DAMAGE_CHOICE_PAIRS[1])
 _bind("blink-draw-target-predicate", ZONE_AND_CHOICE_PAIRS[5])
 _bind("madblind-mountain", ZONE_AND_CHOICE_PAIRS[6])
 _bind("zz-tapped-multiple-targets-sibling", ZONE_AND_CHOICE_PAIRS[7])
