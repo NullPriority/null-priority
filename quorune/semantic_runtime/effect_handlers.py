@@ -690,6 +690,7 @@ DOMAIN_EFFECT_HANDLERS = tuple(
                          "scheduled_end_step_other_life_loss_may_draw",
                          "external_suspend_grant",
                          "optional_become_red_dragon_4_4_eot",
+                         "monarch_combat_hand_tax",
                          "etb_sacrifice_unless_random_discard",
                          "each_player_draw_up_to_or_gain_life",
                          "tap_any_number_creatures_gain_life",

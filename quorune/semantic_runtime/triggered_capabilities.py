@@ -515,6 +515,15 @@ RESULT_REQUIREMENTS = MappingProxyType({
             "zone.change.destination_replacement",
             "zone.composition.destination_result",
         ),
+    'monarch_combat_hand_tax': (
+            "variant.monarch.designate",
+            "trigger.condition.fixed_public_state",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "declaration.component",
+            "combat.attack.restriction.directional_until_next_turn",
+            "combat.declaration.public_state_conditions",
+        ),
     "return_nonland_or_suspended": (
         "permanent.return.owner_hand",
         "target.revalidate_resolution",

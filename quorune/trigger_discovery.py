@@ -468,6 +468,26 @@ def semantic_event_condition_matches(
         values = condition.get("all")
         if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
             raise GameRuleError("Semantic event 'all' must be a list")
+        if (
+            len(values) == 2
+            and any(
+                isinstance(item, Mapping)
+                and item.get("field") == "controller_is_monarch_on_opponent_turn"
+                and item.get("op") == "eq"
+                and item.get("value") is True
+                for item in values
+            )
+        ):
+            from .rules.monarch_combat_hand_tax import (
+                CONDITION_STEP,
+                is_active_monarch_on_opponent_combat,
+            )
+
+            return (
+                context.get("step") == CONDITION_STEP
+                and isinstance(context.get("player"), str)
+                and is_active_monarch_on_opponent_combat(host, source.controller, context["player"])
+            )
         from .rules.unplayed_opponent_land_entry import unplayed_entry_condition_verdict
 
         unplayed = unplayed_entry_condition_verdict(host, source, context, condition, values)

@@ -1124,6 +1124,10 @@ RESOLUTION_HANDLERS = {
         'quorune.rules.countered_creature_dies_delayed_return',
         fromlist=('apply_countered_death_return_on_host',),
     ).apply_countered_death_return_on_host(host, effect, actor=actor, reason=reason),
+    'monarch_combat_hand_tax': lambda host, effect, *, actor, operation, reason: __import__(
+        'quorune.rules.monarch_combat_hand_tax',
+        fromlist=('apply_monarch_combat_hand_tax_on_host',),
+    ).apply_monarch_combat_hand_tax_on_host(host, effect, actor=actor, reason=reason),
     'opponent_turn_spell_suspend': lambda host, effect, *, actor, operation, reason: __import__(
         'quorune.rules.opponent_turn_spell_suspend',
         fromlist=('mark_resolving_spell_from_effect',),

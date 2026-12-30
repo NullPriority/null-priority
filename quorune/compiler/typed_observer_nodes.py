@@ -14,6 +14,7 @@ from .hero_exile_batch import hero_exile_batch_node
 from .graveyard_entry_counters import graveyard_entry_counter_node
 from .monarch_templates import intervening_monarch_node
 from .monarch_combat_creatures import monarch_combat_creatures_node
+from .monarch_combat_hand_tax_templates import monarch_combat_hand_tax_node
 from .bounty_target_and_death import bounty_node
 from .fight_block_group_draw import fight_block_node
 from .hybrid_combat_payment import hybrid_combat_node
@@ -240,6 +241,7 @@ def typed_observer_node(*, card_name, **source):
             or florian_node(**source)
             or intervening_monarch_node(**source)
             or monarch_combat_creatures_node(**source)
+            or monarch_combat_hand_tax_node(**source)
             or graveyard_entry_counter_node(card_name=card_name, **source)
             or land_discard_life_node(**source)
             or combat_keyword_connive_node(card_name=card_name, **source)

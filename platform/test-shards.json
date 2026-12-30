@@ -3301,6 +3301,7 @@
       "test_countered_creature_dies_delayed_return_e2e",
       "test_external_suspend_grant_e2e",
       "test_flying_attack_dragon_transform_e2e",
+      "test_monarch_combat_hand_tax_e2e",
       "test_partner_and_crew_attack_tokens_e2e",
       "test_a290_1_test_multiplayer_rules",
       "test_a290_5_batch_b_attachment_reassignment",

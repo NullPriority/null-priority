@@ -208,6 +208,12 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
         *((walker["id"], walker["controller"], walker["controller"]) for walker in planeswalkers),
         *((battle["id"], battle["protector"], battle["controller"]) for battle in battles if battle["id"] not in walker_ids),
     ]
+    from .monarch_combat_hand_tax import (
+        active_combat_hand_tax_restrictions,
+        can_declare_attack_against_recipient,
+    )
+
+    hand_tax_rules = active_combat_hand_tax_restrictions(host.state)
     return [
         reference for reference, defender, controller in recipients
         if defender in defenders and (directed_opponent is None
@@ -215,4 +221,14 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
         and (defender not in protected if reference in seats else
              defender not in protected_walkers if reference in walker_ids else controller not in legacy_protected)
         and (reference in seats or not equipped_planeswalker_cannot_be_attacked(host, reference))
+        and (
+            not hand_tax_rules
+            or can_declare_attack_against_recipient(
+                restrictions=hand_tax_rules,
+                attacking_player=attacker,
+                recipient_kind="player" if reference in seats else ("planeswalker" if reference in walker_ids else "battle"),
+                recipient_ref=reference,
+                defending_player=defender,
+            )
+        )
     ]

@@ -141,6 +141,10 @@ from ..rules.countered_creature_dies_delayed_return import (
     OPS as CDR_OPS,
     bind_countered_death_return_effect,
 )
+from ..rules.monarch_combat_hand_tax import (
+    OPS as MCHT_OPS,
+    bind_monarch_combat_hand_tax_effect,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -190,6 +194,7 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (ESG_OPS, bind_external_suspend_grant_effect),
     (FADT_OPS, bind_flying_attack_dragon_effect),
     (CDR_OPS, bind_countered_death_return_effect),
+    (MCHT_OPS, bind_monarch_combat_hand_tax_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (

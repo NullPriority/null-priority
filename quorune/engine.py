@@ -2100,6 +2100,10 @@ class CommanderEngine(
             return
 
         if step in {"upkeep", "beginning_combat", "end_step", "end_combat"}:
+            if step == "end_combat":
+                from .rules.monarch_combat_hand_tax import clear_combat_hand_tax_restrictions
+
+                clear_combat_hand_tax_restrictions(self.state)
             # CR 502.4, 503.1a. A skipped boundary may carry untap occurrences
             # into a later phase. Discover all new occurrences before ordering.
             context = (

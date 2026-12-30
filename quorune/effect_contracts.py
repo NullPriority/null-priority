@@ -173,6 +173,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "optional_become_red_dragon_4_4_eot",
                 "schedule_countered_death_return_under_controller",
                 "resolve_countered_death_return_next_end_step",
+                "monarch_combat_hand_tax",
                 "equipped_combat_damage_connive_x",
                 "grant_damaged_player_graveyard_creature_cast",
                 "etb_sacrifice_unless_random_discard",

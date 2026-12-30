@@ -1173,6 +1173,7 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
     from .scheduled_end_step_life_loss_draw import end_step_life_loss_draw_node_capabilities
     from .flying_attack_dragon_transform import flying_attack_dragon_node_capabilities
     from .countered_creature_dies_delayed_return import countered_death_return_node_capabilities
+    from .monarch_combat_hand_tax import monarch_combat_hand_tax_node_capabilities
     from .kicker_sac_land_prevention import (
         FIELD as KSLP_FIELD,
         kicked_divided_prevention_node_capabilities,
@@ -1209,6 +1210,8 @@ def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema
     if caps := flying_attack_dragon_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
         return caps if cost_schema is None else ()
     if caps := countered_death_return_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
+        return caps if cost_schema is None else ()
+    if caps := monarch_combat_hand_tax_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
         return caps if cost_schema is None else ()
     if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
         return kicked_divided_prevention_node_capabilities(

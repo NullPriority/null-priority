@@ -38,6 +38,9 @@ def extension_choice_handlers():
     from ..rules.flying_attack_dragon_transform import (
         CHOICE_HANDLERS as FADT_CHOICE_HANDLERS,
     )
+    from ..rules.monarch_combat_hand_tax import (
+        CHOICE_HANDLERS as MCHT_CHOICE_HANDLERS,
+    )
     from .extended_resolution_choices import EXTENDED_RESOLUTION_CHOICE_HANDLERS
     from ..semantic_runtime.goldwardens_gambit_runtime import DistinctEquipmentChoiceHandler
 
@@ -68,5 +71,6 @@ def extension_choice_handlers():
         *ESLLD_CHOICE_HANDLERS,
         *ESG_CHOICE_HANDLERS,
         *FADT_CHOICE_HANDLERS,
+        *MCHT_CHOICE_HANDLERS,
         *EXTENDED_RESOLUTION_CHOICE_HANDLERS,
     )

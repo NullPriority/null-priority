@@ -585,11 +585,15 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.countered_creature_dies_delayed_return import (
         countered_death_return_runtime_dependencies,
     )
+    from ..rules.monarch_combat_hand_tax import (
+        monarch_combat_hand_tax_runtime_dependencies,
+    )
     for resolver, label in (
         (upkeep_counter_toggle_program_dependencies, 'scheduled_upkeep_counter_toggle'),
         (end_step_life_loss_draw_program_dependencies, 'scheduled_end_step_life_loss_draw'),
         (flying_attack_dragon_runtime_dependencies, 'flying_attack_dragon_transform'),
         (countered_death_return_runtime_dependencies, 'countered_creature_dies_delayed_return'),
+        (monarch_combat_hand_tax_runtime_dependencies, 'monarch_combat_hand_tax'),
     ):
         try:
             required.update(resolver(program))

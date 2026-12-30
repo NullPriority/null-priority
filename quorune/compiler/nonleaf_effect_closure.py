@@ -991,6 +991,13 @@ def _counter_and_permanent_result_closure(program):
                 return bool(countered_death_return_runtime_dependencies(program))
             except (TypeError, ValueError, KeyError):
                 return False
+        if op_name == "monarch_combat_hand_tax":
+            from ..rules.monarch_combat_hand_tax import monarch_combat_hand_tax_runtime_dependencies
+
+            try:
+                return bool(monarch_combat_hand_tax_runtime_dependencies(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     if (
         len(program.effects) == 1
         and program.target_schema is None

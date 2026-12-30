@@ -1336,6 +1336,11 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_controller_monarch_upkeep(host, program, context, controller)
         if OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY in program.capability_dependencies:
             return recheck_opponent_monarch_upkeep(host, program, context, controller)
+        from .monarch_combat_hand_tax import recheck_monarch_combat_hand_tax
+
+        hand_tax = recheck_monarch_combat_hand_tax(host, program, context, controller)
+        if hand_tax is not None:
+            return hand_tax
         from .main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY
 
         if ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY in program.capability_dependencies:
