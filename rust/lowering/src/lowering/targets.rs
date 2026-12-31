@@ -1579,14 +1579,15 @@ fn parse_target_state_predicate(
             "state_predicate target filter requires schema version 6+",
         ));
     }
-    if zone != Zone::Battlefield {
+    let state = value.as_object().ok_or_else(|| {
+        LoweringError::native("state_predicate must be a mapping of closed state flags")
+    })?;
+    let exile_suspended_only = zone == Zone::Exile && state.len() == 1 && state.contains_key("suspended");
+    if zone != Zone::Battlefield && !exile_suspended_only {
         return Err(LoweringError::native(
             "state_predicate target filter requires an exact battlefield zone scope",
         ));
     }
-    let state = value.as_object().ok_or_else(|| {
-        LoweringError::native("state_predicate must be a mapping of closed state flags")
-    })?;
     if state.is_empty() {
         return Err(LoweringError::native(
             "state_predicate must specify at least one condition",
@@ -1918,7 +1919,19 @@ fn validate_object_domain(
     let has_v6_fields = V6_CHARACTERISTIC_FIELDS
         .iter()
         .any(|key| map.contains_key(*key));
-    if has_v6_fields && !is_multi_zone && !matches!(zone, Zone::Battlefield | Zone::Graveyard) {
+    let is_exile_suspended_only = zone == Zone::Exile
+        && V6_CHARACTERISTIC_FIELDS.iter().all(|key| {
+            !map.contains_key(*key)
+                || (*key == "state_predicate"
+                    && map.get("state_predicate")
+                        .and_then(Value::as_object)
+                        .is_some_and(|sp| sp.len() == 1 && sp.contains_key("suspended")))
+        });
+    if has_v6_fields
+        && !is_multi_zone
+        && !matches!(zone, Zone::Battlefield | Zone::Graveyard)
+        && !is_exile_suspended_only
+    {
         return Err(LoweringError::native(
             "unsupported battlefield target qualifier",
         ));

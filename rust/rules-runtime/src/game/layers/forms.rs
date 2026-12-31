@@ -3418,7 +3418,7 @@ mod tests {
             .unwrap()
             .expect("battlefield object should produce CopyValues");
         assert_eq!(bf_values.name.as_deref(), Some("Legendary Bear Fixture"));
-        assert_eq!(bf_values.mana_value, Some(0));
+        assert_eq!(bf_values.mana_value, Some(2));
         assert_eq!(bf_values.card_types.as_deref(), Some(&[CardType::Creature][..]));
         assert_eq!(bf_values.subtypes.as_deref(), Some(&["Bear".to_owned()][..]));
         assert_eq!(

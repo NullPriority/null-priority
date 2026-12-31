@@ -1724,10 +1724,7 @@ mod tests {
             }
             other => panic!("unexpected event: {other:?}"),
         }
-        assert_eq!(
-            classify_missing_trigger(6, &batched).unwrap().variant,
-            MissingTriggerVariant::OneOrMoreBatchDamage
-        );
+        assert!(classify_missing_trigger(6, &batched).is_none());
     }
 
     #[test]

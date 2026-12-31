@@ -1906,6 +1906,11 @@ fn lower_enter_any_disjunction(
     if raw_branches.len() != 2 {
         return Ok(None);
     }
+    if clauses.iter().enumerate().any(|(idx, clause)| {
+        idx != or_idx && clause.get("field").and_then(Value::as_str) == Some("card")
+    }) {
+        return Ok(None);
+    }
 
     let mut lowered = Vec::with_capacity(2);
     for branch in raw_branches {

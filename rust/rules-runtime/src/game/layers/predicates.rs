@@ -2447,6 +2447,7 @@ mod tests {
             predicate: Some(ObjectPredicate {
                 zones: vec![Zone::Battlefield],
                 types_all: vec![CardType::Creature],
+                exclude_source: true,
                 ..ObjectPredicate::default()
             }),
             player: None,

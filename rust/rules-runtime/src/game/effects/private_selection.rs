@@ -2222,7 +2222,7 @@ mod tests {
             }),
             aura_enchant: None,
             abilities: vec![AbilityDefinition {
-                id: "20000000-0000-0000-0000-000000000010:spell".into(),
+                id: format!("{card_id}:spell"),
                 kind: AbilityKind::Spell,
                 targets: vec![],
                 instructions: vec![],
@@ -3214,7 +3214,7 @@ mod tests {
             }),
             aura_enchant: None,
             abilities: vec![AbilityDefinition {
-                id: "20000000-0000-0000-0000-000000000010:spell".into(),
+                id: format!("{card_id}:spell"),
                 kind: AbilityKind::Spell,
                 targets: vec![],
                 instructions: vec![],

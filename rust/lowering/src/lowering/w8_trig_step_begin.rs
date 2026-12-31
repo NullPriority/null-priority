@@ -1141,24 +1141,15 @@ fn parse_condition_payload(
                 &map["minimum"],
                 "controller_creatures_total_toughness_at_least.minimum",
             )?;
-            if minimum < 0 {
+            if minimum < 1 {
                 return Err(LoweringError::native(
-                    "controller_creatures_total_toughness_at_least minimum must be non-negative",
+                    "controller_creatures_total_toughness_at_least minimum must be positive",
                 ));
             }
             Ok(StepBeginInterveningSpec::NativePublic(
-                PublicCondition::QuantityAtLeast {
-                    subject: ConditionSubject::Source,
-                    quantity: QueryQuantity {
-                        domain: QueryDomain::Battlefield,
-                        predicate: ObjectPredicate {
-                            zones: vec![Zone::Battlefield],
-                            controller: ControllerRelation::ContextController,
-                            types_all: vec![CardType::Creature],
-                            ..ObjectPredicate::default()
-                        },
-                        reduction: QueryReduction::Sum(EffectiveStat::Toughness),
-                    },
+                PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Toughness,
+                    reduction: NativePowerAggregateReduction::Sum,
                     minimum,
                 },
             ))
@@ -3011,18 +3002,9 @@ mod tests {
                     assert_eq!(
                         sub.intervening,
                         Some(InterveningCondition::Public {
-                            condition: PublicCondition::QuantityAtLeast {
-                                subject: ConditionSubject::Source,
-                                quantity: QueryQuantity {
-                                    domain: QueryDomain::Battlefield,
-                                    predicate: ObjectPredicate {
-                                        zones: vec![Zone::Battlefield],
-                                        controller: ControllerRelation::ContextController,
-                                        types_all: vec![CardType::Creature],
-                                        ..ObjectPredicate::default()
-                                    },
-                                    reduction: QueryReduction::Sum(EffectiveStat::Toughness),
-                                },
+                            condition: PublicCondition::PublicPowerAggregateAtLeast {
+                                characteristic: EffectiveStat::Toughness,
+                                reduction: NativePowerAggregateReduction::Sum,
                                 minimum: 10,
                             },
                         })

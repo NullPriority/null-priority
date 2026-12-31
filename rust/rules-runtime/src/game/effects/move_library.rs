@@ -674,15 +674,14 @@ mod tests {
 
         // Exile
         {
-            let mut state = build_state(
-                &catalog,
-                vec![fixture_card(SPELL, OWNER, OWNER, Zone::Hand)],
-            );
-            let source_id = state.objects_in(OWNER, Zone::Hand)[0];
-            let initial_ref = state.card(source_id).unwrap().reference();
+            let mut state = build_state(&catalog, vec![]);
             let source_ref = state
-                .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+                .insert_card(
+                    fixture_card(SPELL, OWNER, CONTROLLER, Zone::Stack),
+                    crate::game::state::ObjectKind::Card,
+                )
                 .unwrap();
+            let source_id = source_ref.id;
             let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
 
             let progress = execute_move_source_to_owner_zone(
@@ -700,7 +699,8 @@ mod tests {
             ));
             assert_eq!(state.objects_in(OWNER, Zone::Exile), &[source_id]);
             assert!(state.objects_in(CONTROLLER, Zone::Exile).is_empty());
-            assert!(state.objects_in(CONTROLLER, Zone::Stack).is_empty());
+            assert_eq!(state.card(source_id).unwrap().zone, Zone::Exile);
+            assert_eq!(state.card(source_id).unwrap().owner, OWNER);
             assert_eq!(
                 state.card(source_id).unwrap().reference().incarnation,
                 source_ref.incarnation + 1
@@ -711,17 +711,16 @@ mod tests {
         {
             let mut state = build_state(
                 &catalog,
-                vec![
-                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
-                    fixture_card(SPELL, OWNER, OWNER, Zone::Hand),
-                ],
+                vec![fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library)],
             );
             let existing = state.objects_in(OWNER, Zone::Library).to_vec();
-            let source_id = state.objects_in(OWNER, Zone::Hand)[0];
-            let initial_ref = state.card(source_id).unwrap().reference();
             let source_ref = state
-                .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+                .insert_card(
+                    fixture_card(SPELL, OWNER, CONTROLLER, Zone::Stack),
+                    crate::game::state::ObjectKind::Card,
+                )
                 .unwrap();
+            let source_id = source_ref.id;
             let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
 
             let progress = execute_move_source_to_owner_zone(
@@ -740,7 +739,8 @@ mod tests {
             let lib = state.objects_in(OWNER, Zone::Library);
             assert_eq!(lib, &[source_id, existing[0]]);
             assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
-            assert!(state.objects_in(CONTROLLER, Zone::Stack).is_empty());
+            assert_eq!(state.card(source_id).unwrap().zone, Zone::Library);
+            assert_eq!(state.card(source_id).unwrap().owner, OWNER);
             assert_eq!(
                 state.card(source_id).unwrap().reference().incarnation,
                 source_ref.incarnation + 1
@@ -754,15 +754,14 @@ mod tests {
             destination: Zone::Exile,
             position: None,
         }]);
-        let mut state = build_state(
-            &catalog,
-            vec![fixture_card(SPELL, OWNER, OWNER, Zone::Hand)],
-        );
-        let source_id = state.objects_in(OWNER, Zone::Hand)[0];
-        let initial_ref = state.card(source_id).unwrap().reference();
+        let mut state = build_state(&catalog, vec![]);
         let source_ref = state
-            .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+            .insert_card(
+                fixture_card(SPELL, OWNER, CONTROLLER, Zone::Stack),
+                crate::game::state::ObjectKind::Card,
+            )
             .unwrap();
+        let source_id = source_ref.id;
 
         // Copy of a spell does not move the underlying card on the stack.
         let mut copy_entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
@@ -780,7 +779,8 @@ mod tests {
             progress,
             EffectProgress::Complete(InstructionOutcome::Skipped)
         ));
-        assert_eq!(state.objects_in(CONTROLLER, Zone::Stack), &[source_id]);
+        assert_eq!(state.card(source_id).unwrap().zone, Zone::Stack);
+        assert_eq!(state.card(source_id).unwrap().controller, CONTROLLER);
         assert!(state.objects_in(OWNER, Zone::Exile).is_empty());
 
         // Non-spell stack entry does not use the stack-spell source path.
@@ -799,7 +799,8 @@ mod tests {
             progress,
             EffectProgress::Complete(InstructionOutcome::Skipped)
         ));
-        assert_eq!(state.objects_in(CONTROLLER, Zone::Stack), &[source_id]);
+        assert_eq!(state.card(source_id).unwrap().zone, Zone::Stack);
+        assert_eq!(state.card(source_id).unwrap().controller, CONTROLLER);
         assert!(state.objects_in(OWNER, Zone::Exile).is_empty());
 
         // Stale incarnation (already left stack) is skipped.
@@ -836,14 +837,15 @@ mod tests {
                 fixture_card(CREATURE_A, OWNER, OWNER, Zone::Library),
                 fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
                 fixture_card(CREATURE_C, OWNER, OWNER, Zone::Library),
-                fixture_card(SPELL, OWNER, OWNER, Zone::Hand),
             ],
         );
-        let source_id = state.objects_in(OWNER, Zone::Hand)[0];
-        let initial_ref = state.card(source_id).unwrap().reference();
         let source_ref = state
-            .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+            .insert_card(
+                fixture_card(SPELL, OWNER, CONTROLLER, Zone::Stack),
+                crate::game::state::ObjectKind::Card,
+            )
             .unwrap();
+        let source_id = source_ref.id;
         let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
 
         let progress = execute_move_source_to_owner_zone(

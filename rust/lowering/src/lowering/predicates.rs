@@ -657,7 +657,24 @@ fn parse_state_predicate(
         return Ok((tapped, combat_state, counter_absence, None));
     }
 
-    if resolved_zones != [Zone::Battlefield] {
+    let has_battlefield_only_flags = equipped.is_some()
+        || enchanted.is_some()
+        || goaded.is_some()
+        || entered_this_turn.is_some()
+        || modified.is_some()
+        || monstrous.is_some()
+        || face_down.is_some()
+        || has_any_counter.is_some()
+        || counter_minimum.is_some();
+
+    let zone_ok = resolved_zones == [Zone::Battlefield]
+        || (!has_battlefield_only_flags
+            && suspended.is_some()
+            && counter_absence.is_none()
+            && tapped.is_none()
+            && combat_state.is_none()
+            && resolved_zones == [Zone::Exile]);
+    if !zone_ok {
         return Err(LoweringError::native(
             "state_predicate requires an exact battlefield zone scope",
         ));

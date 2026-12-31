@@ -4045,7 +4045,7 @@ mod tests {
             .is_err()
         );
 
-        // Overlay must fail closed instead of dropping overlay semantics
+        // Closed V6 subtype+keywords overlay lowers losslessly to ModifyTargetSubtypes.
         let overlay_node = json!({
             "op": "apply_source_characteristics_until_end_of_turn",
             "card": "$target.0",
@@ -4056,10 +4056,32 @@ mod tests {
             },
             "schema_version": 12
         });
-        assert!(
+        assert!(matches!(
             lower_source_or_target_modifier_w7(
                 &ctx_v6,
                 overlay_node.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            ),
+            Ok(Operation::ModifyTargetSubtypes { target: 0, .. })
+        ));
+
+        // Unsupported overlay field still fails closed.
+        let bad_overlay_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "characteristics": {
+                "keywords": ["Flying"],
+                "schema_version": 3,
+                "subtype": "Avatar",
+                "set_colors": ["Red"]
+            },
+            "schema_version": 12
+        });
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx_v6,
+                bad_overlay_node.as_object().unwrap(),
                 &[TargetRequirement::Creature],
                 &mut derivatives,
             )

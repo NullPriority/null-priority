@@ -1181,7 +1181,7 @@ mod tests {
         let _turn = scheduler::turn(&state).number;
 
         assert!(
-            apply_chosen_source_shield(
+            !apply_chosen_source_shield(
                 &mut state,
                 &catalog,
                 &entry,
@@ -1191,6 +1191,16 @@ mod tests {
                     amount: AmountExpr::Fixed(0),
                 },
                 Some(Duration::UntilEndOfTurn),
+            )
+            .unwrap()
+        );
+        assert!(
+            events::build_chosen_source_shield_modifier(
+                creature_b,
+                Some(DamageTarget::Player(CASTER)),
+                Some(0),
+                None,
+                "Invalid chosen source shield".into(),
             )
             .is_err()
         );
@@ -1247,16 +1257,17 @@ mod tests {
 
     #[test]
     fn chosen_source_redirection_redirects_only_chosen_source_and_validates_version() {
-        let (catalog, mut state, entry, creature_a, creature_b) = setup_with_creatures(
-            vec![],
+        let (catalog, mut state, mut entry, creature_a, creature_b) = setup_with_creatures(
+            vec![TargetRequirement::Player],
             Operation::CreateDamagePreventionShield {
-                subject: DamagePreventionSubject::Any,
+                subject: DamagePreventionSubject::Target { slot: 0 },
                 mode: DamagePreventionMode::NextInstance,
                 damage_kind: DamagePreventionKind::Any,
                 application_group: None,
                 scope: None,
             },
         );
+        entry.object.targets = vec![Target::Player { seat: OPPONENT }];
         let _turn = scheduler::turn(&state).number;
 
         assert!(
@@ -1266,7 +1277,7 @@ mod tests {
                 &entry,
                 creature_b,
                 &DamagePreventionSubject::Controller,
-                &DamagePreventionSubject::Any,
+                &DamagePreventionSubject::Target { slot: 0 },
                 Some(Duration::UntilEndOfTurn),
                 Some(99),
             )
@@ -1279,7 +1290,7 @@ mod tests {
             &entry,
             creature_b,
             &DamagePreventionSubject::Controller,
-            &DamagePreventionSubject::Any,
+            &DamagePreventionSubject::Target { slot: 0 },
             Some(Duration::UntilEndOfTurn),
             Some(1),
         )

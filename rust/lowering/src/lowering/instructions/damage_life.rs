@@ -1774,10 +1774,22 @@ mod tests {
                 "schema_version": 1
             }
         }));
-        let err = lower_choose_damage_source(&ctx_v6, &shield, &[], &mut derivs).unwrap_err();
-        assert!(
-            err.to_string().contains("choose_damage_source"),
-            "unexpected err: {err}"
+        let op = lower_choose_damage_source(&ctx_v6, &shield, &[], &mut derivs).unwrap();
+        assert_eq!(
+            op,
+            Operation::ChooseDamageSource {
+                prompt: "Choose the source whose damage will be prevented.".to_string(),
+                source_predicate:
+                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourcePredicate::SourceEntryDesignation {
+                        designation: "color".to_string(),
+                    },
+                outcome:
+                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
+                        subject: DamagePreventionSubject::Controller,
+                        mode: DamagePreventionMode::NextInstance,
+                        duration: Some(Duration::UntilEndOfTurn),
+                    },
+            }
         );
 
         let amount_shield = obj(json!({
@@ -1810,17 +1822,27 @@ mod tests {
                 "zones": ["battlefield"]
             }
         }));
-        let err_amt = lower_choose_damage_source(
+        let amt_op = lower_choose_damage_source(
             &ctx_v6,
             &amount_shield,
             &[TargetRequirement::Creature],
             &mut derivs,
         )
-        .unwrap_err();
-        assert!(
-            err_amt.to_string().contains("choose_damage_source"),
-            "unexpected err: {err_amt}"
-        );
+        .unwrap();
+        assert!(matches!(
+            amt_op,
+            Operation::ChooseDamageSource {
+                outcome:
+                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Shield {
+                        subject: DamagePreventionSubject::Target { slot: 0 },
+                        mode: DamagePreventionMode::Amount {
+                            amount: AmountExpr::Fixed(3),
+                        },
+                        duration: Some(Duration::UntilEndOfTurn),
+                    },
+                ..
+            }
+        ));
 
         let redir = obj(json!({
             "op": "choose_damage_source",
@@ -1852,17 +1874,26 @@ mod tests {
                 "zones": ["battlefield"]
             }
         }));
-        let err_rd = lower_choose_damage_source(
+        let rd_op = lower_choose_damage_source(
             &ctx_v6,
             &redir,
             &[TargetRequirement::Creature],
             &mut derivs,
         )
-        .unwrap_err();
-        assert!(
-            err_rd.to_string().contains("choose_damage_source"),
-            "unexpected err: {err_rd}"
-        );
+        .unwrap();
+        assert!(matches!(
+            rd_op,
+            Operation::ChooseDamageSource {
+                outcome:
+                    _np_rules_native::game::artifacts::instruction::ChooseDamageSourceOutcome::Redirection {
+                        subject: DamagePreventionSubject::Controller,
+                        destination: DamagePreventionSubject::Target { slot: 0 },
+                        duration: Some(Duration::UntilEndOfTurn),
+                        chosen_source_redirection_version: Some(2),
+                    },
+                ..
+            }
+        ));
     }
 
     #[test]

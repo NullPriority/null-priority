@@ -5851,7 +5851,7 @@ mod tests {
                 "colors_any": [],
                 "commander": null,
                 "controller": null,
-                "exclude_ref": "source_zone_object",
+                "exclude_ref": "$source.zone_object",
                 "excluded_controllers": [],
                 "excluded_subtypes": [],
                 "excluded_types": [],
@@ -5931,6 +5931,8 @@ mod tests {
         );
 
         let more_life = json!({
+            "amount": null,
+            "counter_name": null,
             "kind": "controller_more_life_than_opponent",
             "schema_version": 1
         });

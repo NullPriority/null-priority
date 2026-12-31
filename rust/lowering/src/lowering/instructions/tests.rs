@@ -2128,14 +2128,22 @@ fn wave8z1_source_modifier_optional_targets_fail_closed() {
         );
     }
 
+    // Dwarven Thaumaturgist: P/T switch (schema_version 12) now lowers losslessly.
+    let dwarven = json!({
+        "op": "apply_source_characteristics_until_end_of_turn",
+        "card": "$target.0",
+        "schema_version": 12,
+    });
+    assert_eq!(
+        lower_instruction(&ctx_v6, &dwarven, &targets).unwrap(),
+        Operation::SwitchPowerToughness {
+            target: Some(0),
+            predicate: None,
+        }
+    );
+
     // Unsupported W8W-7 shapes remain strictly fail-closed on v6.
     for bad in [
-        // Dwarven Thaumaturgist: P/T switch (schema_version 12)
-        json!({
-            "op": "apply_source_characteristics_until_end_of_turn",
-            "card": "$target.0",
-            "schema_version": 12,
-        }),
         // Indigo Faerie: color override (schema_version 22)
         json!({
             "op": "apply_source_characteristics_until_end_of_turn",

@@ -4589,8 +4589,28 @@ fn wave7m_off_turn_spell_cast_graft_and_is_source_any_of_lower_and_fail_closed()
         })),
         &[COVERAGE_FRAGMENT],
     );
-    // mana_value inside any_of branch fails closed.
-    assert!(run_lower(6, &bad_mv).unwrap().is_none());
+    // mana_value inside any_of branch now lowers losslessly via TriggerEvent::Subscriptions,
+    // preserving mana_value_at_most on the second branch (never dropped).
+    assert!(matches!(
+        run_lower(6, &bad_mv).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(ref subs),
+        } if subs.len() == 2
+            && matches!(
+                subs[0].timing,
+                Timing::Zone {
+                    subject: SubjectRelation::Source,
+                    ..
+                }
+            )
+            && matches!(
+                subs[1].timing,
+                Timing::Zone {
+                    mana_value_at_most: Some(3),
+                    ..
+                }
+            )
+    ));
 
     // (b) Top-level subject (`card ne $source.ref`) combined with any_of fails closed.
     let bad_mixed_subject = make_ability(
@@ -5922,7 +5942,7 @@ fn spell_cast_origin_target_controllers_qualified_guards_attack_bridge_and_self_
             }),
         }
     );
-    assert!(run_lower(5, &controlled_count).unwrap().is_none());
+    assert!(run_lower(5, &controlled_count).is_err());
 
     // 6. damage.dealt.self fallback pins source_relation = Source and rejects contradictory relations.
     let self_dmg_creature = make_ability(
@@ -5936,12 +5956,22 @@ fn spell_cast_origin_target_controllers_qualified_guards_attack_bridge_and_self_
         })),
         &[COVERAGE_FRAGMENT],
     );
-    assert!(matches!(
+    assert_eq!(
         run_lower(6, &self_dmg_creature).unwrap().unwrap(),
         AbilityKind::Triggered {
-            event: TriggerEvent::DamageDealtFiltered { ref filter, .. },
-        } if filter.source_relation == DamageSourceRelation::Source
-    ));
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::SelfDamageDealt {
+                    recipient: DamageRecipientKind::Creature,
+                    combat: None,
+                    opponents_only: false,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
     let self_dmg_conflict = make_ability(
         "damage.dealt.self",
         "battlefield",
