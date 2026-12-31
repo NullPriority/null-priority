@@ -56,7 +56,7 @@ pub(super) fn lower_choose_option_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::choose_option::lower_choose_option(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::zone_moves::graveyard_return::lower_entry_return_payment(
+        Err(_) => super::zone_moves::graveyard_return::lower_entry_return_payment(
             ctx,
             map,
             targets,
@@ -70,8 +70,7 @@ pub(super) fn lower_choose_option_with_w7(
         })
         .or_else(|_| {
             super::super::choose_option::modes::lower_choose_option_w7(ctx, map, targets, derivatives)
-        })
-        .map_err(|_| existing_err),
+        }),
     }
 }
 
@@ -83,16 +82,17 @@ pub(super) fn lower_choose_objects_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::choose_option::lower_controlled_return(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => crate::lowering::instructions::control_stack_turns::copy_tokens_transform::lower_choose_objects_copy_source(
-            ctx,
-            map,
-            targets,
-            derivatives,
-        )
-        .or_else(|_| {
+        Err(_) => {
+            if map.contains_key("copy_source") {
+                return crate::lowering::instructions::control_stack_turns::copy_tokens_transform::lower_choose_objects_copy_source(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                );
+            }
             super::super::choose_option::modes::lower_choose_objects_w7(ctx, map, targets, derivatives)
-        })
-        .map_err(|_| existing_err),
+        }
     }
 }
 
@@ -104,7 +104,7 @@ pub(super) fn lower_offer_optional_payment_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::batch_ops::lower_offer_optional_payment(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
+        Err(_) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
             ctx,
             map,
             targets,
@@ -117,8 +117,7 @@ pub(super) fn lower_offer_optional_payment_with_w7(
                 targets,
                 derivatives,
             )
-        })
-        .map_err(|_| existing_err),
+        }),
     }
 }
 
@@ -1123,7 +1122,7 @@ pub(super) fn lower_optional_mana_payment(
     }
     match lower_optional_mana_payment_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
+        Err(_) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
             ctx,
             map,
             targets,
@@ -1136,8 +1135,7 @@ pub(super) fn lower_optional_mana_payment(
                 targets,
                 derivatives,
             )
-        })
-        .map_err(|_| existing_err),
+        }),
     }
 }
 
@@ -1682,6 +1680,126 @@ mod tests {
         assert!(
             lower_optional_mana_payment(&v6_ctx, extra_field.as_object().unwrap(), &[], &mut derivatives)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn lower_offer_optional_payment_with_w7_lowers_untargeted_reflexive_and_surfaces_target_schema_error() {
+        let untargeted = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "payment": {
+                "amount": 1,
+                "kind": "sacrifice",
+                "predicate": { "types_any": ["creature"], "zones": ["battlefield"] },
+                "requirements": null,
+                "schema_version": 2
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 1,
+                "mechanic_ids": ["cr-121-drawing-a-card"],
+                "target_schema": null,
+                "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+            }
+        });
+        let (rec, prog) = make_spell_ctx_data(vec![untargeted.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivatives = Vec::new();
+        let lowered = lower_offer_optional_payment_with_w7(
+            &ctx,
+            untargeted.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("untargeted reflexive sacrifice should lower");
+        assert!(matches!(
+            lowered,
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::Sacrifice { amount: 1, .. },
+                mandatory: false,
+                ref then_body,
+                ref else_body,
+            } if else_body.is_empty()
+                && matches!(
+                    then_body.as_slice(),
+                    [Operation::ReflexiveTrigger {
+                        controller: RecipientRef::Controller,
+                        target_schema_present: false,
+                        body,
+                        paid_x_binding: false,
+                        mechanic_ids,
+                    }] if body == &vec![Operation::Draw { amount: 1 }]
+                        && mechanic_ids == &vec!["cr-121-drawing-a-card".to_string()]
+                )
+        ));
+
+        let targeted = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "payment": {
+                "amount": 1,
+                "kind": "sacrifice",
+                "predicate": { "types_any": ["creature"], "zones": ["battlefield"] },
+                "requirements": null,
+                "schema_version": 2
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 1,
+                "mechanic_ids": ["cr-115-targets"],
+                "target_schema": { "categories": ["permanent"], "count": 1, "zones": ["battlefield"] },
+                "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+            }
+        });
+        let err = lower_offer_optional_payment_with_w7(
+            &ctx,
+            targeted.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(
+            err.message.contains("target_schema"),
+            "expected reflexive target_schema diagnostic, got: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn lower_choose_objects_with_w7_surfaces_copy_source_diagnostic() {
+        let op = json!({
+            "op": "choose_objects",
+            "copy_source": "$context.event_spell_copy_source",
+            "player": "$controller",
+            "stack": "$context.stack",
+            "counter_kinds_cast_copy": { "schema_version": 1 }
+        });
+        let (rec, prog) = make_spell_ctx_data(vec![op.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivatives = Vec::new();
+        let err = lower_choose_objects_with_w7(
+            &ctx,
+            op.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(
+            err.message.contains("Operation::CopyStackItem"),
+            "expected CopyStackItem diagnostic, got: {}",
+            err.message
         );
     }
 }

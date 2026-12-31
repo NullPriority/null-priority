@@ -39,6 +39,15 @@ const COUNT_KEYS: &[&str] = &[
 
 const DEVOTION_EXTRA_KEYS: &[&str] = &["reduction", "mana_colors", "multiplier", "offset"];
 const V2_STRIPPED_EXTRA_KEYS: &[&str] = &["reduction", "mana_colors"];
+const V7_LITERAL_NAME_EXTRA_KEYS: &[&str] = &[
+    "reduction",
+    "mana_colors",
+    "multiplier",
+    "offset",
+    "literal_name",
+];
+const V7_LITERAL_NAME_STRIPPED_EXTRA_KEYS: &[&str] =
+    &["reduction", "mana_colors", "literal_name"];
 
 const SCALAR_KEYS: &[&str] = &[
     "binding_id",
@@ -680,10 +689,15 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
         } else {
             has_exact_keys(map, COUNT_KEYS)
         };
-    let is_v2_shape = schema_version >= 6
+    let is_v7_literal_shape = schema_version >= 6
+        && envelope_version == Some(7)
+        && (has_exact_keys_plus(map, COUNT_KEYS, V7_LITERAL_NAME_EXTRA_KEYS)
+            || has_exact_keys_plus(map, COUNT_KEYS, V7_LITERAL_NAME_STRIPPED_EXTRA_KEYS));
+    let is_v2_shape = (schema_version >= 6
         && matches!(envelope_version, Some(2 | 5 | 6))
         && (has_exact_keys_plus(map, COUNT_KEYS, DEVOTION_EXTRA_KEYS)
-            || has_exact_keys_plus(map, COUNT_KEYS, V2_STRIPPED_EXTRA_KEYS));
+            || has_exact_keys_plus(map, COUNT_KEYS, V2_STRIPPED_EXTRA_KEYS)))
+        || is_v7_literal_shape;
     if is_v2_shape {
         let mana_colors_empty = match &map["mana_colors"] {
             Value::Null => true,
@@ -722,13 +736,46 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
     let scope_name = exact_str(&map["scope"], "quantity.scope")?;
     let raw_query = &map["query"];
     let raw_reduction = map.get("reduction").and_then(Value::as_str);
+    let literal_name = if is_v7_literal_shape {
+        match map.get("literal_name") {
+            None | Some(Value::Null) => None,
+            Some(value) => {
+                let name = exact_str(value, "quantity.literal_name")?;
+                if name.is_empty()
+                    || name.trim() != name
+                    || name.contains('\n')
+                    || name.contains('\r')
+                {
+                    return Err(LoweringError::native(
+                        "quantity `literal_name` requires a nonempty trimmed single-line string",
+                    ));
+                }
+                Some(name.to_string())
+            }
+        }
+    } else {
+        None
+    };
+    let apply_literal_name = |predicate: &mut ObjectPredicate| -> LoweringResult<()> {
+        if let Some(ref name) = literal_name {
+            if let Some(existing) = predicate.literal_name.as_deref()
+                && existing != name.as_str()
+            {
+                return Err(LoweringError::native(
+                    "conflicting literal_name on quantity and object predicate",
+                ));
+            }
+            predicate.literal_name = Some(name.clone());
+        }
+        Ok(())
+    };
 
     // Domain (distinct basic land types among controlled/opponent/all lands).
     if matches!(
         raw_reduction,
         Some("basic_land_types" | "distinct_basic_land_types" | "domain")
     ) {
-        if schema_version < 6 || exclude_source {
+        if schema_version < 6 || exclude_source || literal_name.is_some() {
             return Err(LoweringError::native(
                 "domain basic land type query requires schema version 6+ without source exclusion",
             ));
@@ -757,10 +804,33 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
         Some(name) => parse_query_reduction(name, schema_version)?,
     };
 
+    if scope_name == "controller_opponent_count" {
+        if schema_version < 6
+            || !raw_query.is_null()
+            || exclude_source
+            || literal_name.is_some()
+            || reduction != QueryReduction::Count
+        {
+            return Err(LoweringError::native(
+                "controller_opponent_count requires schema version 6+ with null query, no source exclusion, and object_count reduction",
+            ));
+        }
+        let quantity = QueryQuantity {
+            domain: QueryDomain::OpponentCount,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        quantity
+            .validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(quantity);
+    }
+
     if query_has_single_zone(raw_query, "hand") {
         if schema_version >= 4
             && scope_name == "controller_zone"
             && !exclude_source
+            && literal_name.is_none()
             && reduction == QueryReduction::Count
         {
             let predicate = lower_object_predicate_ext(
@@ -795,7 +865,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             ));
         }
         let scope = parse_zone_scope(scope_name)?;
-        let predicate = lower_quantity_predicate_in_zone(
+        let mut predicate = lower_quantity_predicate_in_zone(
             raw_query,
             Zone::Hand,
             None,
@@ -803,6 +873,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             schema_version,
             schema_version >= 6,
         )?;
+        apply_literal_name(&mut predicate)?;
         let quantity = QueryQuantity {
             domain: QueryDomain::Hand { scope },
             predicate,
@@ -829,7 +900,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             "library" => (QueryDomain::Library { scope }, Zone::Library),
             _ => unreachable!(),
         };
-        let predicate = lower_quantity_predicate_in_zone(
+        let mut predicate = lower_quantity_predicate_in_zone(
             raw_query,
             zone,
             None,
@@ -837,6 +908,7 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             schema_version,
             schema_version >= 6,
         )?;
+        apply_literal_name(&mut predicate)?;
         let quantity = QueryQuantity {
             domain,
             predicate,
@@ -876,13 +948,14 @@ pub fn lower_public_query(raw: &Value, schema_version: u16) -> LoweringResult<Qu
             ));
         }
     };
-    let predicate = lower_quantity_predicate(
+    let mut predicate = lower_quantity_predicate(
         raw_query,
         controller,
         Some(exclude_source),
         schema_version,
         false,
     )?;
+    apply_literal_name(&mut predicate)?;
     let quantity = QueryQuantity {
         domain,
         predicate,
@@ -2269,6 +2342,7 @@ fn lower_history_count_condition(
             exclude_lands: true,
         },
         ("creature_attacked", "count", [], [], []) => TurnMetric::CreaturesAttacked { scope },
+        ("spell_warped", "count", [], [], []) => TurnMetric::SpellsWarped { scope },
         ("card_left_graveyard", "count", [], [], []) => TurnMetric::CardsLeftGraveyard { scope },
         ("permanent_sacrificed", "count", [], [], []) => TurnMetric::PermanentsSacrificed {
             scope,
@@ -6554,5 +6628,222 @@ mod tests {
         let mut bound_act = act_toughness.clone();
         bound_act["binding_id"] = json!("b1");
         assert!(lower_amount_with_paid_object(&bound_act, Some(act_verified), None, 6).is_err());
+    }
+
+    #[test]
+    fn lowers_controller_opponent_count_public_query_and_rejects_nonnull_query() {
+        let valid = json!({
+            "counter_name": null,
+            "exclude_attached_object": false,
+            "exclude_source": false,
+            "mana_colors": [],
+            "multiplier": 1,
+            "offset": 0,
+            "query": null,
+            "reduction": "object_count",
+            "schema_version": 2,
+            "scope": "controller_opponent_count"
+        });
+        assert_eq!(
+            lower_public_query(&valid, 6).unwrap(),
+            QueryQuantity {
+                domain: QueryDomain::OpponentCount,
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            }
+        );
+        assert!(lower_public_query(&valid, 5).is_err());
+
+        let mut with_query = valid.clone();
+        with_query["query"] = json!({"zones": ["battlefield"]});
+        assert!(lower_public_query(&with_query, 6).is_err());
+
+        let mut with_exclude = valid.clone();
+        with_exclude["exclude_source"] = json!(true);
+        assert!(lower_public_query(&with_exclude, 6).is_err());
+
+        let mut bad_reduction = valid;
+        bad_reduction["reduction"] = json!("distinct_colors");
+        assert!(lower_public_query(&bad_reduction, 6).is_err());
+    }
+
+    #[test]
+    fn lowers_void_history_count_with_spell_warped_and_nonland_left() {
+        let void_condition = json!({
+            "amount": null,
+            "counter_name": null,
+            "kind": "any",
+            "schema_version": 6,
+            "terms": [
+                {
+                    "amount": 1,
+                    "counter_name": null,
+                    "kind": "history_count_at_least",
+                    "schema_version": 8,
+                    "history_query": {
+                        "event": "permanent_left",
+                        "excluded_types": ["land"],
+                        "reduction": "count",
+                        "relation": "any_player",
+                        "schema_version": 1,
+                        "types_all": [],
+                        "types_any": []
+                    }
+                },
+                {
+                    "amount": 1,
+                    "counter_name": null,
+                    "kind": "history_count_at_least",
+                    "schema_version": 8,
+                    "history_query": {
+                        "event": "spell_warped",
+                        "excluded_types": [],
+                        "reduction": "count",
+                        "relation": "any_player",
+                        "schema_version": 1,
+                        "types_all": [],
+                        "types_any": []
+                    }
+                }
+            ]
+        });
+        assert_eq!(
+            lower_public_condition(&void_condition, 6).unwrap(),
+            PublicCondition::Any {
+                conditions: vec![
+                    PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::PermanentsLeft {
+                                scope: ZoneScope::AllPlayers,
+                                exclude_lands: true,
+                            }),
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        },
+                        minimum: 1,
+                    },
+                    PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::SpellsWarped {
+                                scope: ZoneScope::AllPlayers,
+                            }),
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        },
+                        minimum: 1,
+                    },
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn lowers_sv7_literal_name_graveyard_quantity_and_preserves_offset() {
+        let gy_query = |literal_name: &str, scope: &str, offset: i32| {
+            json!({
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "literal_name": literal_name,
+                "mana_colors": [],
+                "multiplier": 1,
+                "offset": offset,
+                "query": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": false,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": ["graveyard"]
+                },
+                "reduction": "object_count",
+                "schema_version": 7,
+                "scope": scope
+            })
+        };
+
+        let ak = gy_query("Accumulated Knowledge", "all_zones", 0);
+        assert_eq!(
+            lower_public_query(&ak, 6).unwrap(),
+            QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::AllPlayers,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    token: Some(false),
+                    literal_name: Some("Accumulated Knowledge".to_string()),
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            }
+        );
+        assert!(lower_public_query(&ak, 5).is_err());
+
+        let ti = gy_query("Take Inventory", "controller_zone", 0);
+        assert_eq!(
+            lower_public_query(&ti, 6).unwrap().domain,
+            QueryDomain::Graveyard {
+                scope: ZoneScope::Controller,
+            }
+        );
+
+        // Non-zero offset fails closed on direct lower_public_query.
+        let feast = gy_query("Feast of Flesh", "all_zones", 1);
+        assert!(lower_public_query(&feast, 6).is_err());
+
+        // Wrapped in public_query_effect_amount preserves offset via AmountExpr::Adjusted.
+        let feast_amount = json!({
+            "binding_id": "b1",
+            "coefficient": 1,
+            "kind": "public_query_effect_amount",
+            "quantity": feast,
+            "schema_version": 2
+        });
+        assert_eq!(
+            lower_amount(&feast_amount, 6).unwrap(),
+            AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Graveyard {
+                            scope: ZoneScope::AllPlayers,
+                        },
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            token: Some(false),
+                            literal_name: Some("Feast of Flesh".to_string()),
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::Count,
+                    },
+                    read: ObjectRead::Current,
+                }),
+                arithmetic: AmountArithmetic {
+                    multiplier: 1,
+                    offset: 1,
+                    divisor: None,
+                    rounding: None,
+                },
+            }
+        );
+
+        // Negative: invalid literal_name and unknown extra field fail closed.
+        assert!(lower_public_query(&gy_query(" ", "all_zones", 0), 6).is_err());
+        assert!(lower_public_query(&gy_query("Bad\nName", "all_zones", 0), 6).is_err());
+        let mut unknown_key = ak;
+        unknown_key["unexpected"] = json!(true);
+        assert!(lower_public_query(&unknown_key, 6).is_err());
     }
 }

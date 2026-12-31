@@ -541,6 +541,7 @@ pub(super) fn validate_result_operands(
         | Operation::SwitchPowerToughness { .. }
         | Operation::RequireBlockingThisCombat { .. }
         | Operation::TapEventObject { .. }
+        | Operation::DestroyEventObject { .. }
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
@@ -841,8 +842,7 @@ pub(super) fn validate_result_operands(
             return Ok(());
         }
         Operation::MoveCounters { optional: true, .. }
-        | Operation::CreateTokenThenCounters { .. }
-        | Operation::DestroyEventObject { .. } => {
+        | Operation::CreateTokenThenCounters { .. } => {
             return Err(invalid_artifact(
                 "operation is not yet admitted by runtime effect execution",
             ));
@@ -855,4 +855,82 @@ pub(super) fn validate_result_operands(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::instruction::EventObjectRef;
+    use crate::game::artifacts::recipient::RegenerationPolicy;
+    use crate::game::artifacts::{
+        CardDefinition, CardProvenance, CardType, ManaColor, ManaCost, fixture_catalog,
+        fixture_catalog_v6,
+    };
+
+    #[test]
+    fn destroy_event_object_requires_schema_v6_and_resolving_kind() {
+        let pin = "3".repeat(64);
+        let dummy = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: "31000000-0000-0000-0000-000000000001".into(),
+            name: "Dummy Creature".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: "31000000-0000-0000-0000-000000000001:spell".into(),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let op = Operation::DestroyEventObject {
+            ref_kind: EventObjectRef::DamagedPermanent,
+            regeneration: RegenerationPolicy::Allowed,
+        };
+        let ability = AbilityDefinition {
+            id: "31000000-0000-0000-0000-000000000001:spell".into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![op.clone()],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let v6 = fixture_catalog_v6(vec![dummy.clone()]).unwrap();
+        let v3 = fixture_catalog(vec![dummy]).unwrap();
+        assert!(
+            validate_result_operands(&v6, &ability, &[], &ability.instructions, &[], &op).is_ok()
+        );
+        assert!(
+            validate_result_operands(&v3, &ability, &[], &ability.instructions, &[], &op).is_err()
+        );
+    }
 }

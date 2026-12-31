@@ -1,112 +1,13 @@
-//! W8_HOOKLIST:
-//! Additive Wave 8G zero-compile submodule for extended counter-stack resolution,
-//! LKI `expected_zone_change_counter` bindings, `ability_fragment` protection grants,
-//! and target-schema `damage_history` filters.
+//! Extended `counter_stack_target` lowering helpers for non-base stack sources,
+//! conditional spell counters, and ability-counter activation locks.
 //!
-//! 1. Module registration in `rust/rules-runtime/src/game/lowering/mod.rs`:
-//!    ```ignore
-//!    mod w8_counter_spell_ext;
-//!    ```
-//!
-//! 2. Hook site 1 — `rust/rules-runtime/src/game/lowering/instructions.rs`
-//!    (`lower_counter_stack_target`, line ~5723, before returning
-//!    `"counter_stack_target requires a resolving spell and non-self stack target"`):
-//!    ```ignore
-//!    if ctx.schema_version >= 6 {
-//!        if let Some(ab) = ctx.current_ability {
-//!            let spec = super::w8_counter_spell_ext::lower_counter_stack_ext(
-//!                ctx.schema_version,
-//!                map,
-//!                ab.kind.as_str(),
-//!                ab.active_zone.as_str(),
-//!                ab.event.as_str(),
-//!            )?;
-//!            // Wire `spec` into additive Operation::CounterStackTargetExt once added.
-//!            let _ = spec;
-//!        }
-//!    }
-//!    ```
-//!
-//! 3. Hook site 2 — `rust/rules-runtime/src/game/lowering/instructions.rs`
-//!    (`lower_return_graveyard_to_hand`, line ~1946, when base and W9 return `Err`):
-//!    ```ignore
-//!    if ctx.schema_version >= 6 && map.contains_key("expected_zone_change_counter") {
-//!        let spec = super::w8_counter_spell_ext::lower_expected_zone_change_counter_ext(
-//!            ctx.schema_version,
-//!            map,
-//!        )?;
-//!        // Wire `spec` into additive LKI-bound ReturnToHand / Reanimate op once added.
-//!        let _ = spec;
-//!    }
-//!    ```
-//!
-//! 4. Hook site 3 — `rust/rules-runtime/src/game/lowering/instructions.rs`
-//!    (`lower_target_or_source_modifier`, line ~3236, for `op == "grant_keyword_until_end_of_turn"`
-//!    when `map.contains_key("ability_fragment")`):
-//!    ```ignore
-//!    if ctx.schema_version >= 6
-//!        && str_field(map, "op") == Some("grant_keyword_until_end_of_turn")
-//!        && map.contains_key("ability_fragment")
-//!    {
-//!        let spec = super::w8_counter_spell_ext::lower_grant_protection_fragment_ext(
-//!            ctx.schema_version,
-//!            map,
-//!        )?;
-//!        // Wire `spec` into additive protection-grant modifier primitive once added.
-//!        let _ = spec;
-//!    }
-//!    ```
-//!
-//! 5. Hook site 4 — `rust/rules-runtime/src/game/lowering/targets.rs`
-//!    (object-target key allowlist / parser, line ~1643, before returning
-//!    `"unsupported target schema field `{key}`"` for `key == "damage_history"`):
-//!    ```ignore
-//!    if version >= 6 && map.contains_key("damage_history") {
-//!        let spec = super::w8_counter_spell_ext::lower_damage_history_target_ext(
-//!            version,
-//!            map,
-//!        )?;
-//!        // Wire `spec` into ObjectPredicate::damage_history once added.
-//!        let _ = spec;
-//!    }
-//!    ```
-//!
-//! 6. Mined corpus breakdown from `np_project_v6_wave7_final/results.jsonl` +
-//!    `corpus_enriched_jsonl` (117 unique cards total, 116 commander-legal):
-//!    - Bucket 1: `counter_stack_target requires a resolving spell and non-self stack target`
-//!      (35 cards / 34 commander-legal; 1 non-commander: *Wisedrafter's Will*):
-//!      * `activated` / `battlefield` / `$target.0` (19 abilities)
-//!      * `spell` / `stack` / `$target_group.clause_0.0` (5 abilities)
-//!      * `triggered` / `battlefield` / `permanent.enter.self` / `$target.0` (4 abilities)
-//!      * `triggered` / `battlefield` / `spell.cast` / `$context.stack` (3 abilities)
-//!      * `triggered` / `battlefield` / `permanent.turned_face_up` / `$target.0` (2 abilities)
-//!      * `spell` / `stack` / `$target.0` (2 abilities)
-//!      * `triggered` / `hand` / `card.cycled.self` / `$target.0` (1 ability)
-//!    - Bucket 2: `unexpected instruction fields: got {"card", "expected_zone_change_counter"...}`
-//!      (28 cards / 28 commander-legal; 29 instruction sites):
-//!      * `return_graveyard_card_to_owner_hand` `schema_version: 2`,
-//!        `card: "$context.card"`, `expected_zone_change_counter: "$context.card_zone_change_counter"` (28)
-//!      * `reanimate` `schema_version: 2`, exact keys
-//!        `["op", "schema_version", "card", "expected_zone_change_counter", "controller", "entry_counter", "source", "tapped"]` (1)
-//!    - Bucket 3: `unexpected instruction fields: got {"ability_fragment", "card", "keyword", "op"}`
-//!      (27 cards / 27 commander-legal; 107 instruction sites):
-//!      * `grant_keyword_until_end_of_turn` with `card: "$target.0"`, `keyword: "Protection"`,
-//!        `ability_fragment: { kind: "protection", value: { schema_version: 1, quality_kind, quality } }`:
-//!        - `quality_kind: "color"` (`W`=22, `B`=22, `R`=21, `G`=20, `U`=20)
-//!        - `quality_kind: "card_type"` (`artifact`=2)
-//!    - Bucket 4: `unsupported target schema field `damage_history``
-//!      (27 cards / 27 commander-legal; 39 target sites):
-//!      * `damage_history: { kind: "was_dealt_damage" }` (29)
-//!      * `damage_history: { kind: "dealt_damage_to_actor" }` (7)
-//!      * `damage_history: { kind: "dealt_damage" }` (3)
-//!
-//! 7. Minimal additive runtime primitives needed downstream for full execution:
-//!    - `Operation::CounterStackTargetExt` supporting activated/triggered/target-group/`$context.stack`.
-//!    - Context-card LKI (`expected_zone_change_counter`) binding on `ReturnToHand` / `Reanimate`.
-//!    - Parameterized protection modifier on `ModifyTarget` (`ProtectionQuality`).
-//!    - `DamageHistoryKind` predicate field on `ObjectPredicate` backed by per-turn damage ledger.
-//!
-//! Zero card-name dispatch, zero silent fallbacks, zero `todo!`/`unimplemented!`, zero existing file edits.
+//! Supported runtime lowering emits `Operation::CounterStackTarget` or
+//! `Operation::CounterContextStack` directly. Shapes whose exact rules
+//! semantics lack a `rules-runtime` primitive (conditional target-spell
+//! predicates such as Corrupted Resolve / Unified Will, and single-permanent
+//! activation-prohibition locks such as Interdict / Trickbind) are validated
+//! here and fail closed with descriptive errors instead of falling into
+//! `check_map_exact_keys`.
 
 #![allow(dead_code)]
 
@@ -128,6 +29,100 @@ pub(crate) const TARGET_GROUP_CLAUSE_PREFIX: &str = "$target_group.clause_";
 
 const COUNTER_KEYS_BASE: &[&str] = &["op", "stack"];
 const COUNTER_KEYS_WITH_DEST: &[&str] = &["op", "stack", "counter_destination"];
+
+const CONDITIONAL_COUNTER_FIELDS: &[(&str, &str)] = &[
+    (
+        "counter_if_controller_poisoned_version",
+        "target spell controller poisoned check (not equivalent to OpponentPoisonAtLeast)",
+    ),
+    (
+        "counter_if_controller_creature_count_greater_version",
+        "controller vs target spell controller creature-count comparison",
+    ),
+    (
+        "counter_if_mana_value_le_greatest_permanent_version",
+        "target spell mana value <= greatest permanent mana value check",
+    ),
+    (
+        "counter_if_shares_color_with_controlled_creature_version",
+        "target spell shares color with controlled creature check",
+    ),
+    (
+        "counter_if_no_mana_spent_version",
+        "target spell no-mana-spent check",
+    ),
+    (
+        "counter_if_mana_value_equals_announced_x",
+        "target spell mana value == announced X check",
+    ),
+];
+const COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD: &str = "countered_ability_activation_lock_v1";
+
+fn classify_conditional_or_lock_counter_field(
+    map: &Map<String, Value>,
+) -> LoweringResult<()> {
+    for &(field, missing_runtime) in CONDITIONAL_COUNTER_FIELDS {
+        if map.contains_key(field) {
+            check_map_exact_keys(
+                map,
+                &["op", "stack", field],
+                "conditional counter_stack_target",
+            )?;
+            let op = exact_str(&map["op"], "counter_stack_target.op")?;
+            if op != "counter_stack_target" {
+                return Err(err(format!(
+                    "expected op `counter_stack_target`, got `{op}`"
+                )));
+            }
+            let stack = exact_str(&map["stack"], "counter_stack_target.stack")?;
+            if stack != TARGET_ZERO_BINDING {
+                return Err(err(format!(
+                    "conditional counter_stack_target requires `$target.0`, got `{stack}`"
+                )));
+            }
+            if map[field].as_u64() != Some(1) {
+                return Err(err(format!(
+                    "conditional counter_stack_target `{field}` requires version 1"
+                )));
+            }
+            return Err(err(format!(
+                "conditional counter_stack_target `{field}` requires runtime {missing_runtime}"
+            )));
+        }
+    }
+    if map.contains_key(COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD) {
+        check_map_exact_keys(
+            map,
+            &["op", "stack", COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD],
+            "counter_stack_target activation lock",
+        )?;
+        let op = exact_str(&map["op"], "counter_stack_target.op")?;
+        if op != "counter_stack_target" {
+            return Err(err(format!(
+                "expected op `counter_stack_target`, got `{op}`"
+            )));
+        }
+        let stack = exact_str(&map["stack"], "counter_stack_target.stack")?;
+        if stack != TARGET_ZERO_BINDING {
+            return Err(err(format!(
+                "counter_stack_target activation lock requires `$target.0`, got `{stack}`"
+            )));
+        }
+        let mode = exact_str(
+            &map[COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD],
+            "counter_stack_target.countered_ability_activation_lock_v1",
+        )?;
+        if !matches!(mode, "counter_success" | "counter_attempt") {
+            return Err(err(format!(
+                "unsupported countered_ability_activation_lock_v1 mode `{mode}`"
+            )));
+        }
+        return Err(err(format!(
+            "counter_stack_target activation lock ({mode}) requires runtime single-permanent activation-prohibition lock until end of turn"
+        )));
+    }
+    Ok(())
+}
 
 pub(crate) fn require_schema_v6(schema_version: u32, feature: &str) -> LoweringResult<()> {
     if schema_version < 6 {
@@ -279,6 +274,7 @@ pub(crate) fn lower_counter_stack_ext(
     event: &str,
 ) -> LoweringResult<CounterStackExtSpec> {
     require_schema_v6(schema_version, "counter_stack_target extension")?;
+    classify_conditional_or_lock_counter_field(map)?;
     let has_dest = map.contains_key("counter_destination");
     if has_dest {
         check_map_exact_keys(map, COUNTER_KEYS_WITH_DEST, "counter_stack_target")?;
@@ -874,6 +870,120 @@ mod tests {
         assert!(
             validate_cycled_self_trigger_envelope(5, "triggered", "hand", "card.cycled.self")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn test_conditional_and_activation_lock_counters_fail_closed_cleanly() {
+        let spell_tgt = vec![TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        }];
+        let poisoned = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "counter_if_controller_poisoned_version": 1
+        });
+        let err_poisoned = lower_counter_stack_target_native_ext(
+            6,
+            poisoned.as_object().unwrap(),
+            "spell",
+            "stack",
+            "resolve",
+            &spell_tgt,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err_poisoned.contains("target spell controller poisoned"));
+        assert!(!err_poisoned.contains("unexpected fields"));
+
+        let unified = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "counter_if_controller_creature_count_greater_version": 1
+        });
+        let err_unified = lower_counter_stack_target_native_ext(
+            6,
+            unified.as_object().unwrap(),
+            "spell",
+            "stack",
+            "resolve",
+            &spell_tgt,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err_unified.contains("creature-count comparison"));
+
+        let lock_ok = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "countered_ability_activation_lock_v1": "counter_success"
+        });
+        let err_lock = lower_counter_stack_target_native_ext(
+            6,
+            lock_ok.as_object().unwrap(),
+            "spell",
+            "stack",
+            "resolve",
+            &spell_tgt,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err_lock.contains("activation-prohibition lock"));
+        assert!(!err_lock.contains("unexpected fields"));
+
+        // Negative: invalid mode and extra keys still fail closed.
+        let bad_mode = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "countered_ability_activation_lock_v1": "bogus"
+        });
+        let err_bad_mode = lower_counter_stack_ext(
+            6,
+            bad_mode.as_object().unwrap(),
+            "spell",
+            "stack",
+            "resolve",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err_bad_mode.contains("unsupported countered_ability_activation_lock_v1 mode"));
+
+        let bad_ver = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "counter_if_controller_poisoned_version": 2
+        });
+        assert!(
+            lower_counter_stack_ext(
+                6,
+                bad_ver.as_object().unwrap(),
+                "spell",
+                "stack",
+                "resolve"
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("requires version 1")
+        );
+
+        let extra_key = json!({
+            "op": "counter_stack_target",
+            "stack": "$target.0",
+            "counter_if_controller_poisoned_version": 1,
+            "extra": true
+        });
+        assert!(
+            lower_counter_stack_ext(
+                6,
+                extra_key.as_object().unwrap(),
+                "spell",
+                "stack",
+                "resolve"
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("unexpected fields")
         );
     }
 }

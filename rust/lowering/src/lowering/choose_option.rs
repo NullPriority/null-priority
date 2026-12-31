@@ -19,7 +19,6 @@ pub(crate) mod apnap_draw_hand;
 pub(crate) mod damage_source;
 pub(crate) mod designations;
 pub(crate) mod keep_permanents;
-pub(crate) mod life_payment;
 pub(crate) mod mana_payment;
 pub(crate) mod mana_payment_sacrifice_opt;
 pub(crate) mod modes_emblems_choice;

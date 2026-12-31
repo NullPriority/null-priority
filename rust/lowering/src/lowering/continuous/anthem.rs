@@ -32,7 +32,7 @@ use super::{
 use super::common::{
     ContinuousQualifiers, RecipientKind, bare_creature_predicate, build_envelope, build_modifier,
     empty_modifier, has_exact_keys, is_attached_source, parse_controller,
-    parse_non_colorless_color, require_capabilities, require_handler,
+    parse_controller_or_owner, parse_non_colorless_color, require_capabilities, require_handler,
 };
 use super::query::{
     build_sum_quantity_group, lower_continuous_query, lower_fixed_query_modifier,
@@ -65,7 +65,7 @@ pub(super) fn lower_anthem_v1(
         &["target_controller", "target_subtypes_all"],
         "unsupported fixed anthem v1 condition",
     )?;
-    let controller = parse_controller(exact_str(
+    let (controller, owner) = parse_controller_or_owner(exact_str(
         &cond["target_controller"],
         "anthem.target_controller",
     )?)?;
@@ -93,13 +93,16 @@ pub(super) fn lower_anthem_v1(
     )?;
     let power = exact_i32(&mod_map["power"], "anthem.power")?;
     let toughness = exact_i32(&mod_map["toughness"], "anthem.toughness")?;
-    let predicate = ObjectPredicate {
+    let mut predicate = ObjectPredicate {
         zones: vec![Zone::Battlefield],
         controller,
         types_all: vec![CardType::Creature],
         subtypes_all,
         ..ObjectPredicate::default()
     };
+    if let Some(owner_rel) = owner {
+        predicate.owner = Some(owner_rel);
+    }
     let modifier = build_modifier(power, toughness, Vec::new(), &[], &[])?;
     build_envelope(
         ctx,

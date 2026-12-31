@@ -199,6 +199,7 @@ pub(super) fn validate_ordered_leaf(
         | Operation::TapSourceAttachment { .. }
         | Operation::AddCountersToAttached { .. }
         | Operation::TapEventObject { .. }
+        | Operation::DestroyEventObject { .. }
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals

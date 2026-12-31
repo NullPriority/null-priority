@@ -139,6 +139,13 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
                 (a, b) => a.or(b),
             }
         }
+        Operation::CopyUntilEndOfTurn {
+            scope: crate::game::artifacts::instruction::TemporaryCopyScope::TargetFromTarget {
+                receiver,
+                model,
+            },
+            ..
+        } if receiver != model => Some(2),
         Operation::CreateTokenCopy {
             target,
             origin,

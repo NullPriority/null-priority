@@ -6563,4 +6563,123 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn grouped_target_envelope_extra_keys_fail_closed_without_runtime_support() {
+        with_ctx(6, |ctx| {
+            let unsupported_envelopes = [
+                // P37 / Ma7b12e9894e25c: Ravenous Gigantotherium (`etb-divided-damage-per-controller-power-v1`)
+                json!({
+                    "groups": [{
+                        "id": "creatures",
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "types_any": ["creature"],
+                        "min": 0,
+                        "max": 0,
+                        "distinct": true
+                    }],
+                    "etb_divided_damage_per_controller_power_schema_version": 1
+                }),
+                // P37 / Ma7b12e9894e25c: Sepulchral Primordial (`opponent-graveyard-targeted-entry-v1`)
+                json!({
+                    "opponent_graveyard_target_groups": true,
+                    "globally_distinct": true,
+                    "groups": [{
+                        "id": "opponent_graveyard",
+                        "zones": ["graveyard"],
+                        "categories": ["card"],
+                        "types_any": ["creature"],
+                        "token": false,
+                        "owner_relation": "opponent",
+                        "min": 0,
+                        "max": 1
+                    }]
+                }),
+                // P37 / Md12a3a288243e2: Dwell on the Past (`target-player-selected-graveyard-shuffle-v1`)
+                json!({
+                    "groups": [
+                        {"id": "player", "zones": ["player"], "categories": ["player"], "count": 1},
+                        {
+                            "id": "cards",
+                            "zones": ["graveyard"],
+                            "categories": ["card"],
+                            "min": 0,
+                            "max": 4,
+                            "predicate": "target_player_graveyard_cards_v1",
+                            "same_owner": true
+                        }
+                    ],
+                    "same_player_groups": [["player", "cards"]]
+                }),
+                // P37 / Ma25f4cf395c5ea: Keeper of the Dead (`activation-relative-opponent-v1`)
+                json!({
+                    "activation_opponent_comparison": "two_fewer_creature_cards",
+                    "groups": [
+                        {
+                            "id": "opponent",
+                            "zones": ["player"],
+                            "categories": ["player"],
+                            "player_relation": "opponent",
+                            "count": 1
+                        },
+                        {
+                            "id": "creature",
+                            "zones": ["battlefield"],
+                            "categories": ["permanent"],
+                            "count": 1,
+                            "types_any": ["creature"],
+                            "colors_none": ["B"],
+                            "retain_controller": true
+                        }
+                    ],
+                    "same_player_groups": [["opponent", "creature"]]
+                }),
+                // P37 / Ma25f4cf395c5ea: Keeper of the Light (`activation-relative-opponent-v1`)
+                json!({
+                    "activation_opponent_comparison": "more_life",
+                    "groups": [{
+                        "id": "opponent",
+                        "zones": ["player"],
+                        "categories": ["player"],
+                        "player_relation": "opponent",
+                        "count": 1
+                    }]
+                }),
+            ];
+            for schema in unsupported_envelopes {
+                let err = lower_target_groups(ctx, &schema).unwrap_err();
+                assert_eq!(
+                    err.message,
+                    "unsupported grouped target schema envelope",
+                    "unexpected error for {schema}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn mode_schema_rejects_untracked_chosen_this_turn_key_v6() {
+        with_ctx(6, |ctx| {
+            let schema = json!({
+                "mode_count": 1,
+                "exclude_chosen_this_turn": true,
+                "modes": {
+                    "1": {
+                        "effects": [{"op": "gain_life", "amount": 2}],
+                        "mechanics": ["cr-119-life"]
+                    },
+                    "2": {
+                        "effects": [{"op": "create_token", "name": "Treasure"}],
+                        "mechanics": ["cr-111-tokens"]
+                    }
+                }
+            });
+            let err = lower_mode_schema(ctx, &schema).unwrap_err();
+            assert_eq!(
+                err.message,
+                "native mode entry requires one declared mode from a bounded domain"
+            );
+        });
+    }
 }

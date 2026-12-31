@@ -1,73 +1,13 @@
-//! W8_HOOKLIST:
-//! Additive Wave 8G zero-compile submodule providing strict closed typed specs,
-//! exact-key validators, `schema_version >= 6` gating, and 5 focused unit tests
-//! for two blocked lowering buckets mined from
-//! `np_project_v6_wave7_final/results.jsonl` joined with
-//! `corpus_enriched_jsonl` (77 shards):
+//! Strict closed typed specs, exact-key validators, `schema_version >= 6` gating,
+//! and fallback lowering helpers for extended library search and terminal spell
+//! destinations (`library_hand::search_search_library_ext`).
 //!
-//! 1. `search requires untargeted library search with shuffle_after: true`
-//!    - `results.jsonl`: 74 total findings (53 `blocked_native`, 21 `blocked_upstream`;
-//!      all 74 finding-level `blocked_native`).
-//!    - `corpus_enriched_jsonl`: 74 joined ability records across 12 templates and
-//!      10 exact `effect_nodes` key sets:
-//!        * 54x `partner-with-entry-search-v1` (`permanent.enter.self`, `battlefield`):
-//!          `["count", "destination", "op", "optional", "searching_player", "selector", "shuffle_after", "zone"]`
-//!          with `selector: {"names": [...]}` and `searching_player: "$target.0"`.
-//!        *  4x `target-name-multizone-exile-v1` (`resolve`, `stack`, inner `schema_version: 19`):
-//!          `["name_target", "op", "schema_version", "searching_player", "target_qualifier"]`
-//!        *  1x `target-name-multizone-exile-v1` (`any_number: true`, inner `schema_version: 19`):
-//!          `["any_number", "name_target", "op", "schema_version", "searching_player", "target_qualifier"]`
-//!        *  4x untargeted land search paired with a targeted sibling op
-//!          (3x `fixed-effect-clause-sequence-v1`, 1x `closed-effect-program-v1`):
-//!          `["count", "destination", "enters_tapped_override", "op", "selector", "shuffle_after", "zone"]`
-//!        *  4x targeted library exile (3x `targeted-fixed-library-exile-v1` v9,
-//!          1x `targeted-private-library-exile-play-v1` v30):
-//!          `["count", "destination", "library_player", "op", "optional", "reveal", "schema_version", "searching_player", "selector", "shuffle_after", "zone"]`
-//!        *  2x opponent-split public search (`public-library-search-opponent-split-v31`,
-//!          `public-library-distinct-search-opponent-split-v32`):
-//!          `["count", "destination", "op", "public_search_chooser", "reveal", "schema_version", "selector", "shuffle_after", "zone"]`
-//!        *  2x target creature name library search (`target-creature-name-library-search-v1`, v10):
-//!          `["count", "destination", "name_target", "op", "reveal", "schema_version", "selector", "shuffle_after", "shuffle_before_placement", "zone"]`
-//!        *  1x target player basic land search (`fixed-target-player-basic-land-search-v21`, `activate`):
-//!          `["count", "destination", "enters_tapped_override", "op", "reveal", "schema_version", "searching_player", "selector", "shuffle_after", "zone"]`
-//!        *  1x paired-player private library search (`target-pair-private-library-search-v1`):
-//!          `["op", "targeted_players", "targeted_search_round"]`
-//!        *  1x all-player basic land search (`destroy-opposing-nonbasic-all-player-search-v1`, `activate`):
-//!          `["all_player_basic_land_search", "op"]`
+//! Actively wired from `library_hand.rs::lower_search`:
+//! - `lower_targeted_sibling_land_search`
+//! - `lower_partner_with_entry_search`
 //!
-//! 2. `unsupported spell body, timing or destination`
-//!    - `results.jsonl`: 47 total findings (47 `blocked_native`).
-//!    - `corpus_enriched_jsonl`: 47 joined ability records (all `kind: "spell"`,
-//!      `active_zones: ["stack"]`, `event: "resolve"`):
-//!        * 36x `runtime.destination == "exile"` (`terminal-spell-self-exile-v1`;
-//!          6x also carry `first-resolution-recurring-copy-v1`, 2x also carry
-//!          `spell-additional-cost-fixed-sacrifice-creature-v1`).
-//!        *  9x `runtime.destination == "library"` + `terminal-spell-self-shuffle-v1`.
-//!        *  2x `runtime.destination == "library"` + `terminal-spell-self-bottom-v1`.
-//!
-//! Hook sites (NOT applied in this zero-compile additive submodule):
-//! 1. Module registration in `rust/rules-runtime/src/game/lowering/mod.rs`:
-//!    ```ignore
-//!    mod w8_search_library_ext;
-//!    ```
-//! 2. Search lowering dispatch in `rust/rules-runtime/src/game/lowering/instructions.rs`:
-//!    - `lower_search` (line ~4049) currently falls through to
-//!      `crate::lowering::w9_land_search::lower_search_w9`.
-//!    - `lower_search_base` (line ~4073) rejects `!targets.is_empty()`,
-//!      `zone != "library"`, or `shuffle_after != true` with
-//!      `"search requires untargeted library search with shuffle_after: true"`.
-//!    - Gate and validate extended search nodes with
-//!      `w8_search_library_ext::parse_search_library_ext(schema_version, map)`.
-//! 3. Spell destination admission in `rust/rules-runtime/src/game/lowering/mod.rs`:
-//!    - Lines ~1202-1215 currently reject any spell `ability.destination` other than
-//!      `"graveyard"` (for `is_spell_form`) or `"battlefield"` (for permanents) with
-//!      `"unsupported spell body, timing or destination"`.
-//!    - Validate admitted terminal destinations via
-//!      `w8_search_library_ext::parse_spell_destination(schema_version, active_zone, event, is_spell_form, destination, template_id)`.
-//! 4. Historical gap record reference:
-//!    - `rust/rules-runtime/src/game/lowering/w7_inst_flow_special.rs:105`.
-//!
-//! Runtime unlocks required outside this standalone submodule:
+//! Remaining spec variants in `parse_search_library_ext` and
+//! `parse_spell_destination` await runtime unlocks outside this module:
 //! - Targeted/partner-with library search (`searching_player: "$target.0"`,
 //!   `library_player: "$target.0"`, `selector.names`).
 //! - Name-target multizone exile and creature-name library search (`name_target: "$target.0"`,
@@ -79,8 +19,7 @@
 //! - Spell terminal self-exile, self-shuffle-into-library, and self-bottom-of-library
 //!   execution operations (`Zone::Exile`, `Zone::Library` shuffle/bottom).
 //!
-//! Zero card-name dispatch, zero silent fallbacks, zero placeholder macros,
-//! zero modifications to existing files.
+//! Zero card-name dispatch, zero silent fallbacks, zero placeholder macros.
 
 #![allow(dead_code)]
 
@@ -104,6 +43,12 @@ use crate::lowering::context::{
 
 pub(crate) const MIN_SCHEMA_VERSION: u32 = 6;
 pub(crate) const OP_SEARCH: &str = "search";
+pub(super) const UNMATCHED_SEARCH_EXT_ERR: &str =
+    "search shape does not match any closed search_search_library_ext contract";
+pub(super) const WRONG_PARTNER_SEARCH_VARIANT_ERR: &str =
+    "search node is not a partner-with entry search representable in np-rules-native";
+pub(super) const WRONG_SIBLING_LAND_SEARCH_VARIANT_ERR: &str =
+    "search node is not an untargeted sibling land search representable in np-rules-native";
 
 // ---------------------------------------------------------------------------
 // Schema-v6 gating & exact-key helpers
@@ -926,17 +871,12 @@ pub(crate) fn parse_search_library_ext(
         ));
     }
 
-    Err(LoweringError::native(
-        "search shape does not match any closed w8_search_library_ext contract",
-    ))
+    Err(LoweringError::native(UNMATCHED_SEARCH_EXT_ERR))
 }
 
-/// Lower an untargeted land search paired with a targeted sibling op onto
-/// existing `np-rules-native` `Operation::Library` variants.
-///
-/// Covers 5/5 solo Commander-legal cards blocked solely because their ability
-/// carries targets consumed by a sibling effect (`Mwonvuli Acid-Moss`,
-/// `Deathsprout`, `Proctor's Gaze`, `Frenzied Tilling`, `Exploding Borders`).
+/// Lower a partner-with entry library search onto
+/// `Operation::SearchTargetNamedLibrary` when it targets one player or
+/// opponent and names one exact card.
 pub(crate) fn lower_partner_with_entry_search(
     schema_version: u32,
     map: &Map<String, Value>,
@@ -945,9 +885,7 @@ pub(crate) fn lower_partner_with_entry_search(
     let SearchLibraryExtSpec::PartnerWithEntrySearch(spec) =
         parse_search_library_ext(schema_version, map)?
     else {
-        return Err(LoweringError::native(
-            "search node is not a partner-with entry search representable in np-rules-native",
-        ));
+        return Err(LoweringError::native(WRONG_PARTNER_SEARCH_VARIANT_ERR));
     };
     if !matches!(
         targets,
@@ -966,6 +904,8 @@ pub(crate) fn lower_partner_with_entry_search(
     })
 }
 
+/// Lower an untargeted land search paired with a targeted sibling op onto
+/// existing `np-rules-native` `Operation::Library` variants.
 pub(crate) fn lower_targeted_sibling_land_search(
     schema_version: u32,
     map: &Map<String, Value>,
@@ -973,9 +913,7 @@ pub(crate) fn lower_targeted_sibling_land_search(
     let SearchLibraryExtSpec::TargetedSiblingLandSearch(spec) =
         parse_search_library_ext(schema_version, map)?
     else {
-        return Err(LoweringError::native(
-            "search node is not an untargeted sibling land search representable in np-rules-native",
-        ));
+        return Err(LoweringError::native(WRONG_SIBLING_LAND_SEARCH_VARIANT_ERR));
     };
     if spec.count.minimum != 1 || spec.count.maximum != 1 {
         return Err(LoweringError::native(
@@ -1455,6 +1393,69 @@ mod tests {
             "shuffle_after": true,
             "zone": "library"
         });
-        assert!(lower_targeted_sibling_land_search(6, as_obj(&partner)).is_err());
+        assert_eq!(
+            lower_targeted_sibling_land_search(6, as_obj(&partner))
+                .unwrap_err()
+                .message,
+            WRONG_SIBLING_LAND_SEARCH_VARIANT_ERR
+        );
+    }
+
+    #[test]
+    fn partner_with_entry_search_validates_target_and_single_name() {
+        use _np_rules_native::game::artifacts::TargetRequirement;
+
+        let one_name = json!({
+            "count": {"minimum": 0, "maximum": 1},
+            "destination": "hand",
+            "op": "search",
+            "optional": true,
+            "searching_player": "$target.0",
+            "selector": {"names": ["Ley Weaver"]},
+            "shuffle_after": true,
+            "zone": "library"
+        });
+        assert_eq!(
+            lower_partner_with_entry_search(6, as_obj(&one_name), &[TargetRequirement::Player])
+                .unwrap(),
+            Operation::SearchTargetNamedLibrary {
+                slot: 0,
+                name: "Ley Weaver".to_owned(),
+                optional: true,
+            }
+        );
+
+        let err = lower_partner_with_entry_search(6, as_obj(&one_name), &[]).unwrap_err();
+        assert_eq!(
+            err.message,
+            "partner-with entry search requires one player or opponent target and one exact card name"
+        );
+
+        let two_names = json!({
+            "count": {"minimum": 0, "maximum": 1},
+            "destination": "hand",
+            "op": "search",
+            "optional": true,
+            "searching_player": "$target.0",
+            "selector": {"names": ["Ley Weaver", "Lore Weaver"]},
+            "shuffle_after": true,
+            "zone": "library"
+        });
+        assert!(
+            lower_partner_with_entry_search(6, as_obj(&two_names), &[TargetRequirement::Player])
+                .is_err()
+        );
+
+        let unknown = json!({
+            "op": "search",
+            "zone": "library",
+            "unknown_key": true
+        });
+        assert_eq!(
+            parse_search_library_ext(6, as_obj(&unknown))
+                .unwrap_err()
+                .message,
+            UNMATCHED_SEARCH_EXT_ERR
+        );
     }
 }

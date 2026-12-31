@@ -16,7 +16,8 @@ use crate::game::events::{
     can_pay_life, move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
     publish_effect_discard,
 };
-use crate::game::layers::{CharacteristicRead, MatchContext, matches};
+use crate::game::layers::predicates::matches_with_state;
+use crate::game::layers::{CharacteristicRead, MatchContext};
 use crate::game::state::{Card, ObjectId, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection};
 
@@ -78,8 +79,14 @@ fn matches_object_predicate(
     chosen: ObjectRef,
     predicate: &ObjectPredicate,
 ) -> Result<bool, Error> {
+    let Ok(card) = frame.state().object(chosen) else {
+        return Ok(false);
+    };
     Ok(frame.current(chosen)?.as_ref().is_some_and(|facts| {
-        matches(
+        matches_with_state(
+            frame.state(),
+            frame.catalog(),
+            card,
             facts,
             predicate,
             MatchContext {

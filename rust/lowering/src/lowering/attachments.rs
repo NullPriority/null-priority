@@ -211,6 +211,37 @@ fn face_source_node(ctx: &LoweringContext<'_>, ability: &AbilityIR, kind: &str) 
         && ability.provenance.get("face_id").and_then(Value::as_str) == Some("front")
 }
 
+fn enchant_face_source_node(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {
+    if face_source_node(ctx, ability, "static") {
+        return true;
+    }
+    if ctx.schema_version < 6 {
+        return false;
+    }
+    let Some(face) = ctx.face else {
+        return false;
+    };
+    let face_id = face.face_id.as_str();
+    if face_id.is_empty()
+        || face_id.trim() != face_id
+        || face_id.contains(':')
+        || face_id.chars().any(char::is_control)
+        || !ctx.is_current_face(ability)
+    {
+        return false;
+    }
+    let prefix = format!("{}:static:{face_id}:n", ctx.record.oracle_id);
+    let Some(number) = ability.key.strip_prefix(&prefix) else {
+        return false;
+    };
+    !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && !number.starts_with('0')
+        && number.len() <= 10
+        && number.parse::<u32>().is_ok()
+        && ability.provenance.get("face_id").and_then(Value::as_str) == Some(face_id)
+}
+
 const BASIC_LAND_SUBTYPES: &[&str] = &["plains", "island", "swamp", "mountain", "forest"];
 
 const ADMITTED_PERMANENT_ENCHANT_TYPES: &[CardType] = &[
@@ -1035,7 +1066,7 @@ pub fn lower_enchant(
         return Ok(None);
     }
 
-    if !face_source_node(ctx, ability, "static")
+    if !enchant_face_source_node(ctx, ability)
         || !(3..=6).contains(&ctx.schema_version)
         || !(is_aura_face(ctx) || is_bestow_face(ctx, ability))
         || ability.template_id() != Some("printed-keyword-list-v1")
@@ -3470,5 +3501,167 @@ mod tests {
             let ctx = base.for_ability(&program.abilities[0]).unwrap();
             assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
         }
+    }
+
+    #[test]
+    fn legacy_enchant_accepts_named_dfc_face_on_v6_and_rejects_mismatches() {
+        let make_named_face_enchant = |face_id: &str,
+                                       key_face_id: &str,
+                                       prov_face_id: &str,
+                                       type_line: &str,
+                                       controller_relation: &str| {
+            let ability = AbilityIR {
+                key: format!("{ORACLE_ID}:static:{key_face_id}:n1"),
+                ability_id: format!("static:{key_face_id}:n1"),
+                face_id: Some(face_id.to_string()),
+                event: "continuous".to_string(),
+                active_zone: "battlefield".to_string(),
+                trust_level: "trusted".to_string(),
+                target_schema: Some(json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "controller": controller_relation,
+                    "count": 1,
+                    "source_exclusion": true,
+                    "types_all": ["creature"],
+                })),
+                handlers: vec![json!({
+                    "handler_id": ENCHANT_HANDLER,
+                    "schema_version": 1,
+                    "event": "continuous",
+                    "fragment": {
+                        "kind": "enchant",
+                        "value": {
+                            "schema_version": 1,
+                            "object_kind": "creature",
+                            "controller_relation": controller_relation,
+                        }
+                    }
+                })],
+                capability_dependencies: vec![ENCHANT_CAPABILITY.to_string()],
+                coverage: ENCHANT_COVERAGE.iter().map(|s| s.to_string()).collect(),
+                provenance: json!({
+                    "face_id": prov_face_id,
+                    "template_id": "printed-keyword-list-v1",
+                }),
+                ..Default::default()
+            };
+            let record = CardRecord {
+                oracle_id: ORACLE_ID.to_string(),
+                name: format!("{face_id} // Back Face"),
+                layout: "modal_dfc".to_string(),
+                type_line: format!("{type_line} // Land"),
+                mana_cost: Some("{2}{G}".to_string()),
+                colors: vec!["G".to_string()],
+                color_identity: vec!["G".to_string()],
+                keywords: vec!["Enchant".to_string()],
+                commander_legal: true,
+                ..Default::default()
+            };
+            let program = CardProgram {
+                oracle_id: ORACLE_ID.to_string(),
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                fingerprint: "0".repeat(64),
+                trust_level: "trusted".to_string(),
+                faces: vec![
+                    FaceIR {
+                        face_id: "Back Face".to_string(),
+                        type_line: "Land".to_string(),
+                        ..Default::default()
+                    },
+                    FaceIR {
+                        face_id: face_id.to_string(),
+                        type_line: type_line.to_string(),
+                        ..Default::default()
+                    },
+                ],
+                abilities: vec![ability],
+                ..Default::default()
+            };
+            (record, program)
+        };
+
+        // Positive: modal DFC Aura (Strength of the Harvest pattern).
+        let (record, program) = make_named_face_enchant(
+            "Strength of the Harvest",
+            "Strength of the Harvest",
+            "Strength of the Harvest",
+            "Enchantment \u{2014} Aura",
+            "any",
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let aura = lower_enchant(&ctx, &program.abilities[0]).unwrap().unwrap();
+        assert_eq!(
+            aura.ability,
+            format!("{ORACLE_ID}:static:Strength of the Harvest:n1")
+        );
+        let pred = aura.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(pred.controller, ControllerRelation::Any);
+
+        // Positive: legendary transforming DFC Aura with controller "you" (Journey to Eternity pattern).
+        let (record, program) = make_named_face_enchant(
+            "Journey to Eternity",
+            "Journey to Eternity",
+            "Journey to Eternity",
+            "Legendary Enchantment \u{2014} Aura",
+            "you",
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let aura = lower_enchant(&ctx, &program.abilities[0]).unwrap().unwrap();
+        let pred = aura.predicate.unwrap();
+        assert_eq!(pred.types_all, vec![CardType::Creature]);
+        assert_eq!(pred.controller, ControllerRelation::ContextController);
+
+        // Negative: schema_version < 6 rejects named non-"front" face.
+        let (record, program) = make_named_face_enchant(
+            "Strength of the Harvest",
+            "Strength of the Harvest",
+            "Strength of the Harvest",
+            "Enchantment \u{2014} Aura",
+            "any",
+        );
+        let base = LoweringContext::new(&record, &program, 5);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        // Negative: mismatched provenance face_id fails closed.
+        let (record, program) = make_named_face_enchant(
+            "Strength of the Harvest",
+            "Strength of the Harvest",
+            "front",
+            "Enchantment \u{2014} Aura",
+            "any",
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        // Negative: mismatched key face_id fails closed.
+        let (record, program) = make_named_face_enchant(
+            "Strength of the Harvest",
+            "front",
+            "Strength of the Harvest",
+            "Enchantment \u{2014} Aura",
+            "any",
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+
+        // Negative: colon inside face_id fails closed.
+        let (record, program) = make_named_face_enchant(
+            "Bad:Face",
+            "Bad:Face",
+            "Bad:Face",
+            "Enchantment \u{2014} Aura",
+            "any",
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
     }
 }

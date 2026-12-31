@@ -859,4 +859,95 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn targeted_damage_admits_creature_dies_and_fails_closed_on_target_player_hand_count() {
+        let (record, program) = base_record("Vicious Shadows", Some("{6}{R}"));
+        let dies_ab = AbilityIR {
+            event: "creature.dies".to_string(),
+            active_zone: "battlefield".to_string(),
+            coverage: vec!["current_ability_fragment_required".to_string()],
+            capability_dependencies: caps(&[
+                "damage.amount.positive",
+                "damage.result.player_life",
+                "damage.source.stack_current_or_lki",
+            ]),
+            ..AbilityIR::default()
+        };
+
+        // Positive: schema-v6 ("creature.dies", "battlefield") admits fixed targeted damage.
+        let fixed_eff = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$target.0",
+            "amount": 2
+        });
+        assert_eq!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &dies_ab, 6),
+                fixed_eff.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new(),
+            )
+            .expect("v6 creature.dies on battlefield should admit fixed targeted damage"),
+            Operation::Damage {
+                amount: 2,
+                target: 0,
+            }
+        );
+
+        // Negative: schema-v5 rejects ("creature.dies", "battlefield").
+        assert!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &dies_ab, 5),
+                fixed_eff.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Negative: mismatched active zone ("creature.dies", "graveyard") stays fail-closed.
+        let gy_dies_ab = AbilityIR {
+            active_zone: "graveyard".to_string(),
+            ..dies_ab.clone()
+        };
+        assert!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &gy_dies_ab, 6),
+                fixed_eff.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new(),
+            )
+            .is_err()
+        );
+
+        // Negative (fail-closed): target_player_hand_count v4 lacks BoundAmountRef::TargetPlayerHandCount.
+        let hand_count_eff = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$target.0",
+            "amount": {
+                "binding_id": null,
+                "characteristic": null,
+                "coefficient": 1,
+                "history_fact": null,
+                "kind": "scalar_effect_amount",
+                "origin": "target_player_hand_count",
+                "schema_version": 4
+            }
+        });
+        let err = lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &dies_ab, 6),
+            hand_count_eff.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .expect_err("target_player_hand_count must fail closed without runtime variant");
+        assert!(
+            err.message.contains("BoundAmountRef::TargetPlayerHandCount"),
+            "unexpected error: {}",
+            err.message
+        );
+    }
 }

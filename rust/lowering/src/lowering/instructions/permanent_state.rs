@@ -50,13 +50,18 @@ pub(super) fn lower_prohibit_next_untap_with_w7(
 ) -> LoweringResult<Operation> {
     match crate::lowering::instructions::permanent_state::untap_copy_clone_phase::lower_prohibit_next_untap(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => crate::lowering::instructions::permanent_state::tap::lower_prohibit_next_untap_player_scope(
+        Err(existing_err) => match crate::lowering::instructions::permanent_state::tap::lower_prohibit_next_untap_player_scope(
             ctx,
             map,
             targets,
             derivatives,
-        )
-        .map_err(|_| existing_err),
+        ) {
+            Ok(op) => Ok(op),
+            Err(player_scope_err) if map.contains_key("player") || map.contains_key("scope") => {
+                Err(player_scope_err)
+            }
+            Err(_) => Err(existing_err),
+        },
     }
 }
 
@@ -374,6 +379,21 @@ pub(super) fn lower_attach_source(
         op.validate().map_err(|e| err(e.to_string()))?;
         return Ok(op);
     }
+    if exact_keys(map, &["op", "creature", "equipment", "reason"]) {
+        if str_field(map, "equipment") != Some("$source.zone_object")
+            || str_field(map, "creature") != Some("$target.0")
+            || str_field(map, "reason") != Some("Equip")
+            || targets.len() != 1
+            || !ctx.has_capability("attachment.action.fixed_source")
+        {
+            return Err(err(
+                "attach Equip shape requires `equipment: \"$source.zone_object\"`, `creature: \"$target.0\"`, `reason: \"Equip\"`, one target, and `attachment.action.fixed_source`",
+            ));
+        }
+        let op = Operation::AttachSource { target: 0 };
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
     require_exact_keys(map, &["op", "source", "target", "attachment_kind"])?;
     if targets.len() != 1
         || str_field(map, "source") != Some("$source.zone_object")
@@ -565,5 +585,130 @@ mod tests {
         assert!(lower_attach_source(&ctx_v6, &v2, &[], &mut derivs).is_err());
         assert!(lower_attach_source(&ctx_v5, &v1, &[], &mut derivs).is_err());
         assert!(lower_attach_source(&ctx_v5, &v2, &[TargetRequirement::Creature], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn lower_attach_source_routes_equip_activation_and_fails_closed() {
+        let (record, program) = make_record_and_program();
+        let ab_with_cap: AbilityIR = serde_json::from_value(json!({
+            "ability_id": "ab1",
+            "key": "test:ab1",
+            "event": "activate",
+            "active_zone": "battlefield",
+            "coverage": [],
+            "capability_dependencies": ["attachment.action.fixed_source"],
+            "effects": []
+        }))
+        .expect("AbilityIR with attachment.action.fixed_source");
+        let ab_no_cap = make_ability("activate", "battlefield");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab_with_cap);
+        let mut ctx_no_cap = LoweringContext::new(&record, &program, 6);
+        ctx_no_cap.current_ability = Some(&ab_no_cap);
+        let mut derivs = Vec::new();
+        let one_target = [TargetRequirement::Creature];
+
+        let equip = parse_obj(json!({
+            "op": "attach",
+            "creature": "$target.0",
+            "equipment": "$source.zone_object",
+            "reason": "Equip"
+        }));
+        assert_eq!(
+            lower_attach_source(&ctx, &equip, &one_target, &mut derivs).unwrap(),
+            Operation::AttachSource { target: 0 }
+        );
+
+        // Reject missing capability and wrong target counts.
+        assert!(lower_attach_source(&ctx_no_cap, &equip, &one_target, &mut derivs).is_err());
+        assert!(lower_attach_source(&ctx, &equip, &[], &mut derivs).is_err());
+        assert!(
+            lower_attach_source(
+                &ctx,
+                &equip,
+                &[TargetRequirement::Creature, TargetRequirement::Creature],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        // Reject non-self equipment, wrong creature binding, and unknown keys.
+        for bad in [
+            json!({
+                "op": "attach",
+                "creature": "$target.0",
+                "equipment": "$target.0",
+                "reason": "Equip"
+            }),
+            json!({
+                "op": "attach",
+                "creature": "$target.0",
+                "equipment": "$event.entry_object",
+                "reason": "Equip"
+            }),
+            json!({
+                "op": "attach",
+                "creature": "$source.zone_object",
+                "equipment": "$source.zone_object",
+                "reason": "Equip"
+            }),
+            json!({
+                "op": "attach",
+                "creature": "$target.0",
+                "equipment": "$source.zone_object",
+                "reason": "Equip",
+                "extra": true
+            }),
+            // Keep Aura and Reconfigure (M2b292f0726d822) deferred and fail-closed.
+            json!({
+                "op": "attach",
+                "creature": "$target.0",
+                "equipment": "$source.zone_object",
+                "reason": "Reconfigure"
+            }),
+            json!({
+                "op": "attach",
+                "creature": "$target.0",
+                "equipment": "$source.zone_object",
+                "reason": "Aura"
+            }),
+            json!({
+                "op": "attach",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "attachment_kind": "aura"
+            }),
+            json!({
+                "op": "attach",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "attachment_kind": "reconfigure"
+            }),
+        ] {
+            let map = parse_obj(bad);
+            assert!(
+                lower_attach_source(&ctx, &map, &one_target, &mut derivs).is_err(),
+                "expected fail-closed rejection for {map:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lower_prohibit_next_untap_with_w7_surfaces_player_scope_error() {
+        let (record, program) = make_record_and_program();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let mut derivs = Vec::new();
+        let player_scope = parse_obj(json!({
+            "op": "prohibit_next_untap",
+            "player": "$target.0",
+            "scope": "all_creatures"
+        }));
+        let message = lower_prohibit_next_untap_with_w7(&ctx_v5, &player_scope, &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(
+            message.contains("scope: all_creatures"),
+            "expected player-scope error to surface, got: {message}"
+        );
     }
 }

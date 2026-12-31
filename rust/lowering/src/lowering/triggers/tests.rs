@@ -2943,7 +2943,12 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
         })),
         &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
     );
-    assert!(run_lower(6, &filtered_attack_batch).unwrap().is_none());
+    let err = run_lower(6, &filtered_attack_batch).unwrap_err();
+    assert!(
+        err.message
+            .contains("qualified_attack_match_count clause is missing required key"),
+        "expected surfaced W8 diagnostic, got: {err}"
+    );
 
     // 3. permanent.graveyard: PutIntoGraveyard with previous_controller, types_any, event_incarnation limit
     let mut perm_gy = make_ability(
@@ -3603,7 +3608,12 @@ fn wave7b_attack_intervening_and_multi_event_shapes() {
         })),
         &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
     );
-    assert!(run_lower(6, &scourge).unwrap().is_none());
+    let err = run_lower(6, &scourge).unwrap_err();
+    assert!(
+        err.message
+            .contains("first-attack-per-turn guard on AttackSubject::SourceAttackingMostLife"),
+        "expected surfaced W8 diagnostic, got: {err}"
+    );
 
     // 3a. Multi-event permanent.enter + permanent.graveyard (Mephitic Draught)
     let mephitic = make_ability(

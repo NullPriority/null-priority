@@ -192,6 +192,7 @@ pub fn lower_trigger(
         }
     }
 
+    let mut damage_received_err = None;
     // V3+ zone, step, draw, life-change, and generic damage subscriptions.
     if extended {
         if let Some(kind) = lower_zone_subscription(schema_version, ability)? {
@@ -244,15 +245,23 @@ pub fn lower_trigger(
         }
         if ability.event == "damage.received"
             && !ability.has_coverage(COVERAGE_BATCH)
-            && let Ok(Some(filter)) =
-                crate::lowering::triggers::combat::damage::lower_damage_received_filter(ctx, ability)
         {
-            let event = TriggerEvent::DamageDealtFiltered {
-                filter,
-                batch: false,
-            };
-            if event.is_closed() {
-                return Ok(Some(AbilityKind::Triggered { event }));
+            match crate::lowering::triggers::combat::damage::lower_damage_received_filter(
+                ctx, ability,
+            ) {
+                Ok(Some(filter)) => {
+                    let event = TriggerEvent::DamageDealtFiltered {
+                        filter,
+                        batch: false,
+                    };
+                    if event.is_closed() {
+                        return Ok(Some(AbilityKind::Triggered { event }));
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    damage_received_err = Some(err);
+                }
             }
         }
         if ability.event == "combat.damage.received"
@@ -312,11 +321,21 @@ pub fn lower_trigger(
     if schema_version >= 6 {
         if ability.event == "permanent.enter"
             && condition_opt(ability).is_some_and(|c| w8_permanent_enter_is_lossless(ability, c))
-            && let Ok(Some(entry_and_zone::arrivals::PermanentEnterOutcome::Ready(event))) =
-                entry_and_zone::arrivals::lower_permanent_enter(schema_version, ability)
-            && event.is_closed()
         {
-            return Ok(Some(AbilityKind::Triggered { event }));
+            match entry_and_zone::arrivals::lower_permanent_enter(schema_version, ability)? {
+                Some(entry_and_zone::arrivals::PermanentEnterOutcome::Ready(event))
+                    if event.is_closed() =>
+                {
+                    return Ok(Some(AbilityKind::Triggered { event }));
+                }
+                Some(entry_and_zone::arrivals::PermanentEnterOutcome::NeedsRuntimeVariant {
+                    diagnostic,
+                    ..
+                }) => {
+                    return Err(LoweringError::native(diagnostic));
+                }
+                _ => {}
+            }
         }
         if let Some(event) =
             crate::lowering::triggers::combat::damage_dies_combat::lower_w8_trig_dies_combat(schema_version, ability)?
@@ -331,7 +350,13 @@ pub fn lower_trigger(
     }
 
     // V6 filtered spell.cast observer fallback after every existing spell.cast matcher.
-    lower_spell_cast_observed(schema_version, ability)
+    match lower_spell_cast_observed(schema_version, ability)? {
+        Some(kind) => Ok(Some(kind)),
+        None => match damage_received_err {
+            Some(err) => Err(err),
+            None => Ok(None),
+        },
+    }
 }
 
 /// Return `Some(false)` for `SoulbondOwnEntry`, `Some(true)` for
@@ -539,3 +564,66 @@ pub(super) fn lower_legacy_trigger(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod diag_surface_tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+
+    fn run_lower(schema_version: u16, ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, schema_version);
+        lower_trigger(&ctx, ability)
+    }
+
+    #[test]
+    fn damage_received_surfaces_filter_err() {
+        let ability = AbilityIR {
+            key: "front:n1".to_string(),
+            ability_id: "n1".to_string(),
+            event: "damage.received".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            coverage: vec![COVERAGE_FRAGMENT.to_string()],
+            event_condition: Some(json!({
+                "field": "source_attachment_target_ref",
+                "op": "eq",
+                "value": "$context.card"
+            })),
+            effects: vec![json!({"op": "draw", "player": "$source.controller", "count": 1})],
+            ..AbilityIR::default()
+        };
+        assert!(run_lower(6, &ability).is_err());
+    }
+
+    #[test]
+    fn permanent_enter_surfaces_needs_runtime_variant_diagnostic() {
+        let ability = AbilityIR {
+            key: "front:n1".to_string(),
+            ability_id: "n1".to_string(),
+            event: "permanent.enter".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            coverage: vec![
+                COVERAGE_FRAGMENT.to_string(),
+                COVERAGE_MULTI_EVENT.to_string(),
+            ],
+            event_condition: Some(json!({
+                "event_subscriptions": [
+                    {"event": "permanent.enter", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+                    {"event": "spell.mana_paid", "condition": {"all": [
+                        {"field": "player", "op": "eq", "value": "$source.controller"},
+                        {"field": "mana_before", "op": "lt", "value": 4},
+                        {"field": "mana_after", "op": "gte", "value": 4},
+                    ]}},
+                ]
+            })),
+            effects: vec![json!({"op": "place_counters", "amount": 1, "card": "$source.zone_object", "counter": "stash", "source": "$source"})],
+            ..AbilityIR::default()
+        };
+        let err = run_lower(6, &ability).unwrap_err();
+        assert!(err.to_string().contains("spell.mana_paid"));
+    }
+}

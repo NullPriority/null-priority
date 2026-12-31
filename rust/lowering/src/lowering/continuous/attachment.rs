@@ -1187,10 +1187,6 @@ pub(super) const CAP_ATTACHED_CONTROL: &str = "continuous.control.attached_sourc
 /// Lower `continuous.control.attached-source.v1` (e.g. Control Magic, Mind Control,
 /// Steal Artifact, Confiscate, Equipment control) strictly on schema v6+ into
 /// `AbilityKind::QualifiedContinuous` carrying `ControlChange::AttachedSourceController`.
-///
-/// The caller in `continuous.rs` must dispatch `(HANDLER_ATTACHED_CONTROL, 1)` here
-/// before the generic 5-key envelope fallback.
-#[allow(dead_code)]
 pub(super) fn lower_attached_control(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,

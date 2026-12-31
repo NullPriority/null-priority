@@ -687,14 +687,15 @@ pub(crate) fn lower_return_permanent_targets_to_hand_if_single(
 }
 
 /// Lower `return_permanent_targets_to_owner_hand` backed by a single
-/// [`TargetGroup`] carrying `TargetCount::UpTo(max)` or
-/// `TargetCount::Range { minimum, maximum }`.
+/// [`TargetGroup`] carrying `TargetCount::Fixed(max)`, `TargetCount::UpTo(max)`,
+/// or `TargetCount::Range { minimum, maximum }`.
 ///
 /// Expands target slots to `0..max as u8`, capped strictly within
 /// `Operation::ReturnToHandTargets::validate()` (`1..=4`). Fails closed on
-/// dynamic counts, multiple groups, non-empty flat `targets`, division specs,
-/// `$target_group.*` / `announced_target_count` / `target_roles`, mismatched
-/// `maximum_targets`, or `max > 4`.
+/// dynamic counts (`AnnouncedX`, `AnyNumber`, `PaidAddon`), multiple groups,
+/// non-empty flat `targets`, division specs, `$target_group.*` /
+/// `announced_target_count` / `target_roles`, mismatched `maximum_targets`, or
+/// `max > 4`.
 pub(crate) fn lower_return_permanent_targets_with_group(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -728,11 +729,11 @@ pub(crate) fn lower_return_permanent_targets_with_group(
         )));
     }
     let max = match group.count {
-        TargetCount::UpTo(max) => max,
+        TargetCount::Fixed(max) | TargetCount::UpTo(max) => max,
         TargetCount::Range { minimum, maximum } if minimum <= maximum => maximum,
         other => {
             return Err(err(format!(
-                "{OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND} requires target group count `UpTo` or `Range`, got {other:?}"
+                "{OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND} requires target group count `Fixed`, `UpTo`, or `Range`, got {other:?}"
             )));
         }
     };
@@ -1371,12 +1372,89 @@ mod tests {
             )
             .is_err()
         );
-        assert!(
+        // Run Away Together shape: Fixed(2) within 1..=4 cap
+        assert_eq!(
             lower_return_permanent_targets_with_group(
                 &ctx,
                 node2.as_object().unwrap(),
                 &[],
                 &[make_group(TargetCount::Fixed(2))],
+                &mut d,
+            )
+            .unwrap(),
+            Operation::ReturnToHandTargets {
+                targets: vec![0, 1]
+            }
+        );
+
+        // Baral's Expertise shape: UpTo(3) within 1..=4 cap
+        let node3 = json!({
+            "op": "return_permanent_targets_to_owner_hand",
+            "cards": "$targets",
+            "maximum_targets": 3,
+        });
+        assert_eq!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node3.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::UpTo(3))],
+                &mut d,
+            )
+            .unwrap(),
+            Operation::ReturnToHandTargets {
+                targets: vec![0, 1, 2]
+            }
+        );
+
+        // Fixed(5) and Aether Gale shape UpTo(6) stay fail-closed (> 4 slots)
+        assert!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node5.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::Fixed(5))],
+                &mut d,
+            )
+            .is_err()
+        );
+        let node6 = json!({
+            "op": "return_permanent_targets_to_owner_hand",
+            "cards": "$targets",
+            "maximum_targets": 6,
+        });
+        assert!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node6.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::UpTo(6))],
+                &mut d,
+            )
+            .is_err()
+        );
+
+        // Variable counts stay fail-closed
+        assert!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node2.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::AnyNumber { minimum: 0 })],
+                &mut d,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node2.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::AnnouncedX {
+                    minimum: 0,
+                    coefficient: 1,
+                    up_to: false,
+                })],
                 &mut d,
             )
             .is_err()

@@ -474,6 +474,17 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
             super::super::bestow_granted::lower_granted_activated_fragment(val)
         }
         "granted_triggered" => super::super::bestow_granted::lower_granted_triggered_fragment(val),
+        // Split fail-closed: `GrantedAbility` has no variant for nested Layer 6
+        // `static_component` CardPrograms (e.g. conditional keywords, granted anthems,
+        // targeted cost increases, match-outcome restrictions).
+        "static_component" => Err(LoweringError::native(
+            "unsupported continuous granted ability fragment kind \"static_component\"",
+        )),
+        // Split fail-closed: `GrantedAbility` has no variant for combat damage
+        // assignment as though unblocked.
+        "as_unblocked_assignment" => Err(LoweringError::native(
+            "unsupported continuous granted ability fragment kind \"as_unblocked_assignment\"",
+        )),
         other => Err(LoweringError::native(format!(
             "unsupported continuous granted ability fragment kind {other:?}"
         ))),
@@ -812,5 +823,90 @@ mod tests {
 
         let ctx_v6 = LoweringContext::new(&record, &program, 6);
         assert!(lower_opponent_keyword_prohibition(&ctx_v6, &ability, &handler).is_ok());
+    }
+
+    #[test]
+    fn ward_lowers_admitted_shapes_and_rejects_unsupported_payments_and_scopes() {
+        let v1 = json!({
+            "kind": "ward",
+            "value": { "schema_version": 1, "generic_cost": 2 }
+        });
+        let got_v1 = lower_granted_ability_fragment(&v1).expect("ward v1 generic lowers");
+        assert_eq!(got_v1, GrantedAbility::WardGeneric { mana_cost: 2 });
+        assert!(got_v1.validate().is_ok());
+
+        let v2_life = json!({
+            "kind": "ward",
+            "value": {
+                "schema_version": 2,
+                "generic_cost": null,
+                "life_payment": 3,
+                "discard_cards": 0
+            }
+        });
+        let got_v2 = lower_granted_ability_fragment(&v2_life).expect("ward v2 life lowers");
+        assert_eq!(got_v2, GrantedAbility::WardLife { life: 3 });
+        assert!(got_v2.validate().is_ok());
+
+        let v3_perm = json!({
+            "kind": "ward",
+            "value": { "schema_version": 3, "sacrifice_scope": "permanent" }
+        });
+        let got_v3 = lower_granted_ability_fragment(&v3_perm).expect("ward v3 permanent lowers");
+        assert_eq!(got_v3, GrantedAbility::WardSacrificePermanent);
+        assert!(got_v3.validate().is_ok());
+
+        let v2_discard = json!({
+            "kind": "ward",
+            "value": {
+                "schema_version": 2,
+                "generic_cost": null,
+                "life_payment": 0,
+                "discard_cards": 1
+            }
+        });
+        let err = lower_granted_ability_fragment(&v2_discard).unwrap_err();
+        assert_eq!(err.to_string(), "unsupported ward v2 payment shape");
+
+        let v2_mixed = json!({
+            "kind": "ward",
+            "value": {
+                "schema_version": 2,
+                "generic_cost": 1,
+                "life_payment": 2,
+                "discard_cards": 0
+            }
+        });
+        assert!(lower_granted_ability_fragment(&v2_mixed).is_err());
+
+        let v3_creature = json!({
+            "kind": "ward",
+            "value": { "schema_version": 3, "sacrifice_scope": "creature" }
+        });
+        let err = lower_granted_ability_fragment(&v3_creature).unwrap_err();
+        assert_eq!(err.to_string(), "unsupported ward v3 sacrifice scope");
+    }
+
+    #[test]
+    fn static_component_and_as_unblocked_assignment_stay_fail_closed() {
+        let static_component = json!({
+            "kind": "static_component",
+            "value": { "schema_version": 1, "semantic_key": "synthetic:static:front:n1" }
+        });
+        let err = lower_granted_ability_fragment(&static_component).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "unsupported continuous granted ability fragment kind \"static_component\""
+        );
+
+        let as_unblocked = json!({
+            "kind": "as_unblocked_assignment",
+            "value": { "schema_version": 1 }
+        });
+        let err = lower_granted_ability_fragment(&as_unblocked).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "unsupported continuous granted ability fragment kind \"as_unblocked_assignment\""
+        );
     }
 }

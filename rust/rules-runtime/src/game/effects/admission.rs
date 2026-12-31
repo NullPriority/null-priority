@@ -201,6 +201,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::DestroySourceAttachment { .. }
                     | Operation::TapSourceAttachment { .. }
                     | Operation::TapEventObject { .. }
+        | Operation::DestroyEventObject { .. }
                     | Operation::PhaseOutSource
                     | Operation::MoveEventCardToOwnerZone { .. }
                     | Operation::ExileDeathArrivals

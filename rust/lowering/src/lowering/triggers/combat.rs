@@ -157,12 +157,15 @@ pub(super) fn lower_v6_attack_subscription(
             return Ok(None);
         }
         if !has_src {
-            if intervening.is_none()
-                && let Ok(Some(lowered)) =
-                    crate::lowering::triggers::combat::attack::lower_w8_attack_trigger(schema_version, ability)
-                && lowered.is_lossless_native()
-            {
-                return lowered.into_native_ability_kind().map(Some);
+            if intervening.is_none() {
+                match crate::lowering::triggers::combat::attack::lower_w8_attack_trigger_or_error(
+                    schema_version,
+                    ability,
+                ) {
+                    Ok(Some(kind)) => return Ok(Some(kind)),
+                    Err(err) => return Err(err),
+                    Ok(None) => {}
+                }
             }
             return Err(LoweringError::native(
                 "controlled attack batch with minimum attacker_count has no AttackSubject variant",
@@ -357,13 +360,10 @@ pub(super) fn lower_v6_attack_subscription(
         )
         .map(Some);
     }
-    if let Ok(Some(lowered)) =
-        crate::lowering::triggers::combat::attack::lower_w8_attack_trigger(schema_version, ability)
-        && lowered.is_lossless_native()
-    {
-        return lowered.into_native_ability_kind().map(Some);
-    }
-    Ok(None)
+    crate::lowering::triggers::combat::attack::lower_w8_attack_trigger_or_error(
+        schema_version,
+        ability,
+    )
 }
 
 pub(super) fn lower_legacy_life_or_damage(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
@@ -1549,7 +1549,13 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert_eq!(lower_v6_attack_subscription(6, &saddled).unwrap(), None);
+        let saddled_err = lower_v6_attack_subscription(6, &saddled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
+            "unexpected saddled error: {saddled_err}"
+        );
 
         let defending_mask = make_combat_ability(
             "creature.attacks",
@@ -1602,7 +1608,71 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
         );
-        assert_eq!(lower_v6_attack_subscription(6, &qbatch_min2_player).unwrap(), None);
+        let qbatch_err = lower_v6_attack_subscription(6, &qbatch_min2_player)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            qbatch_err.contains("qualified_attack_match_count (Player, AtLeast(2))"),
+            "unexpected qbatch error: {qbatch_err}"
+        );
+    }
+
+    #[test]
+    fn combat_attack_surfaces_w8_diagnostic_instead_of_generic_envelope_error() {
+        let saddled = make_combat_ability(
+            "creature.attacks",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "attacker_saddled", "op": "eq", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        let saddled_err = lower_v6_attack_subscription(6, &saddled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
+            "unexpected saddled diagnostic: {saddled_err}"
+        );
+
+        let first_combat_batch = make_combat_ability(
+            "creature.attacks",
+            Some(json!({
+                "all": [
+                    controller_clause(),
+                    {"field": "attacker_count", "op": "gte", "value": 1},
+                    {"field": "first_combat_phase_this_turn", "op": "truthy", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        let first_combat_err = lower_v6_attack_subscription(6, &first_combat_batch)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            first_combat_err.contains("first_combat_phase_this_turn guard"),
+            "unexpected first_combat_phase diagnostic: {first_combat_err}"
+        );
+
+        let land_advantage = make_combat_ability(
+            "creature.attacks",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "defending_player_land_advantage_v1", "op": "eq", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        let land_err = lower_v6_attack_subscription(6, &land_advantage)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            land_err.contains("defending_player_land_advantage_v1"),
+            "unexpected land advantage diagnostic: {land_err}"
+        );
     }
 
     #[test]
@@ -1719,6 +1789,12 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT],
         );
-        assert_eq!(lower_v6_attack_subscription(6, &saddled).unwrap(), None);
+        let saddled_err = lower_v6_attack_subscription(6, &saddled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
+            "unexpected saddled error: {saddled_err}"
+        );
     }
 }

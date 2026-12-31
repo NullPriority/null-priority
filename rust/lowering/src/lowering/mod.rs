@@ -2855,6 +2855,15 @@ fn finalize_card_definition_with_secondary(
         );
     }
 
+    reconcile_power_up_learn_vanishing_keywords(
+        schema_version,
+        &expected_keywords,
+        &program.abilities,
+        &abilities,
+        sec_abilities_slice,
+        &mut actual_keywords,
+    );
+
     if actual_keywords != expected_keywords {
         return Err(LoweringError::native(format!(
             "printed keywords {:?} do not match compiled keyword closure {:?}",
@@ -4154,6 +4163,397 @@ fn operation_name(op: &Operation) -> Option<String> {
     serde_json::to_value(op)
         .ok()
         .and_then(|value| value.get("op").and_then(Value::as_str).map(str::to_string))
+}
+
+/// Double-locked keyword closure reconciliation for the 48 Gate 1 newly exposed
+/// keywords: Power-up (21), Learn (16), and Vanishing (11).
+///
+/// Never matches by printed name, dash punctuation, or an unrelated lowered ability.
+/// None of these belong in `enum Keyword` or `is_v6_non_creature_keyword_allowed`;
+/// they stay strictly in the `actual_keywords: BTreeSet<String>` closure.
+/// Prepared (28 unchanged cards) is intentionally NOT reconciled here until runtime
+/// Prepared tracking exists.
+fn reconcile_power_up_learn_vanishing_keywords(
+    schema_version: u16,
+    expected_keywords: &BTreeSet<String>,
+    source_abilities: &[AbilityIR],
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit;
+    use _np_rules_native::game::artifacts::entry::EntryRule;
+    use _np_rules_native::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
+    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use _np_rules_native::game::artifacts::recipient::RecipientRef;
+    use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+    use _np_rules_native::game::events::{
+        InterveningCondition, StepPlayer, SubjectRelation, Timing,
+    };
+    use _np_rules_native::game::scheduler::Step;
+
+    let ability_has_op = |ability: &AbilityDefinition, pred: &dyn Fn(&Operation) -> bool| -> bool {
+        let mut found = false;
+        for body in ability.all_instruction_bodies() {
+            let _ = visit_instruction_paths(body, |_, op| {
+                if pred(op) {
+                    found = true;
+                }
+            });
+            if found {
+                return true;
+            }
+        }
+        false
+    };
+
+    // 1. Power-up: schema v6+ battlefield controller activation with PowerUpOnce limit.
+    if schema_version >= 6 && expected_keywords.contains("power-up") {
+        let has_power_up = primary_abilities
+            .iter()
+            .chain(secondary_abilities.iter())
+            .any(|ability| {
+                matches!(
+                    &ability.kind,
+                    AbilityKind::Activated { activation }
+                        if activation.access == ActivationAccess::BattlefieldController
+                            && (activation.requirements.limit
+                                == Some(ActivationUseLimit::PowerUpOnce)
+                                || activation
+                                    .requirements
+                                    .extra_limits
+                                    .contains(&ActivationUseLimit::PowerUpOnce))
+                )
+            });
+        if has_power_up {
+            actual_keywords.insert("power-up".to_string());
+        }
+    }
+
+    // 2. Learn: double-locked on BOTH exact compiled OfferOptionalPayment AST shape
+    //    AND matching source AbilityIR (same ability_id + action="learn" +
+    //    rules_scope="commander" + schema_version=5) so the 24 non-Learn rummage cards
+    //    (e.g., Keldon Raider) can never falsely reconcile "learn".
+    if expected_keywords.contains("learn") {
+        let expected_learn_predicate = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+        let is_learn_source_effect = |effect: &Value| {
+            effect.get("op").and_then(Value::as_str) == Some("offer_optional_mana_payment")
+                && effect.get("action").and_then(Value::as_str) == Some("learn")
+                && effect.get("player").and_then(Value::as_str) == Some("$controller")
+                && effect.get("rules_scope").and_then(Value::as_str) == Some("commander")
+                && effect.get("schema_version").and_then(Value::as_u64) == Some(5)
+        };
+        let learn_source_ability_ids: BTreeSet<&str> = source_abilities
+            .iter()
+            .filter(|src| src.effects.iter().any(is_learn_source_effect))
+            .map(|src| {
+                if src.key.is_empty() {
+                    src.ability_id.as_str()
+                } else {
+                    src.key.as_str()
+                }
+            })
+            .collect();
+        let has_learn = primary_abilities
+            .iter()
+            .chain(secondary_abilities.iter())
+            .any(|ability| {
+                learn_source_ability_ids.contains(ability.id.as_str())
+                    && ability_has_op(ability, &|op| {
+                        matches!(
+                            op,
+                            Operation::OfferOptionalPayment {
+                                payer: RecipientRef::Controller,
+                                cost: OptionalPaymentCost::Discard {
+                                    predicate,
+                                    amount: 1,
+                                },
+                                then_body,
+                                else_body,
+                                mandatory: false,
+                            } if predicate == &expected_learn_predicate
+                                && then_body.as_slice() == [Operation::Draw { amount: 1 }]
+                                && else_body.is_empty()
+                        )
+                    })
+            });
+        if has_learn {
+            actual_keywords.insert("learn".to_string());
+        }
+    }
+
+    // 3. Vanishing (CR 702.63a): all 3 legs must be present on the SAME face:
+    //    (a) EntryRule::Counters { counter: Time, amount > 0 }
+    //    (b) Upkeep controller trigger with SourceCounterAtLeast("time", 1)
+    //        removing 1 Time counter from self
+    //    (c) CounterRemoved(Source, "time", last_only: true) sacrificing self
+    if expected_keywords.contains("vanishing") {
+        let face_has_vanishing = |abilities: &[AbilityDefinition]| -> bool {
+            let has_entry = abilities.iter().any(|ability| {
+                matches!(
+                    &ability.kind,
+                    AbilityKind::Entry {
+                        rule: EntryRule::Counters {
+                            counter: CounterKind::Time,
+                            amount,
+                        }
+                    } if *amount > 0
+                )
+            });
+            let has_upkeep = abilities.iter().any(|ability| {
+                let timing_ok = matches!(
+                    &ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(sub),
+                    } if matches!(
+                        &sub.timing,
+                        Timing::Step {
+                            step: Step::Upkeep,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            ..
+                        }
+                    ) && sub.intervening
+                        == Some(InterveningCondition::SourceCounterAtLeast {
+                            counter: "time".to_string(),
+                            minimum: 1,
+                        })
+                );
+                timing_ok
+                    && matches!(
+                        ability.instructions.as_slice(),
+                        [Operation::RemoveCounters {
+                            target: None,
+                            kind: CounterKind::Time,
+                            count: 1,
+                        }]
+                    )
+            });
+            let has_sacrifice = abilities.iter().any(|ability| {
+                let timing_ok = matches!(
+                    &ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(sub),
+                    } if matches!(
+                        &sub.timing,
+                        Timing::CounterRemoved {
+                            subject: SubjectRelation::Source,
+                            counter: Some(counter),
+                            last_only: true,
+                            ..
+                        } if counter == "time"
+                    )
+                );
+                timing_ok
+                    && matches!(ability.instructions.as_slice(), [Operation::SacrificeSource])
+            });
+            has_entry && has_upkeep && has_sacrifice
+        };
+        if face_has_vanishing(primary_abilities) || face_has_vanishing(secondary_abilities) {
+            actual_keywords.insert("vanishing".to_string());
+        }
+    }
+
+    // 4. Fading (CR 702.32a): double-locked on the SAME face AND matching source AbilityIR:
+    //    (a) EntryRule::Counters { counter: Fade, amount > 0 }
+    //    (b) Upkeep controller trigger (intervening: None) whose body is mandatory
+    //        OfferOptionalPayment removing 1 Fade counter from source with empty
+    //        then_body and [SacrificeSource] else_body, matching source AbilityIR
+    //        with op="fixed_self_counter_keyword_action", action="fading", amount=1, source="$source".
+    if expected_keywords.contains("fading") {
+        let is_fading_source_effect = |effect: &Value| {
+            effect.get("op").and_then(Value::as_str)
+                == Some("fixed_self_counter_keyword_action")
+                && effect.get("action").and_then(Value::as_str) == Some("fading")
+                && effect.get("amount").and_then(Value::as_u64) == Some(1)
+                && effect.get("source").and_then(Value::as_str) == Some("$source")
+        };
+        let fading_source_ability_ids: BTreeSet<&str> = source_abilities
+            .iter()
+            .filter(|src| src.effects.iter().any(is_fading_source_effect))
+            .map(|src| {
+                if src.key.is_empty() {
+                    src.ability_id.as_str()
+                } else {
+                    src.key.as_str()
+                }
+            })
+            .collect();
+        let face_has_fading = |abilities: &[AbilityDefinition]| -> bool {
+            let has_entry = abilities.iter().any(|ability| {
+                matches!(
+                    &ability.kind,
+                    AbilityKind::Entry {
+                        rule: EntryRule::Counters {
+                            counter: CounterKind::Fade,
+                            amount,
+                        }
+                    } if *amount > 0
+                )
+            });
+            let has_upkeep = abilities.iter().any(|ability| {
+                if !fading_source_ability_ids.contains(ability.id.as_str()) {
+                    return false;
+                }
+                let timing_ok = matches!(
+                    &ability.kind,
+                    AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(sub),
+                    } if matches!(
+                        &sub.timing,
+                        Timing::Step {
+                            step: Step::Upkeep,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            ..
+                        }
+                    ) && sub.intervening.is_none()
+                );
+                timing_ok
+                    && matches!(
+                        ability.instructions.as_slice(),
+                        [Operation::OfferOptionalPayment {
+                            payer: RecipientRef::Controller,
+                            cost: OptionalPaymentCost::RemoveSourceCounter {
+                                counter: CounterKind::Fade,
+                                amount: 1,
+                            },
+                            then_body,
+                            else_body,
+                            mandatory: true,
+                        }] if then_body.is_empty()
+                            && else_body.as_slice() == [Operation::SacrificeSource]
+                    )
+            });
+            has_entry && has_upkeep
+        };
+        if face_has_fading(primary_abilities) || face_has_fading(secondary_abilities) {
+            actual_keywords.insert("fading".to_string());
+        }
+    }
+
+    // 5. Support (CR 701.37): double-locked on matching source AbilityIR + exact
+    //    Operation::AddCountersToTargets shape (distinguished from generic multi-target
+    //    +1/+1 counter spells via support_source_context + up_to + Fixed(1)).
+    if expected_keywords.contains("support") {
+        use _np_rules_native::game::artifacts::instruction::{
+            MultiTargetCounterAmount, SupportSourceContext,
+        };
+        let support_source_ids: Vec<(&str, SupportSourceContext)> = source_abilities
+            .iter()
+            .filter(|src| {
+                src.capability_dependencies
+                    .iter()
+                    .any(|c| c == "counter.producer.support")
+            })
+            .filter_map(|src| {
+                let ctx_str = src
+                    .target_schema
+                    .as_ref()
+                    .and_then(Value::as_object)
+                    .and_then(|o| o.get("support_source_context"))
+                    .and_then(Value::as_str)?;
+                let ctx_kind = match ctx_str {
+                    "permanent" => SupportSourceContext::Permanent,
+                    "spell" => SupportSourceContext::Spell,
+                    _ => return None,
+                };
+                let has_effect = src.effects.iter().any(|effect| {
+                    effect.get("op").and_then(Value::as_str) == Some("place_counters_on_targets")
+                        && effect.get("counter").and_then(Value::as_str) == Some("+1/+1")
+                        && effect.get("amount").and_then(Value::as_u64) == Some(1)
+                        && effect.get("source").and_then(Value::as_str) == Some("$source")
+                        && effect.get("cards").and_then(Value::as_str) == Some("$targets")
+                });
+                has_effect.then_some((
+                    if src.key.is_empty() {
+                        src.ability_id.as_str()
+                    } else {
+                        src.key.as_str()
+                    },
+                    ctx_kind,
+                ))
+            })
+            .collect();
+        let has_support = primary_abilities
+            .iter()
+            .chain(secondary_abilities.iter())
+            .any(|ability| {
+                let expected_ctx = support_source_ids
+                    .iter()
+                    .find(|(id, _)| *id == ability.id.as_str())
+                    .map(|(_, c)| *c);
+                let Some(expected_ctx) = expected_ctx else {
+                    return false;
+                };
+                ability_has_op(ability, &|op| {
+                    matches!(
+                        op,
+                        Operation::AddCountersToTargets {
+                            targets,
+                            kind: CounterKind::PlusOnePlusOne,
+                            count: MultiTargetCounterAmount::Fixed(1),
+                            up_to: Some(n),
+                            support_source_context: Some(ctx),
+                            announced_target_count: false,
+                        } if *ctx == expected_ctx
+                            && *n >= 1
+                            && targets.len() == *n as usize
+                            && targets
+                                .iter()
+                                .copied()
+                                .eq(0..u8::try_from(*n).unwrap_or(0))
+                    )
+                })
+            });
+        if has_support {
+            actual_keywords.insert("support".to_string());
+        }
+    }
+
+    // 6. Double (all-kind counter doubling): double-locked on matching source AbilityIR
+    //    (counter.producer.all_kind_doubling + no "counter" filter) AND
+    //    Operation::DoubleCountersOnTargets { kind: None, .. } (rejects single-kind doubling).
+    if expected_keywords.contains("double") {
+        let double_source_ids: BTreeSet<&str> = source_abilities
+            .iter()
+            .filter(|src| {
+                src.capability_dependencies
+                    .iter()
+                    .any(|c| c == "counter.producer.all_kind_doubling")
+                    && src.effects.iter().any(|effect| {
+                        matches!(
+                            effect.get("op").and_then(Value::as_str),
+                            Some("double_counters_on_targets" | "double_counters")
+                        ) && effect.get("source").and_then(Value::as_str) == Some("$source")
+                            && effect.get("cards").and_then(Value::as_str) == Some("$targets")
+                            && effect.get("schema_version").and_then(Value::as_u64) == Some(1)
+                            && effect.get("counter").is_none()
+                    })
+            })
+            .map(|src| {
+                if src.key.is_empty() {
+                    src.ability_id.as_str()
+                } else {
+                    src.key.as_str()
+                }
+            })
+            .collect();
+        let has_double = primary_abilities
+            .iter()
+            .chain(secondary_abilities.iter())
+            .any(|ability| {
+                double_source_ids.contains(ability.id.as_str())
+                    && ability_has_op(ability, &|op| {
+                        matches!(op, Operation::DoubleCountersOnTargets { kind: None, .. })
+                    })
+            });
+        if has_double {
+            actual_keywords.insert("double".to_string());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -7472,5 +7872,254 @@ mod tests {
             targets::lower_targets(&v5_ctx, &modal_schema).is_err(),
             "v5 fallback lower_targets must reject modal schema"
         );
+    }
+
+    #[test]
+    fn reconcile_power_up_learn_vanishing_double_locked_and_adversarial() {
+        use _np_rules_native::game::artifacts::activation_requirements::{
+            ActivationRequirements, ActivationUseLimit,
+        };
+        use _np_rules_native::game::artifacts::entry::EntryRule;
+        use _np_rules_native::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use _np_rules_native::game::artifacts::recipient::RecipientRef;
+        use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+        use _np_rules_native::game::artifacts::{
+            ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaCost,
+        };
+        use _np_rules_native::game::events::{
+            Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation,
+            Subscription, Timing,
+        };
+        use _np_rules_native::game::scheduler::Step;
+
+        // --- Power-up positive & negative (missing PowerUpOnce / pre-v6) ---
+        let power_up_ab = AbilityDefinition {
+            id: "ab1".into(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    requirements: ActivationRequirements {
+                        limit: Some(ActivationUseLimit::PowerUpOnce),
+                        ..ActivationRequirements::default()
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let mut expected = BTreeSet::from(["power-up".to_string()]);
+        let mut actual = BTreeSet::new();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[],
+            &[power_up_ab.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("power-up"));
+
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            5,
+            &expected,
+            &[],
+            &[power_up_ab],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("power-up"), "power-up requires schema v6+");
+
+        // --- Learn positive & non-Learn rummage negative (Keldon Raider collision) ---
+        let learn_op = Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::Discard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                amount: 1,
+            },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: Vec::new(),
+            mandatory: false,
+        };
+        let learn_ab = AbilityDefinition {
+            id: "spell:front".into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![learn_op],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let learn_ir = AbilityIR {
+            ability_id: "spell:front".into(),
+            effects: vec![json!({
+                "op": "offer_optional_mana_payment",
+                "action": "learn",
+                "player": "$controller",
+                "rules_scope": "commander",
+                "schema_version": 5
+            })],
+            ..AbilityIR::default()
+        };
+        let rummage_ir = AbilityIR {
+            ability_id: "spell:front".into(),
+            effects: vec![json!({
+                "op": "offer_optional_mana_payment",
+                "payment": { "kind": "discard", "amount": 1 },
+                "effects": [{ "op": "draw", "count": 1 }]
+            })],
+            ..AbilityIR::default()
+        };
+        expected = BTreeSet::from(["learn".to_string()]);
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[learn_ir],
+            &[learn_ab.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("learn"));
+
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[rummage_ir],
+            &[learn_ab],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("learn"), "non-Learn rummage must not reconcile learn");
+
+        // --- Vanishing 3-leg positive & 2-of-3 / split-face negative ---
+        let v_entry = AbilityDefinition {
+            id: "static:front:n1".into(),
+            kind: AbilityKind::Entry {
+                rule: EntryRule::Counters {
+                    counter: CounterKind::Time,
+                    amount: 3,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let v_upkeep = AbilityDefinition {
+            id: "trigger:front:n1".into(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::Upkeep,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: Some(InterveningCondition::SourceCounterAtLeast {
+                        counter: "time".to_string(),
+                        minimum: 1,
+                    }),
+                }),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::Time,
+                count: 1,
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let v_sac = AbilityDefinition {
+            id: "trigger:front:n1:last-time-counter".into(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::CounterRemoved {
+                        subject: SubjectRelation::Source,
+                        predicate: ObjectPredicate::default(),
+                        counter: Some("time".to_string()),
+                        last_only: true,
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                }),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::SacrificeSource],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        expected = BTreeSet::from(["vanishing".to_string()]);
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[],
+            &[v_entry.clone(), v_upkeep.clone(), v_sac.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("vanishing"));
+
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[],
+            &[v_upkeep.clone(), v_sac.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("vanishing"), "2-of-3 legs (Flesh Duplicate) must not match");
+
+        actual.clear();
+        reconcile_power_up_learn_vanishing_keywords(
+            6,
+            &expected,
+            &[],
+            &[v_entry, v_upkeep],
+            &[v_sac],
+            &mut actual,
+        );
+        assert!(!actual.contains("vanishing"), "legs split across faces must not match");
     }
 }

@@ -38,7 +38,7 @@ fn require_allowed_keys(
 /// Note: sibling companion `AbilityDefinition` synthesis in
 /// `delayed_trigger.rs::collect_from_effect_value` handles both
 /// `end_of_combat` and `next_end_step` for `place_counters`, `sacrifice`,
-/// and `bounce`.
+/// and `bounce`, and `end_of_combat` for `remove_counters`.
 pub(crate) fn lower_schedule_fixed_object_action(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -114,6 +114,31 @@ pub(crate) fn lower_schedule_fixed_object_action(
             let _ = amount;
             let counter = str_field(map, "counter").ok_or_else(|| {
                 err("schedule_fixed_object_action `place_counters` requires string `counter`")
+            })?;
+            let _ = lower_counter_kind(counter, ctx.schema_version)?;
+            let ability_id = schedule_fixed_object_companion_id(ctx)?;
+            Ok(Operation::ScheduleDelayedTrigger {
+                timing: schedule_timing,
+                ability_id,
+                bind_source: true,
+            })
+        }
+        "remove_counters" => {
+            if schedule_timing != DelayedScheduleTiming::EndOfCombat {
+                return Err(err(format!(
+                    "unsupported effect instruction opcode `schedule_fixed_object_action` (action=`{action}`, timing=`{timing}`, object=`{object}`): `remove_counters` is only supported for `end_of_combat`"
+                )));
+            }
+            let amount = map
+                .get("amount")
+                .and_then(Value::as_u64)
+                .filter(|&n| n >= 1 && u32::try_from(n).is_ok())
+                .ok_or_else(|| {
+                    err("schedule_fixed_object_action `remove_counters` requires positive integer `amount`")
+                })?;
+            let _ = amount;
+            let counter = str_field(map, "counter").ok_or_else(|| {
+                err("schedule_fixed_object_action `remove_counters` requires string `counter`")
             })?;
             let _ = lower_counter_kind(counter, ctx.schema_version)?;
             let ability_id = schedule_fixed_object_companion_id(ctx)?;
@@ -339,7 +364,7 @@ mod tests {
                 .contains("DelayedScheduleTiming")
         );
 
-        // Missing AST: destroy / remove_counters on $source.zone_object (Cinder Wall, Clockwork Dragon)
+        // Missing AST: destroy on $source.zone_object (Cinder Wall)
         let sfoa_destroy = parse_obj(json!({
             "op": "schedule_fixed_object_action",
             "schema_version": 1,
@@ -354,6 +379,7 @@ mod tests {
                 .contains("missing fixed-object action payload")
         );
 
+        // Wired: end_of_combat + remove_counters on $source.zone_object (Clockwork Dragon)
         let sfoa_remove = parse_obj(json!({
             "op": "schedule_fixed_object_action",
             "schema_version": 2,
@@ -364,11 +390,63 @@ mod tests {
             "source": "$source",
             "timing": "end_of_combat"
         }));
+        assert_eq!(
+            lower_schedule_fixed_object_action(&ctx, &sfoa_remove, &[], &mut derivs).unwrap(),
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::EndOfCombat,
+                ability_id: "test:ab1:delayed:0".to_string(),
+                bind_source: true,
+            }
+        );
+
+        // Reject: remove_counters with non-end_of_combat timing, zero amount, or unknown counter
+        let sfoa_remove_end_step = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 2,
+            "action": "remove_counters",
+            "amount": 1,
+            "counter": "+1/+1",
+            "object": "$source.zone_object",
+            "source": "$source",
+            "timing": "next_end_step"
+        }));
         assert!(
-            lower_schedule_fixed_object_action(&ctx, &sfoa_remove, &[], &mut derivs)
+            lower_schedule_fixed_object_action(&ctx, &sfoa_remove_end_step, &[], &mut derivs)
                 .unwrap_err()
                 .message
-                .contains("missing fixed-object action payload")
+                .contains("only supported for `end_of_combat`")
+        );
+
+        let sfoa_remove_zero = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 2,
+            "action": "remove_counters",
+            "amount": 0,
+            "counter": "+1/+1",
+            "object": "$source.zone_object",
+            "source": "$source",
+            "timing": "end_of_combat"
+        }));
+        assert!(
+            lower_schedule_fixed_object_action(&ctx, &sfoa_remove_zero, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("positive integer `amount`")
+        );
+
+        let sfoa_remove_bad_counter = parse_obj(json!({
+            "op": "schedule_fixed_object_action",
+            "schema_version": 2,
+            "action": "remove_counters",
+            "amount": 1,
+            "counter": "nonexistent_counter_xyz",
+            "object": "$source.zone_object",
+            "source": "$source",
+            "timing": "end_of_combat"
+        }));
+        assert!(
+            lower_schedule_fixed_object_action(&ctx, &sfoa_remove_bad_counter, &[], &mut derivs)
+                .is_err()
         );
 
         // Schema v6 gate on schedule_fixed_object_action

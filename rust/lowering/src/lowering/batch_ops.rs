@@ -93,6 +93,17 @@ pub fn lower_offer_optional_payment(
                     else_body: vec![Operation::SacrificeSource],
                 })
             }
+            crate::lowering::triggers::reflexive_reflexive_opt::ReflexiveOptionalSpec::NonManaReflexive(rp_spec)
+                if rp_spec.payment.source_ref.as_deref()
+                    != Some(crate::lowering::choose_option::payments_reflexive_opt::GRANTING_ATTACHMENT_OBJECT_SENTINEL) =>
+            {
+                crate::lowering::choose_option::payments::lower_offer_optional_payment_w7(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+            }
             other => Err(err(other.missing_variant_diagnostic())),
         };
     }
@@ -1906,6 +1917,51 @@ mod tests {
             lower_offer_optional_payment(&ctx, as_map(&non_mana_reflexive), &[], &mut derivs)
                 .unwrap_err();
         assert!(rp_err.message.contains("Operation::ReflexiveTrigger"));
+        assert!(rp_err.message.contains("target_schema"));
+
+        let untargeted_reflexive = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "payment": {
+                "amount": 1,
+                "kind": "sacrifice",
+                "predicate": { "types_any": ["creature"], "zones": ["battlefield"] },
+                "requirements": null,
+                "schema_version": 2,
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 1,
+                "mechanic_ids": ["cr-121-drawing-a-card"],
+                "target_schema": null,
+                "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+            },
+        });
+        let lowered =
+            lower_offer_optional_payment(&ctx, as_map(&untargeted_reflexive), &[], &mut derivs)
+                .expect("untargeted non-mana reflexive_program should lower on v6+");
+        assert!(matches!(
+            lowered,
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::Sacrifice { amount: 1, .. },
+                mandatory: false,
+                ref then_body,
+                ref else_body,
+            } if else_body.is_empty()
+                && matches!(
+                    then_body.as_slice(),
+                    [Operation::ReflexiveTrigger {
+                        controller: RecipientRef::Controller,
+                        target_schema_present: false,
+                        body,
+                        paid_x_binding: false,
+                        mechanic_ids,
+                    }] if body == &vec![Operation::Draw { amount: 1 }]
+                        && mechanic_ids == &vec!["cr-121-drawing-a-card".to_string()]
+                )
+        ));
 
         let mana_reflexive = json!({
             "op": "offer_optional_mana_payment",

@@ -412,7 +412,12 @@ impl State {
             || paid.before.origin != Zone::Battlefield
             || paid.before.controller != seat
             || paid.destination == Zone::Battlefield
-            || !matches!(paid.cause, DepartureCause::PaidCost {payer, operation:PaidDepartureKind::Sacrifice, ..} if payer == seat)
+            || !matches!(
+                paid.cause,
+                DepartureCause::PaidCost { payer, operation: PaidDepartureKind::Sacrifice, .. }
+                    | DepartureCause::SelectedPaidCost { payer, operation: PaidDepartureKind::Sacrifice, .. }
+                    if payer == seat
+            )
             || self.object(paid.arrival)?.zone != paid.destination
         {
             return Err(StateError::InvalidMutation(

@@ -49,7 +49,8 @@ use super::{
 };
 use super::common::{
     ATTACHMENT_MODIFIER_KEYS, ContinuousQualifiers, bare_creature_predicate, build_envelope,
-    empty_modifier, has_exact_keys, is_attached_source, parse_controller, require_capabilities,
+    empty_modifier, has_exact_keys, is_attached_source, parse_controller_or_owner,
+    require_capabilities,
     require_handler, require_static_shell, source_face_types,
 };
 use super::attachment::{parse_form_changes_and_grants, require_attachment_defaults};
@@ -141,8 +142,8 @@ pub(super) fn lower_fixed_setting(
         }
         "fixed_query" => {
             let ctrl_raw = exact_str(&target["controller"], "target.controller")?;
-            let controller = parse_controller(ctrl_raw)?;
-            lower_object_predicate_ext(
+            let (controller, owner) = parse_controller_or_owner(ctrl_raw)?;
+            let mut predicate = lower_object_predicate_ext(
                 &target["predicate"],
                 Some(&[Zone::Battlefield]),
                 Some(controller),
@@ -151,7 +152,11 @@ pub(super) fn lower_fixed_setting(
                 true,
                 false,
                 false,
-            )?
+            )?;
+            if let Some(owner_rel) = owner {
+                predicate.owner = Some(owner_rel);
+            }
+            predicate
         }
         other => {
             return Err(LoweringError::native(format!(

@@ -1,3 +1,5 @@
+// Retained because `MaximumTargetsSpec` field reads are currently exercised only through
+// derives (`PartialEq`/`Debug`/`Serialize`) and tests in `stat_changes_modify_multi.rs`.
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};

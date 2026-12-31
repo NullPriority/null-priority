@@ -5,10 +5,12 @@
 //! and `_np_rules_native::game::artifacts::trigger::{TriggerEvent::SagaChapter, validate_saga_final_chapter}`.
 //!
 //! Slice A covers single-faced schema-v6 `layout == "saga"` permanents (including
-//! `Enchantment Creature — Saga` and `Enchantment Land — Urza's Saga`). Any card
-//! carrying Read Ahead (`"read ahead"` keyword/coverage or
-//! `replacement.entry.read-ahead.v1`) fails closed until Slice B adds the entry
-//! choice prompt.
+//! `Enchantment Creature — Saga` and `Enchantment Land — Urza's Saga`). Although
+//! `EntryRule::ReadAhead` already exists in `artifacts/entry.rs` and
+//! `saga::read_ahead::lower_read_ahead_entry_rule` lowers the handler envelope,
+//! `reject_read_ahead` remains fail-closed until `lowering/entry.rs`,
+//! `events/zone.rs`, `Card` entry-turn tracking, and `events/occurrences.rs`
+//! wire the interactive entry choice and CR 702.155a entry-turn trigger gating.
 
 pub(crate) mod chapters;
 pub(crate) mod completion;
@@ -115,7 +117,8 @@ pub fn has_read_ahead(record: &CardRecord, program: &CardProgram) -> bool {
     })
 }
 
-/// Reject Read Ahead Sagas fail-closed in Slice A until Slice B adds entry choice support.
+/// Reject Read Ahead Sagas fail-closed until full interactive entry-choice wiring
+/// lands in `lowering/entry.rs`, `events/zone.rs`, and `events/occurrences.rs`.
 pub fn reject_read_ahead(record: &CardRecord, program: &CardProgram) -> LoweringResult<()> {
     if has_read_ahead(record, program) {
         return Err(LoweringError::native(
@@ -123,6 +126,36 @@ pub fn reject_read_ahead(record: &CardRecord, program: &CardProgram) -> Lowering
         ));
     }
     Ok(())
+}
+
+/// Extract and validate a single `replacement.entry.read-ahead.v1` handler from a
+/// card program as `EntryRule::ReadAhead { chapters }`.
+///
+/// Returns `Ok(None)` if the program has no Read Ahead handler, and fails closed on
+/// duplicate Read Ahead handlers or invalid envelopes / schema versions.
+#[allow(dead_code)]
+pub fn lower_read_ahead_entry_from_program(
+    program: &CardProgram,
+    schema_version: u16,
+) -> LoweringResult<Option<EntryRule>> {
+    let mut found: Option<EntryRule> = None;
+    for ability in &program.abilities {
+        for handler in &ability.handlers {
+            if handler.get("handler_id").and_then(Value::as_str) != Some(READ_AHEAD_HANDLER_ID) {
+                continue;
+            }
+            if found.is_some() {
+                return Err(LoweringError::native(
+                    "Saga cannot declare duplicate Read Ahead entry handlers",
+                ));
+            }
+            found = Some(read_ahead::lower_read_ahead_entry_rule(
+                handler,
+                schema_version,
+            )?);
+        }
+    }
+    Ok(found)
 }
 
 /// Strictly parse and validate a `replacement.entry.read-ahead.v1` handler envelope
@@ -1127,5 +1160,40 @@ mod tests {
         assert!(parse_saga_chapter_event("saga.chapter.06").is_err());
         assert!(parse_saga_chapter_event("saga.chapter.256").is_err());
         assert!(validate_saga_definition(true, &abilities, 5).is_err());
+    }
+
+    #[test]
+    fn lower_read_ahead_entry_from_program_validates_and_rejects_duplicates() {
+        let plain = single_front_program(vec![], &[]);
+        assert_eq!(lower_read_ahead_entry_from_program(&plain, 6).unwrap(), None);
+
+        let handler = json!({
+            "chapter_numbers": [1, 2, 3],
+            "counter_name": "lore",
+            "event": "zone.change",
+            "handler_id": READ_AHEAD_HANDLER_ID,
+            "rule_id": "714.3b",
+            "schema_version": 1
+        });
+        let ability = AbilityIR {
+            key: "static:front:n1".into(),
+            ability_id: "static:front:n1".into(),
+            face_id: Some("front".into()),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            handlers: vec![handler.clone()],
+            ..AbilityIR::default()
+        };
+        let valid_program = single_front_program(vec![ability.clone()], &[]);
+        assert_eq!(
+            lower_read_ahead_entry_from_program(&valid_program, 6).unwrap(),
+            Some(EntryRule::ReadAhead {
+                chapters: vec![1, 2, 3],
+            })
+        );
+        assert!(lower_read_ahead_entry_from_program(&valid_program, 5).is_err());
+
+        let dup_program = single_front_program(vec![ability.clone(), ability], &[]);
+        assert!(lower_read_ahead_entry_from_program(&dup_program, 6).is_err());
     }
 }

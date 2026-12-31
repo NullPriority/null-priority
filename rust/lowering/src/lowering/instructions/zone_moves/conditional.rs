@@ -53,12 +53,6 @@ pub(crate) fn lower_move_if_in_zone(
     if str_field(map, "op") != Some("move_if_in_zone") {
         return Err(err("expected opcode `move_if_in_zone`"));
     }
-    if !targets.is_empty() {
-        return Err(err(
-            "source-bound move_if_in_zone does not accept announced targets",
-        ));
-    }
-
     // Shape A: controlled self-sacrifice from battlefield to graveyard (5 cards).
     if map.len() == 6 {
         require_exact_keys(
@@ -73,6 +67,11 @@ pub(crate) fn lower_move_if_in_zone(
             ],
             "move_if_in_zone",
         )?;
+        if !targets.is_empty() {
+            return Err(err(
+                "source-bound move_if_in_zone does not accept announced targets",
+            ));
+        }
         if str_field(map, "card") != Some("$source.zone_object")
             || str_field(map, "from") != Some("battlefield")
             || str_field(map, "destination") != Some("graveyard")
@@ -93,6 +92,11 @@ pub(crate) fn lower_move_if_in_zone(
             &["op", "card", "from", "destination"],
             "move_if_in_zone",
         )?;
+        if !targets.is_empty() {
+            return Err(err(
+                "source-bound move_if_in_zone does not accept announced targets",
+            ));
+        }
         if str_field(map, "card") != Some("$source.zone_object")
             || str_field(map, "from") != Some("battlefield")
             || str_field(map, "destination") != Some("exile")
@@ -590,11 +594,62 @@ mod tests {
         });
         assert!(lower_move_if_in_zone(&ctx, as_map(&bad_discard_v3), &[], &mut derivs).is_err());
 
-        // Reject targets.
+        // Reject targets on source-bound Shapes A and B.
         assert!(
             lower_move_if_in_zone(
                 &ctx,
                 as_map(&sac_payload),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+        assert!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&exile_payload),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        // Allow announced targets on non-source Shapes C–F admitted by runtime.
+        assert_eq!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&lib_shuffle),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Library,
+                position: Some(LibraryPosition::Shuffle),
+                require_zone_change_counter: true,
+            }
+        );
+        assert_eq!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&death_exile),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ExileDeathArrivals
+        );
+
+        // Keep unsupported shapes fail-closed even when targets are present.
+        let unsupported = json!({
+            "op": "move_if_in_zone",
+            "card": "$target.0",
+            "destination": "exile"
+        });
+        assert!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&unsupported),
                 &[TargetRequirement::Player],
                 &mut derivs
             )

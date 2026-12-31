@@ -1831,17 +1831,6 @@ fn activate_mana(
     if spec.cost.energy_payment > 0 {
         pay_activation_energy(state, catalog, actor, spec.cost.energy_payment)?;
     }
-    if let Some(declaration) = declaration.as_ref() {
-        super::object_payment::commit(
-            state,
-            catalog,
-            actor,
-            source,
-            ability,
-            declaration,
-            DepartureDemand::default(),
-        )?;
-    }
     super::activation_requirements::pay_source_counter(
         state,
         actor,
@@ -1849,6 +1838,27 @@ fn activate_mana(
         &ability.id,
         spec.requirements.source_counter,
     )?;
+    let paid_objects = if let Some(declaration) = declaration.as_ref() {
+        let source_demand = if catalog.schema_version() >= 5 && !spec.cost.tap_source {
+            DepartureDemand {
+                effective: true,
+                ..DepartureDemand::default()
+            }
+        } else {
+            DepartureDemand::default()
+        };
+        super::object_payment::commit(
+            state,
+            catalog,
+            actor,
+            source,
+            ability,
+            declaration,
+            source_demand,
+        )?
+    } else {
+        Vec::new()
+    };
     if spec.requirements.mana_self_damage.is_some()
         && (catalog.schema_version() < 6
             || spec.cost.sacrifice_source
@@ -1874,9 +1884,16 @@ fn activate_mana(
             self_damage: spec.requirements.mana_self_damage.unwrap_or(0),
         },
         paid_input,
+        Some(spec.cost.tap_source),
+        &paid_objects,
         true,
     )?;
-    record_activation_usage(state, catalog.schema_version(), source, &ability.id, spec, false)?;
+    let source_departed = paid_objects
+        .iter()
+        .any(|paid| paid.object == source && !paid.tap_paid);
+    if !source_departed {
+        record_activation_usage(state, catalog.schema_version(), source, &ability.id, spec, false)?;
+    }
     Ok(match event {
         Some(event) => ActionOutcome::complete(event),
         None => ActionOutcome {
@@ -2359,6 +2376,7 @@ fn basic_fixed_mana(
         return Ok(false);
     };
     Ok(candidate.id == ability
+        && candidate.costs.is_none()
         && matches!(
             &candidate.kind,
             AbilityKind::Activated { activation }
@@ -2504,6 +2522,8 @@ fn produce(
     actor: SeatId,
     selected: FundingStep,
     paid_input: Option<ManaBundle>,
+    explicit_paid_tap: Option<bool>,
+    paid_objects: &[PaidObjectCost],
     direct: bool,
 ) -> Result<Option<EventKind>, Error> {
     let input_spent = if let Some(color) = selected.input {
@@ -2530,19 +2550,30 @@ fn produce(
         paid_input
     };
     let reversible = if direct && input_spent.is_none() && catalog.schema_version() >= 3 {
-        let card = state.object(selected.source).map_err(Error::from)?;
-        if basic_fixed_mana(catalog, card, &selected.ability, selected.bundle)? {
-            let clock = priority_window_clock(state);
-            Some(ReversibleManaStamp {
-                ability: selected.ability.clone(),
-                turn_sequence: clock.turn.turn_sequence,
-                step: turn(state).step,
-                priority_epoch: clock.priority_epoch,
-                before_pool: live_player(state, actor)?.mana,
-                previous_activation_turn: card.last_activation_turn,
-            })
-        } else {
-            None
+        match state.object(selected.source) {
+            Ok(card) => {
+                if basic_fixed_mana(catalog, card, &selected.ability, selected.bundle)? {
+                    let clock = priority_window_clock(state);
+                    Some(ReversibleManaStamp {
+                        ability: selected.ability.clone(),
+                        turn_sequence: clock.turn.turn_sequence,
+                        step: turn(state).step,
+                        priority_epoch: clock.priority_epoch,
+                        before_pool: live_player(state, actor)?.mana,
+                        previous_activation_turn: card.last_activation_turn,
+                    })
+                } else {
+                    None
+                }
+            }
+            Err(crate::game::state::StateError::StaleObject(_))
+                if paid_objects
+                    .iter()
+                    .any(|paid| paid.object == selected.source && !paid.tap_paid) =>
+            {
+                None
+            }
+            Err(error) => return Err(Error::from(error)),
         }
     } else {
         None
@@ -2551,13 +2582,13 @@ fn produce(
         state.clear_mana_reversibility(actor).map_err(Error::from)?;
     }
     if catalog.schema_version() >= 4 {
-        let production = prepare_mana_production(
-            state,
-            catalog,
-            &selected.proposal_for_catalog(state, catalog, actor, input_spent),
-            &BTreeSet::new(),
-        )
-        .map_err(Error::from)?;
+        let proposal = match explicit_paid_tap {
+            Some(paid_tap) => selected.proposal_with_tap(actor, input_spent, paid_tap),
+            None => selected.proposal_for_catalog(state, catalog, actor, input_spent),
+        };
+        let production = proposal
+            .prepare_with_paid(state, catalog, &BTreeSet::new(), paid_objects)
+            .map_err(Error::from)?;
         if selected
             .quoted_lots
             .as_ref()
@@ -2651,7 +2682,7 @@ pub(super) fn commit_payment_with_receipt(
     plan: PaymentPlan,
 ) -> Result<CommittedManaPayment, Error> {
     for step in plan.steps {
-        if let Some(event) = produce(state, catalog, actor, step, None, false)? {
+        if let Some(event) = produce(state, catalog, actor, step, None, None, &[], false)? {
             publish_action_event(state, catalog, event).map_err(Error::from)?;
         }
     }
@@ -4696,5 +4727,672 @@ mod tests {
         assert!(!timing_permits(&state, &catalog, SeatId(0), &spec, false, Some(own_main_empty)).expect("own main rejected"));
         assert!(!timing_permits(&state, &catalog, SeatId(0), &spec, false, Some(opp_ctx_busy)).expect("opp non-main rejected"));
         assert!(!timing_permits(&state, &catalog, SeatId(0), &spec, false, None).expect("opp sorcery no ctx"));
+    }
+
+    fn sel_mana_card(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        keywords: Vec<Keyword>,
+        ability_id: &str,
+        tap_source: bool,
+        output: ManaOutput,
+        spend_restriction: Option<crate::game::artifacts::ManaSpendRestriction>,
+        cost_obj: crate::game::artifacts::cost::ObjectCost,
+    ) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::cost::CostSpec;
+        use crate::game::artifacts::{CardDefinition, CardProvenance, fixture_ability};
+
+        let pin = "9".repeat(64);
+        let spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: zero_mana(),
+                tap_source,
+                sacrifice_source: false,
+                exile_source: false,
+                life_payment: 0,
+                loyalty_delta: None,
+                crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
+            },
+            result: ActivationResult::Mana(output),
+            spend_restriction,
+            requirements: ActivationRequirements::default(),
+        };
+        let mut ability = fixture_ability(
+            ability_id.to_owned(),
+            AbilityKind::Activated { activation: spec },
+            Vec::new(),
+            Vec::new(),
+        );
+        ability.costs = Some(CostSpec {
+            objects: vec![cost_obj],
+            ..Default::default()
+        });
+        let is_creature = card_types.contains(&CardType::Creature);
+        let spell = fixture_ability(
+            format!("{id}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            Vec::new(),
+        );
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(str::to_owned).collect(),
+            power: is_creature.then_some(1),
+            toughness: is_creature.then_some(1),
+            keywords,
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![spell, ability],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn sel_mana_fixture_state(
+        catalog: &Catalog,
+        game_id: &str,
+        defs: &[&str],
+    ) -> (State, Vec<ObjectRef>) {
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let cards = defs
+            .iter()
+            .map(|id| FixtureCard {
+                definition: (*id).into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+        let state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: game_id.into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .expect("selected mana fixture state");
+        let refs = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).expect("battlefield card").reference())
+            .collect();
+        (state, refs)
+    }
+
+    fn sel_mana_cost_choice(objects: Vec<ObjectRef>) -> Selection {
+        Selection {
+            choices: vec![crate::game::wire::ChoiceInput {
+                slot: "cost_0".into(),
+                values: objects
+                    .into_iter()
+                    .map(|object| ChoiceValue::CostObject { object })
+                    .collect(),
+            }],
+        }
+    }
+
+    fn sel_mana_priority_ctx() -> PriorityContext {
+        PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        }
+    }
+
+    fn skirk_prospector_def(id: &str, ab_id: &str) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::cost::ObjectCost;
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
+
+        sel_mana_card(
+            id,
+            "Skirk Prospector",
+            vec![CardType::Creature],
+            vec!["goblin"],
+            Vec::new(),
+            ab_id,
+            false,
+            ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0]),
+            None,
+            ObjectCost::Sacrifice {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    subtypes_any: vec!["goblin".into()],
+                    ..ObjectPredicate::default()
+                },
+            },
+        )
+    }
+
+    fn selected_sac_def(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        keywords: Vec<Keyword>,
+        ab_id: &str,
+        tap_source: bool,
+        required_type: CardType,
+        source_relation: crate::game::artifacts::selected_cost::SourceRelation,
+        output: ManaOutput,
+        restriction: Option<crate::game::artifacts::ManaSpendRestriction>,
+    ) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::cost::ObjectCost;
+        use crate::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation};
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
+
+        sel_mana_card(
+            id,
+            name,
+            card_types,
+            subtypes,
+            keywords,
+            ab_id,
+            tap_source,
+            output,
+            restriction,
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation,
+                    count: 1,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_any: vec![required_type],
+                        ..ObjectPredicate::default()
+                    }),
+                },
+            },
+        )
+    }
+
+    #[test]
+    fn skirk_prospector_self_sac_produces_red_is_irreversible_and_replays_deterministically() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::diff_runner::canonical_value_sha256;
+        use crate::game::events::{ManaProductionProposal, journal};
+        use crate::game::state::StateError;
+
+        let card_id = "93000000-0000-0000-0000-000000000001";
+        let ab_id = "93000000-0000-0000-0000-000000000001:ab1";
+        let catalog = fixture_catalog_v6(vec![skirk_prospector_def(card_id, ab_id)])
+            .expect("skirk catalog");
+        let ctx = sel_mana_priority_ctx();
+
+        let (mut state, refs) = sel_mana_fixture_state(&catalog, "skirk-self-sac", &[card_id]);
+        let skirk = refs[0];
+
+        // Gap A mutant guard: prepare_mana_production without committed supplemental cost receipts fails closed.
+        let direct_proposal = ManaProductionProposal {
+            actor: SeatId(0),
+            source: skirk,
+            ability: ab_id.into(),
+            paid_tap: false,
+            replaced_bundle: [0, 0, 0, 1, 0, 0],
+            input_spent: None,
+            restriction: None,
+        };
+        assert!(prepare_mana_production(&state, &catalog, &direct_proposal, &BTreeSet::new()).is_err());
+
+        // Rollback atomicity: failed staged transaction leaves state hash unchanged.
+        let before_hash = canonical_value_sha256(&state);
+        {
+            let mut tx = state.stage_transaction();
+            assert!(
+                activate(
+                    tx.state_mut(),
+                    &catalog,
+                    SeatId(0),
+                    ctx,
+                    skirk,
+                    ab_id,
+                    &Selection { choices: Vec::new() },
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(canonical_value_sha256(&state), before_hash);
+
+        let selection = sel_mana_cost_choice(vec![skirk]);
+        activate(&mut state, &catalog, SeatId(0), ctx, skirk, ab_id, &selection)
+            .expect("Skirk Prospector self-sacrifice must produce {R}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 1, 0, 0]);
+        assert!(state.objects_in(SeatId(0), Zone::Battlefield).is_empty());
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+        assert!(matches!(state.object(skirk), Err(StateError::StaleObject(_))));
+
+        // Exact ManaProduced emission linked to the sacrifice departure event.
+        let sac_event = journal(&state)
+            .iter()
+            .find(|event| matches!(&event.kind, EventKind::ZoneChanged { from: Some(from), origin: Zone::Battlefield, destination: Zone::Graveyard, .. } if *from == skirk))
+            .expect("sacrifice ZoneChanged event")
+            .id;
+        let produced = journal(&state)
+            .iter()
+            .find(|event| matches!(&event.kind, EventKind::ManaProduced { source, bundle, .. } if *source == skirk && *bundle == [0, 0, 0, 1, 0, 0]))
+            .expect("ManaProduced event");
+        assert_eq!(produced.cause, Some(sac_event));
+
+        // Self-sacrificed mana is strictly irreversible and stale source reuse is rejected.
+        assert!(
+            state
+                .mana_source_lots(SeatId(0))
+                .expect("lots")
+                .iter()
+                .all(|lot| lot.reversible.is_none())
+        );
+        assert!(undo(&mut state, &catalog, SeatId(0), skirk).is_err());
+        assert!(activate(&mut state, &catalog, SeatId(0), ctx, skirk, ab_id, &selection).is_err());
+        assert!(
+            direct_proposal
+                .prepare_with_paid(&state, &catalog, &BTreeSet::new(), &[])
+                .is_err()
+        );
+
+        // Replay determinism: identical second run produces the exact same canonical state hash.
+        let (mut replay_state, replay_refs) =
+            sel_mana_fixture_state(&catalog, "skirk-self-sac", &[card_id]);
+        activate(
+            &mut replay_state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            replay_refs[0],
+            ab_id,
+            &sel_mana_cost_choice(vec![replay_refs[0]]),
+        )
+        .expect("replay activation succeeds");
+        assert_eq!(
+            canonical_value_sha256(&state),
+            canonical_value_sha256(&replay_state)
+        );
+    }
+
+    #[test]
+    fn skirk_prospector_sacrifices_other_goblin_and_stays_on_battlefield() {
+        use crate::game::artifacts::fixture_catalog_v6;
+
+        let card_id = "93000000-0000-0000-0000-000000000002";
+        let ab_id = "93000000-0000-0000-0000-000000000002:ab1";
+        let catalog = fixture_catalog_v6(vec![skirk_prospector_def(card_id, ab_id)])
+            .expect("skirk catalog");
+        let (mut state, refs) =
+            sel_mana_fixture_state(&catalog, "skirk-other-sac", &[card_id, card_id]);
+        let (skirk, other) = (refs[0], refs[1]);
+
+        activate(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            sel_mana_priority_ctx(),
+            skirk,
+            ab_id,
+            &sel_mana_cost_choice(vec![other]),
+        )
+        .expect("sacrificing another Goblin produces {R}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 1, 0, 0]);
+        assert!(state.object(skirk).is_ok());
+        assert!(!state.object(skirk).expect("skirk").tapped);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+    }
+
+    #[test]
+    fn other_object_selected_mana_payments_heritage_druid_and_altars() {
+        use crate::game::artifacts::cost::ObjectCost;
+        use crate::game::artifacts::selected_cost::{
+            PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+        };
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate, fixture_catalog_v6};
+        use crate::game::events::ManaProductionProposal;
+
+        let druid_id = "93000000-0000-0000-0000-000000000010";
+        let druid_ab = "93000000-0000-0000-0000-000000000010:ab1";
+        let altar_id = "93000000-0000-0000-0000-000000000011";
+        let altar_ab = "93000000-0000-0000-0000-000000000011:ab1";
+        let thermopod_id = "93000000-0000-0000-0000-000000000012";
+        let thermopod_ab = "93000000-0000-0000-0000-000000000012:ab1";
+        let kci_id = "93000000-0000-0000-0000-000000000013";
+        let kci_ab = "93000000-0000-0000-0000-000000000013:ab1";
+
+        let catalog = fixture_catalog_v6(vec![
+            sel_mana_card(
+                druid_id,
+                "Heritage Druid",
+                vec![CardType::Creature],
+                vec!["elf", "druid"],
+                Vec::new(),
+                druid_ab,
+                false,
+                ManaOutput::FixedBundle([0, 0, 0, 0, 3, 0]),
+                None,
+                ObjectCost::Selected {
+                    term: SelectedCost {
+                        operation: SelectedOperation::Tap,
+                        access: PayerAccess::ControlledBattlefield,
+                        source_relation: SourceRelation::Eligible,
+                        count: 3,
+                        predicate: Some(ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::Any,
+                            subtypes_all: vec!["elf".into()],
+                            tapped: Some(false),
+                            ..ObjectPredicate::default()
+                        }),
+                    },
+                },
+            ),
+            selected_sac_def(
+                altar_id,
+                "Ashnod's Altar",
+                vec![CardType::Artifact],
+                Vec::new(),
+                Vec::new(),
+                altar_ab,
+                false,
+                CardType::Creature,
+                SourceRelation::Eligible,
+                ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2]),
+                None,
+            ),
+            selected_sac_def(
+                thermopod_id,
+                "Thermopod",
+                vec![CardType::Creature],
+                vec!["slug"],
+                Vec::new(),
+                thermopod_ab,
+                false,
+                CardType::Creature,
+                SourceRelation::Eligible,
+                ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0]),
+                None,
+            ),
+            selected_sac_def(
+                kci_id,
+                "Krark-Clan Ironworks",
+                vec![CardType::Artifact],
+                Vec::new(),
+                Vec::new(),
+                kci_ab,
+                false,
+                CardType::Artifact,
+                SourceRelation::Eligible,
+                ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2]),
+                None,
+            ),
+        ])
+        .expect("selected mana catalog");
+        let ctx = sel_mana_priority_ctx();
+
+        // Heritage Druid taps three untapped Elves (including itself) for {G}{G}{G}.
+        let (mut state, refs) = sel_mana_fixture_state(
+            &catalog,
+            "heritage-druid-tap",
+            &[druid_id, druid_id, druid_id],
+        );
+        let proposal = ManaProductionProposal {
+            actor: SeatId(0),
+            source: refs[0],
+            ability: druid_ab.into(),
+            paid_tap: false,
+            replaced_bundle: [0, 0, 0, 0, 3, 0],
+            input_spent: None,
+            restriction: None,
+        };
+        assert!(prepare_mana_production(&state, &catalog, &proposal, &BTreeSet::new()).is_err());
+        activate(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            refs[0],
+            druid_ab,
+            &sel_mana_cost_choice(refs.clone()),
+        )
+        .expect("Heritage Druid produces {G}{G}{G}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 0, 3, 0]);
+        assert!(refs.iter().all(|&elf| state.object(elf).expect("elf").tapped));
+
+        // Ashnod's Altar, Thermopod, and KCI sacrificing another permanent keep source on battlefield.
+        let (mut altar_state, altar_refs) =
+            sel_mana_fixture_state(&catalog, "altar-other-sac", &[altar_id, druid_id]);
+        activate(
+            &mut altar_state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            altar_refs[0],
+            altar_ab,
+            &sel_mana_cost_choice(vec![altar_refs[1]]),
+        )
+        .expect("Ashnod's Altar sacrificing another creature produces {C}{C}");
+        assert_eq!(altar_state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 0, 0, 2]);
+        assert!(altar_state.object(altar_refs[0]).is_ok());
+
+        let (mut th_state, th_refs) =
+            sel_mana_fixture_state(&catalog, "thermopod-other-sac", &[thermopod_id, druid_id]);
+        activate(
+            &mut th_state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            th_refs[0],
+            thermopod_ab,
+            &sel_mana_cost_choice(vec![th_refs[1]]),
+        )
+        .expect("Thermopod sacrificing another creature produces {R}");
+        assert_eq!(th_state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 1, 0, 0]);
+        assert!(th_state.object(th_refs[0]).is_ok());
+
+        let (mut kci_state, kci_refs) =
+            sel_mana_fixture_state(&catalog, "kci-other-sac", &[kci_id, altar_id]);
+        activate(
+            &mut kci_state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            kci_refs[0],
+            kci_ab,
+            &sel_mana_cost_choice(vec![kci_refs[1]]),
+        )
+        .expect("KCI sacrificing another artifact produces {C}{C}");
+        assert_eq!(kci_state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 0, 0, 2]);
+        assert!(kci_state.object(kci_refs[0]).is_ok());
+    }
+
+    #[test]
+    fn master_of_dark_rites_rejects_self_sacrifice_and_accepts_other_creature() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::selected_cost::SourceRelation;
+        use crate::game::artifacts::ManaSpendRestriction;
+        use crate::game::diff_runner::canonical_value_sha256;
+
+        let master_id = "93000000-0000-0000-0000-000000000020";
+        let master_ab = "93000000-0000-0000-0000-000000000020:ab1";
+        let restriction = ManaSpendRestriction::SpellSubtypesAny(vec![
+            "cleric".into(),
+            "demon".into(),
+            "vampire".into(),
+        ]);
+        let catalog = fixture_catalog_v6(vec![selected_sac_def(
+            master_id,
+            "Master of Dark Rites",
+            vec![CardType::Creature],
+            vec!["vampire", "cleric"],
+            vec![Keyword::Haste],
+            master_ab,
+            true,
+            CardType::Creature,
+            SourceRelation::Another,
+            ManaOutput::FixedBundle([0, 0, 3, 0, 0, 0]),
+            Some(restriction.clone()),
+        )])
+        .expect("master catalog");
+        let ctx = sel_mana_priority_ctx();
+        let (mut state, refs) =
+            sel_mana_fixture_state(&catalog, "master-dark-rites", &[master_id, master_id]);
+        let (master, other) = (refs[0], refs[1]);
+
+        // Offer slots exclude Master of Dark Rites itself.
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let player = live_player(&state, SeatId(0)).expect("p0");
+        let card = state.object(master).expect("master");
+        let ability = &catalog.card(&card.definition).expect("def").abilities[1];
+        let slots = offer_choices(&frame, player, ctx, card, ability, &[])
+            .expect("offer_choices")
+            .expect("available");
+        let cost_slot = slots.iter().find(|slot| slot.id == "cost_0").expect("cost_0");
+        assert!(!cost_slot.options.contains(&ChoiceValue::CostObject { object: master }));
+        assert!(cost_slot.options.contains(&ChoiceValue::CostObject { object: other }));
+
+        // Forged self-payment selection is rejected and preserves state.
+        let before_hash = canonical_value_sha256(&state);
+        assert!(
+            activate(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                ctx,
+                master,
+                master_ab,
+                &sel_mana_cost_choice(vec![master]),
+            )
+            .is_err()
+        );
+        assert_eq!(canonical_value_sha256(&state), before_hash);
+
+        // Paying with another creature succeeds and retains the subtype spend restriction.
+        activate(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            ctx,
+            master,
+            master_ab,
+            &sel_mana_cost_choice(vec![other]),
+        )
+        .expect("Master of Dark Rites sacrificing another creature produces {B}{B}{B}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 3, 0, 0, 0]);
+        assert!(state.object(master).expect("master").tapped);
+        assert_eq!(
+            state.mana_source_lots(SeatId(0)).expect("lots")[0].restriction,
+            Some(restriction)
+        );
+    }
+
+    #[test]
+    fn thermopod_self_sac_produces_red() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::selected_cost::SourceRelation;
+
+        let id = "93000000-0000-0000-0000-000000000030";
+        let ab = "93000000-0000-0000-0000-000000000030:ab1";
+        let catalog = fixture_catalog_v6(vec![selected_sac_def(
+            id,
+            "Thermopod",
+            vec![CardType::Creature],
+            vec!["slug"],
+            Vec::new(),
+            ab,
+            false,
+            CardType::Creature,
+            SourceRelation::Eligible,
+            ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0]),
+            None,
+        )])
+        .expect("thermopod catalog");
+        let (mut state, refs) = sel_mana_fixture_state(&catalog, "thermopod-self-sac", &[id]);
+        activate(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            sel_mana_priority_ctx(),
+            refs[0],
+            ab,
+            &sel_mana_cost_choice(vec![refs[0]]),
+        )
+        .expect("Thermopod self-sacrifice must produce {R}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 1, 0, 0]);
+        assert!(state.objects_in(SeatId(0), Zone::Battlefield).is_empty());
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+    }
+
+    #[test]
+    fn kci_self_sac_produces_two_colorless() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::selected_cost::SourceRelation;
+
+        let id = "93000000-0000-0000-0000-000000000031";
+        let ab = "93000000-0000-0000-0000-000000000031:ab1";
+        let catalog = fixture_catalog_v6(vec![selected_sac_def(
+            id,
+            "Krark-Clan Ironworks",
+            vec![CardType::Artifact],
+            Vec::new(),
+            Vec::new(),
+            ab,
+            false,
+            CardType::Artifact,
+            SourceRelation::Eligible,
+            ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2]),
+            None,
+        )])
+        .expect("kci catalog");
+        let (mut state, refs) = sel_mana_fixture_state(&catalog, "kci-self-sac", &[id]);
+        activate(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            sel_mana_priority_ctx(),
+            refs[0],
+            ab,
+            &sel_mana_cost_choice(vec![refs[0]]),
+        )
+        .expect("KCI self-sacrifice must produce {C}{C}");
+        assert_eq!(state.player(SeatId(0)).expect("p0").mana, [0, 0, 0, 0, 0, 2]);
+        assert!(state.objects_in(SeatId(0), Zone::Battlefield).is_empty());
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
     }
 }

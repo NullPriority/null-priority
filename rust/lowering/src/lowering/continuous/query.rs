@@ -30,7 +30,8 @@ use super::CAP_FIXED_ANTHEM;
 use super::common::{
     ATTACHED_REDUCTION_KEYS, COUNT_QUERY_KEYS, ContinuousQualifiers, FIXED_QUERY_TARGET_KEYS,
     RecipientKind, SUM_QUANTITY_KEYS, build_envelope, build_modifier, empty_modifier,
-    enchanted_condition, equipped_condition, has_exact_keys, merge_conditions, parse_controller,
+    enchanted_condition, equipped_condition, has_exact_keys, merge_conditions,
+    parse_controller_or_owner,
     qualified_from_parts, require_capabilities,
 };
 use super::attachment::is_empty_array;
@@ -500,7 +501,8 @@ pub(super) fn lower_receivers(
         &["target_controller", "predicate", "exclude_source"],
         "unsupported fixed-query continuous recipient",
     )?;
-    let controller = parse_controller(exact_str(&map["target_controller"], "target_controller")?)?;
+    let (controller, owner) =
+        parse_controller_or_owner(exact_str(&map["target_controller"], "target_controller")?)?;
     let exclude_source = exact_bool(&map["exclude_source"], "exclude_source")?;
     let (mut predicate, guard) = if ctx.schema_version >= 3 {
         lower_conditional_receiver(
@@ -525,6 +527,9 @@ pub(super) fn lower_receivers(
         )?;
         (predicate, None)
     };
+    if let Some(owner_rel) = owner {
+        predicate.owner = Some(owner_rel);
+    }
     // Exact equivalence: if every `any_of` branch already restricts to creatures,
     // lifting `Creature` to top-level `types_all` preserves the matched set.
     if !is_creature_predicate(&predicate)

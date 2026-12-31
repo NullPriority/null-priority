@@ -51,6 +51,7 @@ use declarations::{
 };
 use conditionals::{
     lower_composite_grant, lower_conditional, lower_conditional_grant_v2, lower_conditional_group,
+    lower_public_state_keywords_v7,
 };
 use static_effects::{
     HANDLER_STATION_SYMBOLS, lower_basic_land_type_add_all_lands, lower_basic_land_type_addition,
@@ -78,6 +79,8 @@ pub(super) const HANDLER_QUALIFIED_ATTACHED: &str = "continuous.attached.qualifi
 pub(super) const HANDLER_PAIRED: &str = "continuous.soulbond.paired-grant.v1";
 pub(super) const HANDLER_CONDITIONAL: &str = "continuous.characteristics.fixed-public-state.v1";
 pub(super) const HANDLER_CONDITIONAL_V2: &str = "continuous.characteristics.fixed-public-state.v2";
+pub(super) const HANDLER_PUBLIC_STATE_KEYWORDS: &str =
+    "continuous.characteristics.public-state-keywords.v1";
 pub(super) const HANDLER_FIXED_SETTING_V1: &str = "continuous.characteristics.fixed-public-setting.v1";
 pub(super) const HANDLER_FIXED_SETTING_V2: &str = "continuous.characteristics.fixed-public-setting.v2";
 pub(super) const HANDLER_KEYWORD_GRANT: &str = "continuous.ability.fixed-query-keyword-grant.v1";
@@ -373,6 +376,9 @@ pub fn lower_continuous(
         (HANDLER_CONDITIONAL_V2, 2) if ctx.schema_version >= 6 => {
             lower_conditional_grant_v2(ctx, ability, handler).map(Some)
         }
+        (HANDLER_PUBLIC_STATE_KEYWORDS, 7) if ctx.schema_version >= 6 => {
+            lower_public_state_keywords_v7(ctx, ability, handler).map(Some)
+        }
         (HANDLER_FIXED_SETTING_V1, 1) => {
             lower_fixed_setting(ctx, ability, handler, false).map(Some)
         }
@@ -552,7 +558,7 @@ pub fn lower_continuous(
                         true,
                         false,
                         false,
-                        false,
+                        true,
                     )
                     .map(Some)
                 }

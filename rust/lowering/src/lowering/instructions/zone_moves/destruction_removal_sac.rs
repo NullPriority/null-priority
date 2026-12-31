@@ -87,10 +87,15 @@ fn parse_controller_relation(raw: &str, op: &str) -> LoweringResult<ControllerRe
     }
 }
 
+const MAX_DESTROY_TARGET_ROLE_SLOTS: u8 = 4;
+
 /// Closed lowerer for `"destroy_targets"` with fixed `maximum_targets`.
 ///
 /// - `cards` must be `"$targets"`.
 /// - `maximum_targets` must be a fixed positive integer matching `targets.len()`.
+/// - Optional `target_roles: true` (e.g. *Hull Breach*, *Decimate*) requires fixed
+///   `maximum_targets` in `2..=4` matching `targets.len()`, rejects non-`true` values,
+///   and cannot be combined with `announced_target_count`.
 /// - Rejects `announced_target_count: true` and dynamic `maximum_targets`
 ///   expressions (e.g. `cast_x_effect_amount`).
 /// - All declared targets must be battlefield permanent targets.
@@ -112,6 +117,7 @@ pub(crate) fn lower_destroy_targets(
             "maximum_targets",
             "regeneration_prohibited",
             "announced_target_count",
+            "target_roles",
         ],
         "destroy_targets",
     )?;
@@ -119,6 +125,19 @@ pub(crate) fn lower_destroy_targets(
         return Err(err(
             "destroy_targets with `announced_target_count: true` has no native dynamic-count Operation",
         ));
+    }
+    let has_target_roles = map.contains_key("target_roles");
+    if has_target_roles {
+        if map.contains_key("announced_target_count") {
+            return Err(err(
+                "destroy_targets cannot combine `announced_target_count` and `target_roles`",
+            ));
+        }
+        if map.get("target_roles").and_then(Value::as_bool) != Some(true) {
+            return Err(err(
+                "destroy_targets `target_roles` must be literal `true`",
+            ));
+        }
     }
     if req_str(map, "cards", "destroy_targets")? != "$targets" {
         return Err(err("destroy_targets requires `cards: \"$targets\"`"));
@@ -132,6 +151,11 @@ pub(crate) fn lower_destroy_targets(
         .ok_or_else(|| {
             err("destroy_targets requires a fixed positive integer `maximum_targets`")
         })?;
+    if has_target_roles && !(2..=MAX_DESTROY_TARGET_ROLE_SLOTS).contains(&max_targets) {
+        return Err(err(format!(
+            "destroy_targets `target_roles: true` requires fixed `maximum_targets` in 2..={MAX_DESTROY_TARGET_ROLE_SLOTS}, got {max_targets}"
+        )));
+    }
     if targets.len() != usize::from(max_targets) {
         return Err(err(format!(
             "destroy_targets `maximum_targets` ({max_targets}) does not match declared target slot count ({})",
@@ -184,33 +208,6 @@ pub(crate) fn lower_destroy_targets(
         })
         .collect();
     Ok(Operation::Sequence { body })
-}
-
-/// Explicit fail-closed guard for `destroy_all` selectors carrying `followup`.
-pub(crate) fn lower_destroy_all_followup_guard(
-    ctx: &LoweringContext<'_>,
-    map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
-) -> LoweringResult<Operation> {
-    if map.contains_key("followup") {
-        if ctx.schema_version >= 6 {
-            if let Ok(spec) =
-                crate::lowering::instructions::zone_moves::destruction_destroy_regen::parse_destroy_all_spec(map, ctx.schema_version)
-            {
-                return Err(err(format!(
-                    "destroy_all `followup` (sv={}, {:?}) is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
-                    spec.followup.schema_version, spec.followup.effect
-                )));
-            }
-        }
-        return Err(err(
-            "destroy_all `followup` is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
-        ));
-    }
-    Err(err(
-        "lower_destroy_all_followup_guard called without `followup` field",
-    ))
 }
 
 /// Closed lowerer for `destroy_all` accepting `source: "$source" | "$source.zone_object"`,
@@ -689,7 +686,181 @@ mod tests {
     }
 
     #[test]
-    fn destroy_all_source_incarnation_accepts_worldslayer_and_rejects_relative_power() {
+    fn destroy_targets_target_roles_validates_bounds_and_preserves_regen() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], None, vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut deriv = Vec::new();
+
+        // Two role slots (Hull Breach shape)
+        let two_roles = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "target_roles": true
+        });
+        let op2 = lower_destroy_targets(
+            &ctx,
+            as_map(&two_roles),
+            &[battlefield_target(), battlefield_target()],
+            &mut deriv,
+        )
+        .unwrap();
+        assert_eq!(
+            op2,
+            Operation::Sequence {
+                body: vec![
+                    Operation::DestructionBatch {
+                        batch: DestructionBatch {
+                            recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                            regeneration: RegenerationPolicy::Allowed,
+                        },
+                    },
+                    Operation::DestructionBatch {
+                        batch: DestructionBatch {
+                            recipients: RecipientRef::AnnouncedTarget { slot: 1 },
+                            regeneration: RegenerationPolicy::Allowed,
+                        },
+                    },
+                ],
+            }
+        );
+
+        // Four role slots with regeneration_prohibited (Decimate / Plague Spores shapes)
+        let four_roles_no_regen = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 4,
+            "target_roles": true,
+            "regeneration_prohibited": true
+        });
+        let four_targets = [
+            battlefield_target(),
+            battlefield_target(),
+            battlefield_target(),
+            battlefield_target(),
+        ];
+        let op4 = lower_destroy_targets(&ctx, as_map(&four_roles_no_regen), &four_targets, &mut deriv)
+            .unwrap();
+        assert_eq!(
+            op4,
+            Operation::Sequence {
+                body: (0..4)
+                    .map(|slot| Operation::DestructionBatch {
+                        batch: DestructionBatch {
+                            recipients: RecipientRef::AnnouncedTarget { slot },
+                            regeneration: RegenerationPolicy::Prohibited,
+                        },
+                    })
+                    .collect(),
+            }
+        );
+
+        // Negative: partial slot count
+        assert!(
+            lower_destroy_targets(&ctx, as_map(&two_roles), &[battlefield_target()], &mut deriv)
+                .is_err()
+        );
+        // Negative: target_roles must be literal true
+        let roles_false = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "target_roles": false
+        });
+        assert!(
+            lower_destroy_targets(
+                &ctx,
+                as_map(&roles_false),
+                &[battlefield_target(), battlefield_target()],
+                &mut deriv,
+            )
+            .is_err()
+        );
+        // Negative: maximum_targets < 2
+        let roles_one = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "target_roles": true
+        });
+        assert!(
+            lower_destroy_targets(&ctx, as_map(&roles_one), &[battlefield_target()], &mut deriv)
+                .is_err()
+        );
+        // Negative: maximum_targets > 4
+        let roles_five = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 5,
+            "target_roles": true
+        });
+        let five_targets = [
+            battlefield_target(),
+            battlefield_target(),
+            battlefield_target(),
+            battlefield_target(),
+            battlefield_target(),
+        ];
+        assert!(
+            lower_destroy_targets(&ctx, as_map(&roles_five), &five_targets, &mut deriv).is_err()
+        );
+        // Negative: combining target_roles with announced_target_count
+        let combined = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "target_roles": true,
+            "announced_target_count": false
+        });
+        assert!(
+            lower_destroy_targets(
+                &ctx,
+                as_map(&combined),
+                &[battlefield_target(), battlefield_target()],
+                &mut deriv,
+            )
+            .is_err()
+        );
+        // Negative: unknown key alongside target_roles
+        let extra_key = json!({
+            "op": "destroy_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "target_roles": true,
+            "extra": true
+        });
+        assert!(
+            lower_destroy_targets(
+                &ctx,
+                as_map(&extra_key),
+                &[battlefield_target(), battlefield_target()],
+                &mut deriv,
+            )
+            .is_err()
+        );
+        // Negative: schema_version < 4
+        let base_v3 = LoweringContext::new(&rec, &prog, 3);
+        let ctx_v3 = base_v3
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_destroy_targets(
+                &ctx_v3,
+                as_map(&two_roles),
+                &[battlefield_target(), battlefield_target()],
+                &mut deriv,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn destroy_all_source_incarnation_accepts_worldslayer_and_relative_power_v6() {
         let (rec, prog) =
             make_ctx_data("combat_damage.player", "battlefield", vec![], None, vec![]);
         let base = LoweringContext::new(&rec, &prog, 6);
@@ -879,9 +1050,6 @@ mod tests {
             json!({"affected_player_sacrifice_alternative": 2}),
         ];
         assert!(
-            lower_destroy_all_followup_guard(&ctx, as_map(&cases[0]), &[], &mut deriv).is_err()
-        );
-        assert!(
             lower_conditional_type_removal_guard(&ctx, as_map(&cases[0]), &[], &mut deriv).is_err()
         );
         assert!(
@@ -971,12 +1139,6 @@ mod tests {
                 "effect": {"op": "life", "delta": 2, "player": "$controller"}
             }
         });
-        let err_guard =
-            lower_destroy_all_followup_guard(&ctx, as_map(&life_followup), &[], &mut deriv)
-                .unwrap_err();
-        assert!(err_guard.message.contains("sv=1"));
-        assert!(err_guard.message.contains("LifeDelta"));
-
         let err_inc =
             lower_destroy_all_source_incarnation(&ctx, as_map(&life_followup), &[], &mut deriv)
                 .unwrap_err();

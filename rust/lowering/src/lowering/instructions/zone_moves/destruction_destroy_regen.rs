@@ -419,14 +419,16 @@ pub(crate) fn parse_destroy_spec(
     })
 }
 
-/// Lower a validated [`DestroySpec`] only when it matches the exact runtime
-/// contract admitted by `DestructionBatch` / `RecipientRef::is_closed_destruction_target()`
-/// in `rules-runtime/src/game/artifacts/recipient.rs` and `effects/admission.rs`.
-/// Fails closed (zero silent drops) for non-`AnnouncedTarget` recipients and all
-/// unsupported modifiers (`followup`, `revolt_mana_value_destruction_version`,
+/// Lower a validated [`DestroySpec`] to its admitted runtime `Operation`:
+/// - `AnnouncedTarget` without modifiers -> `Operation::DestructionBatch`
+/// - Event-bound recipients without modifiers -> `Operation::DestroyEventObject`
+/// Fails closed (zero silent drops) for non-admitted recipients (`target_group`,
+/// `$source.zone_object`, `source_attachment`) and all unsupported modifiers
+/// (`followup`, `revolt_mana_value_destruction_version`,
 /// `conditional_destroy_target_state`, `target_condition`).
 pub(crate) fn lower_admitted_destroy(spec: &DestroySpec) -> LoweringResult<Operation> {
     let mut gaps: Vec<String> = Vec::new();
+    let mut is_event_bound = false;
     let slot = match &spec.recipient {
         DestroyRecipientKind::AnnouncedTarget { slot } => Some(*slot),
         DestroyRecipientKind::TargetGroupClause { group_id, slot } => {
@@ -440,10 +442,7 @@ pub(crate) fn lower_admitted_destroy(spec: &DestroySpec) -> LoweringResult<Opera
         | DestroyRecipientKind::EventBlockCounterpart
         | DestroyRecipientKind::EventDamageDealerPermanent
         | DestroyRecipientKind::EventEntryObject => {
-            gaps.push(format!(
-                "event-bound recipient `{:?}` has no RecipientRef variant admitted by DestructionBatch",
-                spec.recipient
-            ));
+            is_event_bound = true;
             None
         }
         DestroyRecipientKind::SourceZoneObject => {
@@ -492,6 +491,9 @@ pub(crate) fn lower_admitted_destroy(spec: &DestroySpec) -> LoweringResult<Opera
             gaps.join("; ")
         )));
     }
+    if is_event_bound {
+        return lower_destroy_event_object(spec);
+    }
     let Some(slot) = slot else {
         return Err(LoweringError::native(
             "destroy spec lacks an admitted AnnouncedTarget slot",
@@ -505,11 +507,7 @@ pub(crate) fn lower_admitted_destroy(spec: &DestroySpec) -> LoweringResult<Opera
     })
 }
 
-/// Prepare an event-bound [`DestroySpec`] as `Operation::DestroyEventObject`.
-/// Callers remain fail-closed via `lower_admitted_destroy` until `effects.rs`
-/// executes `Operation::DestroyEventObject`; once enabled, flip the call site
-/// to this helper in one line.
-#[allow(dead_code)]
+/// Lower an event-bound [`DestroySpec`] to `Operation::DestroyEventObject`.
 pub(crate) fn lower_destroy_event_object(spec: &DestroySpec) -> LoweringResult<Operation> {
     let ref_kind = match spec.recipient {
         DestroyRecipientKind::EventDamagedPermanent => EventObjectRef::DamagedPermanent,
@@ -951,9 +949,27 @@ mod tests {
             }
         );
 
-        // Event-bound, source, target_group, source_attachment, and followups fail closed.
+        // Event-bound recipients without modifiers lower to Operation::DestroyEventObject.
+        let event_bound = json!({"op": "destroy", "card": "$event.damaged_permanent"});
+        let event_bound_spec = parse_destroy_spec(event_bound.as_object().unwrap(), 6).unwrap();
+        assert_eq!(
+            lower_admitted_destroy(&event_bound_spec).unwrap(),
+            Operation::DestroyEventObject {
+                ref_kind: EventObjectRef::DamagedPermanent,
+                regeneration: RegenerationPolicy::Allowed,
+            }
+        );
+
+        // Source, target_group, source_attachment, and followups/modifiers fail closed.
         for rejected in [
-            json!({"op": "destroy", "card": "$event.damaged_permanent"}),
+            json!({
+                "op": "destroy",
+                "card": "$event.damaged_permanent",
+                "followup": {
+                    "kind": "destroy_other_died_draw",
+                    "schema_version": 1
+                }
+            }),
             json!({"op": "destroy", "card": "$source.zone_object"}),
             json!({"op": "destroy", "card": "$target_group.clause_0.0"}),
             json!({

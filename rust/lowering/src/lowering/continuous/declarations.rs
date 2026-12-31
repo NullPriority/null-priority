@@ -29,7 +29,8 @@ use super::{
 };
 use super::common::{
     ContinuousQualifiers, bare_creature_predicate, build_envelope, build_modifier, empty_modifier,
-    has_exact_keys, is_attached_source, merge_conditions, parse_controller, parse_fragment,
+    has_exact_keys, is_attached_source, merge_conditions, parse_controller_or_owner,
+    parse_fragment,
     parse_non_colorless_color, require_capabilities, require_handler, source_face_types,
 };
 use super::query::lower_conditional_receiver;
@@ -1156,7 +1157,7 @@ pub(super) fn lower_bound_declaration_rules_member(
             )
         }
         "fixed_query" => {
-            let controller = parse_controller(exact_str(
+            let (controller, owner) = parse_controller_or_owner(exact_str(
                 &fv["controller"],
                 "bound_declaration.controller",
             )?)?;
@@ -1167,6 +1168,9 @@ pub(super) fn lower_bound_declaration_rules_member(
                 ctx.schema_version,
                 true,
             )?;
+            if let Some(owner_rel) = owner {
+                predicate.owner = Some(owner_rel);
+            }
             if !is_creature_predicate(&predicate)
                 && predicate.types_all.is_empty()
                 && predicate.types_any.is_empty()

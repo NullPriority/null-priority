@@ -704,6 +704,7 @@ fn collect_from_effect_value(
                     .and_then(Value::as_str)
                     .is_none_or(|src| src == "$source")
             {
+                let timing = map.get("timing").and_then(Value::as_str);
                 let companion_op = match map.get("action").and_then(Value::as_str) {
                     Some("place_counters") => map
                         .get("amount")
@@ -715,6 +716,21 @@ fn collect_from_effect_value(
                             super::quantities::lower_counter_kind(counter, ctx.schema_version)
                                 .ok()
                                 .map(|kind| Operation::AddSourceCounters { kind, count })
+                        }),
+                    Some("remove_counters") if timing == Some("end_of_combat") => map
+                        .get("amount")
+                        .and_then(Value::as_u64)
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|&n| n >= 1)
+                        .zip(map.get("counter").and_then(Value::as_str))
+                        .and_then(|(count, counter)| {
+                            super::quantities::lower_counter_kind(counter, ctx.schema_version)
+                                .ok()
+                                .map(|kind| Operation::RemoveCounters {
+                                    target: None,
+                                    kind,
+                                    count,
+                                })
                         }),
                     Some("sacrifice") => Some(Operation::SacrificeSource),
                     Some("bounce") => Some(Operation::MoveSourceToOwnerZone {
@@ -1579,6 +1595,86 @@ mod tests {
             }
         );
         assert_eq!(companions[1].instructions, vec![Operation::SacrificeSource]);
+    }
+
+    #[test]
+    fn collects_end_of_combat_remove_counters_companion_and_rejects_invalid() {
+        use _np_rules_native::game::artifacts::instruction::CounterKind;
+
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = make_ability("clockwork:combat", "combat.end", "battlefield");
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+        let effects = vec![
+            json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 2,
+                "action": "remove_counters",
+                "amount": 1,
+                "counter": "+1/+1",
+                "object": "$source.zone_object",
+                "source": "$source",
+                "timing": "end_of_combat"
+            }),
+            json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 2,
+                "action": "remove_counters",
+                "amount": 1,
+                "counter": "+1/+1",
+                "object": "$source.zone_object",
+                "source": "$source",
+                "timing": "next_end_step"
+            }),
+            json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 2,
+                "action": "remove_counters",
+                "amount": 0,
+                "counter": "+1/+1",
+                "object": "$source.zone_object",
+                "source": "$source",
+                "timing": "end_of_combat"
+            }),
+            json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 2,
+                "action": "remove_counters",
+                "amount": 1,
+                "counter": "nonexistent_counter_xyz",
+                "object": "$source.zone_object",
+                "source": "$source",
+                "timing": "end_of_combat"
+            }),
+            json!({
+                "op": "schedule_fixed_object_action",
+                "schema_version": 2,
+                "action": "remove_counters",
+                "amount": 1,
+                "counter": "+1/+1",
+                "object": "$event.damaged_permanent",
+                "source": "$source",
+                "timing": "end_of_combat"
+            }),
+        ];
+        let companions =
+            collect_delayed_trigger_companions(&ctx, &effects, &[], &mut Vec::new()).unwrap();
+        assert_eq!(companions.len(), 1);
+        assert_eq!(companions[0].id, "clockwork:combat:delayed:0");
+        assert_eq!(
+            companions[0].kind,
+            AbilityKind::Triggered {
+                event: TriggerEvent::DelayedBoundary,
+            }
+        );
+        assert_eq!(
+            companions[0].instructions,
+            vec![Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }]
+        );
     }
 
     #[test]

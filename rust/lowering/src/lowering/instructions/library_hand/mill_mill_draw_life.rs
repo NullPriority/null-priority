@@ -788,11 +788,18 @@ pub(crate) fn lower_mill_w8(
                 }
                 MillCountSpec::Dynamic(_) => {
                     if let Some(count_val) = map.get("count") {
-                        if let Ok(amount) = crate::lowering::quantities::lower_amount(count_val, schema_version)
-                        {
-                            return Ok(MillDrawLifeOutcome::Lowered(Operation::Library {
-                                instruction: LibraryInstruction::MillAmount { amount, player },
-                            }));
+                        match crate::lowering::quantities::lower_amount(count_val, schema_version) {
+                            Ok(amount) => {
+                                return Ok(MillDrawLifeOutcome::Lowered(Operation::Library {
+                                    instruction: LibraryInstruction::MillAmount { amount, player },
+                                }));
+                            }
+                            Err(amount_err) => {
+                                return Ok(MillDrawLifeOutcome::NeedsRuntimeVariant(format!(
+                                    "mill amount lowering failed ({:?}): {amount_err}",
+                                    spec.target
+                                )));
+                            }
                         }
                     }
                 }
@@ -1110,6 +1117,50 @@ mod tests {
             lower_mill_w8(6, &ctx_amt, &[]).expect("$context.amount mill outcome"),
             MillDrawLifeOutcome::NeedsRuntimeVariant(_)
         ));
+    }
+
+    #[test]
+    fn surfaces_lower_amount_error_for_unlowerable_dynamic_mill() {
+        let half = as_map(json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "half_quantity", "divisor": 2, "rounding": "up", "schema_version": 1 }
+        }));
+        match lower_mill_w8(6, &half, &[TargetRequirement::Player]).expect("half mill outcome") {
+            MillDrawLifeOutcome::NeedsRuntimeVariant(diag) => {
+                assert!(
+                    diag.contains("AmountExpr::FractionOfSubject"),
+                    "expected real lower_amount error, got: {diag}"
+                );
+                assert!(
+                    !diag.contains("dynamic/followup extension"),
+                    "expected stale generic message to be replaced, got: {diag}"
+                );
+            }
+            other => panic!("expected NeedsRuntimeVariant, got: {other:?}"),
+        }
+
+        let life_amt = as_map(json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": {
+                "binding_id": "life:7729aa4a16b17461f20c617e",
+                "coefficient": 1,
+                "kind": "current_controller_life_effect_amount",
+                "schema_version": 1
+            }
+        }));
+        match lower_mill_w8(6, &life_amt, &[TargetRequirement::Player])
+            .expect("life mill outcome")
+        {
+            MillDrawLifeOutcome::NeedsRuntimeVariant(diag) => {
+                assert!(
+                    diag.contains("unrepresented effect amount descriptor"),
+                    "expected real lower_amount error, got: {diag}"
+                );
+            }
+            other => panic!("expected NeedsRuntimeVariant, got: {other:?}"),
+        }
     }
 
 }

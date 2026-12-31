@@ -789,6 +789,34 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
     }
 }
 
+/// CR 702.155a: on the turn a Saga with Read Ahead entered the battlefield,
+/// a chapter ability can trigger only if the Saga has **exactly** the number of
+/// lore counters specified in that chapter symbol. On any subsequent turn,
+/// normal CR 714.2b progression applies (crossing from `< chapter` to `>= chapter`).
+#[allow(dead_code)]
+pub(crate) fn read_ahead_allows_chapter_trigger(
+    has_read_ahead: bool,
+    entered_turn: Option<u64>,
+    current_turn: u64,
+    prev_lore: u32,
+    new_lore: u32,
+    chapter: u8,
+) -> bool {
+    if chapter == 0 {
+        return false;
+    }
+    let ch = u32::from(chapter);
+    let crossed = prev_lore < ch && new_lore >= ch;
+    if !crossed {
+        return false;
+    }
+    if has_read_ahead && entered_turn == Some(current_turn) {
+        new_lore == ch
+    } else {
+        true
+    }
+}
+
 /// CR 714.3b: as the active player's precombat main phase begins, put one
 /// lore counter simultaneously on each face-up, phased-in Saga they control
 /// before any resulting chapter abilities trigger.
@@ -2384,5 +2412,41 @@ mod tests {
         untap_battlefield(&catalog, &mut state, a).unwrap();
         assert!(state.object(locked_ref).unwrap().tapped);
         assert!(!state.object(muse_ref).unwrap().tapped);
+    }
+
+    #[test]
+    fn read_ahead_entry_turn_suppresses_non_exact_chapters_per_cr_702_155a() {
+        // Invalid chapter 0 never triggers.
+        assert!(!read_ahead_allows_chapter_trigger(true, Some(3), 3, 0, 1, 0));
+
+        // Entry turn with Read Ahead: only the exact chosen chapter triggers on entry.
+        for chosen in 1u32..=3 {
+            for ch in 1u8..=3 {
+                let triggers = read_ahead_allows_chapter_trigger(true, Some(3), 3, 0, chosen, ch);
+                assert_eq!(triggers, u32::from(ch) == chosen);
+            }
+        }
+
+        // Same turn, +1 lore increment (2 -> 3) triggers chapter 3.
+        assert!(!read_ahead_allows_chapter_trigger(true, Some(3), 3, 2, 3, 2));
+        assert!(read_ahead_allows_chapter_trigger(true, Some(3), 3, 2, 3, 3));
+
+        // Same turn, overshoot jump (1 -> 3) suppresses chapter 2, triggers chapter 3.
+        assert!(!read_ahead_allows_chapter_trigger(true, Some(3), 3, 1, 3, 2));
+        assert!(read_ahead_allows_chapter_trigger(true, Some(3), 3, 1, 3, 3));
+
+        // Subsequent turn: normal CR 714.2b progression triggers all crossed chapters.
+        assert!(read_ahead_allows_chapter_trigger(true, Some(3), 4, 1, 3, 2));
+        assert!(read_ahead_allows_chapter_trigger(true, Some(3), 4, 1, 3, 3));
+        assert!(!read_ahead_allows_chapter_trigger(true, Some(3), 4, 2, 3, 2));
+
+        // Non-Read-Ahead Saga uses normal CR 714.2b progression even on its entry turn.
+        assert!(read_ahead_allows_chapter_trigger(false, Some(3), 3, 0, 2, 1));
+        assert!(read_ahead_allows_chapter_trigger(false, Some(3), 3, 0, 2, 2));
+
+        // Pure replay determinism.
+        let a = read_ahead_allows_chapter_trigger(true, Some(5), 5, 0, 2, 1);
+        let b = read_ahead_allows_chapter_trigger(true, Some(5), 5, 0, 2, 1);
+        assert_eq!(a, b);
     }
 }

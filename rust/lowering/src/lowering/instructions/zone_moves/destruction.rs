@@ -173,6 +173,7 @@ fn fail_closed_destroy_w8(
     let spec = crate::lowering::instructions::zone_moves::destruction_destroy_regen::parse_destroy_spec(map, schema_version)?;
     match crate::lowering::instructions::zone_moves::destruction_destroy_regen::lower_admitted_destroy(&spec) {
         Err(e) => Err(e),
+        Ok(op @ Operation::DestroyEventObject { .. }) => Ok(op),
         Ok(_) => Err(err(
             "`destroy` Wave 8 spec validated under schema_version >= 6 but cannot lower: extended Wave 8 destroy spec has no matching native Operation variant",
         )),
@@ -1045,14 +1046,19 @@ pub(crate) mod tests {
             .for_instruction(0);
         let mut derivs = Vec::new();
 
-        // w8_inst_destroy_regen::parse_destroy_spec: event-bound ref fails closed naming RecipientRef gap
+        // event-bound ref lowers to Operation::DestroyEventObject (P66)
         let event_destroy = json!({
             "op": "destroy",
             "card": "$event.damaged_permanent",
             "regeneration_prohibited": true,
         });
-        let err_event = lower_destroy(&ctx, as_map(&event_destroy), &[], &mut derivs).unwrap_err();
-        assert!(err_event.message.contains("RecipientRef"));
+        assert!(matches!(
+            lower_destroy(&ctx, as_map(&event_destroy), &[], &mut derivs).unwrap(),
+            Operation::DestroyEventObject {
+                regeneration: RegenerationPolicy::Prohibited,
+                ..
+            }
+        ));
 
         // w8_inst_destroy_regen::parse_destroy_spec: source_attachment lowers to DestroySourceAttachment
         let attach_destroy = json!({

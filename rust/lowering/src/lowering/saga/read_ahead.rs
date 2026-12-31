@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use _np_rules_native::game::artifacts::entry::EntryRule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -39,6 +40,26 @@ impl ReadAheadEntrySpec {
     pub(crate) fn allows_initial_chapter(&self, chosen: u8) -> bool {
         self.chapter_numbers.binary_search(&chosen).is_ok()
     }
+
+    /// Convert this validated Read Ahead spec into the runtime `EntryRule::ReadAhead`
+    /// artifact, verifying the CR 702.155 / CR 714.3b chapter invariant.
+    pub(crate) fn to_entry_rule(&self) -> LoweringResult<EntryRule> {
+        let rule = EntryRule::ReadAhead {
+            chapters: self.chapter_numbers.clone(),
+        };
+        rule.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        Ok(rule)
+    }
+}
+
+/// Strictly validate a `replacement.entry.read-ahead.v1` handler object and lower it
+/// directly into `EntryRule::ReadAhead { chapters }`.
+pub(crate) fn lower_read_ahead_entry_rule(
+    handler: &Value,
+    schema_version: u16,
+) -> LoweringResult<EntryRule> {
+    parse_read_ahead_entry_spec(handler, schema_version)?.to_entry_rule()
 }
 
 /// Strictly validate a `replacement.entry.read-ahead.v1` handler object by reusing
@@ -86,11 +107,25 @@ mod tests {
         assert_eq!(spec.max_initial_counters(), 3);
         assert!(spec.allows_initial_chapter(2));
         assert!(!spec.allows_initial_chapter(4));
+        assert_eq!(
+            spec.to_entry_rule().expect("valid entry rule"),
+            EntryRule::ReadAhead {
+                chapters: vec![1, 2, 3],
+            }
+        );
+        assert_eq!(
+            lower_read_ahead_entry_rule(&handler, 6).expect("lowered entry rule"),
+            EntryRule::ReadAhead {
+                chapters: vec![1, 2, 3],
+            }
+        );
 
         assert!(parse_read_ahead_entry_spec(&handler, 5).is_err());
+        assert!(lower_read_ahead_entry_rule(&handler, 5).is_err());
 
         let mut bad = handler.clone();
         bad["counter_name"] = json!("loyalty");
         assert!(parse_read_ahead_entry_spec(&bad, 6).is_err());
+        assert!(lower_read_ahead_entry_rule(&bad, 6).is_err());
     }
 }

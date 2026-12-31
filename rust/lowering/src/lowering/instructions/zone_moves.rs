@@ -315,18 +315,37 @@ pub(super) fn lower_destroy_all(
 ) -> LoweringResult<Operation> {
     match lower_destroy_all_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => {
-            destruction::lower_destroy_all(ctx, map, targets, derivatives)
-                .or_else(|_| {
-                    crate::lowering::instructions::zone_moves::destruction_removal_sac::lower_destroy_all_source_incarnation(
-                        ctx,
-                        map,
-                        targets,
-                        derivatives,
-                    )
-                })
-                .map_err(|_| existing_err)
-        }
+        Err(_) => match destruction::lower_destroy_all(ctx, map, targets, derivatives) {
+            Ok(op) => Ok(op),
+            Err(destruction_err) => {
+                match crate::lowering::instructions::zone_moves::destruction_removal_sac::lower_destroy_all_source_incarnation(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                ) {
+                    Ok(op) => Ok(op),
+                    Err(sac_err) => {
+                        if ctx.schema_version >= 6
+                            && map.contains_key("followup")
+                            && targets.is_empty()
+                        {
+                            Err(destruction_err)
+                        } else if map
+                            .get("set")
+                            .and_then(Value::as_object)
+                            .is_some_and(|s| s.contains_key("selection_kind"))
+                            || !targets.is_empty()
+                            || map.contains_key("followup")
+                        {
+                            Err(sac_err)
+                        } else {
+                            Err(destruction_err)
+                        }
+                    }
+                }
+            }
+        },
     }
 }
 
@@ -1700,11 +1719,24 @@ mod tests {
         ctx.current_ability = Some(&ab);
         let mut derivs = Vec::new();
 
-        let cases = [
+        let lowered_cases = [
             json!({ "op": "destroy", "card": "$event.damaged_permanent" }),
             json!({ "op": "destroy", "card": "$event.permanent_object", "regeneration_prohibited": true }),
             json!({ "op": "destroy", "card": "$event.damage_dealer_permanent" }),
             json!({ "op": "destroy", "card": "$event.block_counterpart" }),
+        ];
+
+        for raw in lowered_cases {
+            let map = parse_obj(raw);
+            let op = lower_destroy(&ctx, &map, &[TargetRequirement::Creature], &mut derivs)
+                .expect("event-bound destroy must lower to Operation::DestroyEventObject");
+            assert!(
+                matches!(op, Operation::DestroyEventObject { .. }),
+                "expected DestroyEventObject for {map:?}, got {op:?}"
+            );
+        }
+
+        let cases = [
             json!({ "op": "destroy", "card": "$source.zone_object" }),
             json!({ "op": "destroy", "card": "$target_group.clause_0.0" }),
             json!({ "op": "destroy", "card": "$target_group.target_0.0" }),
@@ -1917,6 +1949,96 @@ mod tests {
         assert!(
             lower_self_zone_move(&hand_ctx, &hand_map, &[TargetRequirement::Creature], &mut derivs)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn lower_destroy_all_surfaces_fallback_diagnostics() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("resolve", "stack");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // Targeted destroy_all without selection_kind surfaces destruction_removal_sac's diagnostic.
+        let targeted = parse_obj(json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "query": {},
+                "exclude_source": false
+            }
+        }));
+        let err = lower_destroy_all(&ctx, &targeted, &[TargetRequirement::Player], &mut derivs)
+            .expect_err("must fail closed");
+        assert_ne!(
+            err.message,
+            "destroy_all requires V3+, no targets, and `$source`"
+        );
+        assert!(
+            err.message.contains("target_relative_power_destruction"),
+            "unexpected diagnostic: {}",
+            err.message
+        );
+
+        // Unsupported selection_kind surfaces its specific diagnostic.
+        let bad_kind = parse_obj(json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "selection_kind": "attached_permanent_destruction"
+            }
+        }));
+        let err = lower_destroy_all(&ctx, &bad_kind, &[TargetRequirement::Creature], &mut derivs)
+            .expect_err("must fail closed");
+        assert!(
+            err.message.contains("attached_permanent_destruction"),
+            "unexpected diagnostic: {}",
+            err.message
+        );
+
+        // Untargeted v6 followup error surfaces from destruction::lower_destroy_all.
+        let bad_followup = parse_obj(json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {
+                "controller_relation": "any",
+                "target_controller": null,
+                "query": {},
+                "exclude_source": false
+            },
+            "followup": {
+                "schema_version": 1,
+                "scope": { "target_controller": "$target.0" },
+                "effect": { "kind": "life_delta", "delta": 1, "player": "$controller" }
+            }
+        }));
+        let err = lower_destroy_all(&ctx, &bad_followup, &[], &mut derivs)
+            .expect_err("must fail closed");
+        assert_ne!(
+            err.message,
+            "destroy_all requires V3+, no targets, and `$source`"
+        );
+        assert!(
+            !err.message.contains("no per-destroyed-permanent result binding"),
+            "expected destruction::lower_destroy_all diagnostic, got: {}",
+            err.message
+        );
+
+        // Non-null source / unknown key surfaces destruction::lower_destroy_all's diagnostic.
+        let bad_source = parse_obj(json!({
+            "op": "destroy_all",
+            "source": "$other",
+            "set": {}
+        }));
+        let err = lower_destroy_all(&ctx, &bad_source, &[], &mut derivs)
+            .expect_err("must fail closed");
+        assert!(
+            err.message.contains("$source.zone_object"),
+            "unexpected diagnostic: {}",
+            err.message
         );
     }
 }

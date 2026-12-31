@@ -28,6 +28,7 @@ use super::{
     HANDLER_ATTACHED, HANDLER_BLOCK_CAPACITY_PUBLIC_STATE, HANDLER_BLOCK_CAPACITY_STATIC,
     HANDLER_BOUND_DECLARATION_RULES, HANDLER_COMMANDER_KEYWORD_GRANT, HANDLER_COMPOSITE_GRANT,
     HANDLER_CONDITIONAL, HANDLER_CONDITIONAL_V2, HANDLER_DECLARATION_COMPONENT,
+    HANDLER_PUBLIC_STATE_KEYWORDS,
     HANDLER_DECLARATION_REQ_COMPONENT, HANDLER_DEFENDER_PERMISSION_PUBLIC_STATE,
     HANDLER_DISJOINT_NEGATIVE_GRANT, HANDLER_FIXED_QUERY_ABILITY_GRANT,
     HANDLER_FIXED_QUERY_CHAR_GRANT, HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT,
@@ -39,7 +40,7 @@ use super::{
 use super::common::{
     ATTACHMENT_MODIFIER_KEYS, ContinuousQualifiers, FIXED_QUERY_TARGET_KEYS, RecipientKind,
     bare_creature_predicate, build_envelope, build_modifier, empty_modifier, has_exact_keys,
-    is_attached_source, parse_controller, qualified_from_parts, require_capabilities,
+    is_attached_source, parse_controller_or_owner, qualified_from_parts, require_capabilities,
     require_handler, source_face_types,
 };
 use super::query::{
@@ -361,6 +362,39 @@ pub(super) fn lower_conditional_grant_v2(
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
+    lower_conditional_grant_envelope(
+        ctx,
+        ability,
+        handler,
+        HANDLER_CONDITIONAL_V2,
+        2,
+        CAP_CONDITIONAL_GRANT,
+    )
+}
+
+pub(super) fn lower_public_state_keywords_v7(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    lower_conditional_grant_envelope(
+        ctx,
+        ability,
+        handler,
+        HANDLER_PUBLIC_STATE_KEYWORDS,
+        7,
+        CAP_CONDITIONAL,
+    )
+}
+
+fn lower_conditional_grant_envelope(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    handler_id: &str,
+    schema_version: u64,
+    required_cap: &str,
+) -> LoweringResult<AbilityKind> {
     if ctx.schema_version < 6 {
         return Err(LoweringError::native(
             "unsupported conditional granted-ability descriptor",
@@ -368,8 +402,8 @@ pub(super) fn lower_conditional_grant_v2(
     }
     let map = require_handler(
         handler,
-        HANDLER_CONDITIONAL_V2,
-        2,
+        handler_id,
+        schema_version,
         EVENT_EVALUATE,
         &[
             "handler_id",
@@ -380,7 +414,7 @@ pub(super) fn lower_conditional_grant_v2(
             "modifier",
         ],
     )?;
-    require_capabilities(ability, &[CAP_CONDITIONAL_GRANT])?;
+    require_capabilities(ability, &[required_cap])?;
     let mod_map = has_exact_keys(
         &map["modifier"],
         &[
@@ -581,11 +615,13 @@ pub(super) fn lower_composite_grant(
             RecipientBinding::AttachedObject { predicate }
         }
         "fixed_query" => {
-            let controller =
-                parse_controller(exact_str(&target_map["controller"], "target.controller")?)?;
+            let (controller, owner) = parse_controller_or_owner(exact_str(
+                &target_map["controller"],
+                "target.controller",
+            )?)?;
             let exclude_source =
                 exact_bool(&target_map["exclude_source"], "target.exclude_source")?;
-            let predicate = lower_object_predicate_ext(
+            let mut predicate = lower_object_predicate_ext(
                 &target_map["predicate"],
                 Some(&[Zone::Battlefield]),
                 Some(controller),
@@ -595,6 +631,9 @@ pub(super) fn lower_composite_grant(
                 false,
                 false,
             )?;
+            if let Some(owner_rel) = owner {
+                predicate.owner = Some(owner_rel);
+            }
             RecipientBinding::Battlefield { predicate }
         }
         other => {
@@ -676,6 +715,7 @@ fn lower_group_member_handler(
     let kind = match (handler_id, version) {
         (HANDLER_CONDITIONAL, 1) => lower_conditional(ctx, ability, handler)?,
         (HANDLER_CONDITIONAL_V2, 2) => lower_conditional_grant_v2(ctx, ability, handler)?,
+        (HANDLER_PUBLIC_STATE_KEYWORDS, 7) => lower_public_state_keywords_v7(ctx, ability, handler)?,
         (HANDLER_FIXED_SETTING_V1, 1) => lower_fixed_setting(ctx, ability, handler, false)?,
         (HANDLER_FIXED_SETTING_V2, 2) => lower_fixed_setting(ctx, ability, handler, true)?,
         (HANDLER_QUALIFIED_ATTACHED, 1) => lower_qualified_attached(ctx, ability, handler)?,
@@ -1267,5 +1307,96 @@ mod tests {
                 minimum: 2,
             }
         );
+    }
+
+    #[test]
+    fn p32_lowers_public_state_keywords_v7_with_six_keys_and_cap_conditional() {
+        use super::super::lower_continuous;
+        use super::{CAP_CONDITIONAL, EVENT_EVALUATE};
+        use crate::lowering::context::LoweringContext;
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+        use _np_rules_native::game::artifacts::AbilityKind;
+
+        let type_line = "Creature — Angel";
+        let oracle_text =
+            "Flying\nAs long as Pristine Angel is untapped, it has protection from artifacts and from all colors.";
+        let rec = CardRecord {
+            oracle_id: "test-pristine-angel".into(),
+            name: "Pristine Angel".into(),
+            layout: "normal".into(),
+            type_line: type_line.into(),
+            oracle_text: oracle_text.into(),
+            ..CardRecord::default()
+        };
+        let prog = CardProgram {
+            oracle_id: "test-pristine-angel".into(),
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                name: "Pristine Angel".into(),
+                type_line: type_line.into(),
+                oracle_text: oracle_text.into(),
+                ..FaceIR::default()
+            }],
+            ..CardProgram::default()
+        };
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let handler = json!({
+            "handler_id": "continuous.characteristics.public-state-keywords.v1",
+            "schema_version": 7,
+            "event": "characteristics.evaluate",
+            "target": {
+                "kind": "fixed_query",
+                "target_controller": "any",
+                "exclude_source": false,
+                "types_all": [],
+                "predicate": {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"]
+                }
+            },
+            "modifier": {
+                "add_abilities": ["Protection"],
+                "add_ability_fragments": [
+                    { "kind": "protection", "value": { "quality": null, "quality_kind": "everything", "schema_version": 1 } }
+                ],
+                "power": 0,
+                "toughness": 0
+            },
+            "source_condition": {
+                "amount": 1,
+                "counter_name": null,
+                "fact": "source_attacked_this_turn",
+                "fact_parameter": null,
+                "kind": "public_fact_at_least",
+                "predicate": null,
+                "quantity": null,
+                "schema_version": 4
+            }
+        });
+        let ability = AbilityIR {
+            key: "static:front:1".into(),
+            ability_id: "static:front:1".into(),
+            event: EVENT_EVALUATE.into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec![CAP_CONDITIONAL.to_string()],
+            handlers: vec![handler],
+            ..AbilityIR::default()
+        };
+        let kind = lower_continuous(&ctx, &ability)
+            .expect("v7 public-state-keywords should lower with CAP_CONDITIONAL")
+            .expect("should match continuous");
+        assert!(matches!(
+            kind,
+            AbilityKind::QualifiedContinuous { modifier } if !modifier.protection.is_empty()
+        ));
+
+        // Missing CAP_CONDITIONAL must fail closed.
+        let mut no_cap = ability.clone();
+        no_cap.capability_dependencies.clear();
+        assert!(lower_continuous(&ctx, &no_cap).is_err());
+
+        // Below v6 must fail closed.
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(lower_continuous(&ctx_v5, &ability).is_err());
     }
 }

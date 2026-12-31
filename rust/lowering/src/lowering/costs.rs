@@ -1495,14 +1495,37 @@ fn has_closed_counter_aftermath(map: &Map<String, Value>) -> bool {
             .is_some_and(|s| !s.is_empty())
 }
 
+fn is_cast_x_effect_amount_ref(value: &Value) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    if !has_exact_keys(map, &["coefficient", "kind", "schema_version"])
+        || map.get("kind").and_then(Value::as_str) != Some("cast_x_effect_amount")
+    {
+        return false;
+    }
+    let Some(coeff) = map.get("coefficient").and_then(Value::as_i64) else {
+        return false;
+    };
+    match map.get("schema_version").and_then(Value::as_u64) {
+        Some(1) => matches!(coeff, -1 | 1),
+        Some(2) => matches!(coeff, -3 | -2 | 2 | 3),
+        _ => false,
+    }
+}
+
+fn is_modify_stats_bound_x_ref(value: &Value) -> bool {
+    is_bound_x_ref(value) || is_cast_x_effect_amount_ref(value)
+}
+
 fn has_modify_stats_bound_x(effects: &[Value]) -> bool {
     effects.iter().any(|node| {
         let Some(map) = node.as_object() else {
             return false;
         };
         map.get("op").and_then(Value::as_str) == Some("modify_stats_until_end_of_turn")
-            && (map.get("power").is_some_and(is_bound_x_ref)
-                || map.get("toughness").is_some_and(is_bound_x_ref))
+            && (map.get("power").is_some_and(is_modify_stats_bound_x_ref)
+                || map.get("toughness").is_some_and(is_modify_stats_bound_x_ref))
     })
 }
 
@@ -8996,6 +9019,137 @@ mod tests {
             vec![unbound_ab.clone()],
         );
         assert!(lower_spell_cost(&LoweringContext::new(&rec, &unbound_prog, 6), &unbound_ab).is_err());
+    }
+
+    #[test]
+    fn death_wind_and_slice_from_the_shadows_lower_printed_x_units() {
+        let spell = |template_id: &str, effects: Vec<Value>| AbilityIR {
+            key: "x-oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            effects,
+            provenance: json!({"template_id": template_id}),
+            ..AbilityIR::default()
+        };
+
+        let positive_cases = vec![
+            (
+                "{X}{B}",
+                json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}),
+                json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}),
+            ),
+            (
+                "{X}{B}{B}",
+                json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}),
+                json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}),
+            ),
+            (
+                "{X}{R}",
+                json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}),
+                json!(0),
+            ),
+            (
+                "{X}{B}",
+                json!({"kind": "cast_x_effect_amount", "schema_version": 2, "coefficient": -2}),
+                json!({"kind": "cast_x_effect_amount", "schema_version": 2, "coefficient": -2}),
+            ),
+        ];
+
+        for (mana_cost, power, toughness) in positive_cases {
+            let ab = spell(
+                "temporary-target-interaction-v1",
+                vec![json!({
+                    "op": "modify_stats_until_end_of_turn",
+                    "card": "$target.0",
+                    "power": power,
+                    "toughness": toughness
+                })],
+            );
+            let rec = base_record("x-oid", "Target creature gets -X/-X until end of turn.", Some(mana_cost));
+            let prog = base_program(
+                "x-oid",
+                "Target creature gets -X/-X until end of turn.",
+                Some(mana_cost),
+                vec![ab.clone()],
+            );
+            let spec = lower_spell_cost(&LoweringContext::new(&rec, &prog, 6), &ab)
+                .unwrap_or_else(|e| panic!("expected cast_x_effect_amount {mana_cost} to lower: {e}"))
+                .expect("expected CostSpec");
+            assert_eq!(spec.x_units, 1);
+        }
+
+        // Negative cases: malformed/unsupported cast_x_effect_amount shapes and unverified templates fail closed.
+        let negative_amounts = vec![
+            json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 0}),
+            json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 2}),
+            json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1.0}),
+            json!({"kind": "cast_x_effect_amount", "schema_version": 5, "coefficient": 1}),
+            json!({"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1, "extra": true}),
+            json!({"kind": "other_amount", "schema_version": 1, "coefficient": -1}),
+            json!({"kind": "cast_x_effect_amount", "schema_version": 2, "coefficient": 1}),
+        ];
+        let rec = base_record("x-oid", "Target creature gets -X/-X until end of turn.", Some("{X}{B}"));
+        for bad in negative_amounts {
+            let ab = spell(
+                "temporary-target-interaction-v1",
+                vec![json!({
+                    "op": "modify_stats_until_end_of_turn",
+                    "card": "$target.0",
+                    "power": bad.clone(),
+                    "toughness": bad
+                })],
+            );
+            let prog = base_program(
+                "x-oid",
+                "Target creature gets -X/-X until end of turn.",
+                Some("{X}{B}"),
+                vec![ab.clone()],
+            );
+            assert!(
+                lower_spell_cost(&LoweringContext::new(&rec, &prog, 6), &ab).is_err(),
+                "malformed cast_x_effect_amount must fail closed"
+            );
+        }
+
+        // Unverified modal template (e.g. Timecrafting) remains fail-closed without adjust_time_counters.
+        let modal_ab = spell(
+            "fixed-choose-one-modal-a6fa77fde70b6044-v1",
+            vec![json!({
+                "op": "adjust_time_counters",
+                "card": "$target.0",
+                "direction": "remove",
+                "amount": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}
+            })],
+        );
+        let modal_rec = base_record("x-oid", "Choose one.", Some("{X}{R}"));
+        let modal_prog = base_program("x-oid", "Choose one.", Some("{X}{R}"), vec![modal_ab.clone()]);
+        assert!(lower_spell_cost(&LoweringContext::new(&modal_rec, &modal_prog, 6), &modal_ab).is_err());
+
+        // Prevention shields stay strictly on $x/$X and must not accept negative cast_x_effect_amount.
+        let shield_ab = AbilityIR {
+            key: "x-oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["damage.prevention.persistent_amount".to_string()],
+            effects: vec![json!({
+                "op": "create_damage_prevention_shield",
+                "source": "$source",
+                "duration": "until_end_of_turn",
+                "mode": "amount",
+                "subject": "$controller",
+                "amount": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": -1}
+            })],
+            ..AbilityIR::default()
+        };
+        assert!(!has_bound_announced_x_prevention_shield(&shield_ab));
     }
 
     #[test]

@@ -13,7 +13,9 @@ use _np_rules_native::game::artifacts::continuous::{
     AttachedFormChange, ContinuousModifier, GrantedAbility, HexproofQuality, LevelerBands,
     QualifiedContinuousModifier, RecipientBinding, RecipientQuantityModifier,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::object_predicate::{
+    ControllerRelation, ObjectPredicate, SeatRelation,
+};
 use _np_rules_native::game::artifacts::protection::ProtectionQuality;
 use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
@@ -275,16 +277,32 @@ pub(super) fn is_attached_source(ctx: &LoweringContext<'_>) -> LoweringResult<bo
 }
 
 
-pub(super) fn parse_controller(raw: &str) -> LoweringResult<ControllerRelation> {
+/// Parse a continuous wire controller/owner selector.
+///
+/// CR 108.3 / CR 109.5: `quorune/compiler/continuous_templates.py:307` emits
+/// `"source_owner"` in the `controller` / `target_controller` slot for
+/// `"Commanders you own"`. `"you"` is the source's controller, so it binds
+/// `owner = Some(SeatRelation::ContextController)` with `controller = ControllerRelation::Any`
+/// (NOT `ControllerRelation::ContextController` and NOT `SeatRelation::SourceOwner`).
+pub(super) fn parse_controller_or_owner(
+    raw: &str,
+) -> LoweringResult<(ControllerRelation, Option<SeatRelation>)> {
     match raw {
-        "any" => Ok(ControllerRelation::Any),
-        "source_controller" => Ok(ControllerRelation::ContextController),
-        "source_opponents" => Ok(ControllerRelation::Opponent),
-        "source_owner" => Err(LoweringError::native(
-            "source_owner continuous recipient awaits ControllerRelation::Owner",
-        )),
+        "any" => Ok((ControllerRelation::Any, None)),
+        "source_controller" => Ok((ControllerRelation::ContextController, None)),
+        "source_opponents" => Ok((ControllerRelation::Opponent, None)),
+        "source_owner" => Ok((ControllerRelation::Any, Some(SeatRelation::ContextController))),
         _ => Err(LoweringError::native(
             "unsupported fixed-query continuous recipient",
+        )),
+    }
+}
+
+pub(super) fn parse_controller(raw: &str) -> LoweringResult<ControllerRelation> {
+    match parse_controller_or_owner(raw)? {
+        (controller, None) => Ok(controller),
+        (_, Some(_)) => Err(LoweringError::native(
+            "source_owner selector requires an ObjectPredicate::owner binding",
         )),
     }
 }
@@ -465,5 +483,34 @@ pub(super) fn merge_conditions(
         }),
         (Some(a), None) | (None, Some(a)) => Some(a),
         (None, None) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p19_source_owner_binds_owner_context_controller_not_controller() {
+        let (controller, owner) = parse_controller_or_owner("source_owner").expect("source_owner");
+        assert_eq!(controller, ControllerRelation::Any);
+        assert_eq!(owner, Some(SeatRelation::ContextController));
+
+        // Variants without an ObjectPredicate::owner field must remain fail-closed.
+        assert!(parse_controller("source_owner").is_err());
+
+        // Sanity check existing bindings unchanged.
+        assert_eq!(
+            parse_controller_or_owner("source_controller").expect("source_controller"),
+            (ControllerRelation::ContextController, None)
+        );
+        assert_eq!(
+            parse_controller_or_owner("source_opponents").expect("source_opponents"),
+            (ControllerRelation::Opponent, None)
+        );
+        assert_eq!(
+            parse_controller_or_owner("any").expect("any"),
+            (ControllerRelation::Any, None)
+        );
     }
 }

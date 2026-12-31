@@ -9,24 +9,20 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 use crate::lowering::context::{LoweringContext, LoweringResult};
 
 
-/// Lower single-target `return_permanent_targets_to_owner_hand` into
-/// [`Operation::ReturnToHand`], delegating strict schema-v6 validation of all
-/// corpus shapes (single-target, fixed multi-target, `selected_target_count`,
-/// `cast_x_effect_amount`, `target_roles`, and `$target_group.<id>`) to
-/// [`crate::lowering::w8_bounce_multi::lower_return_permanent_targets_to_hand_if_single`].
+/// Lower `return_permanent_targets_to_owner_hand`, delegating strict schema-v6
+/// validation of all corpus shapes (single-target, fixed multi-target,
+/// `selected_target_count`, `cast_x_effect_amount`, `target_roles`, and
+/// `$target_group.<id>`) to
+/// [`crate::lowering::instructions::zone_moves::bounce_bounce_multi::lower_return_permanent_targets_to_hand_if_single`].
 ///
-/// Corpus (`corpus_enriched_jsonl`, 80 occurrences / 79 commander-legal; 72 blocked in
-/// `np_project_v6_wave7_final/results.jsonl`):
-/// - 34 single-target occurrences (`cards: "$targets"`, `maximum_targets: 1`, 1
-///   battlefield permanent slot) lower losslessly to `Operation::ReturnToHand { target: 0 }`
-/// - 46 non-single / dynamic / role-tagged / group-bound occurrences fail closed
-///   citing `Operation::ReturnToHandTargets` without dropping target slots or clauses.
-///
-/// Note: `Operation::ReturnToHand` carries only `target: u8`, and
-/// `effects/admission.rs::validate_ordered_leaf` rejects `Operation::ReturnToHand`
-/// inside `Operation::Sequence`. Therefore multi-target (`maximum_targets >= 2`),
-/// dynamic-count, `target_roles`, and `$target_group.*` shapes MUST fail closed
-/// until native `Operation::ReturnToHandTargets` (and target-group binding) lands.
+/// - Single-target (`cards: "$targets"`, `maximum_targets: 1`, 1 battlefield
+///   permanent slot) lowers to `Operation::ReturnToHand { target: 0 }`.
+/// - Fixed multi-target (`maximum_targets == target_slots.len()` for `2..=4`
+///   slots, including `target_roles: true`) lowers to
+///   `Operation::ReturnToHandTargets { targets }`.
+/// - Dynamic counts (`announced_target_count` / `selected_target_count` /
+///   `cast_x_effect_amount`), `> 4` targets, partial flat slots, and
+///   `$target_group.*` fail closed without dropping target slots or clauses.
 pub(crate) fn lower_return_permanent_targets_to_owner_hand(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,

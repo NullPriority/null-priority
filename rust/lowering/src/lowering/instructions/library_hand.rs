@@ -59,6 +59,7 @@ use _np_rules_native::game::artifacts::{
 use _np_rules_native::game::state::Zone;
 use super::super::context::{
     LoweringContext,
+    LoweringError,
     LoweringResult,
     as_u16,
     err,
@@ -411,20 +412,55 @@ pub(super) fn lower_search(
         Ok(op) => Ok(op),
         Err(_) => match search::lower_search_w9(ctx, map, targets, derivatives) {
             Ok(op) => Ok(op),
-            Err(existing_err) => crate::lowering::instructions::library_hand::search_search_library_ext::lower_targeted_sibling_land_search(
-                u32::from(ctx.schema_version),
-                map,
-            )
-            .or_else(|_| {
-                crate::lowering::instructions::library_hand::search_search_library_ext::lower_partner_with_entry_search(
+            Err(existing_err) => {
+                let sibling_err = match search_search_library_ext::lower_targeted_sibling_land_search(
+                    u32::from(ctx.schema_version),
+                    map,
+                ) {
+                    Ok(op) => return Ok(op),
+                    Err(e) => e,
+                };
+                let partner_err = match search_search_library_ext::lower_partner_with_entry_search(
                     u32::from(ctx.schema_version),
                     map,
                     targets,
-                )
-            })
-            .map_err(|_| existing_err),
+                ) {
+                    Ok(op) => return Ok(op),
+                    Err(e) => e,
+                };
+                Err(surface_search_ext_error(
+                    existing_err,
+                    sibling_err,
+                    partner_err,
+                ))
+            }
         },
     }
+}
+
+fn surface_search_ext_error(
+    existing_err: LoweringError,
+    sibling_err: LoweringError,
+    partner_err: LoweringError,
+) -> LoweringError {
+    let is_unmatched = |e: &LoweringError| {
+        e.message == search_search_library_ext::UNMATCHED_SEARCH_EXT_ERR
+            || e.message.starts_with("search_library_ext requires schema_version >=")
+    };
+    let is_wrong_variant = |e: &LoweringError| {
+        e.message == search_search_library_ext::WRONG_SIBLING_LAND_SEARCH_VARIANT_ERR
+            || e.message == search_search_library_ext::WRONG_PARTNER_SEARCH_VARIANT_ERR
+    };
+    if is_unmatched(&sibling_err) && is_unmatched(&partner_err) {
+        return existing_err;
+    }
+    if !is_wrong_variant(&sibling_err) && !is_unmatched(&sibling_err) {
+        return sibling_err;
+    }
+    if !is_wrong_variant(&partner_err) && !is_unmatched(&partner_err) {
+        return partner_err;
+    }
+    existing_err
 }
 
 fn lower_search_base(
@@ -1855,7 +1891,8 @@ mod tests {
             .unwrap_err()
             .to_string();
             assert!(
-                err_msg.contains("requires LibraryInstruction::Mill dynamic/followup extension"),
+                err_msg.contains("mill amount lowering failed")
+                    || err_msg.contains("requires LibraryInstruction::Mill dynamic/followup extension"),
                 "unexpected error for dynamic count {count}: {err_msg}"
             );
         }
@@ -2231,5 +2268,84 @@ mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn lower_search_surfaces_search_ext_errors_without_masking_unmatched() {
+        let (rec, prog) = make_mill_ctx_data("resolve", "stack");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Sibling land search with unsupported subtype surfaces the real ext error.
+        let bad_sibling = json!({
+            "count": {"minimum": 1, "maximum": 1},
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "op": "search",
+            "selector": {"subtypes_any": ["gate"], "types": ["land"]},
+            "shuffle_after": true,
+            "zone": "library"
+        });
+        let sibling_err = lower_search(
+            &ctx,
+            bad_sibling.as_object().unwrap(),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert_eq!(
+            sibling_err.message,
+            "targeted-sibling land search subtype \"gate\" is outside admitted LandSelector variants"
+        );
+
+        // Partner-with entry search with wrong/missing target surfaces the real ext error.
+        let bad_partner = json!({
+            "count": {"minimum": 0, "maximum": 1},
+            "destination": "hand",
+            "op": "search",
+            "optional": true,
+            "searching_player": "$target.0",
+            "selector": {"names": ["Ley Weaver"]},
+            "shuffle_after": true,
+            "zone": "library"
+        });
+        let partner_err = lower_search(
+            &ctx,
+            bad_partner.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert_eq!(
+            partner_err.message,
+            "partner-with entry search requires one player or opponent target and one exact card name"
+        );
+
+        // Unmatched shape preserves lower_search_w9's error.
+        let unmatched = json!({
+            "op": "search",
+            "zone": "graveyard",
+            "shuffle_after": false
+        });
+        let unmatched_err = lower_search(
+            &ctx,
+            unmatched.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert_eq!(
+            unmatched_err.message,
+            "search requires untargeted library search with shuffle_after: true"
+        );
+
+        // Direct selector check: partner-with wrong-variant error does not mask sibling error.
+        let chosen = surface_search_ext_error(
+            LoweringError::native("w9 err"),
+            LoweringError::native("sibling detail"),
+            LoweringError::native(search_search_library_ext::WRONG_PARTNER_SEARCH_VARIANT_ERR),
+        );
+        assert_eq!(chosen.message, "sibling detail");
     }
 }

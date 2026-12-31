@@ -6,16 +6,18 @@ use super::tap::{
 };
 use super::{
     DepartureCause, DepartureDemand, EventError, EventId, EventKind, PaidDepartureKind,
-    ZoneProposal, emit_caused, move_zone_for_cost, tail,
+    ZoneProposal, departure, emit_caused, move_zone_for_cost, paid_departure,
+    paid_selected_departure, tail, validate_selected_tap_payment,
 };
 use crate::game::artifacts::activation::{
     ActivationAccess, ActivationResult, ActivationTiming, ManaColorDomain, ManaOutput,
     QuantityManaBinding,
 };
-use crate::game::artifacts::cost::CostSlotId;
+use crate::game::artifacts::cost::{CostSlotId, CostSpec, ObjectCost, PaidObjectCost};
 use crate::game::artifacts::mana_rider::{
     ImmediateManaRider, ManaRiderScope, TriggeredManaOutput,
 };
+use crate::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
 use crate::game::artifacts::{
     AbilityId, AbilityKind, CardType, Catalog, ControllerRelation, ManaBundle, ManaColor,
     ManaSpendRestriction, ObjectPredicate, QueryQuantity,
@@ -26,7 +28,8 @@ use crate::game::layers::{
     public_condition_holds, read_quantity_wide, select_battlefield,
 };
 use crate::game::state::{
-    ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, SpentManaPortion, State, Zone,
+    ManaSourceLot, ObjectKind, ObjectRef, ReversibleManaStamp, SeatId, SpentManaPortion, State,
+    StateError, Zone,
 };
 use crate::game::wire::{Error, ErrorCode, ManaModeId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +62,8 @@ pub struct PreparedManaProduction {
     proposal: ManaProductionProposal,
     tap: Option<TapPlan>,
     sacrifice: Option<ZoneProposal>,
+    departed_source_event: Option<EventId>,
+    paid_objects: Vec<PaidObjectCost>,
     tap_free_gold_sacrifice: bool,
     tap_free_non_token_sacrifice: bool,
     self_damage: Option<u32>,
@@ -526,34 +531,279 @@ fn multiply_tap_mana_bundle(
     Ok(multiplied)
 }
 
+fn validate_paid_supplemental_costs(
+    state: &State,
+    proposal: &ManaProductionProposal,
+    costs: Option<&CostSpec>,
+    paid_objects: &[PaidObjectCost],
+) -> Result<(), EventError> {
+    let Some(cost_spec) = costs else {
+        return if paid_objects.is_empty() {
+            Ok(())
+        } else {
+            Err(EventError::Invalid(
+                "mana production received unexpected supplemental cost receipts",
+            ))
+        };
+    };
+    if cost_spec.objects.is_empty() {
+        return if paid_objects.is_empty() {
+            Ok(())
+        } else {
+            Err(EventError::Invalid(
+                "mana production received unexpected supplemental cost receipts",
+            ))
+        };
+    }
+    if paid_objects.is_empty() {
+        return Err(EventError::Invalid(
+            "mana production lacks committed supplemental object costs",
+        ));
+    }
+    let mut matched = 0usize;
+    for (slot_index, cost) in cost_spec.objects.iter().enumerate() {
+        let slot = CostSlotId(
+            u16::try_from(slot_index)
+                .map_err(|_| EventError::Invalid("supplemental cost slot overflow"))?,
+        );
+        let slot_paid: Vec<&PaidObjectCost> = paid_objects
+            .iter()
+            .filter(|paid| paid.slot == slot)
+            .collect();
+        match cost {
+            ObjectCost::Sacrifice { .. } => {
+                let [paid] = slot_paid.as_slice() else {
+                    return Err(EventError::Invalid(
+                        "mana production lacks its exact paid sacrifice receipt",
+                    ));
+                };
+                if paid.occurrence != 0 || paid.tap_paid {
+                    return Err(EventError::Invalid(
+                        "mana production sacrifice receipt does not match its slot",
+                    ));
+                }
+                let receipt = paid_departure(
+                    state,
+                    paid.object,
+                    paid.departure_event,
+                    proposal.actor,
+                    &proposal.ability,
+                    slot,
+                    PaidDepartureKind::Sacrifice,
+                )?;
+                if receipt.before.origin != Zone::Battlefield
+                    || receipt.before.controller != proposal.actor
+                {
+                    return Err(EventError::Invalid(
+                        "mana production sacrifice did not originate from the payer's battlefield",
+                    ));
+                }
+                matched += 1;
+            }
+            ObjectCost::Selected { .. }
+            | ObjectCost::TapOther { .. }
+            | ObjectCost::TapMultiple { .. } => {
+                let term = cost
+                    .to_selected_cost()
+                    .ok_or(EventError::Unsupported("unsupported supplemental mana cost"))?;
+                term.validate().map_err(EventError::Dependency)?;
+                let expected = usize::from(term.count);
+                if slot_paid.len() != expected {
+                    return Err(EventError::Invalid(
+                        "mana production lacks the required count of paid selected objects",
+                    ));
+                }
+                let mut seen_objects = BTreeSet::new();
+                let mut seen_occurrences = BTreeSet::new();
+                for paid in &slot_paid {
+                    if paid.occurrence >= term.count
+                        || !seen_occurrences.insert(paid.occurrence)
+                        || !seen_objects.insert(paid.object.id)
+                    {
+                        return Err(EventError::Invalid(
+                            "mana production selected cost receipts must be distinct exact occurrences",
+                        ));
+                    }
+                    if term.source_relation == SourceRelation::Another
+                        && paid.object.id == proposal.source.id
+                    {
+                        return Err(EventError::Invalid(
+                            "mana production cannot pay a non-self selected cost with its own source",
+                        ));
+                    }
+                    match term.operation {
+                        SelectedOperation::Tap => {
+                            if !paid.tap_paid {
+                                return Err(EventError::Invalid(
+                                    "selected tap mana cost lacks tap receipt",
+                                ));
+                            }
+                            validate_selected_tap_payment(
+                                state,
+                                paid.departure_event,
+                                paid.object,
+                                proposal.actor,
+                                &proposal.ability,
+                                slot,
+                                paid.occurrence,
+                            )?;
+                        }
+                        SelectedOperation::Sacrifice => {
+                            if paid.tap_paid {
+                                return Err(EventError::Invalid(
+                                    "selected sacrifice mana cost must not be marked tap-paid",
+                                ));
+                            }
+                            let receipt = paid_selected_departure(
+                                state,
+                                paid.object,
+                                paid.departure_event,
+                                proposal.actor,
+                                &proposal.ability,
+                                slot,
+                                paid.occurrence,
+                                PaidDepartureKind::Sacrifice,
+                            )?;
+                            if receipt.before.origin != Zone::Battlefield
+                                || receipt.before.controller != proposal.actor
+                            {
+                                return Err(EventError::Invalid(
+                                    "selected sacrifice mana cost did not originate from the payer's battlefield",
+                                ));
+                            }
+                        }
+                        SelectedOperation::Discard
+                        | SelectedOperation::Exile
+                        | SelectedOperation::ReturnToOwnerHand => {
+                            return Err(EventError::Unsupported(
+                                "unsupported supplemental mana cost operation",
+                            ));
+                        }
+                    }
+                }
+                matched += slot_paid.len();
+            }
+            _ => {
+                return Err(EventError::Unsupported(
+                    "unsupported supplemental mana cost",
+                ));
+            }
+        }
+    }
+    if matched != paid_objects.len() {
+        return Err(EventError::Invalid(
+            "mana production contains unmatched supplemental cost receipts",
+        ));
+    }
+    Ok(())
+}
+
+impl ManaProductionProposal {
+    /// Prepare mana production after supplemental `ability.costs` have been
+    /// committed, verifying every paid object receipt and permitting an exact
+    /// self-sacrificed source only when its committed sacrifice departure matches.
+    pub(crate) fn prepare_with_paid(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        excluded: &BTreeSet<ObjectRef>,
+        paid_objects: &[PaidObjectCost],
+    ) -> Result<PreparedManaProduction, EventError> {
+        prepare_mana_production_inner(state, catalog, self, excluded, paid_objects)
+    }
+}
+
 /// The projected exclusions come only from an otherwise legal staged cost.
 /// After all non-tap costs are actually paid, recompute with no exclusions.
+/// Abilities carrying supplemental `ability.costs.objects` fail closed here
+/// unless verified receipts are supplied via `ManaProductionProposal::prepare_with_paid`.
 pub fn prepare_mana_production(
     state: &State,
     catalog: &Catalog,
     proposal: &ManaProductionProposal,
     excluded: &BTreeSet<ObjectRef>,
 ) -> Result<PreparedManaProduction, EventError> {
+    proposal.prepare_with_paid(state, catalog, excluded, &[])
+}
+
+fn prepare_mana_production_inner(
+    state: &State,
+    catalog: &Catalog,
+    proposal: &ManaProductionProposal,
+    excluded: &BTreeSet<ObjectRef>,
+    paid_objects: &[PaidObjectCost],
+) -> Result<PreparedManaProduction, EventError> {
     if excluded.contains(&proposal.source) || !state.player(proposal.actor)?.in_game {
         return Err(EventError::Invalid(
             "mana production lacks its active exact source",
         ));
     }
-    let card = state.object(proposal.source)?;
-    if card.zone != Zone::Battlefield
-        || card.controller != proposal.actor
-        || card.face_down
-        || card.phased_out
-    {
-        return Err(EventError::Invalid(
-            "mana producer is not currently controlled and present",
-        ));
-    }
-    let definition = catalog
-        .card(&card.definition)
-        .ok_or(EventError::Invalid("mana producer is absent from the pack"))?;
+    let (live_card, definition, departed_source) = match state.object(proposal.source) {
+        Ok(card) => {
+            if card.zone != Zone::Battlefield
+                || card.controller != proposal.actor
+                || card.face_down
+                || card.phased_out
+            {
+                return Err(EventError::Invalid(
+                    "mana producer is not currently controlled and present",
+                ));
+            }
+            let definition = catalog
+                .card(&card.definition)
+                .ok_or(EventError::Invalid("mana producer is absent from the pack"))?;
+            (Some(card), definition, None)
+        }
+        Err(StateError::StaleObject(stale)) => {
+            let Some(self_paid) = paid_objects
+                .iter()
+                .find(|paid| paid.object == proposal.source && !paid.tap_paid)
+            else {
+                return Err(EventError::State(StateError::StaleObject(stale)));
+            };
+            let receipt = departure(state, proposal.source).ok_or(EventError::Invalid(
+                "departed mana source has no paid departure",
+            ))?;
+            if receipt.event != self_paid.departure_event
+                || receipt.before.origin != Zone::Battlefield
+                || receipt.before.controller != proposal.actor
+                || receipt.destination != Zone::Graveyard
+                || state.object(receipt.arrival)?.zone != Zone::Graveyard
+                || !matches!(
+                    &receipt.cause,
+                    DepartureCause::PaidCost {
+                        payer,
+                        ability,
+                        cost_slot,
+                        operation: PaidDepartureKind::Sacrifice,
+                    } | DepartureCause::SelectedPaidCost {
+                        payer,
+                        ability,
+                        cost_slot,
+                        operation: PaidDepartureKind::Sacrifice,
+                        ..
+                    } if *payer == proposal.actor
+                        && ability == &proposal.ability
+                        && *cost_slot == self_paid.slot
+                )
+            {
+                return Err(EventError::Invalid(
+                    "departed mana production does not match its paid sacrifice",
+                ));
+            }
+            let definition = catalog
+                .card(&receipt.before.definition)
+                .ok_or(EventError::Invalid("mana producer is absent from the pack"))?;
+            (
+                None,
+                definition,
+                Some((receipt.event, receipt.effective().cloned())),
+            )
+        }
+        Err(error) => return Err(EventError::State(error)),
+    };
     let synthesized_ability;
-    let (spec, output) = match definition.abilities.iter().find_map(|ability| {
+    let (spec, output, ability_costs) = match definition.abilities.iter().find_map(|ability| {
         if ability.id != proposal.ability {
             return None;
         }
@@ -563,10 +813,15 @@ pub fn prepare_mana_production(
         let ActivationResult::Mana(output) = &activation.result else {
             return None;
         };
-        Some((activation, output))
+        Some((activation, output, ability.costs.as_ref()))
     }) {
-        Some(pair) => pair,
+        Some(triple) => triple,
         None => {
+            let Some(card) = live_card else {
+                return Err(EventError::Invalid(
+                    "mana producer lacks the exact activated ability",
+                ));
+            };
             let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
             synthesized_ability =
                 crate::game::actions::activation::synthesized_intrinsic_mana_ability(
@@ -588,9 +843,19 @@ pub fn prepare_mana_production(
                     "mana producer lacks the exact activated ability",
                 ));
             };
-            (activation, output)
+            (activation, output, synthesized_ability.costs.as_ref())
         }
     };
+    if departed_source.is_some()
+        && (spec.cost.sacrifice_source
+            || spec.cost.tap_source
+            || ability_costs.is_none_or(|costs| costs.objects.is_empty()))
+    {
+        return Err(EventError::Invalid(
+            "departed mana source must be paid solely by its supplemental sacrifice cost",
+        ));
+    }
+    validate_paid_supplemental_costs(state, proposal, ability_costs, paid_objects)?;
     if spec.cost.tap_source != proposal.paid_tap {
         return Err(EventError::Unsupported(
             "mana cost needs its admitted tap or retained paid-source facts",
@@ -598,6 +863,9 @@ pub fn prepare_mana_production(
     }
     let (sacrifice, tap_free_gold_sacrifice, tap_free_non_token_sacrifice) =
         if spec.cost.sacrifice_source {
+            let card = live_card.ok_or(EventError::Invalid(
+                "mana producer is not currently controlled and present",
+            ))?;
             let is_five_color_artifact_token = catalog.schema_version() >= 5
                 && !spec.cost.costs_mana()
                 && proposal.restriction.is_none()
@@ -718,9 +986,28 @@ pub fn prepare_mana_production(
         None
     };
     let live_facts = if catalog.schema_version() >= 5 && tap.is_none() {
-        Some(current_characteristics(state, catalog, proposal.source)
-            .map_err(EventError::Dependency)?
-            .ok_or(EventError::Invalid("mana production lacks exact source characteristics"))?)
+        match &departed_source {
+            Some((_, Some(facts))) => {
+                if facts.zone != Zone::Battlefield || facts.controller != proposal.actor {
+                    return Err(EventError::Invalid(
+                        "departed mana source lacks valid pre-departure facts",
+                    ));
+                }
+                Some(facts.clone())
+            }
+            Some((_, None)) => {
+                return Err(EventError::Invalid(
+                    "departed mana source lacks sealed characteristics",
+                ));
+            }
+            None => Some(
+                current_characteristics(state, catalog, proposal.source)
+                    .map_err(EventError::Dependency)?
+                    .ok_or(EventError::Invalid(
+                        "mana production lacks exact source characteristics",
+                    ))?,
+            ),
+        }
     } else {
         None
     };
@@ -779,7 +1066,7 @@ pub fn prepare_mana_production(
                 "mana self-damage requires schema version 6",
             ));
         }
-        if sacrifice.is_some() {
+        if sacrifice.is_some() || departed_source.is_some() {
             return Err(EventError::Unsupported("sacrificial mana self-damage"));
         }
     }
@@ -809,6 +1096,8 @@ pub fn prepare_mana_production(
         proposal: proposal.clone(),
         tap,
         sacrifice,
+        departed_source_event: departed_source.map(|(event, _)| event),
+        paid_objects: paid_objects.to_vec(),
         tap_free_gold_sacrifice,
         tap_free_non_token_sacrifice,
         self_damage,
@@ -1334,7 +1623,13 @@ pub fn commit_mana_production_with_undo(
     prepared: PreparedManaProduction,
     reversible: Option<ReversibleManaStamp>,
 ) -> Result<ManaProductionReceipt, EventError> {
-    if prepare_mana_production(state, catalog, &prepared.proposal, &BTreeSet::new())? != prepared {
+    if prepared.proposal.prepare_with_paid(
+        state,
+        catalog,
+        &BTreeSet::new(),
+        &prepared.paid_objects,
+    )? != prepared
+    {
         return Err(EventError::Invalid(
             "mana quote differs from actual production",
         ));
@@ -1384,14 +1679,16 @@ pub fn commit_mana_production_with_undo(
         .ok_or(EventError::Invalid("mana event allocation overflow"))?;
 
     let reversible = reversible.filter(|stamp| {
-        is_plain_single_lot_tap(
-            prepared.tap.is_some(),
-            prepared.sacrifice.is_some(),
-            prepared.self_damage.is_some(),
-            prepared.lots.len(),
-            production.input_spent.as_ref(),
-            production.restriction.as_ref(),
-        ) && stamp.ability == production.ability
+        prepared.departed_source_event.is_none()
+            && is_plain_single_lot_tap(
+                prepared.tap.is_some(),
+                prepared.sacrifice.is_some(),
+                prepared.self_damage.is_some(),
+                prepared.lots.len(),
+                production.input_spent.as_ref(),
+                production.restriction.as_ref(),
+            )
+            && stamp.ability == production.ability
             && stamp.turn_sequence == state.turn_sequence()
             && stamp.before_pool
                 == state
@@ -1457,6 +1754,14 @@ pub fn commit_mana_production_with_undo(
             arrival.event,
         )?;
         (tap, Some(arrival.event), observed)
+    } else if let Some(departure_event) = prepared.departed_source_event {
+        state.commit_departed_mana_production(
+            production.actor,
+            &lots,
+            production.source,
+            departure_event,
+        )?;
+        (None, Some(departure_event), false)
     } else {
         state.commit_mana_production(
             production.actor,

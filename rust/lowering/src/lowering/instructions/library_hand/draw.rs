@@ -41,12 +41,18 @@ pub(crate) fn lower_draw_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(map, &["op", "player", "count", "private"], "draw")?;
+    if map.contains_key("private") {
+        require_exact_keys(map, &["op", "player", "count", "private"], "draw")?;
+        if !req_bool(map, "private", "draw")? {
+            return Err(err("draw instruction requires `private: true`"));
+        }
+    } else if ctx.schema_version >= 6 {
+        require_exact_keys(map, &["op", "player", "count"], "draw")?;
+    } else {
+        return Err(err("draw instruction requires `private: true`"));
+    }
     if req_str(map, "op", "draw")? != "draw" {
         return Err(err("draw op mismatch"));
-    }
-    if !req_bool(map, "private", "draw")? {
-        return Err(err("draw instruction requires `private: true`"));
     }
 
     let player = req_field(map, "player", "draw")?;
@@ -279,20 +285,15 @@ pub(crate) fn lower_draw_each_player_w9(
 // 4. lose_life -> Operation::LifeBatch
 // ============================================================================
 
-/// Gap handler for `dredge` (CR 702.52; 14-card cluster in corpus, 16 oracle matches
-/// including *Shenanigans*, *Golgari Brownscale*, *Darkblast*, *Golgari Grave-Troll*,
-/// *Nightmare Void*, *Shambling Shell*, *Grave-Shell Scarab*).
+/// Gap handler for opcode-level `dredge` (CR 702.52; 14-card cluster in corpus,
+/// 16 oracle matches including *Shenanigans*, *Golgari Brownscale*, *Darkblast*,
+/// *Golgari Grave-Troll*, *Nightmare Void*, *Shambling Shell*, *Grave-Shell Scarab*).
 ///
-/// No `Operation` or `EntryRule` draw-replacement variant exists in
-/// `rust/rules-runtime/src/game/artifacts/`.
-///
-/// Minimal spec:
-/// ```ignore
-/// // Static graveyard draw-replacement rule:
-/// DrawReplacementRule::Dredge {
-///     amount: u32, // mill count N (1..=6 in corpus)
-/// }
-/// ```
+/// Static dredge is already represented by
+/// [`DrawReplacementRule::Dredge`] inside [`EntryRule::DrawReplacement`] and is
+/// lowered by [`try_lower_draw_replacement`] via `replacement.draw.dredge.v1`.
+/// This effect-instruction opcode path fails closed because dredge is a static
+/// graveyard replacement ability, not an [`Operation`].
 pub(crate) fn lower_dredge_gap(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -306,23 +307,20 @@ pub(crate) fn lower_dredge_gap(
         .map(|n| n.to_string())
         .unwrap_or_else(|| "unknown".to_string());
     Err(err(format!(
-        "dredge (amount={amount}) requires a new DrawReplacementRule::Dredge AST variant (no draw-replacement variant in artifacts::entry or artifacts::instruction)"
+        "dredge (amount={amount}) cannot be lowered as an effect Operation; use static handler `replacement.draw.dredge.v1` -> EntryRule::DrawReplacement(DrawReplacementRule::Dredge {{ mill_count }})"
     )))
 }
 
-/// Gap handler for draw-result multiply/win replacements (9-card cluster in corpus,
-/// e.g. *Teferi's Ageless Insight*, *Phial of Galadriel*, *Ormos, Archive Keeper*,
-/// empty-library win-the-game replacements).
+/// Gap handler for opcode-level draw-result multiply/win replacements (9-card
+/// cluster in corpus, e.g. *Teferi's Ageless Insight*, *Phial of Galadriel*,
+/// *Ormos, Archive Keeper*, empty-library win-the-game replacements).
 ///
-/// No `Operation` or `EntryRule` draw-replacement or win-game variant exists in
-/// `rust/rules-runtime/src/game/artifacts/`.
-///
-/// Minimal spec:
-/// ```ignore
-/// // Static draw-replacement rule:
-/// DrawReplacementRule::Multiply { factor: u32, condition: Option<DrawCondition> }
-/// DrawReplacementRule::EmptyLibraryWin
-/// ```
+/// Static multiply and empty-library-win replacements are already represented by
+/// [`DrawReplacementRule::MultiplyDraws`] and [`DrawReplacementRule::WinEmptyLibrary`]
+/// inside [`EntryRule::DrawReplacement`] and are lowered by
+/// [`try_lower_draw_replacement`] via `replacement.draw.result.*`.
+/// This effect-instruction opcode path fails closed because these rules are
+/// static replacement abilities, not an [`Operation`].
 pub(crate) fn lower_draw_result_replacement_gap(
     _ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -338,7 +336,7 @@ pub(crate) fn lower_draw_result_replacement_gap(
         .and_then(Value::as_str)
         .unwrap_or("unknown");
     Err(err(format!(
-        "{op} (kind=`{kind}`) requires a new DrawReplacementRule AST variant (no draw-result multiply/win variant in artifacts::entry or artifacts::instruction)"
+        "{op} (kind=`{kind}`) cannot be lowered as an effect Operation; static multiply/empty-library-win replacements use EntryRule::DrawReplacement (DrawReplacementRule::MultiplyDraws / WinEmptyLibrary) via `replacement.draw.result.*`"
     )))
 }
 
@@ -896,6 +894,8 @@ mod tests {
         assert!(dredge_err.contains("dredge"));
         assert!(dredge_err.contains("DrawReplacementRule::Dredge"));
         assert!(dredge_err.contains("amount=3"));
+        assert!(dredge_err.contains("replacement.draw.dredge.v1"));
+        assert!(!dredge_err.contains("no draw-replacement variant"));
 
         let mult_err = lower_draw_result_replacement_gap(
             &ctx,
@@ -907,7 +907,9 @@ mod tests {
         .message;
         assert!(mult_err.contains("draw_replacement"));
         assert!(mult_err.contains("multiply"));
-        assert!(mult_err.contains("DrawReplacementRule"));
+        assert!(mult_err.contains("DrawReplacementRule::MultiplyDraws"));
+        assert!(mult_err.contains("replacement.draw.result.*"));
+        assert!(!mult_err.contains("no draw-result multiply/win variant"));
 
         let win_err = lower_draw_result_replacement_gap(
             &ctx,
@@ -918,6 +920,70 @@ mod tests {
         .unwrap_err()
         .message;
         assert!(win_err.contains("empty_library_win"));
+        assert!(win_err.contains("WinEmptyLibrary"));
+        assert!(!win_err.contains("no draw-result multiply/win variant"));
+    }
+
+    #[test]
+    fn draw_private_key_optional_in_v6_and_required_pre_v6() {
+        let rec = test_record(Some("{U}"));
+        let prog = test_program();
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        let mut derivs = Vec::new();
+
+        // v6 omitting `private` lowers normally
+        let op = lower_draw_w9(
+            &ctx_v6,
+            &obj(json!({"op": "draw", "player": "$controller", "count": 1})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(op, Operation::Draw { amount: 1 });
+
+        // v6 with `private: false` or non-boolean fails closed
+        let false_err = lower_draw_w9(
+            &ctx_v6,
+            &obj(json!({"op": "draw", "player": "$controller", "count": 1, "private": false})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(false_err.contains("private: true"));
+
+        let bad_type_err = lower_draw_w9(
+            &ctx_v6,
+            &obj(json!({"op": "draw", "player": "$controller", "count": 1, "private": "yes"})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(bad_type_err.contains("must be a boolean"));
+
+        // v6 omitting `private` still rejects unknown keys
+        assert!(
+            lower_draw_w9(
+                &ctx_v6,
+                &obj(json!({"op": "draw", "player": "$controller", "count": 1, "extra": true})),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // pre-v6 omitting `private` still fails closed
+        let v5_err = lower_draw_w9(
+            &ctx_v5,
+            &obj(json!({"op": "draw", "player": "$controller", "count": 1})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(v5_err.contains("private: true"));
     }
 
     #[test]

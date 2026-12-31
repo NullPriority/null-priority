@@ -211,6 +211,13 @@ pub(super) fn validate_root(
         || uses_life_target
         || uses_token_recipient_target
         || uses_mill_target
+        || matches!(
+            operation,
+            Operation::DoubleCountersOnTargets {
+                announced_target_count: true,
+                ..
+            }
+        )
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)
         || super::zone_results::prior_zone_permanent_condition_target(operation).is_some())

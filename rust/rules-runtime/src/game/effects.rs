@@ -987,6 +987,76 @@ fn context_card_lki_ref(state: &State, entry: &StackEntry) -> Option<ObjectRef> 
     }
 }
 
+fn resolve_live_event_object(
+    state: &State,
+    entry: &StackEntry,
+    ref_kind: EventObjectRef,
+    op_name: &str,
+) -> Result<Option<ObjectRef>, Error> {
+    let raw = match ref_kind {
+        EventObjectRef::DamagedPermanent => match &entry.trigger_context {
+            events::TriggerContext::Damage { event } => {
+                match events::event_at(state, *event).map(|row| &row.kind) {
+                    Some(events::EventKind::Damage {
+                        target: events::DamageTarget::Object(obj),
+                        ..
+                    }) => Some(*obj),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        EventObjectRef::DamageDealer | EventObjectRef::DamageDealerPermanent => {
+            match &entry.trigger_context {
+                events::TriggerContext::Damage { event } => {
+                    match events::event_at(state, *event).map(|row| &row.kind) {
+                        Some(events::EventKind::Damage { source, .. }) => source.object,
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        EventObjectRef::PermanentObject => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                format!("{op_name} PermanentObject requires explicit trigger context binding"),
+            ));
+        }
+        EventObjectRef::EntryObject => match &entry.trigger_context {
+            events::TriggerContext::Entry { permanent } => Some(*permanent),
+            events::TriggerContext::SubscribedZone { subject, .. } => Some(*subject),
+            _ => None,
+        },
+        EventObjectRef::BlockCounterpart => {
+            match (&entry.trigger_context, entry.object.source) {
+                (events::TriggerContext::BlockPair { event, pair }, Some(self_obj)) => {
+                    match events::event_at(state, *event).map(|row| &row.kind) {
+                        Some(events::EventKind::Combat(
+                            combat::CombatEvent::BlockingPairs { pairs, .. },
+                        )) => pairs.get(*pair as usize).and_then(|row| {
+                            if row.attacker == self_obj {
+                                Some(row.blocker)
+                            } else if row.blocker == self_obj {
+                                Some(row.attacker)
+                            } else {
+                                None
+                            }
+                        }),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+    };
+    Ok(raw.filter(|&obj| {
+        state
+            .object(obj)
+            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+    }))
+}
+
 fn choose_damage_source_candidates(
     state: &State,
     catalog: &Catalog,
@@ -4755,69 +4825,9 @@ fn execute_instruction(
             return Ok(completed(changed));
         }
         Operation::TapEventObject { source } => {
-            let raw = match source {
-                EventObjectRef::DamagedPermanent => match &entry.trigger_context {
-                    events::TriggerContext::Damage { event } => {
-                        match events::event_at(state, *event).map(|row| &row.kind) {
-                            Some(events::EventKind::Damage {
-                                target: events::DamageTarget::Object(obj),
-                                ..
-                            }) => Some(*obj),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                },
-                EventObjectRef::DamageDealer | EventObjectRef::DamageDealerPermanent => {
-                    match &entry.trigger_context {
-                        events::TriggerContext::Damage { event } => {
-                            match events::event_at(state, *event).map(|row| &row.kind) {
-                                Some(events::EventKind::Damage { source, .. }) => source.object,
-                                _ => None,
-                            }
-                        }
-                        _ => None,
-                    }
-                }
-                EventObjectRef::PermanentObject => {
-                    return Err(Error::new(
-                        ErrorCode::UnsupportedCapability,
-                        "tap_event_object PermanentObject requires explicit trigger context binding",
-                    ));
-                }
-                EventObjectRef::EntryObject => match &entry.trigger_context {
-                    events::TriggerContext::Entry { permanent } => Some(*permanent),
-                    events::TriggerContext::SubscribedZone { subject, .. } => Some(*subject),
-                    _ => None,
-                },
-                EventObjectRef::BlockCounterpart => {
-                    match (&entry.trigger_context, entry.object.source) {
-                        (
-                            events::TriggerContext::BlockPair { event, pair },
-                            Some(self_obj),
-                        ) => match events::event_at(state, *event).map(|row| &row.kind) {
-                            Some(events::EventKind::Combat(
-                                crate::game::combat::CombatEvent::BlockingPairs { pairs, .. },
-                            )) => pairs.get(*pair as usize).and_then(|row| {
-                                if row.attacker == self_obj {
-                                    Some(row.blocker)
-                                } else if row.blocker == self_obj {
-                                    Some(row.attacker)
-                                } else {
-                                    None
-                                }
-                            }),
-                            _ => None,
-                        },
-                        _ => None,
-                    }
-                }
-            };
-            let Some(object) = raw.filter(|&obj| {
-                state
-                    .object(obj)
-                    .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
-            }) else {
+            let Some(object) =
+                resolve_live_event_object(state, entry, *source, "tap_event_object")?
+            else {
                 return Ok(completed(false));
             };
             let changed = events::commit_ordinary_tap(
@@ -5528,10 +5538,47 @@ fn execute_instruction(
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(!receipts.is_empty()));
         }
-        Operation::DestroyEventObject { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "destroy_event_object requires event-object destruction binding and replacement handling",
+        Operation::DestroyEventObject {
+            ref_kind,
+            regeneration,
+        } => {
+            let Some(object) =
+                resolve_live_event_object(state, entry, *ref_kind, "destroy_event_object")?
+            else {
+                return Ok(completed(false));
+            };
+            let proposal = events::DestructionProposal {
+                subject: object,
+                cause: events::DestructionCause::Effect {
+                    event: cause(entry),
+                },
+                regeneration: *regeneration,
+            };
+            let draft = match events::prepare_destruction_progress(
+                state,
+                catalog,
+                vec![proposal],
+                Vec::new(),
+            )
+            .map_err(|error| effect_error(entry, error))?
+            {
+                events::DestructionProgress::Complete(draft) => draft,
+                events::DestructionProgress::Awaiting(_) => {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "destroy_event_object replacement selection requires continuation support",
+                    ));
+                }
+            };
+            let demands = zone_results::departure_demands(catalog, entry, Some(path))?;
+            let outcome = draft
+                .commit_with_demands(state, catalog, demands)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(
+                outcome
+                    .arrivals
+                    .iter()
+                    .any(|arrival| arrival.previous == object),
             ));
         }
         Operation::CopyUntilEndOfTurn { scope, duration } => {
@@ -8002,5 +8049,282 @@ mod p1_f_effect_tests {
         assert_eq!(state.battlefield().count(), 0);
         assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
         assert_eq!(state.objects_in(opponent, Zone::Hand).len(), 1);
+    }
+
+    fn emit_damage_event_to_object(
+        state: &mut State,
+        source: ObjectRef,
+        target: ObjectRef,
+        affected: SeatId,
+    ) -> events::EventId {
+        events::emit(
+            state,
+            events::EventKind::Damage {
+                source: events::DamageSource {
+                    object: Some(source),
+                    controller: CASTER,
+                    keywords: events::DamageKeywords::default(),
+                    colors: events::SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: events::DamageTarget::Object(target),
+                attempted: 1,
+                dealt: 1,
+                combat: true,
+                assigned_target: Some(events::DamageTarget::Object(target)),
+                combat_source: None,
+                affected: Some(affected),
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn destroy_event_object_destroys_damaged_permanent_and_noops_after_zone_change() {
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+
+        let opponent = SeatId(1);
+        let spell = card_def(
+            SPELL_ID,
+            "Toxin Sliver Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::DestroyEventObject {
+                ref_kind: EventObjectRef::DamagedPermanent,
+                regeneration: RegenerationPolicy::Allowed,
+            }],
+        );
+        let creature = card_def(
+            CREATURE_ID,
+            "Bear Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+
+        // Positive: destroys the damaged permanent.
+        let mut state = fixture_state(
+            &catalog,
+            "destroy-event-object-positive",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let spell_ref = state
+            .card(state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let victim_ref = state.battlefield().next().unwrap().reference();
+        let stack_source = state
+            .move_object(spell_ref, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let damage_event = emit_damage_event_to_object(&mut state, stack_source, victim_ref, opponent);
+        let mut entry = stack_entry(stack_source, Vec::new());
+        entry.trigger_context = events::TriggerContext::Damage { event: damage_event };
+
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.battlefield().count(), 0);
+        assert_eq!(state.objects_in(opponent, Zone::Graveyard).len(), 1);
+
+        // Departed/stale (CR 400.7): no-ops when the damaged object left the battlefield.
+        let mut departed_state = fixture_state(
+            &catalog,
+            "destroy-event-object-departed",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let departed_spell = departed_state
+            .card(departed_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let old_victim_ref = departed_state.battlefield().next().unwrap().reference();
+        let departed_source = departed_state
+            .move_object(departed_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let departed_damage =
+            emit_damage_event_to_object(&mut departed_state, departed_source, old_victim_ref, opponent);
+        departed_state
+            .move_object(old_victim_ref, Zone::Hand, Some(opponent))
+            .unwrap();
+        let mut departed_entry = stack_entry(departed_source, Vec::new());
+        departed_entry.trigger_context = events::TriggerContext::Damage {
+            event: departed_damage,
+        };
+
+        assert!(matches!(
+            resolve_next_instruction(&mut departed_state, &catalog, &departed_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(departed_state.objects_in(opponent, Zone::Hand).len(), 1);
+        assert!(departed_state.objects_in(opponent, Zone::Graveyard).is_empty());
+    }
+
+    #[test]
+    fn destroy_event_object_respects_indestructible_and_shield_counter() {
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+
+        const INDESTRUCTIBLE_ID: &str = "21000000-0000-0000-0000-000000000004";
+        let opponent = SeatId(1);
+        let spell = card_def(
+            SPELL_ID,
+            "Toxin Sliver Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::DestroyEventObject {
+                ref_kind: EventObjectRef::DamagedPermanent,
+                regeneration: RegenerationPolicy::Allowed,
+            }],
+        );
+        let creature = card_def(
+            CREATURE_ID,
+            "Shielded Bear Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut indestructible = card_def(
+            INDESTRUCTIBLE_ID,
+            "Indestructible Bear Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        indestructible.keywords.push(Keyword::Indestructible);
+        let catalog = fixture_catalog_v6(vec![spell, creature, indestructible]).unwrap();
+
+        // Indestructible prevents destruction.
+        let mut ind_state = fixture_state(
+            &catalog,
+            "destroy-event-object-indestructible",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: INDESTRUCTIBLE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let ind_spell = ind_state
+            .card(ind_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let ind_ref = ind_state.battlefield().next().unwrap().reference();
+        let ind_source = ind_state
+            .move_object(ind_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let ind_damage = emit_damage_event_to_object(&mut ind_state, ind_source, ind_ref, opponent);
+        let mut ind_entry = stack_entry(ind_source, Vec::new());
+        ind_entry.trigger_context = events::TriggerContext::Damage { event: ind_damage };
+
+        assert!(matches!(
+            resolve_next_instruction(&mut ind_state, &catalog, &ind_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(ind_state.battlefield().count(), 1);
+        assert!(ind_state.objects_in(opponent, Zone::Graveyard).is_empty());
+
+        // Shield counter replaces destruction and is consumed.
+        let mut shield_state = fixture_state(
+            &catalog,
+            "destroy-event-object-shield",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let shield_spell = shield_state
+            .card(shield_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let shield_ref = shield_state.battlefield().next().unwrap().reference();
+        let shield_source = shield_state
+            .move_object(shield_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let shield_damage =
+            emit_damage_event_to_object(&mut shield_state, shield_source, shield_ref, opponent);
+        let mut shield_entry = stack_entry(shield_source, Vec::new());
+        shield_entry.trigger_context = events::TriggerContext::Damage {
+            event: shield_damage,
+        };
+        place_counters(&mut shield_state, &shield_entry, shield_ref, CounterKind::Shield, 1)
+            .unwrap();
+
+        assert!(matches!(
+            resolve_next_instruction(&mut shield_state, &catalog, &shield_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(shield_state.battlefield().count(), 1);
+        assert!(shield_state.objects_in(opponent, Zone::Graveyard).is_empty());
+        assert_eq!(
+            shield_state
+                .object(shield_ref)
+                .unwrap()
+                .counters
+                .get(CounterKind::Shield.name())
+                .copied()
+                .unwrap_or(0),
+            0
+        );
     }
 }

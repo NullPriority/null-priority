@@ -11,7 +11,8 @@ use super::super::input::AbilityIR;
 
 use super::{COVERAGE_FRAGMENT, COVERAGE_GRANTED};
 use super::common::{condition_opt, conjuncts, eligible_shell, exact_i32_value, has_modal_body, is_atom, json_exact_eq, non_null_opt, parse_live_limit};
-use super::predicates::{PredicateAccumulator, PredicateFields};
+use super::predicates::{PredicateAccumulator, PredicateFields, lower_spell_cast_predicate};
+use super::spell_cast::lower_spell_cast_subscription;
 
 const FIXED_TRIGGERED_MANA_EVENT: &str = "mana.tap.production";
 
@@ -240,12 +241,20 @@ pub(super) fn check_untap_on_spell_cast(schema_version: u16, ability: &AbilityIR
     let effect = &ability.effects[0];
     let untap_zone_obj = json!({"op": "untap", "card": "$source.zone_object"});
     let untap_source = json!({"op": "untap", "card": "$source"});
-    if json_exact_eq(effect, &untap_zone_obj) || json_exact_eq(effect, &untap_source) {
-        return Err(LoweringError::native(
-            "untap-on-instant-or-sorcery trigger requires V6 spell-cast untap wire lowering",
-        ));
+    if !(json_exact_eq(effect, &untap_zone_obj) || json_exact_eq(effect, &untap_source)) {
+        return Ok(());
     }
-    Ok(())
+    // `lower_untap` supports both `$source` and `$source.zone_object` ->
+    // `Operation::UntapSource` on v6+ battlefield triggers. Allow through only
+    // when the `spell.cast` condition lowers losslessly.
+    if lower_spell_cast_predicate(schema_version, condition_opt(ability)).is_some()
+        || lower_spell_cast_subscription(schema_version, ability)?.is_some()
+    {
+        return Ok(());
+    }
+    Err(LoweringError::native(
+        "untap-on-spell-cast trigger requires a supported V6 spell.cast predicate",
+    ))
 }
 
 #[cfg(test)]
@@ -429,5 +438,39 @@ mod tests {
             &[COVERAGE_FRAGMENT],
         );
         assert!(lower_tap_subscription(6, &duplicate).is_none());
+    }
+
+    #[test]
+    fn check_untap_on_spell_cast_allows_supported_and_fails_closed() {
+        let mut instant_sorcery = make_tap_ability(
+            "spell.cast",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        instant_sorcery.effects = vec![json!({"op": "untap", "card": "$source.zone_object"})];
+        assert!(check_untap_on_spell_cast(6, &instant_sorcery).is_ok());
+
+        let mut source_ref = instant_sorcery.clone();
+        source_ref.effects = vec![json!({"op": "untap", "card": "$source"})];
+        assert!(check_untap_on_spell_cast(6, &source_ref).is_ok());
+
+        let mut unsupported = make_tap_ability(
+            "spell.cast",
+            Some(json!({"field": "unsupported_custom_flag", "op": "eq", "value": true})),
+            &[COVERAGE_FRAGMENT],
+        );
+        unsupported.effects = vec![json!({"op": "untap", "card": "$source.zone_object"})];
+        let err = check_untap_on_spell_cast(6, &unsupported).unwrap_err();
+        assert!(err.to_string().contains("untap-on-spell-cast"));
+
+        // Non-untap single effect is untouched.
+        let mut draw = unsupported.clone();
+        draw.effects = vec![json!({"op": "draw", "player": "$source.controller", "count": 1})];
+        assert!(check_untap_on_spell_cast(6, &draw).is_ok());
     }
 }

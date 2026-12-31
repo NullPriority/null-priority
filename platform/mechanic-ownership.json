@@ -269,22 +269,20 @@
       "retired_source": "rust/lowering/src/lowering/w7_inst_life.rs",
       "disposition": "partition by function",
       "actual_homes": [
-        "rust/lowering/src/lowering/choose_option/life_payment.rs",
+        "rust/lowering/src/lowering/batch_ops.rs",
         "rust/lowering/src/lowering/gain_control/transfer_life.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/outcome_life.rs",
         "rust/lowering/src/lowering/instructions/damage_life/life_changes_life.rs"
       ],
       "subdomain": "lowering.choose_option",
       "mechanism": "inst life (life payment)",
-      "current_path": "rust/lowering/src/lowering/choose_option/life_payment.rs",
+      "current_path": "rust/lowering/src/lowering/batch_ops.rs",
       "current_symbols": [
-        "lower_offer_optional_life_payment_w7",
-        "req_field",
-        "req_str"
+        "lower_offer_optional_payment"
       ],
       "ownership": {
         "schema": "rust/rules-runtime/src/generated_wire.rs",
-        "lowering": "rust/lowering/src/lowering/choose_option/life_payment.rs",
+        "lowering": "rust/lowering/src/lowering/batch_ops.rs",
         "admission": null,
         "execution": null
       },

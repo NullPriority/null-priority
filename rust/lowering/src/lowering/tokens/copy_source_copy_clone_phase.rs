@@ -12,13 +12,20 @@ use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
     require_v6, str_field,
 };
+use crate::lowering::tokens::copy_overrides_exact_copy_phase_ops::{
+    has_copy_until_end_of_turn_family_key, lower_copy_until_end_of_turn,
+};
 
 // ============================================================================
 // 5. Fail-closed gap handlers (no canonical Operation::* variant)
 // ============================================================================
 
-/// Lower closed v6 `copy_until_end_of_turn` payloads into
-/// [`Operation::CopyUntilEndOfTurn`] via [`parse_copy_until_end_of_turn_v6`].
+/// Lower `copy_until_end_of_turn` payloads into [`Operation::CopyUntilEndOfTurn`].
+///
+/// Dispatches recognized corpus family keysets to
+/// [`lower_copy_until_end_of_turn`] (which lowers admitted EOT families and
+/// fails closed on non-EOT or unsupported override shapes), and otherwise
+/// delegates to [`parse_copy_until_end_of_turn_v6`].
 ///
 /// Fails closed on schema < 6, non-canonical `op` values (including raw
 /// `become_copy`), unsupported durations, unknown/malformed fields, invalid
@@ -27,8 +34,11 @@ pub(crate) fn lower_become_copy(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if has_copy_until_end_of_turn_family_key(map) {
+        return lower_copy_until_end_of_turn(ctx, map, targets, derivatives);
+    }
     parse_copy_until_end_of_turn_v6(ctx, map, targets)
 }
 
@@ -394,5 +404,143 @@ mod tests {
                 "expected fail-closed error for {bad}"
             );
         }
+    }
+
+    #[test]
+    fn lower_become_copy_dispatches_eot_corpus_families_and_keeps_permanent_fail_closed() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], json!({}));
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+
+        for (payload, expected_scope) in [
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "scope": "other_controlled_creatures_nonlegendary",
+                    "target": "$target.0",
+                    "temporary_creature_copy_set_version": 1,
+                }),
+                TemporaryCopyScope::OtherControlledCreaturesNonlegendary { model: 0 },
+            ),
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "scope": "all_other_creatures_nonlegendary",
+                    "target": "$target.0",
+                    "temporary_creature_copy_set_version": 2,
+                }),
+                TemporaryCopyScope::AllOtherCreaturesNonlegendary { model: 0 },
+            ),
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "scope": "other_controlled_artifacts",
+                    "target": "$target.0",
+                    "temporary_creature_copy_set_version": 3,
+                }),
+                TemporaryCopyScope::OtherControlledArtifacts { model: 0 },
+            ),
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "source": "$source.zone_object",
+                    "target": "$target.0",
+                    "temporary_self_copy_version": 1,
+                }),
+                TemporaryCopyScope::SourceFromTarget {
+                    model: 0,
+                    copy_exception: None,
+                },
+            ),
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "model": "$target.1",
+                    "recipient": "$target.0",
+                    "controlled_artifact_copy_version": 2,
+                }),
+                TemporaryCopyScope::TargetFromTarget {
+                    receiver: 0,
+                    model: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "copy_until_end_of_turn",
+                    "source": "$source.zone_object",
+                    "target": "$target.0",
+                    "temp_self_copy_exception_version": 1,
+                    "copy_exception": {
+                        "schema_version": 1,
+                        "add_ability_fragments": [],
+                        "add_card_types": [],
+                        "add_keywords": [],
+                        "add_subtypes": [],
+                        "colors": null,
+                        "creature_subtypes": null,
+                        "power": null,
+                        "remove_legendary": false,
+                        "toughness": null,
+                    },
+                }),
+                TemporaryCopyScope::SourceFromTarget {
+                    model: 0,
+                    copy_exception: None,
+                },
+            ),
+        ] {
+            assert_eq!(
+                lower_become_copy(&ctx, as_map(&payload), &targets, &mut derivs).unwrap(),
+                Operation::CopyUntilEndOfTurn {
+                    scope: expected_scope,
+                    duration: Duration::UntilEndOfTurn,
+                }
+            );
+        }
+
+        // Permanent / exile-model families remain fail-closed.
+        for unsupported in [
+            json!({
+                "op": "copy_until_end_of_turn",
+                "model": "$target.1",
+                "recipient": "$target.0",
+                "persistent_public_copy_version": 1,
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "graveyard_exile_copy_version": 1,
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "name": "Example",
+                "first_main_named_copy_version": 1,
+            }),
+        ] {
+            let msg = lower_become_copy(&ctx, as_map(&unsupported), &targets, &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(
+                msg.contains("missing artifact variant"),
+                "expected fail-closed missing artifact variant for {unsupported}, got {msg}"
+            );
+        }
+
+        // Non-canonical `op` rejected even when a corpus family key is present.
+        let wrong_op = json!({
+            "op": "become_copy",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "temporary_self_copy_version": 1,
+        });
+        assert!(lower_become_copy(&ctx, as_map(&wrong_op), &targets, &mut derivs).is_err());
     }
 }

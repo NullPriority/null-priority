@@ -6,12 +6,39 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{
+    Operation, TemporaryCopyScope, TokenCopyException,
+};
+use _np_rules_native::game::layers::Duration;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
     require_v6, str_field,
 };
+use crate::lowering::tokens::copy_overrides::parse_copy_exception_v6;
+
+const COPY_UNTIL_END_OF_TURN_FAMILY_KEYS: &[&str] = &[
+    "temporary_creature_copy_set_version",
+    "temporary_self_copy_version",
+    "controlled_artifact_copy_version",
+    "temp_self_copy_exception_version",
+    "persistent_public_copy_version",
+    "announced_artifact_copy_version",
+    "graveyard_exile_copy_version",
+    "linked_exile_copy_version",
+    "land_self_copy_version",
+    "linked_entry_vehicle_copy",
+    "announced_graveyard_copy_version",
+    "first_main_named_copy_version",
+    "persistent_self_copy_trigger_version",
+    "retained_color_upkeep_copy_version",
+];
+
+pub(crate) fn has_copy_until_end_of_turn_family_key(map: &Map<String, Value>) -> bool {
+    COPY_UNTIL_END_OF_TURN_FAMILY_KEYS
+        .iter()
+        .any(|key| map.contains_key(*key))
+}
 
 fn bool_field(map: &Map<String, Value>, key: &str) -> Option<bool> {
     map.get(key).and_then(Value::as_bool)
@@ -110,10 +137,53 @@ fn validate_copy_exception_object(val: &Value, label: &str) -> LoweringResult<()
     Ok(())
 }
 
-/// Closed validator + fail-closed handler for `copy_until_end_of_turn` (46 corpus rows).
-///
-/// Validates all 14 closed keyset families mined from `corpus_enriched_jsonl`
-/// and fails closed with the exact minimal `Operation::CopyUntilEndOfTurn` spec.
+fn parse_temporary_copy_exception(
+    val: &Value,
+    label: &str,
+) -> LoweringResult<Option<TokenCopyException>> {
+    validate_copy_exception_object(val, label)?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| err(format!("{label} must be a JSON object")))?;
+    let sv = u64_field(obj, "schema_version")
+        .ok_or_else(|| err(format!("{label} missing integer `schema_version`")))?;
+    if sv == 9 {
+        let supertypes = obj
+            .get("add_supertypes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| err(format!("{label} `add_supertypes` must be an array")))?;
+        if !supertypes.is_empty() {
+            return Err(err(format!(
+                "{label} `add_supertypes` is not representable on TokenCopyException ({supertypes:?})"
+            )));
+        }
+        let mut normalized = obj.clone();
+        normalized.remove("add_supertypes");
+        normalized.insert("schema_version".to_owned(), Value::from(1u64));
+        return parse_copy_exception_v6(&Value::Object(normalized));
+    }
+    parse_copy_exception_v6(val)
+}
+
+fn finish_eot_copy_op(
+    scope: TemporaryCopyScope,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    scope.validate().map_err(|e| err(e.to_string()))?;
+    for slot in scope.target_slots() {
+        require_target_slot(targets, slot, "copy_until_end_of_turn")?;
+    }
+    let op = Operation::CopyUntilEndOfTurn {
+        scope,
+        duration: Duration::UntilEndOfTurn,
+    };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
+}
+
+/// Lowers admitted EOT `copy_until_end_of_turn` corpus families (46 corpus rows)
+/// into [`Operation::CopyUntilEndOfTurn`], and keeps non-EOT / unsupported
+/// model or exception families strictly fail-closed.
 pub(crate) fn lower_copy_until_end_of_turn(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -121,6 +191,11 @@ pub(crate) fn lower_copy_until_end_of_turn(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "copy_until_end_of_turn")?;
+    if str_field(map, "op") != Some("copy_until_end_of_turn") {
+        return Err(err(
+            "copy_until_end_of_turn requires `op: \"copy_until_end_of_turn\"`",
+        ));
+    }
     let label = "copy_until_end_of_turn";
 
     let spec = if map.contains_key("temporary_creature_copy_set_version") {
@@ -140,21 +215,24 @@ pub(crate) fn lower_copy_until_end_of_turn(
         }
         let ver = u64_field(map, "temporary_creature_copy_set_version").unwrap_or(0);
         let scope = str_field(map, "scope").unwrap_or("");
-        if !matches!(
-            (ver, scope),
-            (
-                1,
-                "other_controlled_creatures_nonlegendary" | "all_other_creatures"
-            ) | (2, "all_other_creatures_nonlegendary")
-                | (3, "other_controlled_artifacts")
-        ) {
-            return Err(err(format!(
-                "copy_until_end_of_turn invalid set copy (scope={scope:?}, version={ver})"
-            )));
-        }
-        format!(
-            "Operation::CopyUntilEndOfTurn {{ receiver: ReceiverSet::{scope}, model: ObjectRef::Target(0), duration: EndOfTurn, exception: None }}"
-        )
+        let scope = match (ver, scope) {
+            (1, "other_controlled_creatures_nonlegendary") => {
+                TemporaryCopyScope::OtherControlledCreaturesNonlegendary { model: 0 }
+            }
+            (1, "all_other_creatures") => TemporaryCopyScope::AllOtherCreatures { model: 0 },
+            (2, "all_other_creatures_nonlegendary") => {
+                TemporaryCopyScope::AllOtherCreaturesNonlegendary { model: 0 }
+            }
+            (3, "other_controlled_artifacts") => {
+                TemporaryCopyScope::OtherControlledArtifacts { model: 0 }
+            }
+            _ => {
+                return Err(err(format!(
+                    "copy_until_end_of_turn invalid set copy (scope={scope:?}, version={ver})"
+                )));
+            }
+        };
+        return finish_eot_copy_op(scope, targets);
     } else if map.contains_key("temporary_self_copy_version") {
         let ver = u64_field(map, "temporary_self_copy_version").unwrap_or(0);
         match ver {
@@ -192,20 +270,23 @@ pub(crate) fn lower_copy_until_end_of_turn(
                 "copy_until_end_of_turn self-copy requires source=`$source.zone_object` and target=`$target.0`",
             ));
         }
-        let exc_spec = if let Some(exc) = map.get("copy_exception") {
-            validate_copy_exception_object(exc, "copy_until_end_of_turn.copy_exception")?;
-            "Some(CopyException)"
+        let copy_exception = if let Some(exc) = map.get("copy_exception") {
+            parse_temporary_copy_exception(exc, "copy_until_end_of_turn.copy_exception")?
         } else {
-            "None"
+            None
         };
-        let model = if ver == 3 {
-            "GraveyardTarget(0)"
+        let scope = if ver == 3 {
+            TemporaryCopyScope::SourceFromGraveyardTarget {
+                model: 0,
+                copy_exception,
+            }
         } else {
-            "Target(0)"
+            TemporaryCopyScope::SourceFromTarget {
+                model: 0,
+                copy_exception,
+            }
         };
-        format!(
-            "Operation::CopyUntilEndOfTurn {{ receiver: Source, model: {model}, duration: EndOfTurn, exception: {exc_spec} }}"
-        )
+        return finish_eot_copy_op(scope, targets);
     } else if map.contains_key("controlled_artifact_copy_version") {
         require_exact_keys(
             map,
@@ -232,7 +313,13 @@ pub(crate) fn lower_copy_until_end_of_turn(
                 "copy_until_end_of_turn unsupported `controlled_artifact_copy_version`: {ver}"
             )));
         }
-        "Operation::CopyUntilEndOfTurn { receiver: Target(0), model: Target(1), duration: EndOfTurn, exception: None }".to_string()
+        return finish_eot_copy_op(
+            TemporaryCopyScope::TargetFromTarget {
+                receiver: 0,
+                model: 1,
+            },
+            targets,
+        );
     } else if map.contains_key("persistent_public_copy_version") {
         require_exact_keys(
             map,
@@ -497,11 +584,17 @@ pub(crate) fn lower_copy_until_end_of_turn(
                 "copy_until_end_of_turn invalid temp_self_copy_exception shape",
             ));
         }
-        validate_copy_exception_object(
+        let copy_exception = parse_temporary_copy_exception(
             map.get("copy_exception").unwrap(),
             "copy_until_end_of_turn.copy_exception",
         )?;
-        "Operation::CopyUntilEndOfTurn { receiver: Source, model: Target(0), duration: EndOfTurn, exception: Some(CopyException) }".to_string()
+        return finish_eot_copy_op(
+            TemporaryCopyScope::SourceFromTarget {
+                model: 0,
+                copy_exception,
+            },
+            targets,
+        );
     } else {
         return Err(err(
             "copy_until_end_of_turn missing recognized closed copy family version key",
@@ -763,8 +856,11 @@ mod tests {
         ];
         let mut derivs = Vec::new();
 
-        for (sample, needle) in [
-            (sample_set, "ReceiverSet::all_other_creatures"),
+        for (sample, expected_scope) in [
+            (
+                sample_set,
+                TemporaryCopyScope::AllOtherCreatures { model: 0 },
+            ),
             (
                 json!({
                     "op": "copy_until_end_of_turn",
@@ -772,7 +868,10 @@ mod tests {
                     "target": "$target.0",
                     "temporary_self_copy_version": 1
                 }),
-                "receiver: Source",
+                TemporaryCopyScope::SourceFromTarget {
+                    model: 0,
+                    copy_exception: None,
+                },
             ),
             (
                 json!({
@@ -781,22 +880,34 @@ mod tests {
                     "recipient": "$target.0",
                     "controlled_artifact_copy_version": 1
                 }),
-                "model: Target(1)",
+                TemporaryCopyScope::TargetFromTarget {
+                    receiver: 0,
+                    model: 1,
+                },
             ),
-            (
-                json!({
+        ] {
+            assert_eq!(
+                lower_copy_until_end_of_turn(&ctx, as_map(&sample), &targets, &mut derivs).unwrap(),
+                Operation::CopyUntilEndOfTurn {
+                    scope: expected_scope,
+                    duration: Duration::UntilEndOfTurn,
+                }
+            );
+        }
+
+        assert_missing_variant(
+            lower_copy_until_end_of_turn(
+                &ctx,
+                as_map(&json!({
                     "op": "copy_until_end_of_turn",
                     "source": "$source.zone_object",
                     "linked_entry_vehicle_copy": 1
-                }),
-                "LinkedEntryExile",
+                })),
+                &targets,
+                &mut derivs,
             ),
-        ] {
-            assert_missing_variant(
-                lower_copy_until_end_of_turn(&ctx, as_map(&sample), &targets, &mut derivs),
-                needle,
-            );
-        }
+            "LinkedEntryExile",
+        );
 
         let bad = json!({ "op": "copy_until_end_of_turn", "source": "$source.zone_object" });
         let msg = lower_copy_until_end_of_turn(&ctx, as_map(&bad), &targets, &mut derivs)
@@ -882,9 +993,16 @@ mod tests {
         let targets = [TargetRequirement::Creature];
         let mut derivs = Vec::new();
 
-        assert_missing_variant(
-            lower_copy_until_end_of_turn(&ctx, as_map(&shifting_woodland), &targets, &mut derivs),
-            "model: GraveyardTarget(0), duration: EndOfTurn, exception: None",
+        assert_eq!(
+            lower_copy_until_end_of_turn(&ctx, as_map(&shifting_woodland), &targets, &mut derivs)
+                .unwrap(),
+            Operation::CopyUntilEndOfTurn {
+                scope: TemporaryCopyScope::SourceFromGraveyardTarget {
+                    model: 0,
+                    copy_exception: None,
+                },
+                duration: Duration::UntilEndOfTurn,
+            }
         );
 
         let lazav = json!({
@@ -910,6 +1028,56 @@ mod tests {
             lower_copy_until_end_of_turn(&ctx, as_map(&sunfrill), &targets, &mut derivs),
             "RetainTriggerAndName",
         );
+
+        // Unsupported copy_exception overrides fail closed.
+        for bad_exc in [
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "temporary_self_copy_version": 2,
+                "copy_exception": {
+                    "schema_version": 1,
+                    "add_ability_fragments": ["granted_ability"],
+                    "add_card_types": [],
+                    "add_keywords": [],
+                    "add_subtypes": [],
+                    "colors": null,
+                    "creature_subtypes": null,
+                    "power": null,
+                    "remove_legendary": false,
+                    "toughness": null
+                }
+            }),
+            json!({
+                "op": "copy_until_end_of_turn",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "temp_self_copy_exception_version": 1,
+                "copy_exception": {
+                    "schema_version": 9,
+                    "add_ability_fragments": [],
+                    "add_card_types": [],
+                    "add_keywords": [],
+                    "add_subtypes": [],
+                    "add_supertypes": ["Legendary"],
+                    "colors": null,
+                    "creature_subtypes": null,
+                    "name": null,
+                    "power": null,
+                    "remove_legendary": false,
+                    "toughness": null
+                }
+            }),
+        ] {
+            let msg = lower_copy_until_end_of_turn(&ctx, as_map(&bad_exc), &targets, &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(
+                msg.contains("not representable on TokenCopyException"),
+                "got {msg}"
+            );
+        }
 
         // Reject mismatched (version, scope) and missing copy_exception on v2
         for bad in [

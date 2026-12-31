@@ -1083,9 +1083,24 @@ impl QualifiedContinuousModifier {
         allow_unqualified: bool,
     ) -> Result<(), Error> {
         if matches!(self.base.recipients, RecipientBinding::SoulbondPair { .. }) {
-            return Err(unsupported(
-                "paired modifiers admit only fixed stats and keyword grants",
-            ));
+            let has_disallowed_qualifier = self.condition.is_some()
+                || self.quantity.is_some()
+                || self.exclude_recipient_from_quantity
+                || self.recipient_quantity.is_some()
+                || !self.declaration_rules.is_empty()
+                || self.form.is_some()
+                || !self.form_changes.is_empty()
+                || !self.hexproof_from.is_empty()
+                || !self.hexproof_from_qualities.is_empty()
+                || self.all_creature_types
+                || self.leveler_bands.is_some()
+                || self.station_symbols.is_some()
+                || self.control_change.is_some();
+            if has_disallowed_qualifier {
+                return Err(unsupported(
+                    "paired modifiers admit only fixed stats, keywords, protection, and granted abilities",
+                ));
+            }
         }
         if !allow_unqualified && !self.has_qualifier() {
             return Err(invalid("qualified modifier has no qualifier"));
@@ -2491,5 +2506,37 @@ mod tests {
             bad_binding.validate(6).unwrap_err().detail,
             "station symbols require an unconditional source-object binding"
         );
+    }
+
+    #[test]
+    fn p35_soulbond_paired_grant_allows_protection_and_granted_abilities_not_form() {
+        let base = ContinuousModifier {
+            recipients: RecipientBinding::SoulbondPair {
+                predicate: exact_battlefield_creature_predicate(),
+            },
+            modifier: Modifier {
+                granted_abilities: Vec::new(),
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+            },
+        };
+
+        // Allowed: protection fragment on SoulbondPair.
+        let mut with_prot = empty_qualified(base.clone());
+        with_prot.protection.push(ProtectionQuality::Artifact);
+        assert!(with_prot.validate(6).is_ok());
+
+        // Allowed: granted ability on SoulbondPair (Galvanic Alchemist / Deadeye Navigator shape).
+        let mut with_grant = empty_qualified(base.clone());
+        with_grant.granted_abilities.push(GrantedAbility::Flash);
+        assert!(with_grant.validate(6).is_ok());
+
+        // Rejected: form change on SoulbondPair must stay fail-closed.
+        let mut with_form = empty_qualified(base);
+        with_form.form = Some(AttachedFormChange::AllCreatureTypes);
+        assert!(with_form.validate(6).is_err());
     }
 }

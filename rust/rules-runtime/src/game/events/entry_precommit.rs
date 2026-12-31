@@ -92,6 +92,14 @@ struct TributeOption {
     candidates: Vec<SeatId>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct ReadAheadOption {
+    ability: AbilityId,
+    chapters: Vec<u8>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(dead_code)]
 enum TributeActorStep {
@@ -121,6 +129,8 @@ pub(super) struct EntryPlan {
     riot: Option<RiotOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tribute: Option<TributeOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    read_ahead: Option<ReadAheadOption>,
     life: Option<LifeOption>,
     color: Option<AbilityId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -331,6 +341,7 @@ pub(super) fn prepare_entry_plan(
         optional_counters: None,
         riot: None,
         tribute: None,
+        read_ahead: None,
         life: None,
         color: None,
         excluded_color: None,
@@ -977,7 +988,25 @@ pub(super) fn prepare_entry_plan(
             EntryRule::EntersPrepared => {
                 plan.prepared = true;
             }
-            EntryRule::ReadAhead { .. } => {
+            EntryRule::ReadAhead { chapters } => {
+                if plan.read_ahead.is_some() {
+                    return Err(EventError::Unsupported(
+                        "competing read ahead entry choices",
+                    ));
+                }
+                if chapters.is_empty()
+                    || chapters[0] == 0
+                    || chapters.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err(EventError::Invalid(
+                        "read ahead chapters must be nonempty, positive, and strictly increasing",
+                    ));
+                }
+                plan.extended = true;
+                plan.read_ahead = Some(ReadAheadOption {
+                    ability: ability.id.clone(),
+                    chapters: chapters.clone(),
+                });
                 return Err(EventError::Unsupported(
                     "EntryRule::ReadAhead chapter-choice entry requires interactive initial lore placement",
                 ));
@@ -2324,7 +2353,101 @@ pub(super) fn apply_choose_color_excluding(
     Ok(chosen)
 }
 
+/// Validate a public Read Ahead (CR 702.155b / 714.3b) initial chapter choice
+/// against the Saga's authored chapter list and return the exact initial lore
+/// counter count to place on entry (hidden-info safe: depends only on public
+/// chapter bounds and the controller's declared choice).
+#[allow(dead_code)]
+pub(crate) fn validate_read_ahead_choice(chapters: &[u8], chosen: u8) -> Result<u32, EventError> {
+    if chapters.is_empty()
+        || chapters[0] == 0
+        || chapters.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(EventError::Invalid(
+            "read ahead chapters must be nonempty, positive, and strictly increasing",
+        ));
+    }
+    if chosen == 0 || chapters.binary_search(&chosen).is_err() {
+        return Err(EventError::Invalid(
+            "read ahead chapter choice is outside the Saga's legal chapter range",
+        ));
+    }
+    Ok(u32::from(chosen))
+}
+
 impl EntryPlan {
+    /// Deterministic lowest legal Read Ahead chapter for this entry plan, or
+    /// `Ok(None)` when the entering permanent has no Read Ahead rule.
+    #[allow(dead_code)]
+    pub(super) fn default_read_ahead_chapter(&self) -> Result<Option<u8>, EventError> {
+        let Some(option) = &self.read_ahead else {
+            return Ok(None);
+        };
+        let chapter = option
+            .chapters
+            .first()
+            .copied()
+            .ok_or(EventError::Invalid(
+                "read ahead chapters must be nonempty, positive, and strictly increasing",
+            ))?;
+        let _ = validate_read_ahead_choice(&option.chapters, chapter)?;
+        Ok(Some(chapter))
+    }
+
+    /// Apply a validated Read Ahead chapter choice (CR 702.155b / 714.3b) by
+    /// replacing the intrinsic Saga lore counter slot with `chosen` rather than
+    /// adding to it. Fails closed if a non-lore counter occupies the slot.
+    #[allow(dead_code)]
+    pub(super) fn apply_read_ahead_chapter(
+        &self,
+        chosen: u8,
+        counters: &mut Option<EntryCounters>,
+    ) -> Result<u32, EventError> {
+        let option = self.read_ahead.as_ref().ok_or(EventError::Invalid(
+            "read ahead answer does not match an authored rule",
+        ))?;
+        let amount = validate_read_ahead_choice(&option.chapters, chosen)?;
+        match counters {
+            None => {
+                *counters = Some(EntryCounters {
+                    kind: CounterKind::Lore,
+                    amount,
+                });
+            }
+            Some(existing) if existing.kind == CounterKind::Lore => {
+                existing.amount = amount;
+            }
+            Some(_) => {
+                return Err(EventError::Unsupported(
+                    "read ahead lore counter conflicts with a different planned counter kind",
+                ));
+            }
+        }
+        Ok(amount)
+    }
+
+    /// Resolve a pure, replay-deterministic `EntryResult` for a Read Ahead Saga
+    /// with the controller's declared initial chapter choice.
+    #[allow(dead_code)]
+    pub(super) fn resolve_read_ahead_entry(&self, chosen: u8) -> Result<EntryResult, EventError> {
+        let mut counters = self.counters;
+        let _ = self.apply_read_ahead_chapter(chosen, &mut counters)?;
+        Ok(EntryResult {
+            tapped: self.tapped,
+            prepared: self.prepared,
+            counters,
+            keyword_counter: self.keyword_counter,
+            color: None,
+            creature_type: None,
+            player: None,
+            opponent: None,
+            siege_mode: None,
+            revealed_card: None,
+            granted_keyword: None,
+            life_paid: 0,
+        })
+    }
+
     #[allow(dead_code)]
     pub(super) fn keyword_counter(&self) -> Option<EntryCounters> {
         self.keyword_counter
@@ -2784,6 +2907,7 @@ mod tests {
             optional_counters: None,
             riot: None,
             tribute: None,
+            read_ahead: None,
             life: None,
             color: None,
             excluded_color: None,
@@ -4592,6 +4716,84 @@ mod tests {
                 Some(&[p0_bf_dragon])
             ),
             Err(EventError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn read_ahead_chapter_choice_replaces_intrinsic_lore_and_validates_bounds() {
+        let mut plan = sample_plan(SeatId(0));
+        assert_eq!(plan.default_read_ahead_chapter().unwrap(), None);
+        assert!(plan.resolve_read_ahead_entry(1).is_err());
+
+        // Omit-when-None serde backward compatibility.
+        let encoded = serde_json::to_value(&plan).unwrap();
+        assert!(encoded.get("read_ahead").is_none());
+        let decoded: EntryPlan = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.read_ahead, None);
+
+        // Intrinsic 1-lore counter (CR 714.3a) is replaced by chosen chapter (NOT summed).
+        plan.counters = Some(EntryCounters {
+            kind: CounterKind::Lore,
+            amount: 1,
+        });
+        plan.read_ahead = Some(ReadAheadOption {
+            ability: AbilityId::from("static:front:read-ahead"),
+            chapters: vec![1, 2, 3],
+        });
+        assert_eq!(plan.default_read_ahead_chapter().unwrap(), Some(1));
+
+        for chosen in [1u8, 2, 3] {
+            let first = plan.resolve_read_ahead_entry(chosen).unwrap();
+            let replay = plan.resolve_read_ahead_entry(chosen).unwrap();
+            assert_eq!(first, replay);
+            assert_eq!(
+                first.counters,
+                Some(EntryCounters {
+                    kind: CounterKind::Lore,
+                    amount: u32::from(chosen),
+                })
+            );
+        }
+
+        // Out-of-range and malformed chapter choices fail closed.
+        assert!(matches!(
+            plan.resolve_read_ahead_entry(0),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            plan.resolve_read_ahead_entry(4),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_read_ahead_choice(&[1, 3], 2),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_read_ahead_choice(&[], 1),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_read_ahead_choice(&[0, 1], 1),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_read_ahead_choice(&[2, 2], 2),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_read_ahead_choice(&[3, 2, 1], 2),
+            Err(EventError::Invalid(_))
+        ));
+
+        // Conflicting non-lore counter slot fails closed instead of silently clobbering.
+        let mut conflicting = plan.clone();
+        conflicting.counters = Some(EntryCounters {
+            kind: CounterKind::PlusOnePlusOne,
+            amount: 1,
+        });
+        assert!(matches!(
+            conflicting.resolve_read_ahead_entry(2),
+            Err(EventError::Unsupported(_))
         ));
     }
 }
