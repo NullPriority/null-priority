@@ -159,6 +159,14 @@ const GRAVEYARD_EXILE_KEYS: &[&str] = &[
     "destination",
 ];
 const GRAVEYARD_EXILE_SUBJECT_KEYS: &[&str] = &["schema_version", "scope"];
+const SELF_GRAVEYARD_EXILE_HANDLER_ID: &str = "replacement.zone.self-graveyard-exile.v1";
+const SELF_GRAVEYARD_EXILE_CAPABILITY: &str = "zone.change.self_graveyard_exile";
+const SELF_GRAVEYARD_EXILE_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+];
 const COUNTER_QUANTITY_V1_HANDLER_ID: &str = "replacement.counter.quantity.v1";
 const COUNTER_QUANTITY_V2_HANDLER_ID: &str = "replacement.counter.quantity.v2";
 const COUNTER_OPPONENT_HALVING_HANDLER_ID: &str = "replacement.counter.opponent-halving.v1";
@@ -2342,6 +2350,9 @@ pub fn lower_entry(
             Some(lower_opponent_discard_entry(ctx, ability, handler)?)
         }
         MADNESS_REPLACEMENT_HANDLER_ID => Some(lower_madness_discard(ctx, ability, handler)?),
+        SELF_GRAVEYARD_EXILE_HANDLER_ID => {
+            Some(lower_self_graveyard_exile(ctx, ability, handler)?)
+        }
         id if id.starts_with("replacement.zone.") => {
             return Err(LoweringError::native(format!(
                 "unsupported zone.change entry handler {id:?}"
@@ -2696,6 +2707,44 @@ fn lower_graveyard_exile_replacement(
         }
     };
     validate_entry_rule(EntryRule::GraveyardExileReplacement { scope })
+}
+
+fn lower_self_graveyard_exile(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "self-graveyard-exile replacement")?;
+    require_capabilities(
+        ability,
+        &[SELF_GRAVEYARD_EXILE_CAPABILITY],
+        "self-graveyard-exile replacement",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        SELF_GRAVEYARD_EXILE_KEYS,
+        "self-graveyard-exile handler",
+    )?;
+    if !is_version_one(&map["schema_version"])
+        || map["event"].as_str() != Some("zone.change")
+        || !exact_bool(
+            &map[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD],
+            REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+        )?
+    {
+        return Err(LoweringError::native(
+            "invalid self-graveyard-exile replacement descriptor",
+        ));
+    }
+    // Do NOT alias to GraveyardExileScope::SourceDies:
+    // `replacement.zone.self-graveyard-exile.v1` applies "from anywhere"
+    // (battlefield, stack, etc.) on the active face (CR 614.6 / CR 712.8),
+    // whereas `SourceDies` only checks `before.origin == Zone::Battlefield`
+    // on `state.battlefield()`.
+    Err(LoweringError::native(
+        "unsupported zone.change entry handler \"replacement.zone.self-graveyard-exile.v1\": \
+         missing GraveyardExileScope::SelfFromAnywhere runtime provider",
+    ))
 }
 
 fn lower_battlefield_entry_state(handler: &Value) -> LoweringResult<Option<EntryRule>> {
@@ -5384,5 +5433,126 @@ mod tests {
             lower_battlefield_zone_replacement(&ctx, &creature).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn self_graveyard_exile_requires_v6_and_reports_missing_runtime_provider() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let ability = zone_ability(
+            json!({
+                "handler_id": SELF_GRAVEYARD_EXILE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: true
+            }),
+            &[SELF_GRAVEYARD_EXILE_CAPABILITY],
+        );
+
+        // v6 gate: lower_entry ignores schema_version < 6; direct helper rejects < 6.
+        assert_eq!(lower_entry(&ctx_v5, &ability).unwrap(), None);
+        let v5_err = lower_self_graveyard_exile(&ctx_v5, &ability, &ability.handlers[0])
+            .unwrap_err()
+            .to_string();
+        assert!(v5_err.contains("6") || v5_err.contains("version"), "{v5_err}");
+
+        // v6 fails explicitly without aliasing to SourceDies; preserves classifier prefix.
+        let err = lower_entry(&ctx, &ability).unwrap_err().to_string();
+        assert!(
+            err.starts_with(
+                "unsupported zone.change entry handler \"replacement.zone.self-graveyard-exile.v1\""
+            ),
+            "{err}"
+        );
+        assert!(
+            err.contains("GraveyardExileScope::SelfFromAnywhere"),
+            "{err}"
+        );
+
+        // Keeps self-graveyard-exile distinct from battlefield-only replacement route.
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &ability).unwrap(),
+            None
+        );
+        let mut bf_scoped = ability.clone();
+        bf_scoped.active_zone = "battlefield".into();
+        assert_eq!(
+            lower_battlefield_zone_replacement(&ctx, &bf_scoped).unwrap(),
+            None
+        );
+
+        // Missing current_ability_fragment_required coverage skips lower_entry.
+        let mut no_cov = ability;
+        no_cov.coverage.clear();
+        assert_eq!(lower_entry(&ctx, &no_cov).unwrap(), None);
+    }
+
+    #[test]
+    fn self_graveyard_exile_rejects_malformed_envelopes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+
+        let valid = zone_ability(
+            json!({
+                "handler_id": SELF_GRAVEYARD_EXILE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: true
+            }),
+            &[SELF_GRAVEYARD_EXILE_CAPABILITY],
+        );
+
+        // Missing or wrong capability fails closed.
+        let mut missing_cap = valid.clone();
+        missing_cap.capability_dependencies.clear();
+        let err = lower_entry(&ctx, &missing_cap).unwrap_err().to_string();
+        assert!(err.contains("lacks required capability"), "{err}");
+
+        let mut wrong_cap = valid.clone();
+        wrong_cap.capability_dependencies = vec![GRAVEYARD_EXILE_CAPABILITY.into()];
+        assert!(lower_entry(&ctx, &wrong_cap).is_err());
+
+        // Extra keys (e.g. destination / scope) fail closed.
+        let mut extra_dest = valid.clone();
+        extra_dest.handlers[0]["destination"] = json!("exile");
+        assert!(lower_entry(&ctx, &extra_dest).is_err());
+
+        let mut extra_scope = valid.clone();
+        extra_scope.handlers[0]["scope"] = json!("source_dies");
+        assert!(lower_entry(&ctx, &extra_scope).is_err());
+
+        // Missing requires_complete_card_program fails closed.
+        let mut missing_flag = valid.clone();
+        missing_flag.handlers[0]
+            .as_object_mut()
+            .unwrap()
+            .remove(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD);
+        assert!(lower_entry(&ctx, &missing_flag).is_err());
+
+        // requires_complete_card_program must be literal true.
+        let mut false_flag = valid.clone();
+        false_flag.handlers[0][REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] = json!(false);
+        let err = lower_entry(&ctx, &false_flag).unwrap_err().to_string();
+        assert!(
+            err.contains("invalid self-graveyard-exile replacement descriptor"),
+            "{err}"
+        );
+
+        let mut non_bool_flag = valid.clone();
+        non_bool_flag.handlers[0][REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] = json!("true");
+        assert!(lower_entry(&ctx, &non_bool_flag).is_err());
+
+        // Bad schema_version or event fails closed.
+        let mut bad_ver = valid.clone();
+        bad_ver.handlers[0]["schema_version"] = json!(2);
+        assert!(lower_entry(&ctx, &bad_ver).is_err());
+
+        let mut bad_event = valid;
+        bad_event.handlers[0]["event"] = json!("zone.enter");
+        assert!(lower_entry(&ctx, &bad_event).is_err());
     }
 }

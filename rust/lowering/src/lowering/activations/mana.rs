@@ -13,13 +13,13 @@ use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::lower_public_query;
 use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction};
 use _np_rules_native::game::artifacts::cost::ObjectCost;
+use _np_rules_native::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
 use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ManaColor, ManaCost};
 use _np_rules_native::game::state::Zone;
 
 use super::catalog::{CHOSEN_COLOR, CHOSEN_COLOR_CAPABILITY, COLOR_KEYS, CONTROLLED_CREATURE_THRESHOLD_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, FIXED_RESULT, IDENTITY, PUBLIC_QUANTITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SourceMeta, handler_id, mana_cost_to_json, mana_is_nonzero, parse_color_bundle, parse_handler_envelope};
-use super::selected_costs::lower_single_selected_choice;
+use super::selected_costs::{expected_compact_choice, lower_single_selected_choice};
 
-#[allow(dead_code)]
 pub(super) const SELECTED_COST_V3: &str = "ability.activated.mana.selected-cost.v3";
 
 const SELECTED_COST_V3_REQUIRED_KEYS: &[&str] = &[
@@ -446,6 +446,17 @@ pub(super) fn lower_mana_result(
                 None,
             ))
         }
+        Some(SELECTED_COST_V3) => lower_selected_cost_mana_result(
+            ctx,
+            ability,
+            descriptor,
+            raw,
+            meta,
+            mana,
+            tap_source,
+            sacrifice_source,
+            life_payment,
+        ),
         _ => Err(LoweringError::native(
             "the mana source has no admitted native output authority",
         )),
@@ -737,9 +748,8 @@ pub(super) fn public_quantity_mana(
     Ok(mana_output)
 }
 
-/// Strictly parsed `ability.activated.mana.selected-cost.v3` payload, ready for
-/// wiring onto `ActivationCost.selected_cost` in Wave 4b.
-#[allow(dead_code)]
+/// Strictly parsed `ability.activated.mana.selected-cost.v3` payload bound to
+/// an activated mana ability's descriptor and selected object cost.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ParsedSelectedCostMana {
     pub(super) mana_cost: ManaCost,
@@ -751,9 +761,171 @@ pub(super) struct ParsedSelectedCostMana {
     pub(super) spend_restriction: Option<ManaSpendRestriction>,
 }
 
+/// Rejects any selected cost outside tap/sacrifice or any non-excluding selected
+/// payment that could reuse the physical source already tapped or sacrificed by
+/// the base activation cost.
+fn check_selected_cost_payment_reuse(
+    tap_source: bool,
+    sacrifice_source: bool,
+    choices: &[ObjectCost],
+) -> LoweringResult<()> {
+    for choice in choices {
+        match choice {
+            ObjectCost::TapOther { .. } => {}
+            ObjectCost::TapMultiple { .. } => {
+                if tap_source {
+                    return Err(LoweringError::native(
+                        "selected-cost mana cannot combine tap_source with a non-excluding tap-multiple cost",
+                    ));
+                }
+            }
+            ObjectCost::Sacrifice { .. } => {
+                if sacrifice_source {
+                    return Err(LoweringError::native(
+                        "selected-cost mana cannot combine sacrifice_source with a non-excluding sacrifice cost",
+                    ));
+                }
+            }
+            ObjectCost::Selected { term } => match term.operation {
+                SelectedOperation::Tap => {
+                    if tap_source && term.source_relation != SourceRelation::Another {
+                        return Err(LoweringError::native(
+                            "selected-cost mana cannot reuse the tapped source as its selected tap payment",
+                        ));
+                    }
+                }
+                SelectedOperation::Sacrifice => {
+                    if sacrifice_source && term.source_relation != SourceRelation::Another {
+                        return Err(LoweringError::native(
+                            "selected-cost mana cannot reuse the sacrificed source as its selected sacrifice payment",
+                        ));
+                    }
+                }
+                SelectedOperation::Discard
+                | SelectedOperation::Exile
+                | SelectedOperation::ReturnToOwnerHand => {
+                    return Err(LoweringError::native(
+                        "selected-cost mana only admits tap or sacrifice selected payments",
+                    ));
+                }
+            },
+            _ => {
+                return Err(LoweringError::native(
+                    "selected-cost mana only admits tap or sacrifice selected payments",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reject_unported_selected_cost_mana_riders(
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+) -> LoweringResult<()> {
+    if raw.get("mana_ability") != Some(&json!(true))
+        || raw.get("sorcery_speed") != Some(&json!(false))
+        || !ability.effects.is_empty()
+        || ability.target_schema.is_some()
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || raw.get("dynamic_mana_output") != Some(&Value::Null)
+        || raw
+            .get("fixed_mana_result")
+            .is_some_and(|v| !v.is_null())
+        || raw
+            .get("source_counter_removal_cost")
+            .is_some_and(|v| !v.is_null())
+        || raw
+            .get("energy_payment")
+            .is_some_and(|v| v.as_u64().is_some_and(|n| n > 0))
+        || raw.get("activation_limit").is_some_and(|v| !v.is_null())
+        || raw
+            .get("activation_conditions")
+            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+        || raw
+            .get("mana_cost_options")
+            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+        || raw.get("exile_source").is_some_and(|v| v != &json!(false))
+        || raw.get("discard_source").is_some_and(|v| v != &json!(false))
+        || raw.get("untap_source").is_some_and(|v| v != &json!(false))
+        || raw.get("loyalty_delta").is_some_and(|v| !v.is_null())
+        || raw.get("crew_threshold").is_some_and(|v| !v.is_null())
+        || raw
+            .get("uncompiled_costs")
+            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+    {
+        return Err(LoweringError::native(
+            "selected-cost mana carries an unported timing, target, effect, or payment rider",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_selected_cost_mana_result(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+    tap_source: bool,
+    sacrifice_source: bool,
+    life_payment: u32,
+) -> LoweringResult<(ManaOutput, Option<u32>)> {
+    if !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY) {
+        return Err(LoweringError::native(
+            "selected-cost mana lacks fixed-output capability proof",
+        ));
+    }
+    let parsed = parse_selected_cost_mana_v3(ctx.schema_version, ability, descriptor, meta)?;
+    let spec = descriptor
+        .get("ability")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("selected-cost mana descriptor missing ability body"))?;
+    reject_unported_selected_cost_mana_riders(ability, raw)?;
+    if parsed.mana_cost != mana
+        || parsed.tap_source != tap_source
+        || parsed.sacrifice_source != sacrifice_source
+        || parsed.life_payment != life_payment
+        || raw.get("choices") != spec.get("choices")
+        || raw.get("fixed_mana_outputs") != spec.get("modes")
+        || raw.get("mana_spend_restriction").unwrap_or(&Value::Null)
+            != spec.get("spend_restriction").unwrap_or(&Value::Null)
+    {
+        return Err(LoweringError::native(
+            "selected-cost mana descriptor and activation catalog disagree",
+        ));
+    }
+    if let (Some(raw_choices), Some(schema_choices)) = (
+        spec.get("choices").and_then(Value::as_array),
+        ability
+            .cost_schema
+            .as_ref()
+            .and_then(|schema| schema.get("choices")),
+    ) {
+        let mut compacts = Vec::with_capacity(raw_choices.len());
+        for entry in raw_choices {
+            let choice = entry.as_object().ok_or_else(|| {
+                LoweringError::native("selected-cost mana v3 choice entry must be an object")
+            })?;
+            compacts.push(expected_compact_choice(choice));
+        }
+        if schema_choices != &Value::Array(compacts) {
+            return Err(LoweringError::native(
+                "selected-cost mana choices differ from the bound cost_schema",
+            ));
+        }
+    }
+    if let Some(restriction) = parsed.spend_restriction.as_ref() {
+        restriction.validate().map_err(LoweringError::native)?;
+    }
+    check_selected_cost_payment_reuse(tap_source, sacrifice_source, &parsed.choices)?;
+    Ok((parsed.output, None))
+}
+
 /// Parses and validates a closed `ability.activated.mana.selected-cost.v3`
 /// handler envelope against the bound source metadata and capability proofs.
-#[allow(dead_code)]
 pub(super) fn parse_selected_cost_mana_v3(
     schema_version: u16,
     ability: &AbilityIR,
@@ -1373,5 +1545,626 @@ mod selected_cost_v3_tests {
                 }
             }
         ));
+    }
+
+    fn base_selected_mana_raw(
+        meta: &SourceMeta,
+        mana_json: &Value,
+        tap_source: bool,
+        sacrifice_source: bool,
+        choices: &Value,
+        modes: &Value,
+        spend_restriction: Value,
+    ) -> Map<String, Value> {
+        json!({
+            "ability_id": meta.ability_id,
+            "line_index": meta.line_index,
+            "oracle_line": meta.oracle_line,
+            "cost_text": meta.cost_text,
+            "effect_text": meta.effect_text,
+            "mana": mana_json,
+            "tap_source": tap_source,
+            "sacrifice_source": sacrifice_source,
+            "mana_ability": true,
+            "sorcery_speed": false,
+            "life_payment": 0,
+            "energy_payment": 0,
+            "exile_source": false,
+            "discard_source": false,
+            "untap_source": false,
+            "loyalty_delta": null,
+            "crew_threshold": null,
+            "choices": choices,
+            "fixed_mana_outputs": modes,
+            "color_set_mana_output": null,
+            "dynamic_mana_output": null,
+            "mana_spend_restriction": spend_restriction,
+            "source_counter_removal_cost": null,
+            "activation_limit": null,
+            "activation_conditions": [],
+            "mana_cost_options": [],
+            "uncompiled_costs": [],
+        })
+        .as_object()
+        .expect("object")
+        .clone()
+    }
+
+    fn selected_mana_descriptor(
+        meta: &SourceMeta,
+        mana_json: &Value,
+        tap_source: bool,
+        sacrifice_source: bool,
+        choices: &Value,
+        modes: &Value,
+        spend_restriction: Option<Value>,
+    ) -> Value {
+        let mut body = json!({
+            "ability_id": meta.ability_id,
+            "line_index": meta.line_index,
+            "oracle_line": meta.oracle_line,
+            "cost_text": meta.cost_text,
+            "effect_text": meta.effect_text,
+            "mana_cost": mana_json,
+            "tap_source": tap_source,
+            "sacrifice_source": sacrifice_source,
+            "life_payment": 0,
+            "choices": choices,
+            "modes": modes,
+        });
+        if let Some(restriction) = spend_restriction {
+            body["spend_restriction"] = restriction;
+        }
+        json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": body,
+        })
+    }
+
+    fn creature_predicate(tapped: Option<bool>, exclude_source: bool, types_all: bool) -> Value {
+        json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": "$actor",
+            "exclude_ref": if exclude_source { json!("$source") } else { Value::Null },
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": true,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": tapped,
+            "token": null,
+            "types_all": if types_all { json!(["creature"]) } else { json!([]) },
+            "types_any": if types_all { json!([]) } else { json!(["creature"]) },
+            "zones": ["battlefield"],
+        })
+    }
+
+    fn call_lower_selected(
+        schema_version: u16,
+        ability: &AbilityIR,
+        descriptor: &Value,
+        raw: &Map<String, Value>,
+        meta: &SourceMeta,
+        mana: ManaCost,
+        tap_source: bool,
+        sacrifice_source: bool,
+    ) -> LoweringResult<(ManaOutput, Option<u32>)> {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, schema_version);
+        lower_mana_result(
+            &ctx,
+            ability,
+            descriptor,
+            raw,
+            meta,
+            mana,
+            tap_source,
+            sacrifice_source,
+            0,
+        )
+    }
+
+    #[test]
+    fn lowers_selected_sacrifice_tap_priced_and_restricted_mana() {
+        let caps = [
+            "activation.selected_tap.fixed",
+            "activation.selected_zone_change.fixed",
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            RESTRICTED_MANA_CAPABILITY,
+        ];
+        let ability = test_ability(&caps);
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let zero_json = zero_mana_json();
+
+        // 1. Selected sacrifice + tap (Phyrexian Tower shape).
+        let tower_meta = test_meta(
+            "{T}, Sacrifice a creature",
+            "Add {B}{B}.",
+            "{T}, Sacrifice a creature: Add {B}{B}.",
+        );
+        let tower_choices = json!([{
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "kind": "sacrifice_one",
+            "predicate": creature_predicate(None, false, false),
+            "zone": "battlefield",
+        }]);
+        let tower_modes = json!([{"bundle": {"B": 2, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let tower_desc = selected_mana_descriptor(
+            &tower_meta,
+            &zero_json,
+            true,
+            false,
+            &tower_choices,
+            &tower_modes,
+            None,
+        );
+        let tower_raw = base_selected_mana_raw(
+            &tower_meta,
+            &zero_json,
+            true,
+            false,
+            &tower_choices,
+            &tower_modes,
+            Value::Null,
+        );
+        assert_eq!(
+            call_lower_selected(6, &ability, &tower_desc, &tower_raw, &tower_meta, zero, true, false)
+                .expect("Phyrexian Tower selected-cost mana should lower"),
+            (ManaOutput::FixedBundle([0, 0, 2, 0, 0, 0]), None)
+        );
+        // Schema v5 stays fail-closed.
+        assert!(
+            call_lower_selected(5, &ability, &tower_desc, &tower_raw, &tower_meta, zero, true, false)
+                .is_err()
+        );
+
+        // 2. Selected other-creature tap + tap (Springleaf Drum / Loam Dryad shape).
+        let drum_meta = test_meta(
+            "{T}, Tap an untapped creature you control",
+            "Add one mana of any color.",
+            "{T}, Tap an untapped creature you control: Add one mana of any color.",
+        );
+        let drum_choices = json!([{
+            "another": true,
+            "card_type": null,
+            "count": 1,
+            "kind": "tap",
+            "predicate": creature_predicate(Some(false), true, true),
+            "zone": "battlefield",
+        }]);
+        let drum_modes = wubrg_modes();
+        let drum_desc = selected_mana_descriptor(
+            &drum_meta,
+            &zero_json,
+            true,
+            false,
+            &drum_choices,
+            &drum_modes,
+            None,
+        );
+        let drum_raw = base_selected_mana_raw(
+            &drum_meta,
+            &zero_json,
+            true,
+            false,
+            &drum_choices,
+            &drum_modes,
+            Value::Null,
+        );
+        assert_eq!(
+            call_lower_selected(6, &ability, &drum_desc, &drum_raw, &drum_meta, zero, true, false)
+                .expect("Springleaf Drum selected-cost mana should lower"),
+            (
+                ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec())),
+                None
+            )
+        );
+
+        // 3. Priced mana + selected sacrifice + tap (Transmogrant Altar shape).
+        let altar_meta = test_meta(
+            "{B}, {T}, Sacrifice a creature",
+            "Add {C}{C}{C}.",
+            "{B}, {T}, Sacrifice a creature: Add {C}{C}{C}.",
+        );
+        let altar_mana = ManaCost {
+            generic: 0,
+            colored: [0, 0, 1, 0, 0, 0],
+        };
+        let altar_mana_json = mana_cost_to_json(altar_mana);
+        let altar_modes = json!([{"bundle": {"B": 0, "C": 3, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let altar_desc = selected_mana_descriptor(
+            &altar_meta,
+            &altar_mana_json,
+            true,
+            false,
+            &tower_choices,
+            &altar_modes,
+            None,
+        );
+        let altar_raw = base_selected_mana_raw(
+            &altar_meta,
+            &altar_mana_json,
+            true,
+            false,
+            &tower_choices,
+            &altar_modes,
+            Value::Null,
+        );
+        assert_eq!(
+            call_lower_selected(
+                6,
+                &ability,
+                &altar_desc,
+                &altar_raw,
+                &altar_meta,
+                altar_mana,
+                true,
+                false,
+            )
+            .expect("Transmogrant Altar selected-cost mana should lower"),
+            (ManaOutput::FixedBundle([0, 0, 0, 0, 0, 3]), None)
+        );
+
+        // 4. Spend-restricted selected sacrifice + tap (Master of Dark Rites shape).
+        let dark_meta = test_meta(
+            "{T}, Sacrifice another creature",
+            "Add {B}{B}{B}. Spend this mana only to cast Vampire, Cleric, and/or Demon spells.",
+            "{T}, Sacrifice another creature: Add {B}{B}{B}. Spend this mana only to cast Vampire, Cleric, and/or Demon spells.",
+        );
+        let dark_choices = json!([{
+            "another": true,
+            "card_type": null,
+            "count": 1,
+            "kind": "sacrifice_one",
+            "predicate": creature_predicate(None, false, false),
+            "zone": "battlefield",
+        }]);
+        let dark_modes = json!([{"bundle": {"B": 3, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let restriction = json!("mana-restriction-v1|spell.subtypes_any=cleric,demon,vampire");
+        let dark_desc = selected_mana_descriptor(
+            &dark_meta,
+            &zero_json,
+            true,
+            false,
+            &dark_choices,
+            &dark_modes,
+            Some(restriction.clone()),
+        );
+        let dark_raw = base_selected_mana_raw(
+            &dark_meta,
+            &zero_json,
+            true,
+            false,
+            &dark_choices,
+            &dark_modes,
+            restriction,
+        );
+        assert_eq!(
+            call_lower_selected(6, &ability, &dark_desc, &dark_raw, &dark_meta, zero, true, false)
+                .expect("Master of Dark Rites selected-cost mana should lower"),
+            (ManaOutput::FixedBundle([0, 0, 3, 0, 0, 0]), None)
+        );
+    }
+
+    #[test]
+    fn rejects_spend_restriction_tampering_and_missing_capability() {
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let zero_json = zero_mana_json();
+        let meta = test_meta(
+            "{T}, Sacrifice another creature",
+            "Add {B}{B}{B}. Spend this mana only to cast Vampire, Cleric, and/or Demon spells.",
+            "{T}, Sacrifice another creature: Add {B}{B}{B}. Spend this mana only to cast Vampire, Cleric, and/or Demon spells.",
+        );
+        let choices = json!([{
+            "another": true,
+            "card_type": null,
+            "count": 1,
+            "kind": "sacrifice_one",
+            "predicate": creature_predicate(None, false, false),
+            "zone": "battlefield",
+        }]);
+        let modes = json!([{"bundle": {"B": 3, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let restriction = json!("mana-restriction-v1|spell.subtypes_any=cleric,demon,vampire");
+        let desc = selected_mana_descriptor(
+            &meta,
+            &zero_json,
+            true,
+            false,
+            &choices,
+            &modes,
+            Some(restriction.clone()),
+        );
+        let ability = test_ability(&[
+            "activation.selected_zone_change.fixed",
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            RESTRICTED_MANA_CAPABILITY,
+        ]);
+
+        // Erasing spend_restriction on the catalog must fail closed.
+        let stripped_raw =
+            base_selected_mana_raw(&meta, &zero_json, true, false, &choices, &modes, Value::Null);
+        assert!(
+            call_lower_selected(6, &ability, &desc, &stripped_raw, &meta, zero, true, false)
+                .is_err()
+        );
+
+        // Missing RESTRICTED_MANA_CAPABILITY must fail closed.
+        let no_restr_cap = test_ability(&[
+            "activation.selected_zone_change.fixed",
+            FIXED_MANA_OUTPUT_CAPABILITY,
+        ]);
+        let matching_raw =
+            base_selected_mana_raw(&meta, &zero_json, true, false, &choices, &modes, restriction.clone());
+        assert!(
+            call_lower_selected(6, &no_restr_cap, &desc, &matching_raw, &meta, zero, true, false)
+                .is_err()
+        );
+
+        // Missing FIXED_MANA_OUTPUT_CAPABILITY must fail closed.
+        let no_fixed_cap = test_ability(&[
+            "activation.selected_zone_change.fixed",
+            RESTRICTED_MANA_CAPABILITY,
+        ]);
+        assert!(
+            call_lower_selected(6, &no_fixed_cap, &desc, &matching_raw, &meta, zero, true, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_selected_cost_payment_reuse_and_malformed_neighbors() {
+        let caps = [
+            "activation.selected_tap.fixed",
+            "activation.selected_zone_change.fixed",
+            FIXED_MANA_OUTPUT_CAPABILITY,
+            RESTRICTED_MANA_CAPABILITY,
+        ];
+        let ability = test_ability(&caps);
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let zero_json = zero_mana_json();
+
+        // 1. tap_source=true with non-excluding selected tap risks reusing the source.
+        let reuse_tap_meta = test_meta(
+            "{T}, Tap an untapped creature you control",
+            "Add one mana of any color.",
+            "{T}, Tap an untapped creature you control: Add one mana of any color.",
+        );
+        let reuse_tap_choices = json!([{
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "kind": "tap",
+            "predicate": creature_predicate(Some(false), false, true),
+            "zone": "battlefield",
+        }]);
+        let modes = wubrg_modes();
+        let reuse_tap_desc = selected_mana_descriptor(
+            &reuse_tap_meta,
+            &zero_json,
+            true,
+            false,
+            &reuse_tap_choices,
+            &modes,
+            None,
+        );
+        let reuse_tap_raw = base_selected_mana_raw(
+            &reuse_tap_meta,
+            &zero_json,
+            true,
+            false,
+            &reuse_tap_choices,
+            &modes,
+            Value::Null,
+        );
+        assert!(call_lower_selected(
+            6,
+            &ability,
+            &reuse_tap_desc,
+            &reuse_tap_raw,
+            &reuse_tap_meta,
+            zero,
+            true,
+            false,
+        )
+        .is_err());
+
+        // 2. sacrifice_source=true with non-excluding selected sacrifice risks reusing the source.
+        let reuse_sac_meta = test_meta(
+            "Sacrifice this permanent, Sacrifice a creature",
+            "Add {B}{B}.",
+            "Sacrifice this permanent, Sacrifice a creature: Add {B}{B}.",
+        );
+        let reuse_sac_choices = json!([{
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "kind": "sacrifice_one",
+            "predicate": creature_predicate(None, false, false),
+            "zone": "battlefield",
+        }]);
+        let sac_modes = json!([{"bundle": {"B": 2, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let reuse_sac_desc = selected_mana_descriptor(
+            &reuse_sac_meta,
+            &zero_json,
+            false,
+            true,
+            &reuse_sac_choices,
+            &sac_modes,
+            None,
+        );
+        let reuse_sac_raw = base_selected_mana_raw(
+            &reuse_sac_meta,
+            &zero_json,
+            false,
+            true,
+            &reuse_sac_choices,
+            &sac_modes,
+            Value::Null,
+        );
+        assert!(call_lower_selected(
+            6,
+            &ability,
+            &reuse_sac_desc,
+            &reuse_sac_raw,
+            &reuse_sac_meta,
+            zero,
+            false,
+            true,
+        )
+        .is_err());
+
+        // 3. Unadmitted discard operation (Skirge Familiar) fails closed in lower_mana_result.
+        let discard_meta = test_meta("Discard a card", "Add {B}.", "Discard a card: Add {B}.");
+        let discard_choices = json!([{
+            "another": false,
+            "card_type": null,
+            "count": 1,
+            "kind": "discard_one",
+            "predicate": {
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": [],
+                "include_phased_out": false,
+                "keywords_all": [],
+                "known_to_actor": true,
+                "owner": "$actor",
+                "subtypes_all": [],
+                "supertypes_all": [],
+                "tapped": null,
+                "token": null,
+                "types_all": [],
+                "types_any": [],
+                "zones": ["hand"],
+            },
+            "zone": "hand",
+        }]);
+        let discard_modes = json!([{"bundle": {"B": 1, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]);
+        let discard_desc = selected_mana_descriptor(
+            &discard_meta,
+            &zero_json,
+            false,
+            false,
+            &discard_choices,
+            &discard_modes,
+            None,
+        );
+        let discard_raw = base_selected_mana_raw(
+            &discard_meta,
+            &zero_json,
+            false,
+            false,
+            &discard_choices,
+            &discard_modes,
+            Value::Null,
+        );
+        assert!(call_lower_selected(
+            6,
+            &ability,
+            &discard_desc,
+            &discard_raw,
+            &discard_meta,
+            zero,
+            false,
+            false,
+        )
+        .is_err());
+
+        // 4. Extra rider on catalog (activation_limit, energy_payment, or non-empty effects) fails closed.
+        let ok_meta = test_meta(
+            "{T}, Sacrifice a creature",
+            "Add {B}{B}.",
+            "{T}, Sacrifice a creature: Add {B}{B}.",
+        );
+        let ok_desc = selected_mana_descriptor(
+            &ok_meta,
+            &zero_json,
+            true,
+            false,
+            &reuse_sac_choices,
+            &sac_modes,
+            None,
+        );
+        let mut with_limit = base_selected_mana_raw(
+            &ok_meta,
+            &zero_json,
+            true,
+            false,
+            &reuse_sac_choices,
+            &sac_modes,
+            Value::Null,
+        );
+        with_limit.insert("activation_limit".into(), json!("once_per_turn"));
+        assert!(
+            call_lower_selected(6, &ability, &ok_desc, &with_limit, &ok_meta, zero, true, false)
+                .is_err()
+        );
+
+        let mut with_effect = test_ability(&caps);
+        with_effect.effects.push(json!({"op": "draw", "count": 1}));
+        let ok_raw = base_selected_mana_raw(
+            &ok_meta,
+            &zero_json,
+            true,
+            false,
+            &reuse_sac_choices,
+            &sac_modes,
+            Value::Null,
+        );
+        assert!(
+            call_lower_selected(6, &with_effect, &ok_desc, &ok_raw, &ok_meta, zero, true, false)
+                .is_err()
+        );
+
+        // 5. Mismatched cost_schema.choices fails closed.
+        let mut bad_cost_schema = test_ability(&caps);
+        bad_cost_schema.cost_schema = Some(json!({"choices": []}));
+        assert!(call_lower_selected(
+            6,
+            &bad_cost_schema,
+            &ok_desc,
+            &ok_raw,
+            &ok_meta,
+            zero,
+            true,
+            false,
+        )
+        .is_err());
+
+        // 6. Mismatched modes between catalog and descriptor fails closed.
+        let mut bad_modes_raw = ok_raw;
+        bad_modes_raw.insert(
+            "fixed_mana_outputs".into(),
+            json!([{"bundle": {"B": 3, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}]),
+        );
+        assert!(call_lower_selected(
+            6,
+            &ability,
+            &ok_desc,
+            &bad_modes_raw,
+            &ok_meta,
+            zero,
+            true,
+            false,
+        )
+        .is_err());
     }
 }

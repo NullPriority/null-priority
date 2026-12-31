@@ -948,10 +948,65 @@ fn lower_dies_intervening_subscription(
     .map(Some)
 }
 
+fn lower_exploit_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger requires schema version 6+",
+        ));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger requires battlefield active_zone (CR 702.110c)",
+        ));
+    }
+    if !ability.handlers.is_empty()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || ability.destination.is_some()
+    {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger rejects handlers, cost_schema, and destination",
+        ));
+    }
+    if !has_modal_body(ability, schema_version) && ability.effects.is_empty() {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger requires effects or modal body",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_BATCH) {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger does not accept batch coverage",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_INTERVENING) {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger does not accept intervening condition coverage",
+        ));
+    }
+    if condition_opt(ability).is_some() {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger does not accept an event_condition envelope",
+        ));
+    }
+    if non_null_opt(&ability.trigger_limit).is_some() {
+        return Err(LoweringError::native(
+            "creature.exploits.self trigger does not accept a trigger_limit",
+        ));
+    }
+    Err(LoweringError::native(
+        "creature.exploits.self trigger requires a dedicated Timing::SelfExploited and EventKind::Exploited envelope (distinct from creature.dies and permanent.sacrificed) per CR 702.110b/c",
+    ))
+}
+
 pub(super) fn lower_v6_event_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event == "creature.exploits.self" {
+        return lower_exploit_subscription(schema_version, ability);
+    }
     let allow_modal = has_modal_body(ability, schema_version);
     if ability.active_zone == "graveyard" {
         if !eligible_shell(
@@ -1851,5 +1906,163 @@ mod tests {
         );
         assert_eq!(lower_v6_event_subscription(5, &trophy_hunter).unwrap(), None);
         assert_eq!(lower_v6_event_subscription(6, &trophy_hunter).unwrap(), None);
+    }
+
+    #[test]
+    fn creature_exploits_self_requires_dedicated_envelope_not_death_or_sacrifice() {
+        let rakshasa_gravecaller = make_event_ability(
+            "creature.exploits.self",
+            "battlefield",
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        let err = lower_v6_event_subscription(6, &rakshasa_gravecaller)
+            .expect_err("creature.exploits.self must not equate to death or sacrifice");
+        assert!(err.message.contains("Timing::SelfExploited"));
+        assert!(err.message.contains("EventKind::Exploited"));
+        assert!(err.message.contains("creature.dies"));
+        assert!(err.message.contains("permanent.sacrificed"));
+
+        let mut fell_stinger = make_event_ability(
+            "creature.exploits.self",
+            "battlefield",
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        fell_stinger.target_schema = Some(json!({"count": 1, "kind": "player"}));
+        let err = lower_v6_event_subscription(6, &fell_stinger)
+            .expect_err("targeted exploit result must reach the dedicated envelope gate");
+        assert!(err.message.contains("Timing::SelfExploited"));
+
+        let mut modal_exploit = make_event_ability(
+            "creature.exploits.self",
+            "battlefield",
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        modal_exploit.effects.clear();
+        modal_exploit.target_schema = Some(json!({"modes": []}));
+        let err = lower_v6_event_subscription(6, &modal_exploit)
+            .expect_err("modal exploit result must be admitted past the empty-effects check");
+        assert!(err.message.contains("Timing::SelfExploited"));
+
+        // Contrast: ordinary permanent.sacrificed still lowers to Timing::Sacrificed.
+        let ordinary_sacrifice = make_event_ability(
+            "permanent.sacrificed",
+            "battlefield",
+            Some(json!({"field": "types", "op": "contains_any", "value": ["creature"]})),
+            &[COVERAGE_FRAGMENT],
+        );
+        let lowered = lower_v6_event_subscription(6, &ordinary_sacrifice)
+            .unwrap()
+            .expect("permanent.sacrificed lowers to Timing::Sacrificed");
+        assert!(matches!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Sacrificed { .. },
+                    ..
+                }),
+            }
+        ));
+    }
+
+    #[test]
+    fn creature_exploits_self_rejects_malformed_envelopes_and_v5() {
+        let valid = make_event_ability(
+            "creature.exploits.self",
+            "battlefield",
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(
+            lower_v6_event_subscription(5, &valid)
+                .unwrap_err()
+                .message
+                .contains("schema version 6")
+        );
+
+        for zone in ["graveyard", "hand"] {
+            let mut wrong_zone = valid.clone();
+            wrong_zone.active_zone = zone.to_string();
+            assert!(
+                lower_v6_event_subscription(6, &wrong_zone)
+                    .unwrap_err()
+                    .message
+                    .contains("battlefield active_zone")
+            );
+        }
+
+        let mut with_condition = valid.clone();
+        with_condition.event_condition = Some(json!({"field": "card", "op": "eq", "value": "$source.ref"}));
+        assert!(
+            lower_v6_event_subscription(6, &with_condition)
+                .unwrap_err()
+                .message
+                .contains("event_condition")
+        );
+
+        let mut with_limit = valid.clone();
+        with_limit.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        assert!(
+            lower_v6_event_subscription(6, &with_limit)
+                .unwrap_err()
+                .message
+                .contains("trigger_limit")
+        );
+
+        let mut with_batch = valid.clone();
+        with_batch.coverage.push(COVERAGE_BATCH.to_string());
+        assert!(
+            lower_v6_event_subscription(6, &with_batch)
+                .unwrap_err()
+                .message
+                .contains("batch coverage")
+        );
+
+        let mut with_intervening = valid.clone();
+        with_intervening.coverage.push(COVERAGE_INTERVENING.to_string());
+        assert!(
+            lower_v6_event_subscription(6, &with_intervening)
+                .unwrap_err()
+                .message
+                .contains("intervening condition coverage")
+        );
+
+        let mut empty_effects = valid.clone();
+        empty_effects.effects.clear();
+        assert!(
+            lower_v6_event_subscription(6, &empty_effects)
+                .unwrap_err()
+                .message
+                .contains("effects")
+        );
+
+        let mut with_cost = valid.clone();
+        with_cost.cost_schema = Some(json!({"mana": "{1}"}));
+        assert!(
+            lower_v6_event_subscription(6, &with_cost)
+                .unwrap_err()
+                .message
+                .contains("cost_schema")
+        );
+
+        let mut with_handlers = valid.clone();
+        with_handlers.handlers.push(json!({"id": "h1"}));
+        assert!(
+            lower_v6_event_subscription(6, &with_handlers)
+                .unwrap_err()
+                .message
+                .contains("handlers")
+        );
+
+        let mut with_destination = valid;
+        with_destination.destination = Some("graveyard".to_string());
+        assert!(
+            lower_v6_event_subscription(6, &with_destination)
+                .unwrap_err()
+                .message
+                .contains("destination")
+        );
     }
 }

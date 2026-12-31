@@ -6,8 +6,11 @@
 //! 3. Next end-step permanent destruction (`next_end_step_destruction_version: 1`, `source: null`
 //!    on the inner `destroy_all` → `DelayedScheduleTiming::NextEndStep`, e.g. Bearer of the Heavens).
 //!
-//! Strictly rejects `next_cast_copy` (Wave 5), `fixed_combats_after_main` (Wave 5),
+//! Strictly rejects `fixed_combats_after_main` (Wave 5),
 //! singleton watchers, Lane B `pay_or_lose` (Pacts), and any unrecognized keys or shapes.
+//! Validates the closed `next_cast_copy` envelope (`schema_version` 1 and 2) via
+//! [`NextCastCopySpec`], while remaining fail-closed pending the `rules-runtime`
+//! same-turn cast-watcher, `CopyStackItem` retarget choice, and commander-cast-count contracts.
 
 pub(crate) mod scheduled_actions;
 
@@ -99,6 +102,40 @@ const SINGLETON_WATCHER_KEYS: &[&str] = &[
 
 const DESTRUCTION_SOURCE_BINDING: &str = "$context.targeting_source_characteristics";
 
+const NEXT_CAST_COPY_KEYS: &[&str] = &["controller", "next_cast_copy", "op"];
+const NEXT_CAST_COPY_SPEC_KEYS: &[&str] = &[
+    "copies",
+    "maximum_mana_value",
+    "schema_version",
+    "scope",
+];
+const NEXT_CAST_COMMANDER_CAST_COUNT: &str = "controller_commander_cast_count";
+
+/// Spell-type scope for a CR 603.7 delayed `next_cast_copy` watcher.
+/// Mirrors `quorune.event_spell_copy_model.NextCastCopySpec.scope`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum NextCastCopyScope {
+    InstantOrSorcery,
+    Lesson,
+    Any,
+}
+
+/// Copy count policy for a CR 603.7 delayed `next_cast_copy` watcher.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum NextCastCopyCount {
+    Fixed(u8),
+    CommanderCastCount,
+}
+
+/// Closed typed representation of a `delayed_trigger` `next_cast_copy` payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct NextCastCopySpec {
+    pub scope: NextCastCopyScope,
+    pub maximum_mana_value: Option<u32>,
+    pub copies: NextCastCopyCount,
+    pub schema_version: u8,
+}
+
 /// Lowered CR 603.7 delayed trigger scheduling instruction together with the
 /// companion body instruction that must execute when the delayed boundary fires.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,6 +167,27 @@ pub(super) fn lower_delayed_trigger_with_companion(
 ) -> LoweringResult<LoweredDelayedTrigger> {
     if ctx.schema_version < 6 {
         return Err(err("delayed_trigger requires schema version 6+"));
+    }
+
+    if map.contains_key("next_cast_copy") {
+        let spec = parse_next_cast_copy(map).map_err(|parse_err| {
+            err(format!(
+                "delayed_trigger `next_cast_copy` spell-cast copy watcher is deferred (invalid envelope: {})",
+                parse_err.message
+            ))
+        })?;
+        let missing = match spec.copies {
+            NextCastCopyCount::Fixed(_) => {
+                "missing serializable same-turn cast watcher (DelayedScheduleTiming / DelayClock cast-watcher variant and CopyStackItem retarget choice API)"
+            }
+            NextCastCopyCount::CommanderCastCount => {
+                "missing serializable same-turn cast watcher and commander-cast-count dynamic copy expression"
+            }
+        };
+        return Err(err(format!(
+            "delayed_trigger `next_cast_copy` spell-cast copy watcher is deferred (v{} {:?}, max_mv={:?}, copies={:?}): {missing}",
+            spec.schema_version, spec.scope, spec.maximum_mana_value, spec.copies
+        )));
     }
 
     reject_deferred_watcher_keys(map)?;
@@ -271,12 +329,87 @@ fn lower_next_end_step_destruction(
     })
 }
 
-fn reject_deferred_watcher_keys(map: &Map<String, Value>) -> LoweringResult<()> {
-    if map.contains_key("next_cast_copy") {
+fn parse_next_cast_copy(map: &Map<String, Value>) -> LoweringResult<NextCastCopySpec> {
+    if !map_has_exact_keys(map, NEXT_CAST_COPY_KEYS) {
         return Err(err(
-            "delayed_trigger `next_cast_copy` spell-cast copy watcher is deferred",
+            "next_cast_copy delayed_trigger must have exact keys `op`, `controller`, `next_cast_copy`",
         ));
     }
+    if exact_str(&map["op"], "op")? != "delayed_trigger" {
+        return Err(err("next_cast_copy `op` must be `delayed_trigger`"));
+    }
+    if exact_str(&map["controller"], "controller")? != "$controller" {
+        return Err(err("next_cast_copy `controller` must be `$controller`"));
+    }
+    let spec_map = has_exact_keys(
+        &map["next_cast_copy"],
+        NEXT_CAST_COPY_SPEC_KEYS,
+        "delayed_trigger.next_cast_copy",
+    )?;
+    let schema_version = match spec_map["schema_version"].as_u64() {
+        Some(1) => 1u8,
+        Some(2) => 2u8,
+        _ => {
+            return Err(err(
+                "next_cast_copy `schema_version` must be integer 1 or 2",
+            ));
+        }
+    };
+    let scope = match exact_str(&spec_map["scope"], "next_cast_copy.scope")? {
+        "instant_or_sorcery" => NextCastCopyScope::InstantOrSorcery,
+        "lesson" => NextCastCopyScope::Lesson,
+        "any" => NextCastCopyScope::Any,
+        other => {
+            return Err(err(format!(
+                "next_cast_copy `scope` must be `instant_or_sorcery`, `lesson`, or `any`, got `{other}`"
+            )));
+        }
+    };
+    let maximum_mana_value = match &spec_map["maximum_mana_value"] {
+        Value::Null => None,
+        value => {
+            let raw = value.as_u64().ok_or_else(|| {
+                err("next_cast_copy `maximum_mana_value` must be null or a non-negative integer")
+            })?;
+            let parsed = u32::try_from(raw)
+                .map_err(|_| err("next_cast_copy `maximum_mana_value` exceeds u32 range"))?;
+            Some(parsed)
+        }
+    };
+    let copies = if schema_version == 2 {
+        if exact_str(&spec_map["copies"], "next_cast_copy.copies")?
+            != NEXT_CAST_COMMANDER_CAST_COUNT
+        {
+            return Err(err(
+                "next_cast_copy schema_version 2 requires `copies: \"controller_commander_cast_count\"`",
+            ));
+        }
+        if scope != NextCastCopyScope::InstantOrSorcery || maximum_mana_value.is_some() {
+            return Err(err(
+                "next_cast_copy schema_version 2 requires `scope: \"instant_or_sorcery\"` and `maximum_mana_value: null`",
+            ));
+        }
+        NextCastCopyCount::CommanderCastCount
+    } else {
+        match spec_map["copies"].as_u64() {
+            Some(1) => NextCastCopyCount::Fixed(1),
+            Some(2) => NextCastCopyCount::Fixed(2),
+            _ => {
+                return Err(err(
+                    "next_cast_copy schema_version 1 requires integer `copies` of 1 or 2",
+                ));
+            }
+        }
+    };
+    Ok(NextCastCopySpec {
+        scope,
+        maximum_mana_value,
+        copies,
+        schema_version,
+    })
+}
+
+fn reject_deferred_watcher_keys(map: &Map<String, Value>) -> LoweringResult<()> {
     if map.contains_key("fixed_combats_after_main") {
         return Err(err(
             "delayed_trigger `fixed_combats_after_main` extra-combat phase insertion is deferred",
@@ -1446,5 +1579,320 @@ mod tests {
             }
         );
         assert_eq!(companions[1].instructions, vec![Operation::SacrificeSource]);
+    }
+
+    #[test]
+    fn parses_all_closed_next_cast_copy_shapes() {
+        let cases = [
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "instant_or_sorcery",
+                        "maximum_mana_value": null,
+                        "copies": 1
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::InstantOrSorcery,
+                    maximum_mana_value: None,
+                    copies: NextCastCopyCount::Fixed(1),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "instant_or_sorcery",
+                        "maximum_mana_value": null,
+                        "copies": 2
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::InstantOrSorcery,
+                    maximum_mana_value: None,
+                    copies: NextCastCopyCount::Fixed(2),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "instant_or_sorcery",
+                        "maximum_mana_value": 4,
+                        "copies": 1
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::InstantOrSorcery,
+                    maximum_mana_value: Some(4),
+                    copies: NextCastCopyCount::Fixed(1),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "lesson",
+                        "maximum_mana_value": null,
+                        "copies": 1
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::Lesson,
+                    maximum_mana_value: None,
+                    copies: NextCastCopyCount::Fixed(1),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "any",
+                        "maximum_mana_value": null,
+                        "copies": 1
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::Any,
+                    maximum_mana_value: None,
+                    copies: NextCastCopyCount::Fixed(1),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 1,
+                        "scope": "any",
+                        "maximum_mana_value": 0,
+                        "copies": 1
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::Any,
+                    maximum_mana_value: Some(0),
+                    copies: NextCastCopyCount::Fixed(1),
+                    schema_version: 1,
+                },
+            ),
+            (
+                json!({
+                    "op": "delayed_trigger",
+                    "controller": "$controller",
+                    "next_cast_copy": {
+                        "schema_version": 2,
+                        "scope": "instant_or_sorcery",
+                        "maximum_mana_value": null,
+                        "copies": "controller_commander_cast_count"
+                    }
+                }),
+                NextCastCopySpec {
+                    scope: NextCastCopyScope::InstantOrSorcery,
+                    maximum_mana_value: None,
+                    copies: NextCastCopyCount::CommanderCastCount,
+                    schema_version: 2,
+                },
+            ),
+        ];
+
+        for (payload, expected) in cases {
+            let parsed = parse_next_cast_copy(payload.as_object().unwrap()).unwrap();
+            assert_eq!(parsed, expected);
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_next_cast_copy_and_preserves_v6_gate() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = make_ability("copy:spell", "resolve", "stack");
+        let ctx_v5 = make_ctx(&record, &program, &ability, 5, 0);
+        let ctx_v6 = make_ctx(&record, &program, &ability, 6, 0);
+
+        let valid_v1 = json!({
+            "op": "delayed_trigger",
+            "controller": "$controller",
+            "next_cast_copy": {
+                "schema_version": 1,
+                "scope": "instant_or_sorcery",
+                "maximum_mana_value": null,
+                "copies": 1
+            }
+        });
+        let valid_v2 = json!({
+            "op": "delayed_trigger",
+            "controller": "$controller",
+            "next_cast_copy": {
+                "schema_version": 2,
+                "scope": "instant_or_sorcery",
+                "maximum_mana_value": null,
+                "copies": "controller_commander_cast_count"
+            }
+        });
+
+        let v5_err = lower_delayed_trigger(&ctx_v5, valid_v1.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err();
+        assert!(
+            v5_err.message.contains("requires schema version 6+"),
+            "unexpected v5 error: {}",
+            v5_err.message
+        );
+
+        let v1_err = lower_delayed_trigger(&ctx_v6, valid_v1.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err();
+        assert!(
+            v1_err.message.contains("next_cast_copy")
+                && v1_err.message.contains("deferred")
+                && v1_err.message.contains("same-turn cast watcher")
+                && v1_err.message.contains("CopyStackItem retarget choice API"),
+            "unexpected v1 fail-closed error: {}",
+            v1_err.message
+        );
+
+        let v2_err = lower_delayed_trigger(&ctx_v6, valid_v2.as_object().unwrap(), &[], &mut Vec::new())
+            .unwrap_err();
+        assert!(
+            v2_err.message.contains("next_cast_copy")
+                && v2_err.message.contains("deferred")
+                && v2_err.message.contains("commander-cast-count"),
+            "unexpected v2 fail-closed error: {}",
+            v2_err.message
+        );
+
+        let malformed_cases = [
+            // Extra envelope key.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "once": true,
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": null, "copies": 1 }
+            }),
+            // Wrong controller.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$opponent",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": null, "copies": 1 }
+            }),
+            // Non-object spec.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": 1
+            }),
+            // Missing field in spec.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "copies": 1 }
+            }),
+            // Extra field in spec.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": null, "copies": 1, "extra": true }
+            }),
+            // Unsupported schema_version.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 3, "scope": "any", "maximum_mana_value": null, "copies": 1 }
+            }),
+            // Non-integer schema_version.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1.0, "scope": "any", "maximum_mana_value": null, "copies": 1 }
+            }),
+            // Unsupported scope.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "creature", "maximum_mana_value": null, "copies": 1 }
+            }),
+            // Negative / non-integer maximum_mana_value.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": -1, "copies": 1 }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": "4", "copies": 1 }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "any", "maximum_mana_value": 4.0, "copies": 1 }
+            }),
+            // Out-of-range or non-integer v1 copies.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "instant_or_sorcery", "maximum_mana_value": null, "copies": 0 }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "instant_or_sorcery", "maximum_mana_value": null, "copies": 3 }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "instant_or_sorcery", "maximum_mana_value": null, "copies": "controller_commander_cast_count" }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 1, "scope": "instant_or_sorcery", "maximum_mana_value": null, "copies": true }
+            }),
+            // v2 scope/max_mv/copies violations.
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 2, "scope": "lesson", "maximum_mana_value": null, "copies": "controller_commander_cast_count" }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 2, "scope": "instant_or_sorcery", "maximum_mana_value": 4, "copies": "controller_commander_cast_count" }
+            }),
+            json!({
+                "op": "delayed_trigger",
+                "controller": "$controller",
+                "next_cast_copy": { "schema_version": 2, "scope": "instant_or_sorcery", "maximum_mana_value": null, "copies": 1 }
+            }),
+        ];
+
+        for bad in malformed_cases {
+            let map = bad.as_object().unwrap();
+            assert!(
+                parse_next_cast_copy(map).is_err(),
+                "expected parse_next_cast_copy to reject: {bad}"
+            );
+            let err = lower_delayed_trigger(&ctx_v6, map, &[], &mut Vec::new()).unwrap_err();
+            assert!(
+                err.message.contains("deferred") && err.message.contains("invalid envelope"),
+                "expected malformed deferred diagnostic for {bad}, got: {}",
+                err.message
+            );
+        }
     }
 }

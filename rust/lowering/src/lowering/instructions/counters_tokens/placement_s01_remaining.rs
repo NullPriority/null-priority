@@ -137,16 +137,18 @@ pub(crate) fn lower_fixed_self_counter_remaining(
     })?;
     match action {
         "vanishing_upkeep" => {
-            let _spec = parse_vanishing_upkeep_spec(ctx, map, targets)?;
-            Err(LoweringError::native(
-                "vanishing_upkeep requires Operation::RemoveCounters (time) + sacrifice-on-zero-time-counter semantics (CR 702.63a)",
-            ))
+            let spec = parse_vanishing_upkeep_spec(ctx, map, targets)?;
+            let count = u32::try_from(spec.amount)
+                .map_err(|_| LoweringError::native("vanishing_upkeep amount exceeds u32"))?;
+            Ok(Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::Time,
+                count,
+            })
         }
         "vanishing_sacrifice" => {
             let _spec = parse_vanishing_sacrifice_spec(ctx, map, targets)?;
-            Err(LoweringError::native(
-                "vanishing_sacrifice requires Operation::RemoveCounters (time) + sacrifice-on-zero-time-counter semantics (CR 702.63a)",
-            ))
+            Ok(Operation::SacrificeSource)
         }
         "fading" => {
             let spec = parse_fading_spec(ctx, map, targets)?;
@@ -220,9 +222,21 @@ mod tests {
         assert_eq!(s2.action, "vanishing_sacrifice");
         assert_eq!(s3.action, "fading");
 
-        // Vanishing arms still fail closed until Operation::RemoveCounters lands.
-        assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&v_upkeep), &[]).is_err());
-        assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&v_sac), &[]).is_err());
+        let v_upkeep_op = lower_fixed_self_counter_remaining(&ctx, as_map(&v_upkeep), &[]).unwrap();
+        assert_eq!(
+            v_upkeep_op,
+            Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::Time,
+                count: 1,
+            }
+        );
+        assert!(v_upkeep_op.validate().is_ok());
+
+        let v_sac_op = lower_fixed_self_counter_remaining(&ctx, as_map(&v_sac), &[]).unwrap();
+        assert_eq!(v_sac_op, Operation::SacrificeSource);
+        assert!(v_sac_op.validate().is_ok());
+
         let fading_op = lower_fixed_self_counter_remaining(&ctx, as_map(&fading), &[]).unwrap();
         assert_eq!(
             fading_op,
@@ -250,5 +264,78 @@ mod tests {
 
         let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
         assert!(parse_vanishing_upkeep_spec(&ctx_v5, as_map(&v_upkeep), &[]).is_err());
+        assert!(lower_fixed_self_counter_remaining(&ctx_v5, as_map(&v_upkeep), &[]).is_err());
+        assert!(lower_fixed_self_counter_remaining(&ctx_v5, as_map(&v_sac), &[]).is_err());
+    }
+
+    #[test]
+    fn vanishing_zero_amount_and_malformed_payloads_fail_closed() {
+        let (rec, prog) = make_ctx(6);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+
+        for action in ["vanishing_upkeep", "vanishing_sacrifice"] {
+            let zero_amt = json!({
+                "op": "fixed_self_counter_keyword_action",
+                "action": action,
+                "amount": 0,
+                "source": "$source",
+            });
+            assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&zero_amt), &[]).is_err());
+
+            let extra_amt = json!({
+                "op": "fixed_self_counter_keyword_action",
+                "action": action,
+                "amount": 2,
+                "source": "$source",
+            });
+            assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&extra_amt), &[]).is_err());
+
+            let bad_source = json!({
+                "op": "fixed_self_counter_keyword_action",
+                "action": action,
+                "amount": 1,
+                "source": "$target.0",
+            });
+            assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&bad_source), &[]).is_err());
+
+            let extra_key = json!({
+                "op": "fixed_self_counter_keyword_action",
+                "action": action,
+                "amount": 1,
+                "source": "$source",
+                "extra": true,
+            });
+            assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&extra_key), &[]).is_err());
+        }
+
+        let missing_action = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "amount": 1,
+            "source": "$source",
+        });
+        assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&missing_action), &[]).is_err());
+
+        let unknown_action = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "action": "vanishing_other",
+            "amount": 1,
+            "source": "$source",
+        });
+        assert!(lower_fixed_self_counter_remaining(&ctx, as_map(&unknown_action), &[]).is_err());
+
+        let v_upkeep = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "action": "vanishing_upkeep",
+            "amount": 1,
+            "source": "$source",
+        });
+        assert!(
+            lower_fixed_self_counter_remaining(
+                &ctx,
+                as_map(&v_upkeep),
+                &[TargetRequirement::AnyTarget],
+            )
+            .is_err()
+        );
     }
 }

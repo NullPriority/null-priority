@@ -703,10 +703,12 @@ pub(crate) fn lower_exile_top(
     )))
 }
 
-/// Fail-closed stub for `reveal_until` / `reveal_until_library_selection`.
+/// Validate and lower `reveal_until` / `reveal_until_library_selection`.
 ///
 /// In schema v6+, `reveal_until_library_selection` shapes are strictly
-/// validated via [`crate::lowering::w8_lib_impulsive::parse_reveal_until_library_selection`]
+/// validated via [`selection_lib_impulsive::parse_reveal_until_library_selection`],
+/// and `Standard` shapes additionally validate the `Library`-scoped predicate
+/// group, `entry_tapped`/destination pairing, and remainder destination/order
 /// before failing closed on the missing `LibrarySelection::RevealUntil` variant.
 pub(crate) fn lower_reveal_until(
     ctx: &LoweringContext<'_>,
@@ -715,21 +717,80 @@ pub(crate) fn lower_reveal_until(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let op = str_field(map, "op").unwrap_or("reveal_until");
-    if ctx.schema_version >= 6 && op == crate::lowering::instructions::library_hand::selection_lib_impulsive::OP_REVEAL_UNTIL_LIBRARY_SELECTION {
-        let spec =
-            crate::lowering::instructions::library_hand::selection_lib_impulsive::parse_reveal_until_library_selection(map, ctx.schema_version)?;
-        let shape = match spec {
-            crate::lowering::instructions::library_hand::selection_lib_impulsive::RevealUntilLibrarySelectionSpec::Standard { .. } => "standard",
-            crate::lowering::instructions::library_hand::selection_lib_impulsive::RevealUntilLibrarySelectionSpec::ExileCount { .. } => {
-                "exile_count"
-            }
-            crate::lowering::instructions::library_hand::selection_lib_impulsive::RevealUntilLibrarySelectionSpec::Bare { .. } => "bare",
-            crate::lowering::instructions::library_hand::selection_lib_impulsive::RevealUntilLibrarySelectionSpec::GroupedAssimilation {
+    if ctx.schema_version < 6 {
+        return Err(err(format!(
+            "opcode `{op}` requires schema version 6+ and is unrepresented: missing LibrarySelection::RevealUntil variant"
+        )));
+    }
+    if op == crate::lowering::instructions::library_hand::selection_lib_impulsive::OP_REVEAL_UNTIL_LIBRARY_SELECTION {
+        use crate::lowering::instructions::library_hand::selection_lib_impulsive::{
+            RemainderDestination, RemainderOrder, RevealUntilLibrarySelectionSpec,
+            RevealUntilSelection, SelectedDestination, StopCountSpec,
+            parse_reveal_until_library_selection,
+        };
+        let spec = parse_reveal_until_library_selection(map, ctx.schema_version)?;
+        let detail = match spec {
+            RevealUntilLibrarySelectionSpec::Standard {
+                selection,
+                stop_count,
+                selected_destination,
+                entry_tapped,
+                remainder_destination,
+                remainder_order,
                 ..
-            } => "grouped_assimilation",
+            } => {
+                if entry_tapped && selected_destination == SelectedDestination::Hand {
+                    return Err(err(
+                        "reveal_until_library_selection cannot set entry_tapped=true when selected_destination is `hand`",
+                    ));
+                }
+                let _predicate =
+                    lower_filtered_predicate_groups(&map["predicate_groups"], ctx.schema_version)?;
+                let sel_label = match selection {
+                    RevealUntilSelection::Matching => "matching",
+                    RevealUntilSelection::AllRevealed => "all_revealed",
+                };
+                let stop_label = match stop_count {
+                    StopCountSpec::Fixed(n) => format!("{n}"),
+                    StopCountSpec::X => "$x".to_owned(),
+                };
+                let dest_label = match selected_destination {
+                    SelectedDestination::Hand => "hand",
+                    SelectedDestination::Battlefield => "battlefield",
+                    other => {
+                        return Err(err(format!(
+                            "reveal_until_library_selection unsupported selected_destination {other:?}"
+                        )));
+                    }
+                };
+                let rem_dest_label = match remainder_destination {
+                    RemainderDestination::LibraryBottom => "library_bottom",
+                    RemainderDestination::Graveyard => "graveyard",
+                    other => {
+                        return Err(err(format!(
+                            "reveal_until_library_selection unsupported remainder_destination {other:?}"
+                        )));
+                    }
+                };
+                let rem_order_label = match remainder_order {
+                    RemainderOrder::Random => "random",
+                    RemainderOrder::Chosen => "chosen",
+                };
+                format!(
+                    "`standard` (selection={sel_label}, stop_count={stop_label}, selected_destination={dest_label}, entry_tapped={entry_tapped}, remainder_destination={rem_dest_label}, remainder_order={rem_order_label})"
+                )
+            }
+            RevealUntilLibrarySelectionSpec::ExileCount { exile_count, .. } => {
+                format!("`exile_count` (exile_count={exile_count})")
+            }
+            RevealUntilLibrarySelectionSpec::Bare { .. } => "`bare`".to_owned(),
+            RevealUntilLibrarySelectionSpec::GroupedAssimilation {
+                grouped_assimilation,
+                ..
+            } => format!("`grouped_assimilation` (grouped_assimilation={grouped_assimilation})"),
         };
         return Err(err(format!(
-            "opcode `{op}` (`{shape}`) is unrepresented: missing LibrarySelection::RevealUntil variant"
+            "opcode `{op}` ({detail}) is unrepresented: missing LibrarySelection::RevealUntil variant"
         )));
     }
     Err(err(format!(
@@ -2016,5 +2077,248 @@ mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn reveal_until_validates_positive_hand_and_battlefield_shapes() {
+        let creature_hand = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"types_any": ["creature"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let (rec, prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            vec![],
+            vec![creature_hand.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let err = lower_reveal_until(&ctx, creature_hand.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("`standard`"), "unexpected error: {err}");
+        assert!(
+            err.contains("selected_destination=hand"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            err.contains("remainder_destination=library_bottom"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            err.contains("remainder_order=random"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            err.contains("LibrarySelection::RevealUntil"),
+            "unexpected error: {err}"
+        );
+
+        let nonlegendary_bf = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{
+                "zones": ["library"],
+                "types_any": ["creature"],
+                "excluded_supertypes": ["legendary"]
+            }]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "battlefield",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let err = lower_reveal_until(&ctx, nonlegendary_bf.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(
+            err.contains("selected_destination=battlefield"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            err.contains("entry_tapped=false"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn reveal_until_preserves_bottom_order_and_rejects_bad_remainder_or_tapped_hand() {
+        let base_spec = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"types_any": ["land"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "chosen"
+        });
+        let (rec, prog) = make_ctx_data(
+            "step.begin",
+            "battlefield",
+            vec![],
+            vec![base_spec.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Bottom-order preservation distinguishes `chosen` from `random`.
+        let err = lower_reveal_until(&ctx, base_spec.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(
+            err.contains("remainder_destination=library_bottom"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            err.contains("remainder_order=chosen"),
+            "unexpected error: {err}"
+        );
+
+        // Hand destination cannot be entered tapped.
+        let mut tapped_hand = base_spec.clone();
+        tapped_hand["entry_tapped"] = json!(true);
+        let err = lower_reveal_until(&ctx, tapped_hand.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("entry_tapped=true"), "unexpected error: {err}");
+
+        // Unproved alternate remainder destination fails closed before RevealUntil stub.
+        let mut bad_rem = base_spec;
+        bad_rem["remainder_destination"] = json!("exile");
+        let err = lower_reveal_until(&ctx, bad_rem.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(
+            err.contains("unsupported remainder_destination"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn reveal_until_rejects_empty_predicate_and_non_library_zone() {
+        let base_spec = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let (rec, prog) = make_ctx_data(
+            "creature.dies",
+            "battlefield",
+            vec![],
+            vec![base_spec.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert!(
+            lower_reveal_until(&ctx, base_spec.as_object().unwrap(), &[], &mut derivs).is_err()
+        );
+
+        let mut empty_group = base_spec.clone();
+        empty_group["predicate_groups"] = json!([[]]);
+        assert!(
+            lower_reveal_until(&ctx, empty_group.as_object().unwrap(), &[], &mut derivs).is_err()
+        );
+
+        let mut wrong_zone = base_spec;
+        wrong_zone["predicate_groups"] = json!([[{
+            "zones": ["graveyard"],
+            "types_any": ["creature"]
+        }]]);
+        let err = lower_reveal_until(&ctx, wrong_zone.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("zone scope"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn reveal_until_enforces_v6_gate_and_malformed_shapes() {
+        let spec = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"types_any": ["creature"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", vec![], vec![spec.clone()]);
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Pre-v6 schema is strictly rejected.
+        let err = lower_reveal_until(&v5_ctx, spec.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("schema version 6+"), "unexpected error: {err}");
+
+        // Malformed stop_count and non-controller player fail closed.
+        let mut bad_stop = spec.clone();
+        bad_stop["stop_count"] = json!(0);
+        assert!(
+            lower_reveal_until(&v6_ctx, bad_stop.as_object().unwrap(), &[], &mut derivs).is_err()
+        );
+
+        let mut bad_player = spec.clone();
+        bad_player["player"] = json!("$opponent");
+        assert!(
+            lower_reveal_until(&v6_ctx, bad_player.as_object().unwrap(), &[], &mut derivs).is_err()
+        );
+
+        // Non-standard keyset variants still fail closed with their shape label.
+        let bare = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller"
+        });
+        let err = lower_reveal_until(&v6_ctx, bare.as_object().unwrap(), &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err.contains("`bare`"), "unexpected error: {err}");
     }
 }

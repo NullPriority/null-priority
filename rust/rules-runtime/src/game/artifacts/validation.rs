@@ -1656,6 +1656,15 @@ fn validate_ability_costs(
         {
             cost.validate_for_activation()
         }
+        AbilityKind::Activated { activation }
+            if version >= 6
+                && matches!(activation.result, ActivationResult::Mana(_))
+                && cost.kicker.is_none()
+                && cost.x_units == 0
+                && !cost.objects.is_empty() =>
+        {
+            cost.validate_for_activation()
+        }
         _ => {
             return Err(invalid(
                 "additional object costs require an admitted spell or V5 activation program",

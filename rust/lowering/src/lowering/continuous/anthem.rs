@@ -741,11 +741,25 @@ pub(super) fn lower_chosen_anthem(
         ],
     )?;
     let designation = exact_str(&map["designation"], "designation")?;
-    if designation != "color" {
-        return Err(LoweringError::native(format!(
-            "unsupported chosen designation scope {designation:?}"
-        )));
-    }
+    let recipient_kind = match designation {
+        "color" => RecipientKind::BattlefieldOfChosenColor,
+        "creature_type" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "chosen creature-type designation requires schema-v6",
+                ));
+            }
+            return Err(LoweringError::native(
+                "unsupported chosen designation scope \"creature_type\": \
+                 missing RecipientBinding::BattlefieldOfChosenCreatureType runtime provider",
+            ));
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported chosen designation scope {other:?}"
+            )));
+        }
+    };
     require_capabilities(ability, &[CAP_CHOSEN_DESIGNATION])?;
     let body = has_exact_keys(
         &map["body"],
@@ -771,19 +785,15 @@ pub(super) fn lower_chosen_anthem(
             ability,
             &body["condition"],
             &body["modifier"],
-            RecipientKind::BattlefieldOfChosenColor,
+            recipient_kind,
         ),
         (HANDLER_KEYWORD_GRANT, 1)
         | (HANDLER_DISJOINT_NEGATIVE_GRANT, 1)
         | (HANDLER_FIXED_QUERY_PROTECTION_GRANT, 2)
         | (HANDLER_FIXED_QUERY_CHAR_GRANT, 1)
-        | (HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT, 2) => lower_fixed_query_grant(
-            ctx,
-            ability,
-            body,
-            body_id,
-            RecipientKind::BattlefieldOfChosenColor,
-        ),
+        | (HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT, 2) => {
+            lower_fixed_query_grant(ctx, ability, body, body_id, recipient_kind)
+        }
         (HANDLER_FIXED_QUERY_ABILITY_GRANT, 1) => {
             require_capabilities(ability, &[CAP_FIXED_QUERY_GRANT])?;
             let modifier = body["modifier"].as_object().ok_or_else(|| {
@@ -814,7 +824,7 @@ pub(super) fn lower_chosen_anthem(
                 keywords,
                 protection,
                 granted_abilities,
-                RecipientKind::BattlefieldOfChosenColor,
+                recipient_kind,
                 true,
                 None,
             )
@@ -822,5 +832,156 @@ pub(super) fn lower_chosen_anthem(
         _ => Err(LoweringError::native(format!(
             "unsupported chosen-designation body handler {body_id} v{body_ver}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn test_record_and_program() -> (CardRecord, CardProgram) {
+        let record = CardRecord {
+            oracle_id: "test-designation".into(),
+            name: "Test Designation".into(),
+            layout: "normal".into(),
+            type_line: "Enchantment".into(),
+            oracle_text: "As this enters, choose a color or creature type.".into(),
+            ..CardRecord::default()
+        };
+        let program = CardProgram {
+            oracle_id: "test-designation".into(),
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                name: "Test Designation".into(),
+                type_line: "Enchantment".into(),
+                oracle_text: "As this enters, choose a color or creature type.".into(),
+                ..FaceIR::default()
+            }],
+            ..CardProgram::default()
+        };
+        (record, program)
+    }
+
+    fn base_ability() -> AbilityIR {
+        AbilityIR {
+            key: "ab1".into(),
+            ability_id: "ab1".into(),
+            event: EVENT_EVALUATE.into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec![
+                CAP_CHOSEN_DESIGNATION.to_string(),
+                CAP_FIXED_ANTHEM.to_string(),
+            ],
+            provenance: json!({ "template_id": "chosen-anthem" }),
+            ..AbilityIR::default()
+        }
+    }
+
+    fn chosen_handler(designation: Value) -> Value {
+        json!({
+            "handler_id": HANDLER_CHOSEN_DESIGNATION,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "designation": designation,
+            "body": {
+                "handler_id": HANDLER_ANTHEM,
+                "schema_version": 2,
+                "event": EVENT_EVALUATE,
+                "condition": {
+                    "target_controller": "source_controller",
+                    "exclude_source": false,
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "excluded_types": [],
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "colors_all": [],
+                        "colors_any": [],
+                        "keywords_all": [],
+                        "controller": null,
+                        "owner": null,
+                        "exclude_ref": null,
+                        "known_to_actor": null,
+                        "tapped": null,
+                        "token": null,
+                        "include_phased_out": false,
+                        "numeric_characteristic": null
+                    }
+                },
+                "modifier": { "power": 1, "toughness": 1 }
+            }
+        })
+    }
+
+    #[test]
+    fn chosen_color_designation_lowers_to_battlefield_of_chosen_color() {
+        let (rec, prog) = test_record_and_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let ab = base_ability();
+        let kind = lower_chosen_anthem(&ctx, &ab, &chosen_handler(json!("color")))
+            .expect("chosen color anthem should lower");
+        match kind {
+            AbilityKind::Continuous { modifier } => {
+                assert!(matches!(
+                    modifier.recipients,
+                    RecipientBinding::BattlefieldOfChosenColor { ref predicate }
+                        if predicate.controller == ControllerRelation::ContextController
+                ));
+                assert_eq!(modifier.modifier.power, 1);
+                assert_eq!(modifier.modifier.toughness, 1);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn chosen_creature_type_requires_v6_and_reports_missing_runtime_provider() {
+        let (rec, prog) = test_record_and_program();
+        let ab = base_ability();
+        let handler = chosen_handler(json!("creature_type"));
+
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        let v5_err = lower_chosen_anthem(&ctx_v5, &ab, &handler)
+            .expect_err("creature_type designation must reject pre-v6");
+        assert!(
+            v5_err.to_string().contains("schema-v6"),
+            "unexpected v5 error: {v5_err}"
+        );
+
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let v6_err = lower_chosen_anthem(&ctx_v6, &ab, &handler)
+            .expect_err("creature_type designation requires runtime provider");
+        assert!(
+            v6_err
+                .to_string()
+                .contains("BattlefieldOfChosenCreatureType"),
+            "unexpected v6 error: {v6_err}"
+        );
+    }
+
+    #[test]
+    fn chosen_designation_rejects_malformed_and_unknown_scopes() {
+        let (rec, prog) = test_record_and_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let ab = base_ability();
+
+        let unknown_err = lower_chosen_anthem(&ctx, &ab, &chosen_handler(json!("land_type")))
+            .expect_err("unknown designation scope must fail");
+        assert!(
+            unknown_err
+                .to_string()
+                .contains("unsupported chosen designation scope"),
+            "unexpected unknown scope error: {unknown_err}"
+        );
+
+        assert!(lower_chosen_anthem(&ctx, &ab, &chosen_handler(json!(42))).is_err());
+
+        let mut bad_body = chosen_handler(json!("color"));
+        bad_body["body"]["event"] = json!("wrong_event");
+        assert!(lower_chosen_anthem(&ctx, &ab, &bad_body).is_err());
     }
 }

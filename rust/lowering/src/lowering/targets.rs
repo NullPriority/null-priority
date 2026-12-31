@@ -1754,12 +1754,19 @@ fn parse_target_state_predicate(
     Ok((tapped, state_pred, state_combat_state))
 }
 
+struct ValidatedObjectDomain {
+    requirement: TargetRequirement,
+    count: TargetCount,
+    distinct_controllers: bool,
+    same_owner: bool,
+}
+
 fn validate_object_domain(
     version: u16,
     map: &Map<String, Value>,
     allow_up_to: bool,
     allow_distinct_controllers: bool,
-) -> LoweringResult<(TargetRequirement, TargetCount, bool)> {
+) -> LoweringResult<ValidatedObjectDomain> {
     let count = validate_cardinality(map, version, allow_up_to)?;
     let singular_zone = if !map.contains_key("zones") && version >= 6 {
         map.get("zone")
@@ -1882,7 +1889,17 @@ fn validate_object_domain(
                     if let Some(req) =
                         crate::lowering::targets::predicates::try_lower_target_predicate_native(&spec)?
                     {
-                        return Ok((req, TargetCount::Fixed(1), false));
+                        if map.contains_key("same_owner") {
+                            return Err(LoweringError::native(
+                                "unsupported target schema field `same_owner`",
+                            ));
+                        }
+                        return Ok(ValidatedObjectDomain {
+                            requirement: req,
+                            count: TargetCount::Fixed(1),
+                            distinct_controllers: false,
+                            same_owner: false,
+                        });
                     }
                     return Err(LoweringError::native(spec.missing_runtime_diagnostic()));
                 }
@@ -1985,18 +2002,23 @@ fn validate_object_domain(
         }
     };
 
-    if let Some(value) = map.get("same_owner") {
-        if version < 6
-            || is_multi_zone
-            || zone != Zone::Graveyard
-            || !exact_bool(value, "target.same_owner")?
-            || count.fixed_maximum() != Some(1)
-        {
-            return Err(LoweringError::native(
-                "unsupported target schema field `same_owner`",
-            ));
+    let same_owner = match map.get("same_owner") {
+        None => false,
+        Some(value) => {
+            let flag = exact_bool(value, "target.same_owner")?;
+            if version < 6
+                || is_multi_zone
+                || zone != Zone::Graveyard
+                || !flag
+                || distinct_controllers
+            {
+                return Err(LoweringError::native(
+                    "unsupported target schema field `same_owner`",
+                ));
+            }
+            true
         }
-    }
+    };
 
     let subtypes_any = match map.get("subtypes_any") {
         None => Vec::new(),
@@ -2479,7 +2501,12 @@ fn validate_object_domain(
                         if let Some(req) =
                             crate::lowering::targets::predicates::try_lower_target_predicate_native(&spec)?
                         {
-                            return Ok((req, count, distinct_controllers));
+                            return Ok(ValidatedObjectDomain {
+                                requirement: req,
+                                count,
+                                distinct_controllers,
+                                same_owner,
+                            });
                         }
                         return Err(LoweringError::native(spec.missing_runtime_diagnostic()));
                     }
@@ -2496,11 +2523,12 @@ fn validate_object_domain(
             pred.validate()
                 .map_err(|err| LoweringError::native(err.to_string()))?;
         }
-        return Ok((
-            TargetRequirement::ObjectAlternatives { predicates },
+        return Ok(ValidatedObjectDomain {
+            requirement: TargetRequirement::ObjectAlternatives { predicates },
             count,
             distinct_controllers,
-        ));
+            same_owner,
+        });
     }
 
     let owner_filter = if let Some(seat) = owner_seat_filter {
@@ -2560,11 +2588,12 @@ fn validate_object_domain(
         }
         let predicates = parse_object_alternatives(forms, &predicate, version)?;
         if zone == Zone::Battlefield {
-            return Ok((
-                TargetRequirement::ObjectAlternatives { predicates },
+            return Ok(ValidatedObjectDomain {
+                requirement: TargetRequirement::ObjectAlternatives { predicates },
                 count,
                 distinct_controllers,
-            ));
+                same_owner,
+            });
         }
         predicate.any_of = predicates;
         predicate
@@ -2595,7 +2624,12 @@ fn validate_object_domain(
     } else {
         TargetRequirement::Object { predicate }
     };
-    Ok((requirement, count, distinct_controllers))
+    Ok(ValidatedObjectDomain {
+        requirement,
+        count,
+        distinct_controllers,
+        same_owner,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -2811,15 +2845,19 @@ fn lower_target_group_internal(
         }
     }
 
-    let (requirement, count, distinct_controllers) =
-        validate_object_domain(version, &body, true, true)?;
+    let domain = validate_object_domain(version, &body, true, true)?;
+    if domain.same_owner && domain.count.fixed_maximum() != Some(1) {
+        return Err(LoweringError::native(
+            "unsupported target schema field `same_owner`: multi-card graveyard group requires `TargetGroup::same_owner` runtime support",
+        ));
+    }
     let group = TargetGroup {
         id,
-        requirement,
-        count,
+        requirement: domain.requirement,
+        count: domain.count,
         division: None,
         division_spec,
-        distinct_controllers,
+        distinct_controllers: domain.distinct_controllers,
         globally_distinct,
         different_from_groups,
     };
@@ -2960,15 +2998,21 @@ pub fn lower_targets(
         return Ok(vec![group.requirement]);
     }
 
-    let (requirement, count, distinct_controllers) =
-        validate_object_domain(version, map, version >= 6, false)?;
-    if distinct_controllers {
+    let domain = validate_object_domain(version, map, version >= 6, false)?;
+    if domain.distinct_controllers {
         return Err(LoweringError::native(
             "distinct_controllers requires grouped target lowering",
         ));
     }
-    if count == TargetCount::Fixed(1) || (version >= 6 && count == TargetCount::up_to(1)) {
-        return Ok(vec![requirement]);
+    if domain.same_owner && domain.count.fixed_maximum() != Some(1) {
+        return Err(LoweringError::native(
+            "same_owner requires grouped target lowering",
+        ));
+    }
+    if domain.count == TargetCount::Fixed(1)
+        || (version >= 6 && domain.count == TargetCount::up_to(1))
+    {
+        return Ok(vec![domain.requirement]);
     }
     Err(LoweringError::native(
         "multi-target schema requires grouped target lowering",
@@ -6295,5 +6339,228 @@ mod tests {
                     if predicate.state_predicate.as_ref().and_then(|s| s.suspended) == Some(true)
             ));
         });
+    }
+
+    #[test]
+    fn validates_same_owner_graveyard_domain_and_fails_closed_without_runtime_carrier() {
+        // Same-owner positive: typed validation captures `same_owner: true` on v6
+        // single-zone graveyard domains without conflating owner with controller.
+        let any_up_to_2 = json!({
+            "zones": ["graveyard"],
+            "categories": ["card"],
+            "owner_relation": "any",
+            "same_owner": true,
+            "up_to": 2
+        });
+        let domain = validate_object_domain(6, any_up_to_2.as_object().unwrap(), true, true)
+            .expect("v6 graveyard same_owner up_to 2 validates");
+        assert!(domain.same_owner);
+        assert!(!domain.distinct_controllers);
+        assert_eq!(domain.count, TargetCount::up_to(2));
+        assert!(matches!(
+            &domain.requirement,
+            TargetRequirement::Object { predicate }
+                if predicate.zones == vec![Zone::Graveyard]
+                    && predicate.owner.is_none()
+                    && predicate.controller == ControllerRelation::Any
+        ));
+
+        let opp_fixed_2 = json!({
+            "zones": ["graveyard"],
+            "categories": ["card"],
+            "owner_relation": "opponent",
+            "same_owner": true,
+            "count": 2
+        });
+        let opp_domain = validate_object_domain(6, opp_fixed_2.as_object().unwrap(), true, true)
+            .expect("v6 opponent graveyard same_owner count 2 validates");
+        assert!(opp_domain.same_owner);
+        assert!(!opp_domain.distinct_controllers);
+        assert_eq!(opp_domain.count, TargetCount::Fixed(2));
+        assert!(matches!(
+            &opp_domain.requirement,
+            TargetRequirement::AnyGraveyard { predicate, .. }
+                if predicate.zones == vec![Zone::Graveyard]
+                    && predicate.owner == Some(SeatRelation::Opponent)
+                    && predicate.controller == ControllerRelation::Any
+        ));
+
+        let range_0_3 = json!({
+            "zones": ["graveyard"],
+            "categories": ["card"],
+            "owner_relation": "any",
+            "same_owner": true,
+            "min": 0,
+            "max": 3
+        });
+        let range_domain = validate_object_domain(6, range_0_3.as_object().unwrap(), true, true)
+            .expect("v6 graveyard same_owner range 0..=3 validates");
+        assert!(range_domain.same_owner);
+        assert_eq!(
+            range_domain.count,
+            TargetCount::Range {
+                minimum: 0,
+                maximum: 3
+            }
+        );
+
+        with_ctx(6, |ctx| {
+            // Vacuous single-target `same_owner: true` continues to lower cleanly.
+            let single_card = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "opponent",
+                "same_owner": true,
+                "count": 1
+            });
+            assert!(lower_target_group(ctx, &single_card).is_ok());
+            assert!(lower_targets(ctx, &single_card).is_ok());
+
+            let single_up_to = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "owner_relation": "any",
+                "same_owner": true,
+                "up_to": 1
+            });
+            assert!(lower_target_group(ctx, &single_up_to).is_ok());
+
+            // Cross-owner / multi-card negative: until `TargetGroup::same_owner` and
+            // `grouped_targets.rs` enforcement land, multi-card lowering must fail closed
+            // rather than silently dropping `same_owner`.
+            for multi in [&any_up_to_2, &opp_fixed_2, &range_0_3] {
+                let err = lower_target_group(ctx, multi)
+                    .expect_err("multi-card same_owner must fail closed without runtime carrier");
+                assert!(
+                    err.to_string().contains("TargetGroup::same_owner"),
+                    "unexpected error for {multi}: {err}"
+                );
+                assert!(
+                    lower_targets(ctx, multi).is_err(),
+                    "flat lower_targets must reject multi-card same_owner: {multi}"
+                );
+            }
+
+            // Cross-owner / non-graveyard / controller-conflation negatives.
+            let invalid_domains = [
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "controller_relation": "you",
+                    "same_owner": true,
+                    "count": 2
+                }),
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "distinct_controllers": true,
+                    "same_owner": true,
+                    "count": 2
+                }),
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "same_owner": true,
+                    "count": 2
+                }),
+                json!({
+                    "zones": ["exile"],
+                    "categories": ["card"],
+                    "same_owner": true,
+                    "count": 2
+                }),
+                json!({
+                    "zones": ["battlefield", "graveyard"],
+                    "categories": ["permanent", "card"],
+                    "same_owner": true,
+                    "count": 2
+                }),
+            ];
+            for bad in invalid_domains {
+                assert!(
+                    validate_object_domain(6, bad.as_object().unwrap(), true, true).is_err(),
+                    "expected rejection for {bad}"
+                );
+            }
+        });
+
+        // Malformed refusal: non-boolean, false, unknown owner_relation, and pre-v6.
+        let malformed = [
+            (
+                6,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": false,
+                    "count": 2
+                }),
+            ),
+            (
+                6,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": "true",
+                    "count": 2
+                }),
+            ),
+            (
+                6,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": 1,
+                    "count": 2
+                }),
+            ),
+            (
+                6,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": null,
+                    "count": 2
+                }),
+            ),
+            (
+                6,
+                json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "same_owner": "yes",
+                    "count": 1
+                }),
+            ),
+            (
+                6,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "teammate",
+                    "same_owner": true,
+                    "count": 2
+                }),
+            ),
+            (
+                5,
+                json!({
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "any",
+                    "same_owner": true,
+                    "count": 1
+                }),
+            ),
+        ];
+        for (version, bad) in malformed {
+            assert!(
+                validate_object_domain(version, bad.as_object().unwrap(), true, true).is_err(),
+                "expected v{version} refusal for {bad}"
+            );
+        }
     }
 }

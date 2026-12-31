@@ -47,8 +47,8 @@ NULL_LAYER_VALUES = {"none", "n/a", ""}
 REQUIRED_OWNERSHIP_LAYERS = ("schema", "lowering", "admission", "execution")
 
 
-def extract_rust_symbols(text: str) -> set[str]:
-    """Extract top-level (and `#[cfg(test)] mod` top-level) Rust item names."""
+def extract_rust_symbols(text: str, *, include_tests: bool = True) -> set[str]:
+    """Extract top-level (and optionally `#[cfg(test)] mod` top-level) Rust item names."""
     symbols: set[str] = set()
     brace_depth = 0
     pending_cfg_test = False
@@ -66,10 +66,13 @@ def extract_rust_symbols(text: str) -> set[str]:
 
         in_test_mod = test_brace_depth is not None
         is_decl_level = (brace_depth == 0) or (
-            in_test_mod and test_brace_depth is not None and brace_depth == test_brace_depth
+            include_tests
+            and in_test_mod
+            and test_brace_depth is not None
+            and brace_depth == test_brace_depth
         )
 
-        if is_decl_level:
+        if is_decl_level and (include_tests or not (in_test_mod or pending_cfg_test)):
             m = CONST_FN_RE.match(line)
             if m:
                 symbols.add(m.group(1))
@@ -248,11 +251,15 @@ def validate_repo(repo: Path) -> tuple[list[str], dict[str, int]]:
             errors.append(f"{retired}: library module must have non-empty current_symbols")
 
         primary_symbols: set[str] = set()
+        production_symbols: set[str] = set()
         if isinstance(current_path, str) and current_path:
             cp = repo / current_path
             if cp.is_file() and not is_test_module(entry):
-                primary_symbols = extract_rust_symbols(cp.read_text(encoding="utf-8"))
+                cp_text = cp.read_text(encoding="utf-8")
+                primary_symbols = extract_rust_symbols(cp_text, include_tests=True)
+                production_symbols = extract_rust_symbols(cp_text, include_tests=False)
 
+        prod_matched = 0
         for sym in current_symbols:
             if not isinstance(sym, str) or not sym.strip():
                 errors.append(f"{retired}: invalid symbol in current_symbols: {sym!r}")
@@ -265,6 +272,8 @@ def validate_repo(repo: Path) -> tuple[list[str], dict[str, int]]:
                 )
             else:
                 stats["verified_symbols"] += 1
+                if sym in production_symbols:
+                    prod_matched += 1
 
             if current_path:
                 primary_key = (current_path, sym)
@@ -275,6 +284,19 @@ def validate_repo(repo: Path) -> tuple[list[str], dict[str, int]]:
                     )
                 else:
                     seen_primary_sym[primary_key] = retired
+
+        if (
+            current_path
+            and not is_test_module(entry)
+            and current_symbols
+            and (repo / current_path).is_file()
+            and prod_matched == 0
+        ):
+            errors.append(
+                f"{retired}: non-test owner '{current_path}' must declare at least one "
+                f"production symbol outside #[cfg(test)] (found only test/non-production "
+                f"symbols: {current_symbols})"
+            )
 
         # ownership layers
         ownership = entry.get("ownership")

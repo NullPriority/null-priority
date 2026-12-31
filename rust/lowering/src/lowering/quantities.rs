@@ -1107,10 +1107,266 @@ fn missing_w8_scalar_amount_error(
     ))
 }
 
+/// Originating cost provider for a paid-object quantity binding.
+///
+/// Spell additional-cost sacrifices and activation-cost sacrifices are kept
+/// distinct so neither consumer can bind the other's slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PaidObjectProvider {
+    SpellAdditionalSacrifice,
+    ActivationSacrifice,
+}
+
+/// Verified unique paid-object sacrifice slot tagged with its cost provider.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PaidObjectSlot {
+    SpellAdditionalSacrifice(CostSlotId),
+    ActivationSacrifice(CostSlotId),
+}
+
+impl PaidObjectSlot {
+    pub(super) const fn slot(self) -> CostSlotId {
+        match self {
+            Self::SpellAdditionalSacrifice(slot) | Self::ActivationSacrifice(slot) => slot,
+        }
+    }
+
+    pub(super) const fn provider(self) -> PaidObjectProvider {
+        match self {
+            Self::SpellAdditionalSacrifice(_) => PaidObjectProvider::SpellAdditionalSacrifice,
+            Self::ActivationSacrifice(_) => PaidObjectProvider::ActivationSacrifice,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PaidSlotBinding {
+    Verified(PaidObjectSlot),
+    // Temporary compatibility wrapper for unmigrated callers of
+    // `lower_amount_with_bindings`; still rejects `CostSlotId::SOURCE`.
+    Legacy(CostSlotId),
+}
+
+fn is_battlefield_zone_predicate(pred: &Map<String, Value>) -> bool {
+    pred.get("zones")
+        .and_then(Value::as_array)
+        .is_some_and(|zones| zones.len() == 1 && zones[0].as_str() == Some("battlefield"))
+}
+
+fn checked_paid_slot_index(idx: usize) -> LoweringResult<CostSlotId> {
+    let slot_index = u16::try_from(idx)
+        .map_err(|_| LoweringError::native("paid-object slot index overflows u16"))?;
+    let slot = CostSlotId(slot_index);
+    if slot == CostSlotId::SOURCE {
+        return Err(LoweringError::native(
+            "paid-object amount cannot bind CostSlotId::SOURCE",
+        ));
+    }
+    Ok(slot)
+}
+
+/// Resolve the unique zero-based sacrifice-cost slot from `ability.cost_schema`
+/// for the requested provider, rejecting absent, ambiguous, multi-object,
+/// non-battlefield, or cross-provider schemas.
+pub(super) fn resolve_paid_sacrifice_slot(
+    cost_schema: Option<&Value>,
+    provider: PaidObjectProvider,
+) -> LoweringResult<PaidObjectSlot> {
+    let schema = cost_schema.and_then(Value::as_object).ok_or_else(|| {
+        LoweringError::native(match provider {
+            PaidObjectProvider::SpellAdditionalSacrifice => {
+                "paid-object stat must bind a verified additional-cost slot"
+            }
+            PaidObjectProvider::ActivationSacrifice => {
+                "paid-object stat must bind a verified activation-cost slot"
+            }
+        })
+    })?;
+    match provider {
+        PaidObjectProvider::SpellAdditionalSacrifice => {
+            if schema.contains_key("choices") {
+                return Err(LoweringError::native(
+                    "paid-object spell sacrifice amount cannot bind an activation-cost schema",
+                ));
+            }
+            let has_additional = schema.contains_key("additional_costs");
+            let has_objects = schema.contains_key("objects");
+            if has_additional && has_objects {
+                return Err(LoweringError::native(
+                    "paid-object spell sacrifice cost schema is ambiguous",
+                ));
+            }
+            let mut matched_slot = None;
+            if has_additional {
+                let rows = schema["additional_costs"].as_array().ok_or_else(|| {
+                    LoweringError::native(
+                        "paid-object spell additional_costs must be an array",
+                    )
+                })?;
+                for (idx, raw) in rows.iter().enumerate() {
+                    let entry = raw.as_object().ok_or_else(|| {
+                        LoweringError::native(
+                            "paid-object spell additional cost entry must be an object",
+                        )
+                    })?;
+                    let kind = entry.get("kind").and_then(Value::as_str);
+                    let is_sacrifice = kind == Some("sacrifice")
+                        || (kind == Some("zone_change")
+                            && entry.get("operation").and_then(Value::as_str)
+                                == Some("sacrifice_one"));
+                    if !is_sacrifice {
+                        continue;
+                    }
+                    let count = entry.get("count").ok_or_else(|| {
+                        LoweringError::native(
+                            "paid-object spell sacrifice requires exact count 1",
+                        )
+                    })?;
+                    if exact_u32(count, "additional_costs.count")? != 1 {
+                        return Err(LoweringError::native(
+                            "paid-object spell sacrifice must sacrifice exactly one object",
+                        ));
+                    }
+                    if !entry
+                        .get("predicate")
+                        .and_then(Value::as_object)
+                        .is_some_and(is_battlefield_zone_predicate)
+                    {
+                        return Err(LoweringError::native(
+                            "paid-object spell sacrifice must target the battlefield",
+                        ));
+                    }
+                    if matched_slot.replace(idx).is_some() {
+                        return Err(LoweringError::native(
+                            "paid-object spell sacrifice slot is ambiguous",
+                        ));
+                    }
+                }
+            } else if has_objects {
+                let rows = schema["objects"].as_array().ok_or_else(|| {
+                    LoweringError::native("paid-object spell objects must be an array")
+                })?;
+                for (idx, raw) in rows.iter().enumerate() {
+                    let entry = raw.as_object().ok_or_else(|| {
+                        LoweringError::native(
+                            "paid-object spell object cost entry must be an object",
+                        )
+                    })?;
+                    if entry.get("kind").and_then(Value::as_str) != Some("sacrifice") {
+                        continue;
+                    }
+                    if let Some(count) = entry.get("count") {
+                        if exact_u32(count, "objects.count")? != 1 {
+                            return Err(LoweringError::native(
+                                "paid-object spell sacrifice must sacrifice exactly one object",
+                            ));
+                        }
+                    }
+                    if matched_slot.replace(idx).is_some() {
+                        return Err(LoweringError::native(
+                            "paid-object spell sacrifice slot is ambiguous",
+                        ));
+                    }
+                }
+            }
+            let idx = matched_slot.ok_or_else(|| {
+                LoweringError::native("paid-object stat must bind a verified additional-cost slot")
+            })?;
+            Ok(PaidObjectSlot::SpellAdditionalSacrifice(
+                checked_paid_slot_index(idx)?,
+            ))
+        }
+        PaidObjectProvider::ActivationSacrifice => {
+            if schema.contains_key("objects") || schema.contains_key("additional_costs") {
+                return Err(LoweringError::native(
+                    "paid-object activation stat cannot bind a spell additional-cost schema",
+                ));
+            }
+            let choices = schema
+                .get("choices")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "paid-object stat must bind a verified activation-cost slot",
+                    )
+                })?;
+            let mut matched_slot = None;
+            for (idx, raw) in choices.iter().enumerate() {
+                let entry = raw.as_object().ok_or_else(|| {
+                    LoweringError::native("activation cost choice must be an object")
+                })?;
+                let is_sacrifice = matches!(
+                    entry.get("k").and_then(Value::as_str),
+                    Some("sacrifice" | "sacrifice_one")
+                );
+                if !is_sacrifice {
+                    continue;
+                }
+                let count = entry.get("n").ok_or_else(|| {
+                    LoweringError::native(
+                        "paid-object activation sacrifice requires exact count `n`",
+                    )
+                })?;
+                if exact_u32(count, "choices.n")? != 1 {
+                    return Err(LoweringError::native(
+                        "paid-object activation sacrifice must sacrifice exactly one object",
+                    ));
+                }
+                if entry.get("z").and_then(Value::as_str) != Some("battlefield") {
+                    return Err(LoweringError::native(
+                        "paid-object activation sacrifice must target the battlefield",
+                    ));
+                }
+                if matched_slot.replace(idx).is_some() {
+                    return Err(LoweringError::native(
+                        "paid-object activation sacrifice slot is ambiguous",
+                    ));
+                }
+            }
+            let idx = matched_slot.ok_or_else(|| {
+                LoweringError::native("paid-object stat must bind a verified activation-cost slot")
+            })?;
+            Ok(PaidObjectSlot::ActivationSacrifice(
+                checked_paid_slot_index(idx)?,
+            ))
+        }
+    }
+}
+
+fn require_paid_slot(
+    binding: Option<PaidSlotBinding>,
+    expected: PaidObjectProvider,
+    missing_msg: &'static str,
+) -> LoweringResult<CostSlotId> {
+    let slot = match binding {
+        None => return Err(LoweringError::native(missing_msg)),
+        Some(PaidSlotBinding::Verified(verified)) => {
+            if verified.provider() != expected {
+                return Err(LoweringError::native(match expected {
+                    PaidObjectProvider::SpellAdditionalSacrifice => {
+                        "paid-object spell sacrifice amount cannot bind an activation-cost slot"
+                    }
+                    PaidObjectProvider::ActivationSacrifice => {
+                        "paid-object activation stat cannot bind a spell additional-cost slot"
+                    }
+                }));
+            }
+            verified.slot()
+        }
+        Some(PaidSlotBinding::Legacy(slot)) => slot,
+    };
+    if slot == CostSlotId::SOURCE {
+        return Err(LoweringError::native(
+            "paid-object amount cannot bind CostSlotId::SOURCE",
+        ));
+    }
+    Ok(slot)
+}
+
 fn lower_scalar_amount(
     raw: &Value,
     map: &Map<String, Value>,
-    paid_slot: Option<CostSlotId>,
+    paid_slot: Option<PaidSlotBinding>,
     schema_version: u16,
 ) -> LoweringResult<AmountExpr> {
     let origin = map.get("origin").and_then(Value::as_str);
@@ -1182,9 +1438,11 @@ fn lower_scalar_amount(
         }
         (Some("paid_sacrifice_creature_stat"), 9) if binding.is_none() => {
             let characteristic = parse_effective_stat(&map["characteristic"])?;
-            let slot = paid_slot.ok_or_else(|| {
-                LoweringError::native("paid-object stat must bind a verified additional-cost slot")
-            })?;
+            let slot = require_paid_slot(
+                paid_slot,
+                PaidObjectProvider::SpellAdditionalSacrifice,
+                "paid-object stat must bind a verified additional-cost slot",
+            )?;
             AmountExpr::Captured(BoundAmountRef::PaidObject {
                 slot,
                 characteristic: PaidObjectCharacteristic::from(characteristic),
@@ -1192,9 +1450,11 @@ fn lower_scalar_amount(
         }
         (Some("paid_activation_creature_stat"), 13) if schema_version >= 6 && binding.is_none() => {
             let characteristic = parse_effective_stat(&map["characteristic"])?;
-            let slot = paid_slot.ok_or_else(|| {
-                LoweringError::native("paid-object stat must bind a verified activation-cost slot")
-            })?;
+            let slot = require_paid_slot(
+                paid_slot,
+                PaidObjectProvider::ActivationSacrifice,
+                "paid-object stat must bind a verified activation-cost slot",
+            )?;
             AmountExpr::Captured(BoundAmountRef::PaidObject {
                 slot,
                 characteristic: PaidObjectCharacteristic::from(characteristic),
@@ -1205,11 +1465,11 @@ fn lower_scalar_amount(
                 && binding.is_none()
                 && map["characteristic"].as_str() == Some("mana_value") =>
         {
-            let slot = paid_slot.ok_or_else(|| {
-                LoweringError::native(
-                    "paid-object mana value must bind a verified additional-cost slot",
-                )
-            })?;
+            let slot = require_paid_slot(
+                paid_slot,
+                PaidObjectProvider::SpellAdditionalSacrifice,
+                "paid-object mana value must bind a verified additional-cost slot",
+            )?;
             AmountExpr::Captured(BoundAmountRef::PaidObject {
                 slot,
                 characteristic: PaidObjectCharacteristic::ManaValue,
@@ -1348,7 +1608,7 @@ fn lower_paid_addon_amount(
 
 fn lower_adjusted_amount(
     map: &Map<String, Value>,
-    paid_slot: Option<CostSlotId>,
+    paid_slot: Option<PaidSlotBinding>,
     paid_addon: Option<(CostSlotId, &Value)>,
     schema_version: u16,
 ) -> LoweringResult<AmountExpr> {
@@ -1378,7 +1638,7 @@ fn lower_adjusted_amount(
             )));
         }
     }
-    let inner = lower_amount_with_bindings(&map["expr"], paid_slot, paid_addon, schema_version)?;
+    let inner = lower_amount_with_slot_binding(&map["expr"], paid_slot, paid_addon, schema_version)?;
     let arithmetic =
         parse_amount_arithmetic(map, "multiplier", schema_version)?.ok_or_else(|| {
             LoweringError::native("adjusted_effect_amount cannot use identity arithmetic")
@@ -1386,9 +1646,38 @@ fn lower_adjusted_amount(
     wrap_amount_arithmetic(inner, Some(arithmetic))
 }
 
+/// Lower one exact amount operand with a provider-typed paid-object sacrifice slot.
+pub(super) fn lower_amount_with_paid_object(
+    raw: &Value,
+    paid_object: Option<PaidObjectSlot>,
+    paid_addon: Option<(CostSlotId, &Value)>,
+    schema_version: u16,
+) -> LoweringResult<AmountExpr> {
+    lower_amount_with_slot_binding(
+        raw,
+        paid_object.map(PaidSlotBinding::Verified),
+        paid_addon,
+        schema_version,
+    )
+}
+
 pub(super) fn lower_amount_with_bindings(
     raw: &Value,
     paid_slot: Option<CostSlotId>,
+    paid_addon: Option<(CostSlotId, &Value)>,
+    schema_version: u16,
+) -> LoweringResult<AmountExpr> {
+    lower_amount_with_slot_binding(
+        raw,
+        paid_slot.map(PaidSlotBinding::Legacy),
+        paid_addon,
+        schema_version,
+    )
+}
+
+fn lower_amount_with_slot_binding(
+    raw: &Value,
+    paid_slot: Option<PaidSlotBinding>,
     paid_addon: Option<(CostSlotId, &Value)>,
     schema_version: u16,
 ) -> LoweringResult<AmountExpr> {
@@ -5941,5 +6230,329 @@ mod tests {
             lower_public_condition(&more_life, 6).unwrap(),
             PublicCondition::ControllerMoreLifeThanOpponent
         );
+    }
+
+    #[test]
+    fn resolves_unique_paid_sacrifice_slot_and_separates_spell_vs_activation_providers() {
+        // Positive: spell additional_costs (direct sacrifice at slot 0, slot 1 after discard, zone_change sacrifice_one).
+        let spell_slot0 = json!({
+            "additional_costs": [{
+                "choice_field": "sacrifice_cards",
+                "count": 1,
+                "kind": "sacrifice",
+                "predicate": { "zones": ["battlefield"], "types_any": ["creature"] }
+            }]
+        });
+        assert_eq!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_slot0),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .unwrap(),
+            PaidObjectSlot::SpellAdditionalSacrifice(CostSlotId(0))
+        );
+
+        let spell_slot1 = json!({
+            "additional_costs": [
+                {
+                    "count": 1,
+                    "kind": "zone_change",
+                    "operation": "discard_one",
+                    "predicate": { "zones": ["hand"] }
+                },
+                {
+                    "count": 1,
+                    "kind": "zone_change",
+                    "operation": "sacrifice_one",
+                    "predicate": { "zones": ["battlefield"], "types_all": ["creature"] }
+                }
+            ]
+        });
+        assert_eq!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_slot1),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .unwrap(),
+            PaidObjectSlot::SpellAdditionalSacrifice(CostSlotId(1))
+        );
+
+        let spell_legacy = json!({
+            "objects": [{ "kind": "sacrifice" }]
+        });
+        assert_eq!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_legacy),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .unwrap(),
+            PaidObjectSlot::SpellAdditionalSacrifice(CostSlotId(0))
+        );
+
+        // Positive: activation compact choices (slot 0 and slot 1 after tap).
+        let act_slot0 = json!({
+            "choices": [{ "k": "sacrifice_one", "n": 1, "z": "battlefield" }]
+        });
+        assert_eq!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_slot0),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .unwrap(),
+            PaidObjectSlot::ActivationSacrifice(CostSlotId(0))
+        );
+
+        let act_slot1 = json!({
+            "choices": [
+                { "k": "tap", "n": 1, "z": "battlefield" },
+                { "k": "sacrifice", "n": 1, "z": "battlefield" }
+            ]
+        });
+        assert_eq!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_slot1),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .unwrap(),
+            PaidObjectSlot::ActivationSacrifice(CostSlotId(1))
+        );
+
+        // Negative: absent, ambiguous, multi-object, non-battlefield, missing predicate, mixed schema.
+        assert!(
+            resolve_paid_sacrifice_slot(None, PaidObjectProvider::SpellAdditionalSacrifice)
+                .is_err()
+        );
+        assert!(
+            resolve_paid_sacrifice_slot(None, PaidObjectProvider::ActivationSacrifice).is_err()
+        );
+        let act_no_sac = json!({ "choices": [{ "k": "tap", "n": 1, "z": "battlefield" }] });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_no_sac),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .is_err()
+        );
+        let act_ambiguous = json!({
+            "choices": [
+                { "k": "sacrifice_one", "n": 1, "z": "battlefield" },
+                { "k": "sacrifice_one", "n": 1, "z": "battlefield" }
+            ]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_ambiguous),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .is_err()
+        );
+        let act_count_two = json!({
+            "choices": [{ "k": "sacrifice_one", "n": 2, "z": "battlefield" }]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_count_two),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .is_err()
+        );
+        let act_wrong_zone = json!({
+            "choices": [{ "k": "sacrifice_one", "n": 1, "z": "hand" }]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_wrong_zone),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .is_err()
+        );
+        let spell_ambiguous = json!({
+            "additional_costs": [
+                { "count": 1, "kind": "sacrifice", "predicate": { "zones": ["battlefield"] } },
+                { "count": 1, "kind": "sacrifice", "predicate": { "zones": ["battlefield"] } }
+            ]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_ambiguous),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+        let spell_count_two = json!({
+            "additional_costs": [
+                { "count": 2, "kind": "sacrifice", "predicate": { "zones": ["battlefield"] } }
+            ]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_count_two),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+        let spell_missing_pred = json!({
+            "additional_costs": [{ "count": 1, "kind": "sacrifice" }]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_missing_pred),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+        let spell_wrong_zone = json!({
+            "additional_costs": [
+                { "count": 1, "kind": "sacrifice", "predicate": { "zones": ["graveyard"] } }
+            ]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_wrong_zone),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+        let spell_mixed = json!({
+            "objects": [{ "kind": "sacrifice" }],
+            "additional_costs": [
+                { "count": 1, "kind": "sacrifice", "predicate": { "zones": ["battlefield"] } }
+            ]
+        });
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_mixed),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+
+        // Negative: cross-provider schema rejection.
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&act_slot0),
+                PaidObjectProvider::SpellAdditionalSacrifice,
+            )
+            .is_err()
+        );
+        assert!(
+            resolve_paid_sacrifice_slot(
+                Some(&spell_slot0),
+                PaidObjectProvider::ActivationSacrifice,
+            )
+            .is_err()
+        );
+
+        // Lowering with typed PaidObjectSlot preserves slot index & enforces provider separation.
+        let spell_power = json!({
+            "schema_version": 9,
+            "kind": "scalar_effect_amount",
+            "origin": "paid_sacrifice_creature_stat",
+            "characteristic": "power",
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        let spell_mv = json!({
+            "schema_version": 12,
+            "kind": "scalar_effect_amount",
+            "origin": "paid_sacrifice_mana_value",
+            "characteristic": "mana_value",
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        let act_toughness = json!({
+            "schema_version": 13,
+            "kind": "scalar_effect_amount",
+            "origin": "paid_activation_creature_stat",
+            "characteristic": "toughness",
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+
+        let spell_verified = PaidObjectSlot::SpellAdditionalSacrifice(CostSlotId(1));
+        let act_verified = PaidObjectSlot::ActivationSacrifice(CostSlotId(1));
+
+        assert_eq!(
+            lower_amount_with_paid_object(&spell_power, Some(spell_verified), None, 6).unwrap(),
+            AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: CostSlotId(1),
+                characteristic: PaidObjectCharacteristic::Power,
+            })
+        );
+        assert_eq!(
+            lower_amount_with_paid_object(&spell_mv, Some(spell_verified), None, 6).unwrap(),
+            AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: CostSlotId(1),
+                characteristic: PaidObjectCharacteristic::ManaValue,
+            })
+        );
+        assert_eq!(
+            lower_amount_with_paid_object(&act_toughness, Some(act_verified), None, 6).unwrap(),
+            AmountExpr::Captured(BoundAmountRef::PaidObject {
+                slot: CostSlotId(1),
+                characteristic: PaidObjectCharacteristic::Toughness,
+            })
+        );
+
+        // Adjusted amount forwards the typed PaidObjectSlot.
+        let adjusted_act = json!({
+            "schema_version": 1,
+            "kind": "adjusted_effect_amount",
+            "expr": act_toughness,
+            "multiplier": 2
+        });
+        assert_eq!(
+            lower_amount_with_paid_object(&adjusted_act, Some(act_verified), None, 6).unwrap(),
+            AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::Captured(BoundAmountRef::PaidObject {
+                    slot: CostSlotId(1),
+                    characteristic: PaidObjectCharacteristic::Toughness,
+                })),
+                arithmetic: AmountArithmetic {
+                    multiplier: 2,
+                    offset: 0,
+                    divisor: None,
+                    rounding: None,
+                },
+            }
+        );
+
+        // Negative: provider mismatch rejected in both directions.
+        assert!(lower_amount_with_paid_object(&spell_power, Some(act_verified), None, 6).is_err());
+        assert!(lower_amount_with_paid_object(&spell_mv, Some(act_verified), None, 6).is_err());
+        assert!(
+            lower_amount_with_paid_object(&act_toughness, Some(spell_verified), None, 6).is_err()
+        );
+
+        // Negative: CostSlotId::SOURCE rejected on both typed and legacy entrypoints.
+        assert!(
+            lower_amount_with_paid_object(
+                &spell_power,
+                Some(PaidObjectSlot::SpellAdditionalSacrifice(CostSlotId::SOURCE)),
+                None,
+                6,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_amount_with_paid_object(
+                &act_toughness,
+                Some(PaidObjectSlot::ActivationSacrifice(CostSlotId::SOURCE)),
+                None,
+                6,
+            )
+            .is_err()
+        );
+        assert!(
+            lower_amount_with_bindings(&act_toughness, Some(CostSlotId::SOURCE), None, 6).is_err()
+        );
+
+        // Negative: non-null binding_id remains rejected.
+        let mut bound_act = act_toughness.clone();
+        bound_act["binding_id"] = json!("b1");
+        assert!(lower_amount_with_paid_object(&bound_act, Some(act_verified), None, 6).is_err());
     }
 }

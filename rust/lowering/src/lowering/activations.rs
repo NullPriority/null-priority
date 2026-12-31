@@ -27,9 +27,9 @@ use self::catalog::{ActivationFlags, CATALOG, CREW, FIXED_COUNTER_KEYWORD, FIXED
 use self::equipment::{canonical_equip, equip_planeswalker_target_schema, equip_target_schema, granted_equip_activation, is_verified_equip_builtin_key, reconfigure_activation, reconfigure_target_schema, reconfigure_unattach_condition, verified_restricted_equip_target_schema};
 use self::granted::{is_catalogless_granted_battlefield_activation, lower_catalogless_granted_with_choices, lower_compact_granted_choices};
 use self::keywords::{crew_activation, level_up_activation, try_non_battlefield_access};
-use self::mana::{lower_mana_result, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
+use self::mana::{SELECTED_COST_V3, lower_mana_result, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
 use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_key, price_options};
-use self::requirements::{activation_limit_value, checked_life_payment, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
+use self::requirements::{activation_limit_value, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
 use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, selected_object_payment};
 use self::zone_returns::{is_aura_self_bounce_return, own_graveyard_return, parse_pending_announced_x_activation_cost, parse_pending_energy_activation_cost};
 
@@ -481,6 +481,10 @@ pub fn lower_activation(
             }
         }
 
+        if let Some(power_up) = checked_power_up_descriptor(ctx, ability, raw, &mut requirements)? {
+            expected.insert("power_up".into(), power_up);
+        }
+
         if let Some(raw_limit) = raw.get("activation_limit") {
             if let Some(limit) = activation_limit_value(ctx, ability, raw_limit)? {
                 push_activation_limit(&mut requirements, limit)?;
@@ -608,6 +612,19 @@ pub fn lower_activation(
             }
         }
     }
+
+    let is_selected_cost_mana = ctx.schema_version >= 6
+        && flags.mana_ability
+        && !graveyard
+        && !exile_source
+        && !flags.sorcery_speed
+        && loyalty_delta.is_none()
+        && requirements.is_empty()
+        && supplemental
+            .as_ref()
+            .is_some_and(is_mana_tap_or_sacrifice_supplemental)
+        && authorities.len() == 1
+        && handler_id(authorities[0]) == Some(SELECTED_COST_V3);
 
     if let Some(search) = raw.get("library_search_types") {
         if search != &json!([]) {
@@ -816,6 +833,17 @@ pub fn lower_activation(
             obj.insert("ability_local_mana_reduction".into(), local_red.clone());
         }
     }
+    if let Some(raw_power_up) = raw.get("power_up").filter(|v| !v.is_null()) {
+        let has_power_up = requirements.limit == Some(ActivationUseLimit::PowerUpOnce)
+            || requirements
+                .extra_limits
+                .contains(&ActivationUseLimit::PowerUpOnce);
+        if has_power_up {
+            if let Some(obj) = expected_cost.as_object_mut() {
+                obj.insert("power_up".into(), raw_power_up.clone());
+            }
+        }
+    }
     if announced_x_symbols > 0 {
         if let Some(obj) = expected_cost.as_object_mut() {
             obj.insert("announced_x_symbols".into(), json!(announced_x_symbols));
@@ -927,6 +955,7 @@ pub fn lower_activation(
             && !flags.tap_source
             && !flags.sorcery_speed
             && ability.target_schema.is_none()
+            && !is_selected_cost_mana
         {
             let activation = crate::lowering::activations::mana::non_tap::lower_tap_free_mana_activation(
                 ctx.schema_version,
@@ -973,7 +1002,7 @@ pub fn lower_activation(
             return Ok(Some(AbilityKind::Activated { activation }));
         }
         if authorities.len() != 1
-            || !flags.tap_source
+            || (!flags.tap_source && !is_selected_cost_mana)
             || flags.sorcery_speed
             || !ability.effects.is_empty()
             || ability.target_schema.is_some()

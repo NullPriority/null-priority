@@ -88,7 +88,6 @@ pub(super) fn lower_fixed_public_intervening(schema_version: u16, node: &Value) 
     Some(ic)
 }
 
-#[allow(dead_code)]
 pub(super) fn lower_previous_turn_spell_intervening(
     schema_version: u16,
     node: &Value,

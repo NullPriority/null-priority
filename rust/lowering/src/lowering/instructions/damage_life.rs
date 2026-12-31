@@ -916,7 +916,7 @@ fn lower_lose_life_base(
     if ctx.schema_version < 6 {
         return Err(err("lose_life requires schema version 6+"));
     }
-    let _ = require_ability(ctx)?;
+    let ability = require_ability(ctx)?;
 
     // Each-opponent scope.
     if map.contains_key("scope") {
@@ -959,9 +959,24 @@ fn lower_lose_life_base(
             }
             RecipientRef::AnnouncedTarget { slot: 0 }
         }
+        "$context.player" => {
+            if !targets.is_empty() {
+                return Err(err("context player lose_life requires no targets"));
+            }
+            if !matches!(
+                ability.event.as_str(),
+                "step.begin" | "spell.cast" | "card.drawn"
+            ) || ability.active_zone != "battlefield"
+            {
+                return Err(err(
+                    "context player lose_life requires a battlefield step/spell/draw trigger",
+                ));
+            }
+            RecipientRef::ContextPlayer
+        }
         other => {
             return Err(err(format!(
-                "lose_life requires `$controller` or `$target.0`, got `{other}`"
+                "lose_life requires `$controller`, `$target.0`, or `$context.player`, got `{other}`"
             )));
         }
     };
@@ -2097,5 +2112,102 @@ mod tests {
             "count": 0
         }));
         assert!(lower_draw_base(&ctx_v6, &zero_count, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn lower_lose_life_context_player_v6_accepts_step_spell_and_draw() {
+        let mut derivs = Vec::new();
+        let instr = obj(json!({
+            "op": "lose_life",
+            "player": "$context.player",
+            "amount": 2
+        }));
+        for event in ["step.begin", "spell.cast", "card.drawn"] {
+            let (rec, prog) = life_ctx_data(Some("{2}{B}"), event, "battlefield");
+            let base_v6 = LoweringContext::new(&rec, &prog, 6);
+            let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+            assert_eq!(
+                lower_lose_life(&ctx_v6, &instr, &[], &mut derivs).unwrap(),
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::Fixed(2),
+                        losers: RecipientRef::ContextPlayer,
+                        gain: CompanionGain::None,
+                    },
+                },
+                "event {event} should lower $context.player lose_life"
+            );
+        }
+    }
+
+    #[test]
+    fn lower_lose_life_context_player_rejects_adjacent_and_v5() {
+        let mut derivs = Vec::new();
+        let instr = obj(json!({
+            "op": "lose_life",
+            "player": "$context.player",
+            "amount": 2
+        }));
+
+        // Schema version < 6 rejected.
+        let (rec, prog) = life_ctx_data(Some("{2}{B}"), "step.begin", "battlefield");
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap();
+        assert!(lower_lose_life_base(&ctx_v5, &instr, &[], &mut derivs).is_err());
+
+        // Non-empty target list rejected.
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+        assert!(
+            lower_lose_life_base(&ctx_v6, &instr, &[TargetRequirement::Player], &mut derivs)
+                .is_err()
+        );
+
+        // Unrelated event rejected.
+        for bad_event in ["resolve", "permanent.tap", "permanent.enter"] {
+            let zone = if bad_event == "resolve" {
+                "stack"
+            } else {
+                "battlefield"
+            };
+            let (bad_rec, bad_prog) = life_ctx_data(Some("{2}{B}"), bad_event, zone);
+            let bad_base = LoweringContext::new(&bad_rec, &bad_prog, 6);
+            let bad_ctx = bad_base.for_ability(&bad_prog.abilities[0]).unwrap();
+            assert!(
+                lower_lose_life_base(&bad_ctx, &instr, &[], &mut derivs).is_err(),
+                "event {bad_event} must not admit $context.player lose_life"
+            );
+        }
+
+        // Wrong active zone rejected.
+        let (gy_rec, gy_prog) = life_ctx_data(Some("{2}{B}"), "step.begin", "graveyard");
+        let gy_base = LoweringContext::new(&gy_rec, &gy_prog, 6);
+        let gy_ctx = gy_base.for_ability(&gy_prog.abilities[0]).unwrap();
+        assert!(lower_lose_life_base(&gy_ctx, &instr, &[], &mut derivs).is_err());
+
+        // Malformed / extra key rejected.
+        let extra = obj(json!({
+            "op": "lose_life",
+            "player": "$context.player",
+            "amount": 2,
+            "extra": true
+        }));
+        assert!(lower_lose_life_base(&ctx_v6, &extra, &[], &mut derivs).is_err());
+
+        // Zero amount rejected.
+        let zero = obj(json!({
+            "op": "lose_life",
+            "player": "$context.player",
+            "amount": 0
+        }));
+        assert!(lower_lose_life_base(&ctx_v6, &zero, &[], &mut derivs).is_err());
+
+        // Unknown player ref rejected.
+        let unknown = obj(json!({
+            "op": "lose_life",
+            "player": "$opponent",
+            "amount": 2
+        }));
+        assert!(lower_lose_life_base(&ctx_v6, &unknown, &[], &mut derivs).is_err());
     }
 }

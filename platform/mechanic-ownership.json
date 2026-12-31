@@ -2499,11 +2499,12 @@
       "mechanism": "attached ops (attached permanent)",
       "current_path": "rust/rules-runtime/src/game/effects/attached_permanent.rs",
       "current_symbols": [
-        "ACTOR",
-        "AURA_ID",
-        "CREATURE_ID",
-        "LAND_ID",
-        "OPPONENT"
+        "add_counters_attached",
+        "modify_attached_eot",
+        "regenerate_attached",
+        "resolve_attached_permanent",
+        "tap_attached",
+        "untap_attached"
       ],
       "ownership": {
         "schema": "rust/rules-runtime/src/generated_wire.rs",
@@ -2611,11 +2612,8 @@
       "mechanism": "counters sets (counter placement)",
       "current_path": "rust/rules-runtime/src/game/effects/counter_placement.rs",
       "current_symbols": [
-        "CASTER",
-        "CREATURE",
-        "OPPONENT",
-        "SPELL",
-        "counter_count"
+        "execute_place_counters_on_set",
+        "execute_place_player_counters"
       ],
       "ownership": {
         "schema": "rust/rules-runtime/src/generated_wire.rs",

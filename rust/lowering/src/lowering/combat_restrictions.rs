@@ -3317,6 +3317,33 @@ pub fn lower_declaration_restriction(
         );
     }
 
+    if kind == "source_block_pair" {
+        if schema_version < 6 {
+            return Err(LoweringError::native(
+                "source_block_pair requires schema version 6",
+            ));
+        }
+        let spec_ver = exact_u64(
+            map.get("schema_version").unwrap_or(&Value::Null),
+            "source_block_pair.schema_version",
+        )?;
+        let required = match map.get("required") {
+            None => false,
+            Some(raw_required) => exact_bool(raw_required, "source_block_pair.required")?,
+        };
+        let valid_v1 = spec_ver == 1 && !required && !map.contains_key("required") && map.len() == 2;
+        let valid_v2 = spec_ver == 2 && required && map.len() == 3;
+        if !(valid_v1 || valid_v2) {
+            return Err(LoweringError::native(
+                "source_block_pair requires strictly { kind, schema_version: 1 } or { kind, schema_version: 2, required: true }",
+            ));
+        }
+        let role = if required { "requirement" } else { "prohibition" };
+        return Err(LoweringError::native(format!(
+            "source_block_pair ({role}) requires a duration-bound directed (attacker, blocker) runtime declaration rule"
+        )));
+    }
+
     let restriction: DeclarationRestriction = serde_json::from_value(raw.clone())
         .map_err(|err| LoweringError::native(format!("invalid declaration restriction: {err}")))?;
     validate_restriction(restriction, schema_version)
@@ -5312,5 +5339,69 @@ mod tests {
             false,
         );
         assert!(lower_combat_restriction(&ctx, &compared).is_err());
+    }
+
+    #[test]
+    fn validates_source_block_pair_shape_and_v6_gate() {
+        let prohibition = json!({ "schema_version": 1, "kind": "source_block_pair" });
+        let requirement = json!({ "schema_version": 2, "kind": "source_block_pair", "required": true });
+
+        // v6 gate: schema version < 6 rejects both roles explicitly.
+        for spec in [&prohibition, &requirement] {
+            let err = lower_declaration_restriction(spec, 5)
+                .expect_err("source_block_pair must require schema version 6");
+            assert!(
+                err.to_string().contains("schema version 6"),
+                "unexpected v5 error: {err}"
+            );
+        }
+
+        // Valid v1 prohibition and v2 requirement are distinguished and fail at the missing
+        // directed pair runtime variant (never conflating must-block with cannot-block).
+        let err_prohibit = lower_declaration_restriction(&prohibition, 6)
+            .expect_err("awaiting directed runtime rule");
+        assert!(
+            err_prohibit.to_string().contains("source_block_pair (prohibition)"),
+            "unexpected prohibition error: {err_prohibit}"
+        );
+        let err_require = lower_declaration_restriction(&requirement, 6)
+            .expect_err("awaiting directed runtime rule");
+        assert!(
+            err_require.to_string().contains("source_block_pair (requirement)"),
+            "unexpected requirement error: {err_require}"
+        );
+
+        // Adjacent allowed block restrictions remain unaffected.
+        assert_eq!(
+            lower_declaration_restriction(&json!("cant_block"), 6).unwrap(),
+            DeclarationRestriction::CantBlock
+        );
+        assert_eq!(
+            lower_declaration_restriction(&json!("block_this_turn"), 6).unwrap(),
+            DeclarationRestriction::BlockEachCombatIfAble
+        );
+        assert_eq!(
+            lower_declaration_restriction(&json!("be_blocked_this_turn"), 6).unwrap(),
+            DeclarationRestriction::MustBeBlockedIfAble
+        );
+
+        // Malformed shapes reject strictly.
+        let malformed = [
+            json!({ "schema_version": 1, "kind": "source_block_pair", "required": false }),
+            json!({ "schema_version": 1, "kind": "source_block_pair", "required": true }),
+            json!({ "schema_version": 2, "kind": "source_block_pair" }),
+            json!({ "schema_version": 2, "kind": "source_block_pair", "required": false }),
+            json!({ "schema_version": 2, "kind": "source_block_pair", "required": 1 }),
+            json!({ "schema_version": 3, "kind": "source_block_pair", "required": true }),
+            json!({ "schema_version": 1, "kind": "source_block_pair", "extra": true }),
+        ];
+        for bad in malformed {
+            let err = lower_declaration_restriction(&bad, 6)
+                .expect_err("malformed source_block_pair must reject");
+            assert!(
+                !err.to_string().contains("runtime declaration rule"),
+                "malformed shape bypassed schema check for {bad}: {err}"
+            );
+        }
     }
 }

@@ -179,6 +179,30 @@ class TestMechanicOwnershipValidator(unittest.TestCase):
             errors, _ = validator.validate_repo(root)
             self.assertTrue(any("w9_new.rs" in e for e in errors), errors)
 
+    def test_non_test_owner_with_only_cfg_test_symbols_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mod = _sample_module(current_symbols=["lower_sample"])
+            test_only_src = (
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    const HELPER: u32 = 1;\n"
+                "    pub fn lower_sample() {}\n"
+                "}\n"
+            )
+            _write_minimal_repo(
+                root,
+                _base_index([mod]),
+                {"rust/lowering/src/lowering/sample/home.rs": test_only_src},
+            )
+            prod_syms = validator.extract_rust_symbols(test_only_src, include_tests=False)
+            self.assertEqual(prod_syms, set())
+            errors, _ = validator.validate_repo(root)
+            self.assertTrue(
+                any("production symbol" in e and "home.rs" in e for e in errors),
+                errors,
+            )
+
     def test_forbidden_keys_and_private_paths_fail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

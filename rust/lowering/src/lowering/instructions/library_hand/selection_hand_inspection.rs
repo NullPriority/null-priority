@@ -5,10 +5,13 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
 
 use crate::lowering::context::{
-    LoweringResult, err, exact_bool, exact_keys as has_exact_keys, exact_str, exact_u32,
+    LoweringContext, LoweringResult, err, exact_bool, exact_keys as has_exact_keys, exact_str,
+    exact_u32,
 };
 use crate::lowering::instructions::library_hand::inspection_hand_inspection::parse_color_code;
 // ---------------------------------------------------------------------------
@@ -19,12 +22,31 @@ use crate::lowering::instructions::library_hand::inspection_hand_inspection::par
 // ---------------------------------------------------------------------------
 
 pub(crate) const OP_INSPECT_TARGET_LIBRARY: &str = "inspect_target_library";
+pub(crate) const CAP_INSPECT_TARGET_LIBRARY: &str = "library.inspect.fixed_target_player";
+pub(crate) const CAP_REVALIDATE_RESOLUTION: &str = "target.revalidate_resolution";
+pub(crate) const CAP_DESTINATION_REPLACEMENT: &str = "zone.change.destination_replacement";
 pub(crate) const OP_HAND_LIBRARY_REDRAW: &str = "hand_library_redraw";
 pub(crate) const OP_REVEAL_COLORED_HAND_THEN_EFFECT: &str = "reveal_colored_hand_then_effect";
 
 const INSPECT_TARGET_LIBRARY_KEYS: &[&str] = &["inspection", "op", "player", "target"];
 const INSPECT_TARGET_LIBRARY_INNER_KEYS: &[&str] =
     &["count", "mode", "opponent_only", "schema_version"];
+const INSPECT_TARGET_LIBRARY_MIN_COUNT: u16 = 1;
+const INSPECT_TARGET_LIBRARY_MAX_COUNT: u16 = 3;
+const INSPECT_TARGET_LIBRARY_CAPABILITIES_LOOK: &[&str] = &[
+    CAP_INSPECT_TARGET_LIBRARY,
+    CAP_REVALIDATE_RESOLUTION,
+];
+const INSPECT_TARGET_LIBRARY_CAPABILITIES_MOVE: &[&str] = &[
+    CAP_INSPECT_TARGET_LIBRARY,
+    CAP_REVALIDATE_RESOLUTION,
+    CAP_DESTINATION_REPLACEMENT,
+];
+const INSPECT_TARGET_LIBRARY_EVENTS: &[(&str, &str)] = &[
+    ("resolve", "stack"),
+    ("activate", "battlefield"),
+    ("permanent.enter.self", "battlefield"),
+];
 
 const HAND_LIBRARY_REDRAW_KEYS: &[&str] = &["actor", "op", "player", "redraw"];
 const HAND_LIBRARY_REDRAW_INNER_KEYS: &[&str] = &[
@@ -44,8 +66,8 @@ const REVEAL_COLORED_V3_KEYS: &[&str] = &["result", "schema_version", "subtype"]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TargetLibraryInspectionMode {
-    /// Look privately at top `count` cards without moving them (6 nodes: Dewdrop Spy,
-    /// Merfolk Observer, Mishra's Bauble, Moonring Island, Rootwater Mystic, Orcish Spy,
+    /// Look privately at top `count` cards without moving them (7 nodes: Dewdrop Spy,
+    /// Merfolk Observer, Mishra's Bauble, Moonring Island, Orcish Spy, Rootwater Mystic,
     /// Saheeli's Silverwing).
     Look,
     /// Look privately at top `count` card(s) and optionally put into graveyard (3 nodes:
@@ -80,16 +102,60 @@ pub(crate) struct InspectTargetLibrarySpec {
 }
 
 impl InspectTargetLibrarySpec {
-    /// Returns the exact minimal `Operation` AST gap diagnostic.
+    /// Returns the closed capability set required by this inspection mode.
+    pub(crate) const fn required_capabilities(&self) -> &'static [&'static str] {
+        match self.mode {
+            TargetLibraryInspectionMode::Look => INSPECT_TARGET_LIBRARY_CAPABILITIES_LOOK,
+            TargetLibraryInspectionMode::MayGraveyard
+            | TargetLibraryInspectionMode::OneGraveyard
+            | TargetLibraryInspectionMode::OneExile => INSPECT_TARGET_LIBRARY_CAPABILITIES_MOVE,
+        }
+    }
+
+    /// Validates the closed `TargetLibraryInspectionSpec` invariants shared by
+    /// lowering and future artifact construction.
+    pub(crate) fn validate_invariants(&self) -> LoweringResult<()> {
+        if !(INSPECT_TARGET_LIBRARY_MIN_COUNT..=INSPECT_TARGET_LIBRARY_MAX_COUNT)
+            .contains(&self.count)
+        {
+            return Err(err(format!(
+                "inspect_target_library count {} must be within {}..={}",
+                self.count, INSPECT_TARGET_LIBRARY_MIN_COUNT, INSPECT_TARGET_LIBRARY_MAX_COUNT
+            )));
+        }
+        if self.mode == TargetLibraryInspectionMode::MayGraveyard && self.count != 1 {
+            return Err(err(format!(
+                "inspect_target_library mode `may_graveyard` requires count=1, got {}",
+                self.count
+            )));
+        }
+        if self.target_slot != 0 {
+            return Err(err(format!(
+                "inspect_target_library target_slot must be 0, got {}",
+                self.target_slot
+            )));
+        }
+        Ok(())
+    }
+
+    /// Returns the exact minimal `Operation` AST gap and registry/runtime request.
     pub(crate) fn missing_operation_diagnostic(&self) -> String {
         format!(
-            "inspect_target_library (mode={}, count={}, opponent_only={}, target=${}) \
-             requires new artifact variant Operation::InspectTargetLibrary \
-             {{ target: u8, count: u16, mode: TargetLibraryInspectionMode, opponent_only: bool }} \
-             with hidden-info ForeignPilot guard",
+            "inspect_target_library (mode={}, count={}, opponent_only={}, viewer=$controller, \
+             owner=$target.{}, capabilities={:?}) requires: (1) new artifact variant \
+             Operation::InspectTargetLibrary {{ target: u8, count: u16, \
+             mode: TargetLibraryInspectionMode, opponent_only: bool }} with hidden-info \
+             ForeignPilot guard (viewer=$controller != owner=$target.{}; never fall back to \
+             controller's library on illegal target); (2) cross-seat library inspection support \
+             in state/private_domains.rs (inspect_private_domain rejects actor != owner) and \
+             state/library.rs (library_knowledge keyed by ObjectId instead of (ObjectId, SeatId) \
+             and checks card.owner == look.viewer); (3) OPCODE_TABLE registration for \
+             `inspect_target_library` in lowering/instructions.rs",
             self.mode.as_str(),
             self.count,
             self.opponent_only,
+            self.target_slot,
+            self.required_capabilities(),
             self.target_slot
         )
     }
@@ -167,8 +233,11 @@ pub(crate) fn validate_inspect_target_library(
             "inspect_target_library count {count_u32} exceeds u16::MAX"
         ))
     })?;
-    if count == 0 {
-        return Err(err("inspect_target_library count must be positive"));
+    if !(INSPECT_TARGET_LIBRARY_MIN_COUNT..=INSPECT_TARGET_LIBRARY_MAX_COUNT).contains(&count) {
+        return Err(err(format!(
+            "inspect_target_library count {count} must be within {}..={}",
+            INSPECT_TARGET_LIBRARY_MIN_COUNT, INSPECT_TARGET_LIBRARY_MAX_COUNT
+        )));
     }
     let opponent_only = exact_bool(
         inner
@@ -190,25 +259,61 @@ pub(crate) fn validate_inspect_target_library(
             )));
         }
     };
-    if targets.is_empty() {
-        return Err(err("inspect_target_library requires a player target"));
+    if targets.len() != 1 {
+        return Err(err(format!(
+            "inspect_target_library requires exactly 1 player target, got {}",
+            targets.len()
+        )));
     }
     match (&targets[0], opponent_only) {
-        (TargetRequirement::OpponentPlayer, true)
-        | (TargetRequirement::Player, false) => {}
-        (TargetRequirement::OpponentPlayer, false) => {}
+        (TargetRequirement::OpponentPlayer, true) | (TargetRequirement::Player, false) => {}
         (other, _) => {
             return Err(err(format!(
                 "inspect_target_library target mismatch: target={other:?}, opponent_only={opponent_only}"
             )));
         }
     }
-    Ok(InspectTargetLibrarySpec {
+    let spec = InspectTargetLibrarySpec {
         count,
         mode,
         opponent_only,
         target_slot: 0,
-    })
+    };
+    spec.validate_invariants()?;
+    Ok(spec)
+}
+
+/// Strictly validate an `inspect_target_library` node against schema version,
+/// ability event/zone, required capabilities, and viewer/target separation, then
+/// fail closed with the exact missing `Operation::InspectTargetLibrary` and
+/// registry/runtime request. Matches `instructions.rs::Handler` signature so the
+/// registry owner can wire `("inspect_target_library", lower_inspect_target_library)`.
+pub(crate) fn lower_inspect_target_library(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec = validate_inspect_target_library(map, ctx.schema_version, targets)?;
+    let ability = ctx
+        .current_ability
+        .ok_or_else(|| err("inspect_target_library requires an enclosing ability context"))?;
+    if !INSPECT_TARGET_LIBRARY_EVENTS
+        .contains(&(ability.event.as_str(), ability.active_zone.as_str()))
+    {
+        return Err(err(format!(
+            "inspect_target_library unsupported (event, active_zone)=({}, {})",
+            ability.event, ability.active_zone
+        )));
+    }
+    for cap in spec.required_capabilities() {
+        if !ctx.has_capability(cap) {
+            return Err(err(format!(
+                "inspect_target_library lacks required capability `{cap}`"
+            )));
+        }
+    }
+    Err(err(spec.missing_operation_diagnostic()))
 }
 
 /// Closed player scope for `hand_library_redraw` (13 nodes / 11 cards; 10 commander-legal).
@@ -632,6 +737,363 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn inspect_target_library_enforces_count_bounds_and_mode_constraints() {
+        for (count, mode, opponent_only, target, expected_mode) in [
+            (1, "look", false, TargetRequirement::Player, TargetLibraryInspectionMode::Look),
+            (3, "look", false, TargetRequirement::Player, TargetLibraryInspectionMode::Look),
+            (1, "look", true, TargetRequirement::OpponentPlayer, TargetLibraryInspectionMode::Look),
+            (
+                1,
+                "may_graveyard",
+                false,
+                TargetRequirement::Player,
+                TargetLibraryInspectionMode::MayGraveyard,
+            ),
+            (
+                2,
+                "one_graveyard",
+                false,
+                TargetRequirement::Player,
+                TargetLibraryInspectionMode::OneGraveyard,
+            ),
+            (
+                2,
+                "one_exile",
+                true,
+                TargetRequirement::OpponentPlayer,
+                TargetLibraryInspectionMode::OneExile,
+            ),
+        ] {
+            let node = json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": {
+                    "schema_version": 1,
+                    "mode": mode,
+                    "count": count,
+                    "opponent_only": opponent_only
+                }
+            });
+            let spec = validate_inspect_target_library(
+                node.as_object().unwrap(),
+                6,
+                &[target],
+            )
+            .unwrap();
+            assert_eq!(spec.mode, expected_mode);
+            assert_eq!(spec.count, count);
+            assert_eq!(spec.opponent_only, opponent_only);
+            assert_eq!(spec.target_slot, 0);
+        }
+
+        // Reject count 0, count 4, may_graveyard with count 2, unknown mode, inner sv != 1.
+        for bad in [
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 1, "mode": "look", "count": 0, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 1, "mode": "look", "count": 4, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 1, "mode": "may_graveyard", "count": 2, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 1, "mode": "reorder", "count": 3, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 2, "mode": "look", "count": 1, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "extra": true,
+                "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false }
+            }),
+            json!({
+                "op": "inspect_target_library",
+                "player": "$controller",
+                "target": "$target.0",
+                "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false, "extra": true }
+            }),
+        ] {
+            assert!(
+                validate_inspect_target_library(
+                    bad.as_object().unwrap(),
+                    6,
+                    &[TargetRequirement::Player],
+                )
+                .is_err(),
+                "expected malformed inspect_target_library to fail closed: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn inspect_target_library_enforces_authorized_viewer_and_target_isolation() {
+        let base_any = json!({
+            "op": "inspect_target_library",
+            "player": "$controller",
+            "target": "$target.0",
+            "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false }
+        });
+
+        // Viewer must stay `$controller` (never rebound to `$target.0` or opponent).
+        let wrong_viewer = json!({
+            "op": "inspect_target_library",
+            "player": "$target.0",
+            "target": "$target.0",
+            "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false }
+        });
+        assert!(
+            validate_inspect_target_library(
+                wrong_viewer.as_object().unwrap(),
+                6,
+                &[TargetRequirement::Player],
+            )
+            .is_err()
+        );
+
+        // Target owner must stay `$target.0` (never silently fall back to `$controller`).
+        let self_target = json!({
+            "op": "inspect_target_library",
+            "player": "$controller",
+            "target": "$controller",
+            "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false }
+        });
+        assert!(
+            validate_inspect_target_library(
+                self_target.as_object().unwrap(),
+                6,
+                &[TargetRequirement::Player],
+            )
+            .is_err()
+        );
+
+        // Target arity and relation must match exactly.
+        assert!(
+            validate_inspect_target_library(base_any.as_object().unwrap(), 6, &[]).is_err()
+        );
+        assert!(
+            validate_inspect_target_library(
+                base_any.as_object().unwrap(),
+                6,
+                &[TargetRequirement::Player, TargetRequirement::Player],
+            )
+            .is_err()
+        );
+        assert!(
+            validate_inspect_target_library(
+                base_any.as_object().unwrap(),
+                6,
+                &[TargetRequirement::OpponentPlayer],
+            )
+            .is_err()
+        );
+        assert!(
+            validate_inspect_target_library(
+                base_any.as_object().unwrap(),
+                6,
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+
+        // Destination replacement capability is required iff mode moves a card.
+        let look_spec = InspectTargetLibrarySpec {
+            count: 1,
+            mode: TargetLibraryInspectionMode::Look,
+            opponent_only: false,
+            target_slot: 0,
+        };
+        assert_eq!(
+            look_spec.required_capabilities(),
+            &[CAP_INSPECT_TARGET_LIBRARY, CAP_REVALIDATE_RESOLUTION]
+        );
+        for moving_mode in [
+            TargetLibraryInspectionMode::MayGraveyard,
+            TargetLibraryInspectionMode::OneGraveyard,
+            TargetLibraryInspectionMode::OneExile,
+        ] {
+            let spec = InspectTargetLibrarySpec {
+                count: 1,
+                mode: moving_mode,
+                opponent_only: false,
+                target_slot: 0,
+            };
+            assert_eq!(
+                spec.required_capabilities(),
+                &[
+                    CAP_INSPECT_TARGET_LIBRARY,
+                    CAP_REVALIDATE_RESOLUTION,
+                    CAP_DESTINATION_REPLACEMENT,
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn lower_inspect_target_library_gates_context_capabilities_and_reports_missing_variant() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut derivatives = Vec::new();
+
+        let make_ability = |event: &str, active_zone: &str, caps: &[&str]| AbilityIR {
+            event: event.to_owned(),
+            active_zone: active_zone.to_owned(),
+            capability_dependencies: caps.iter().map(|c| (*c).to_owned()).collect(),
+            ..AbilityIR::default()
+        };
+
+        let look_node = json!({
+            "op": "inspect_target_library",
+            "player": "$controller",
+            "target": "$target.0",
+            "inspection": { "schema_version": 1, "mode": "look", "count": 1, "opponent_only": false }
+        });
+        let exile_node = json!({
+            "op": "inspect_target_library",
+            "player": "$controller",
+            "target": "$target.0",
+            "inspection": { "schema_version": 1, "mode": "one_exile", "count": 2, "opponent_only": true }
+        });
+
+        let look_caps = [CAP_INSPECT_TARGET_LIBRARY, CAP_REVALIDATE_RESOLUTION];
+        let move_caps = [
+            CAP_INSPECT_TARGET_LIBRARY,
+            CAP_REVALIDATE_RESOLUTION,
+            CAP_DESTINATION_REPLACEMENT,
+        ];
+
+        // Schema v5 fails closed even with valid capabilities.
+        let ab_ok = make_ability("activate", "battlefield", &look_caps);
+        let ctx_v5 = LoweringContext {
+            current_ability: Some(&ab_ok),
+            ..LoweringContext::new(&record, &program, 5)
+        };
+        assert!(
+            lower_inspect_target_library(
+                &ctx_v5,
+                look_node.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivatives,
+            )
+            .unwrap_err()
+            .message
+            .contains("schema version 6+")
+        );
+
+        // Missing capability fails closed before emitting missing-variant request.
+        let ab_missing_cap = make_ability("activate", "battlefield", &[CAP_INSPECT_TARGET_LIBRARY]);
+        let ctx_missing_cap = LoweringContext {
+            current_ability: Some(&ab_missing_cap),
+            ..LoweringContext::new(&record, &program, 6)
+        };
+        assert!(
+            lower_inspect_target_library(
+                &ctx_missing_cap,
+                look_node.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivatives,
+            )
+            .unwrap_err()
+            .message
+            .contains(CAP_REVALIDATE_RESOLUTION)
+        );
+
+        let ab_no_repl = make_ability("activate", "battlefield", &look_caps);
+        let ctx_no_repl = LoweringContext {
+            current_ability: Some(&ab_no_repl),
+            ..LoweringContext::new(&record, &program, 6)
+        };
+        assert!(
+            lower_inspect_target_library(
+                &ctx_no_repl,
+                exile_node.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivatives,
+            )
+            .unwrap_err()
+            .message
+            .contains(CAP_DESTINATION_REPLACEMENT)
+        );
+
+        // Unsupported event/zone fails closed.
+        let ab_bad_event = make_ability("creature.dies.self", "battlefield", &look_caps);
+        let ctx_bad_event = LoweringContext {
+            current_ability: Some(&ab_bad_event),
+            ..LoweringContext::new(&record, &program, 6)
+        };
+        assert!(
+            lower_inspect_target_library(
+                &ctx_bad_event,
+                look_node.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivatives,
+            )
+            .unwrap_err()
+            .message
+            .contains("unsupported (event, active_zone)")
+        );
+
+        // Valid v6 look (ETB & activate) and one_exile report exact AST/runtime/registry gap.
+        for (event, zone, node, targets, caps) in [
+            (
+                "permanent.enter.self",
+                "battlefield",
+                &look_node,
+                vec![TargetRequirement::Player],
+                &look_caps[..],
+            ),
+            (
+                "activate",
+                "battlefield",
+                &exile_node,
+                vec![TargetRequirement::OpponentPlayer],
+                &move_caps[..],
+            ),
+        ] {
+            let ab = make_ability(event, zone, caps);
+            let ctx = LoweringContext {
+                current_ability: Some(&ab),
+                ..LoweringContext::new(&record, &program, 6)
+            };
+            let msg = lower_inspect_target_library(
+                &ctx,
+                node.as_object().unwrap(),
+                &targets,
+                &mut derivatives,
+            )
+            .unwrap_err()
+            .message;
+            assert!(msg.contains("Operation::InspectTargetLibrary"), "{msg}");
+            assert!(msg.contains("ForeignPilot"), "{msg}");
+            assert!(msg.contains("viewer=$controller"), "{msg}");
+            assert!(msg.contains("owner=$target.0"), "{msg}");
+            assert!(msg.contains("OPCODE_TABLE"), "{msg}");
+            assert!(derivatives.is_empty());
+        }
     }
 
     #[test]

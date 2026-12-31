@@ -6,7 +6,9 @@ use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
 use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaOutput};
 use _np_rules_native::game::artifacts::activation_requirements::{ActivationRequirements, ActivationUseLimit};
-use _np_rules_native::game::artifacts::{AbilityKind, ManaCost};
+use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use _np_rules_native::game::artifacts::{AbilityKind, CardType, CombatStateFilter, ControllerRelation, ManaCost, ObjectPredicate};
+use _np_rules_native::game::state::Zone;
 
 use super::catalog::{ActivationFlags, CATALOG, COUNTER_KEYWORD_CAPABILITY, CREW, CREW_CAPABILITY, CYCLING, ENCORE, ENCORE_CAPABILITY, FIXED_COUNTER_KEYWORD, FIXED_MANA_OUTPUT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, HAND_EXILE_MANA, HAND_EXILE_MANA_CAPABILITY, ONCE_PER_TURN_CAPABILITY, SourceMeta, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, base_cost, catalog_matches, expected_catalog_map, expected_cost_schema, extract_metadata, handler_id, mana_cost_to_json, mana_is_nonzero, parse_catalog_context, parse_handler_envelope, partition_handlers, require_ordinary_cost_text, stack_activation_for_version};
 use super::mana::lower_fixed_modes;
@@ -201,9 +203,13 @@ fn validate_ninjutsu_choice(choice: &Value) -> LoweringResult<()> {
         || map.get("another") != Some(&json!(false))
         || map.get("card_type") != Some(&Value::Null)
         || predicate.get("controller").and_then(Value::as_str) != Some("$actor")
+        || !matches!(predicate.get("owner"), None | Some(Value::Null))
+        || !matches!(predicate.get("exclude_ref"), None | Some(Value::Null))
+        || predicate.get("known_to_actor") != Some(&json!(true))
         || predicate.get("types_all") != Some(&json!(["creature"]))
         || predicate.get("zones") != Some(&json!(["battlefield"]))
         || state_pred.get("attacking") != Some(&json!(true))
+        || !matches!(state_pred.get("blocking"), None | Some(Value::Null))
     {
         return Err(LoweringError::native(
             "Ninjutsu cost choice differs from fixed return_unblocked_attacker_to_owner_hand predicate",
@@ -311,6 +317,22 @@ fn parse_ninjutsu_spec(
             "Ninjutsu activation catalog retains an unported field or cost",
         ));
     }
+    let expected_cost_text = format!(
+        "{cost_text}, reveal this card, return an unblocked attacking creature you control to its owner's hand"
+    );
+    let oracle_lower = meta.oracle_line.trim_start().to_ascii_lowercase();
+    let is_commander_prefix = oracle_lower.starts_with("commander ninjutsu ");
+    let is_normal_prefix = oracle_lower.starts_with("ninjutsu ");
+    if commander != is_commander_prefix || (!commander && !is_normal_prefix) {
+        return Err(LoweringError::native(
+            "Ninjutsu commander flag disagrees with oracle_line prefix",
+        ));
+    }
+    if meta.cost_text != expected_cost_text {
+        return Err(LoweringError::native(
+            "Ninjutsu catalog cost_text differs from fixed reveal-and-return-unblocked-attacker cost",
+        ));
+    }
     let expected_effect = json!({
         "op": NINJUTSU_EFFECT_OP,
         "attack_target": "$context.fixed_combat_return",
@@ -336,6 +358,45 @@ fn parse_ninjutsu_spec(
     })
 }
 
+fn unblocked_attacking_creature_predicate() -> ObjectPredicate {
+    ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Any,
+        types_all: vec![CardType::Creature],
+        combat_state: Some(CombatStateFilter::UnblockedAttacking),
+        ..ObjectPredicate::default()
+    }
+}
+
+fn build_ninjutsu_activation_spec(spec: &NinjutsuSpec) -> LoweringResult<ActivationSpec> {
+    let access = if spec.commander {
+        ActivationAccess::HandOrCommandOwner
+    } else {
+        ActivationAccess::HandOwner
+    };
+    let activation = ActivationSpec {
+        access,
+        timing: ActivationTiming::Priority,
+        cost: ActivationCost {
+            selected_cost: Some(SelectedCost {
+                operation: SelectedOperation::ReturnToOwnerHand,
+                access: PayerAccess::ControlledBattlefield,
+                source_relation: SourceRelation::Another,
+                count: 1,
+                predicate: Some(unblocked_attacking_creature_predicate()),
+            }),
+            ..base_cost(spec.mana, false, false)
+        },
+        result: ActivationResult::Stack,
+        spend_restriction: None,
+        requirements: ActivationRequirements::default(),
+    };
+    activation
+        .validate_for_version(None, 6)
+        .map_err(LoweringError::native)?;
+    Ok(activation)
+}
+
 fn lower_ninjutsu(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -343,15 +404,15 @@ fn lower_ninjutsu(
     descriptor: &Value,
 ) -> LoweringResult<AbilityKind> {
     let spec = parse_ninjutsu_spec(ctx, ability, catalog, descriptor)?;
-    if spec.commander {
-        Err(LoweringError::native(
-            "Commander Ninjutsu (ability.activated.ninjutsu.v1) parsed cleanly but cannot lower to ActivationSpec (SelectedOperation::ReturnToOwnerHand and CombatStateFilter::UnblockedAttacking exist): missing runtime AST additions: (1) ActivationAccess::HandOrCommandOwner (currently only HandOwner), (2) hand/command reveal source cost marker + return_unblocked_attacker_to_owner_hand binding to $context.fixed_combat_return, (3) Effect op ninjutsu_entry (enter tapped and attacking same recipient), (4) ActivationSpec::validate_zone_access allowance for non-discard/non-exile return-attacker cost",
-        ))
+    let _validated = build_ninjutsu_activation_spec(&spec)?;
+    let access_name = if spec.commander {
+        "ActivationAccess::HandOrCommandOwner"
     } else {
-        Err(LoweringError::native(
-            "Ninjutsu activation (ability.activated.ninjutsu.v1) parsed cleanly but cannot lower to ActivationSpec (SelectedOperation::ReturnToOwnerHand and CombatStateFilter::UnblockedAttacking exist): missing runtime AST additions: (1) hand reveal source cost marker + return_unblocked_attacker_to_owner_hand binding to $context.fixed_combat_return, (2) Effect op ninjutsu_entry (enter tapped and attacking same recipient), (3) ActivationSpec::validate_zone_access allowance for non-discard/non-exile HandOwner return-attacker cost",
-        ))
-    }
+        "ActivationAccess::HandOwner"
+    };
+    Err(LoweringError::native(format!(
+        "Ninjutsu activation (ability.activated.ninjutsu.v1) validated cleanly as {access_name} with SelectedOperation::ReturnToOwnerHand + CombatStateFilter::UnblockedAttacking, but stays fail-closed until runtime execution lands: (1) actions/activation.rs does not execute spec.cost.selected_cost, enforce ninjutsu_return_candidates (unblocked attacker + combat epoch + PaidUnblockedDeparture binding to $context.fixed_combat_return), or record hand/command reveal visibility, (2) scheduler/continuation.rs::expected_source_cost lacks non-exile HandOwner/HandOrCommandOwner reveal/return-attacker branch and hand-incarnation resolution recheck, (3) no Operation::NinjutsuEntry (ninjutsu_entry) effect lowering binding combat::aims::EnteringAttack with require_tapped=true, (4) selected_costs.rs SELECTED_COST_TABLE lacks return_unblocked_attacker_to_owner_hand (and activations.rs hardcodes selected_cost: None)"
+    )))
 }
 
 pub(super) fn crew_effect() -> Value {
@@ -1646,12 +1707,25 @@ mod tests {
         assert!(!parsed.commander);
         assert_eq!(parsed.mana, mana);
         assert_eq!(parsed.cost_text, "{2}{U}{U}");
+        let activation = build_ninjutsu_activation_spec(&parsed).expect("typed spec validates");
+        assert_eq!(activation.access, ActivationAccess::HandOwner);
+        assert_eq!(activation.timing, ActivationTiming::Priority);
+        assert_eq!(activation.result, ActivationResult::Stack);
+        assert_eq!(activation.cost.mana, mana);
+        assert!(!activation.cost.exile_source);
+        assert!(!activation.cost.tap_source);
+        assert!(!activation.cost.sacrifice_source);
+        assert!(activation.validate_for_version(None, 5).is_err());
+        assert!(activation.validate_for_version(None, 6).is_ok());
         let err = try_non_battlefield_access(&ctx, &program.abilities[0])
-            .expect_err("ninjutsu must fail closed until AST additions exist")
+            .expect_err("ninjutsu must fail closed until runtime execution exists")
             .to_string();
+        assert!(err.contains("ActivationAccess::HandOwner"));
+        assert!(err.contains("CombatStateFilter::UnblockedAttacking"));
+        assert!(err.contains("actions/activation.rs"));
+        assert!(err.contains("scheduler/continuation.rs"));
         assert!(err.contains("return_unblocked_attacker_to_owner_hand"));
         assert!(err.contains("ninjutsu_entry"));
-        assert!(err.contains("ActivationSpec::validate_zone_access"));
     }
 
     #[test]
@@ -1671,10 +1745,116 @@ mod tests {
         )
         .expect("commander ninjutsu spec parses with hand+command zones");
         assert!(parsed.commander);
+        let activation = build_ninjutsu_activation_spec(&parsed).expect("commander spec validates");
+        assert_eq!(activation.access, ActivationAccess::HandOrCommandOwner);
+        assert_ne!(activation.access, ActivationAccess::HandOwner);
+        assert!(activation.validate_for_version(None, 5).is_err());
+        assert!(activation.validate_for_version(None, 6).is_ok());
         let err = try_non_battlefield_access(&ctx, &program.abilities[0])
             .expect_err("commander ninjutsu must fail closed")
             .to_string();
-        assert!(err.contains("HandOrCommandOwner"));
+        assert!(err.contains("ActivationAccess::HandOrCommandOwner"));
+        assert!(err.contains("ninjutsu_entry"));
+    }
+
+    #[test]
+    fn ninjutsu_typed_spec_enforces_unblocked_attacker_and_owner_hand_return() {
+        let mana = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let ab = ninjutsu_fixture(false, mana, "{1}{U}", NINJUTSU_RETURN_CHOICE_KIND);
+        let (record, program) = test_ctx("Creature — Human Ninja", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let parsed = parse_ninjutsu_spec(
+            &ctx,
+            &program.abilities[0],
+            &program.abilities[0].handlers[1],
+            &program.abilities[0].handlers[0],
+        )
+        .expect("ninjutsu spec parses");
+        let activation = build_ninjutsu_activation_spec(&parsed).expect("typed spec validates");
+        let selected = activation
+            .cost
+            .selected_cost
+            .as_ref()
+            .expect("selected return cost required");
+        assert_eq!(selected.operation, SelectedOperation::ReturnToOwnerHand);
+        assert_eq!(selected.access, PayerAccess::ControlledBattlefield);
+        assert_eq!(selected.source_relation, SourceRelation::Another);
+        assert_eq!(selected.count, 1);
+        let predicate = selected.predicate.as_ref().expect("predicate required");
+        assert_eq!(predicate.zones, vec![Zone::Battlefield]);
+        assert_eq!(predicate.controller, ControllerRelation::Any);
+        assert!(predicate.owner.is_none());
+        assert_eq!(predicate.types_all, vec![CardType::Creature]);
+        assert_eq!(
+            predicate.combat_state,
+            Some(CombatStateFilter::UnblockedAttacking)
+        );
+    }
+
+    #[test]
+    fn ninjutsu_rejects_blocked_attacker_and_owner_restriction() {
+        let mana = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let mut blocked = ninjutsu_fixture(false, mana, "{1}{U}", NINJUTSU_RETURN_CHOICE_KIND);
+        blocked.handlers[1]["ability"]["choices"][0]["predicate"]["state_predicate"]["blocking"] =
+            json!(true);
+        let (record, program) = test_ctx("Creature — Ninja", vec![blocked]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
+
+        let mut owner_locked = ninjutsu_fixture(false, mana, "{1}{U}", NINJUTSU_RETURN_CHOICE_KIND);
+        owner_locked.handlers[1]["ability"]["choices"][0]["predicate"]["owner"] = json!("$actor");
+        let (record, program) = test_ctx("Creature — Ninja", vec![owner_locked]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn ninjutsu_rejects_mismatched_prefix_cost_text_source_flags_effect_and_pre_v6() {
+        let mana = ManaCost {
+            generic: 0,
+            colored: [0, 1, 1, 0, 0, 0],
+        };
+        // Normal descriptor with Commander Ninjutsu oracle prefix.
+        let mut bad_prefix = ninjutsu_fixture(false, mana, "{U}{B}", NINJUTSU_RETURN_CHOICE_KIND);
+        let cmd_line = "Commander Ninjutsu {U}{B} ({U}{B}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)";
+        bad_prefix.handlers[0]["ability"]["oracle_line"] = json!(cmd_line);
+        bad_prefix.handlers[1]["ability"]["oracle_line"] = json!(cmd_line);
+        let (record, program) = test_ctx("Creature — Ninja", vec![bad_prefix]);
+        assert!(try_non_battlefield_access(&LoweringContext::new(&record, &program, 6), &program.abilities[0]).is_err());
+
+        // Missing reveal clause in catalog cost_text.
+        let mut bad_cost = ninjutsu_fixture(false, mana, "{U}{B}", NINJUTSU_RETURN_CHOICE_KIND);
+        bad_cost.handlers[1]["ability"]["cost_text"] = json!("{U}{B}");
+        let (record, program) = test_ctx("Creature — Ninja", vec![bad_cost]);
+        assert!(try_non_battlefield_access(&LoweringContext::new(&record, &program, 6), &program.abilities[0]).is_err());
+
+        // Reject discard_source=true and exile_source=true.
+        for field in ["discard_source", "exile_source"] {
+            let mut bad_flag = ninjutsu_fixture(false, mana, "{U}{B}", NINJUTSU_RETURN_CHOICE_KIND);
+            bad_flag.handlers[1]["ability"][field] = json!(true);
+            let (record, program) = test_ctx("Creature — Ninja", vec![bad_flag]);
+            assert!(try_non_battlefield_access(&LoweringContext::new(&record, &program, 6), &program.abilities[0]).is_err());
+        }
+
+        // Reject wrong attack_target binding.
+        let mut bad_effect = ninjutsu_fixture(false, mana, "{U}{B}", NINJUTSU_RETURN_CHOICE_KIND);
+        bad_effect.effects = vec![json!({
+            "op": NINJUTSU_EFFECT_OP,
+            "attack_target": "$target.0",
+        })];
+        let (record, program) = test_ctx("Creature — Ninja", vec![bad_effect]);
+        assert!(try_non_battlefield_access(&LoweringContext::new(&record, &program, 6), &program.abilities[0]).is_err());
+
+        // Reject pre-v6 schema.
+        let pre_v6 = ninjutsu_fixture(false, mana, "{U}{B}", NINJUTSU_RETURN_CHOICE_KIND);
+        let (record, program) = test_ctx("Creature — Ninja", vec![pre_v6]);
+        assert!(try_non_battlefield_access(&LoweringContext::new(&record, &program, 5), &program.abilities[0]).is_err());
     }
 
     #[test]

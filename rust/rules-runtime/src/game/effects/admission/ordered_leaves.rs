@@ -376,6 +376,7 @@ pub(super) fn life_batch_recipients_admitted(
                 | RecipientRef::AnnouncedTarget { .. }
                 | RecipientRef::TargetController { .. }
                 | RecipientRef::DeclaredAttack
+                | RecipientRef::ContextPlayer
         )
         && match &batch.gain {
             crate::game::artifacts::recipient::CompanionGain::None => true,

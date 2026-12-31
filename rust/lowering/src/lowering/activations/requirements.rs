@@ -249,6 +249,48 @@ pub(super) fn activation_limit_value(
     }
 }
 
+/// Validate a pinned `power_up` catalog descriptor against the closed
+/// `PowerUpSpec { schema_version: 1 }` wire contract and bind it to
+/// `ActivationUseLimit::PowerUpOnce`.
+pub(super) fn checked_power_up_descriptor(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<Option<Value>> {
+    let Some(raw_power_up) = raw.get("power_up").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "activation power_up requires schema-v6",
+        ));
+    }
+    let obj = has_exact_keys(raw_power_up, &["schema_version"], "power_up")?;
+    if !is_version_one(&obj["schema_version"]) {
+        return Err(LoweringError::native(
+            "unsupported power_up schema_version; expected 1",
+        ));
+    }
+    if ability
+        .cost_schema
+        .as_ref()
+        .and_then(|schema| schema.get("power_up"))
+        != Some(raw_power_up)
+    {
+        return Err(LoweringError::native(
+            "activation power_up differs from its bound cost_schema",
+        ));
+    }
+    if raw.get("activation_limit").and_then(Value::as_str) != Some("power_up_once") {
+        return Err(LoweringError::native(
+            "activation power_up requires activation_limit \"power_up_once\"",
+        ));
+    }
+    push_activation_limit(requirements, ActivationUseLimit::PowerUpOnce)?;
+    Ok(Some(raw_power_up.clone()))
+}
+
 fn is_current_combat_condition(value: &Value) -> bool {
     let Some(map) = value.as_object() else {
         return false;
@@ -1114,5 +1156,120 @@ mod tests {
             "card_type": null
         });
         assert!(lower_activation_conditions(&ctx, &[bad_cond], &mut reqs2).is_err());
+    }
+
+    #[test]
+    fn checked_power_up_descriptor_binds_power_up_once_and_fails_closed() {
+        let record: CardRecord = serde_json::from_value(json!({})).expect("record");
+        let program: CardProgram = serde_json::from_value(json!({ "faces": [] })).expect("program");
+        let v6 = test_ctx(&record, &program, 6);
+        let v5 = test_ctx(&record, &program, 5);
+        let valid_power_up = json!({ "schema_version": 1 });
+        let ability = AbilityIR {
+            cost_schema: Some(json!({
+                "power_up": valid_power_up,
+                "activation_limit": "power_up_once"
+            })),
+            ..AbilityIR::default()
+        };
+
+        // Positive: closed { schema_version: 1 } with matching cost_schema and power_up_once.
+        let mut raw = Map::new();
+        raw.insert("power_up".into(), valid_power_up.clone());
+        raw.insert("activation_limit".into(), json!("power_up_once"));
+        let mut reqs = ActivationRequirements::default();
+        let lowered = checked_power_up_descriptor(&v6, &ability, &raw, &mut reqs)
+            .expect("valid power_up should lower");
+        assert_eq!(lowered, Some(valid_power_up.clone()));
+        assert_eq!(reqs.limit, Some(ActivationUseLimit::PowerUpOnce));
+
+        // Re-pushing power_up_once (as lower_activation does after checking activation_limit) is idempotent.
+        push_activation_limit(&mut reqs, ActivationUseLimit::PowerUpOnce)
+            .expect("idempotent push");
+        assert_eq!(reqs.limit, Some(ActivationUseLimit::PowerUpOnce));
+        assert!(reqs.extra_limits.is_empty());
+
+        // Absent or null power_up is a clean no-op.
+        let mut reqs_none = ActivationRequirements::default();
+        assert_eq!(
+            checked_power_up_descriptor(&v6, &ability, &Map::new(), &mut reqs_none).unwrap(),
+            None
+        );
+        assert!(reqs_none.limit.is_none());
+
+        let mut raw_null = Map::new();
+        raw_null.insert("power_up".into(), Value::Null);
+        assert_eq!(
+            checked_power_up_descriptor(&v6, &ability, &raw_null, &mut reqs_none).unwrap(),
+            None
+        );
+
+        // Rejects schema_version < 6.
+        let mut reqs_v5 = ActivationRequirements::default();
+        let err_v5 = checked_power_up_descriptor(&v5, &ability, &raw, &mut reqs_v5).unwrap_err();
+        assert!(err_v5.message.contains("schema-v6"));
+
+        // Rejects malformed neighbor shapes (wrong version, extra key, non-object, bool/string version).
+        for bad_value in [
+            json!({ "schema_version": 2 }),
+            json!({ "schema_version": 0 }),
+            json!({ "schema_version": 1.0 }),
+            json!({ "schema_version": "1" }),
+            json!({ "schema_version": true }),
+            json!({ "schema_version": 1, "stage": 1 }),
+            json!({ "stage": 1 }),
+            json!({}),
+            json!(true),
+        ] {
+            let bad_ability = AbilityIR {
+                cost_schema: Some(json!({
+                    "power_up": bad_value,
+                    "activation_limit": "power_up_once"
+                })),
+                ..AbilityIR::default()
+            };
+            let mut bad_raw = Map::new();
+            bad_raw.insert("power_up".into(), bad_value.clone());
+            bad_raw.insert("activation_limit".into(), json!("power_up_once"));
+            let mut bad_reqs = ActivationRequirements::default();
+            assert!(
+                checked_power_up_descriptor(&v6, &bad_ability, &bad_raw, &mut bad_reqs).is_err(),
+                "expected malformed power_up {bad_value} to fail closed"
+            );
+        }
+
+        // Rejects missing or mismatched cost_schema.power_up.
+        let missing_cost_schema = AbilityIR::default();
+        let mut reqs_missing = ActivationRequirements::default();
+        assert!(
+            checked_power_up_descriptor(&v6, &missing_cost_schema, &raw, &mut reqs_missing)
+                .is_err()
+        );
+        let mismatched_cost_schema = AbilityIR {
+            cost_schema: Some(json!({
+                "power_up": { "schema_version": 2 },
+                "activation_limit": "power_up_once"
+            })),
+            ..AbilityIR::default()
+        };
+        let mut reqs_mismatch = ActivationRequirements::default();
+        assert!(
+            checked_power_up_descriptor(&v6, &mismatched_cost_schema, &raw, &mut reqs_mismatch)
+                .is_err()
+        );
+
+        // Rejects missing or wrong activation_limit (must be "power_up_once").
+        for bad_limit in [None, Some(json!("once_per_turn")), Some(json!("exhaust_once"))] {
+            let mut bad_raw = Map::new();
+            bad_raw.insert("power_up".into(), valid_power_up.clone());
+            if let Some(lim) = bad_limit {
+                bad_raw.insert("activation_limit".into(), lim);
+            }
+            let mut bad_reqs = ActivationRequirements::default();
+            assert!(
+                checked_power_up_descriptor(&v6, &ability, &bad_raw, &mut bad_reqs).is_err(),
+                "expected power_up without power_up_once limit to fail closed"
+            );
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! Wave-9 `earthbend_land` closed validator (split verbatim from `w9_tokens_batch.rs`).
+//! Wave-9 `earthbend_land` closed validator (CR 701.66; split from `w9_tokens_batch.rs`).
 
 use serde_json::{Map, Value};
 
@@ -6,55 +6,206 @@ use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::TokenDefinition;
 
-use crate::lowering::context::{
-    LoweringContext,
-    LoweringResult,
-    allow_keys,
-    err,
-    exact_str,
-    require_keys,
-    str_field,
+use crate::lowering::context::{LoweringContext, LoweringResult, err};
+use crate::lowering::tokens::creation::{
+    EarthbendAmountSpec, EarthbendTargetRef, parse_earthbend_land,
 };
 
-/// exact minimal artifact addition needed.
+/// Validates `earthbend_land` (CR 701.66) under schema v6+ using the canonical
+/// parser in `tokens::creation` and fails closed with the exact missing
+/// `rules-runtime` artifact addition diagnostic.
 ///
-/// Corpus: 26 cards / 28 hits (25 `blocked_native`), all with exact keys
-/// `["amount", "op", "target"]` (`target`: `"$target.0"` [20],
-/// `"$target_group.target_0.0"` [2], `"$target_group.target_1.0"` [2]).
+/// Corpus: 27 cards / 28 hits (all `blocked_native`), all with exact keys
+/// `["amount", "op", "target"]` (`target`: `"$target.0"`,
+/// `"$target_group.target_0.0"`, `"$target_group.target_1.0"`).
+///
+/// Why existing `Operation::*` variants cannot represent this losslessly:
+/// - `Operation::ModifyTargetCharacteristics` is hardcoded to
+///   `layers::set_source_characteristics_until_end_of_turn` (not indefinite).
+/// - `DelayedScheduleTiming` only supports `NextAnyUpkeep`, `EndOfCombat`, and
+///   `NextEndStep` (no target-bound die-or-exile return-to-battlefield-tapped
+///   delayed zone-change trigger).
 ///
 /// Minimal artifact addition:
 /// `Operation::Earthbend { target: u8, amount: AmountExpr }` plus a continuous
-/// 0/0 haste land-creature animation layer and delayed return-to-battlefield-tapped
-/// zone-change trigger on die/exile.
+/// indefinite 0/0 haste land-creature animation layer (preserving land types),
+/// `+1/+1` counters, and a delayed return-to-battlefield-tapped zone-change
+/// trigger on die or exile.
 pub(crate) fn lower_earthbend_land(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if str_field(map, "op") != Some("earthbend_land") {
-        return Err(err("earthbend_land received unexpected `op`"));
-    }
     let raw = Value::Object(map.clone());
-    require_keys(&raw, &["op", "target", "amount"], "earthbend_land")?;
-    allow_keys(&raw, &["op", "target", "amount"], "earthbend_land")?;
-    let target = exact_str(&map["target"], "earthbend_land.target")?;
-    if !matches!(
-        target,
-        "$target.0" | "$target_group.target_0.0" | "$target_group.target_1.0"
-    ) {
-        return Err(err(format!(
-            "earthbend_land has unsupported target binding {target:?}"
-        )));
-    }
-    let amount_ok = map["amount"].as_u64().is_some_and(|n| n >= 1)
-        || map["amount"].get("kind").and_then(Value::as_str).is_some();
-    if !amount_ok {
-        return Err(err(
-            "earthbend_land `amount` must be a positive integer or effect-amount object",
-        ));
-    }
+    let spec = parse_earthbend_land(&raw, ctx.schema_version)?;
+    let target = match spec.target {
+        EarthbendTargetRef::Target0 => "$target.0",
+        EarthbendTargetRef::TargetGroup0 => "$target_group.target_0.0",
+        EarthbendTargetRef::TargetGroup1 => "$target_group.target_1.0",
+    };
+    let amount_kind = match &spec.amount {
+        EarthbendAmountSpec::Fixed { .. } => "fixed",
+        EarthbendAmountSpec::ControllerPublicCounter { .. } => "controller_public_counter_count",
+        EarthbendAmountSpec::PublicQuery(_) => "public_query_effect_amount",
+    };
     Err(err(format!(
-        "earthbend_land (target={target}) is not representable on existing Operation::*; add Operation::Earthbend {{ target, amount }} with permanent 0/0 haste animation, +1/+1 counters, and delayed die/exile return-tapped trigger"
+        "earthbend_land (target={target}, amount_kind={amount_kind}) is not representable on existing Operation::*; add Operation::Earthbend {{ target, amount }} with permanent 0/0 haste animation, +1/+1 counters, and delayed die/exile return-tapped trigger"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn make_record_and_program() -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: "earthbend-test".to_string(),
+            ability_id: "earthbend-test".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "test-earthbend".to_string(),
+            name: "Test Earthbend".to_string(),
+            layout: "normal".to_string(),
+            type_line: "Sorcery".to_string(),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let face = FaceIR {
+            face_id: "front".to_string(),
+            name: "Test Earthbend".to_string(),
+            type_line: "Sorcery".to_string(),
+            ..Default::default()
+        };
+        let program = CardProgram {
+            faces: vec![face],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    fn lower_with_version(version: u16, payload: Value) -> LoweringResult<Operation> {
+        let (record, program) = make_record_and_program();
+        let base = LoweringContext::new(&record, &program, version);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .expect("ability context")
+            .for_instruction(0);
+        lower_earthbend_land(&ctx, payload.as_object().expect("object payload"), &[], &mut Vec::new())
+    }
+
+    #[test]
+    fn schema_v6_gate_rejects_pre_v6_and_reports_earthbend_semantics_on_v6() {
+        let payload = json!({
+            "op": "earthbend_land",
+            "target": "$target.0",
+            "amount": 2
+        });
+
+        let v5_err = lower_with_version(5, payload.clone()).unwrap_err();
+        assert!(
+            v5_err.message.contains("schema-v6"),
+            "expected v6 gate error, got: {}",
+            v5_err.message
+        );
+
+        let v6_err = lower_with_version(6, payload).unwrap_err();
+        assert!(v6_err.message.contains("Operation::Earthbend"));
+        assert!(v6_err.message.contains("0/0 haste animation"));
+        assert!(v6_err.message.contains("+1/+1 counters"));
+        assert!(v6_err.message.contains("die/exile return-tapped trigger"));
+    }
+
+    #[test]
+    fn validates_all_closed_target_bindings_and_supported_amount_forms() {
+        for (target, amount, expected_kind) in [
+            ("$target.0", json!(2), "fixed"),
+            ("$target_group.target_0.0", json!(4), "fixed"),
+            (
+                "$target_group.target_1.0",
+                json!({
+                    "kind": "controller_public_counter_count",
+                    "counter": "experience",
+                    "coefficient": 1,
+                    "schema_version": 1
+                }),
+                "controller_public_counter_count",
+            ),
+        ] {
+            let err = lower_with_version(
+                6,
+                json!({
+                    "op": "earthbend_land",
+                    "target": target,
+                    "amount": amount
+                }),
+            )
+            .unwrap_err();
+            assert!(
+                err.message.contains("Operation::Earthbend")
+                    && err.message.contains(target)
+                    && err.message.contains(expected_kind),
+                "unexpected diagnostic for target={target}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_op_keys_targets_and_amounts() {
+        let cases = [
+            json!({ "op": "other_op", "target": "$target.0", "amount": 2 }),
+            json!({ "op": "earthbend_land", "target": "$target.0" }),
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": 2, "extra": true }),
+            json!({ "op": "earthbend_land", "target": "$target.1", "amount": 2 }),
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": 0 }),
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": -1 }),
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": "two" }),
+            json!({ "op": "earthbend_land", "target": "$target.0", "amount": {} }),
+            json!({
+                "op": "earthbend_land",
+                "target": "$target.0",
+                "amount": { "kind": "unknown_kind" }
+            }),
+            json!({
+                "op": "earthbend_land",
+                "target": "$target.0",
+                "amount": {
+                    "kind": "controller_public_counter_count",
+                    "counter": "",
+                    "coefficient": 1,
+                    "schema_version": 1
+                }
+            }),
+            json!({
+                "op": "earthbend_land",
+                "target": "$target.0",
+                "amount": {
+                    "kind": "controller_public_counter_count",
+                    "counter": "experience",
+                    "coefficient": 0,
+                    "schema_version": 1
+                }
+            }),
+        ];
+
+        for payload in cases {
+            let err = lower_with_version(6, payload.clone()).unwrap_err();
+            assert!(
+                !err.message.contains("Operation::Earthbend"),
+                "malformed payload {payload} bypassed validation: {}",
+                err.message
+            );
+        }
+    }
 }

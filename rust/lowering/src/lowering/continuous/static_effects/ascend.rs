@@ -53,6 +53,9 @@ impl W8hStaticSpec {
     }
 }
 
+/// CR 702.131a: Minimum permanents controlled to receive the city's blessing from ascend.
+pub(crate) const ASCEND_PERMANENT_THRESHOLD: usize = 10;
+
 /// Typed spec for `ability.static.ascend.v1` (CR 702.131a).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +66,27 @@ pub(crate) struct AscendStaticSpec {
 impl AscendStaticSpec {
     pub(crate) const fn requires_v6(&self) -> bool {
         true
+    }
+
+    pub(crate) const fn permanent_threshold(&self) -> usize {
+        ASCEND_PERMANENT_THRESHOLD
+    }
+
+    /// CR 702.131c: Once a player gets the city's blessing, they keep it for
+    /// the rest of the game even if they later control fewer than ten permanents
+    /// or the permanent with ascend leaves the battlefield.
+    pub(crate) const fn is_sticky(&self) -> bool {
+        true
+    }
+
+    /// Returns whether the controller should newly receive the city's blessing
+    /// under CR 702.131a/b. Returns `false` if already blessed (idempotent).
+    pub(crate) const fn should_grant_citys_blessing(
+        permanent_count: usize,
+        already_blessed: bool,
+        has_active_ascend: bool,
+    ) -> bool {
+        !already_blessed && has_active_ascend && permanent_count >= ASCEND_PERMANENT_THRESHOLD
     }
 
     pub(crate) fn validate(&self) -> LoweringResult<()> {
@@ -281,5 +305,115 @@ mod tests {
         });
         let ab_extra = make_ability(&[CAP_CITYS_BLESSING], extra_key);
         assert!(lower_ascend_v1(&ctx_v6, &ab_extra, &ab_extra.handlers[0]).is_err());
+    }
+
+    #[test]
+    fn ascend_v1_rejects_malformed_envelopes_and_non_static_shells() {
+        let record = CardRecord::default();
+        let program = sample_program();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        // Wrong schema_version in handler.
+        let bad_ver = json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_ASCEND_V1,
+            "schema_version": 2
+        });
+        let ab_bad_ver = make_ability(&[CAP_CITYS_BLESSING], bad_ver);
+        assert!(lower_ascend_v1(&ctx_v6, &ab_bad_ver, &ab_bad_ver.handlers[0]).is_err());
+
+        // Wrong event in handler.
+        let bad_event = json!({
+            "event": "spell.resolve",
+            "handler_id": HANDLER_ASCEND_V1,
+            "schema_version": 1
+        });
+        let ab_bad_event = make_ability(&[CAP_CITYS_BLESSING], bad_event);
+        assert!(lower_ascend_v1(&ctx_v6, &ab_bad_event, &ab_bad_event.handlers[0]).is_err());
+
+        // Wrong handler_id.
+        let bad_id = json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": "ability.static.other.v1",
+            "schema_version": 1
+        });
+        let ab_bad_id = make_ability(&[CAP_CITYS_BLESSING], bad_id);
+        assert!(lower_ascend_v1(&ctx_v6, &ab_bad_id, &ab_bad_id.handlers[0]).is_err());
+
+        // Missing required schema_version key.
+        let missing_ver = json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_ASCEND_V1
+        });
+        let ab_missing_ver = make_ability(&[CAP_CITYS_BLESSING], missing_ver);
+        assert!(lower_ascend_v1(&ctx_v6, &ab_missing_ver, &ab_missing_ver.handlers[0]).is_err());
+
+        // Non-battlefield active_zone.
+        let valid_handler = json!({
+            "event": EVENT_EVALUATE,
+            "handler_id": HANDLER_ASCEND_V1,
+            "schema_version": 1
+        });
+        let mut wrong_zone = make_ability(&[CAP_CITYS_BLESSING], valid_handler.clone());
+        wrong_zone.active_zone = "graveyard".to_string();
+        assert!(lower_ascend_v1(&ctx_v6, &wrong_zone, &wrong_zone.handlers[0]).is_err());
+
+        // Non-empty effects forbidden on static shell.
+        let mut with_effect = make_ability(&[CAP_CITYS_BLESSING], valid_handler);
+        with_effect.effects.push(json!({"opcode": "noop"}));
+        assert!(lower_ascend_v1(&ctx_v6, &with_effect, &with_effect.handlers[0]).is_err());
+
+        // Direct spec validation rejects non-v1.
+        assert!(AscendStaticSpec { schema_version: 0 }.validate().is_err());
+        assert!(AscendStaticSpec { schema_version: 2 }.validate().is_err());
+    }
+
+    #[test]
+    fn ascend_v1_citys_blessing_threshold_and_sticky_semantics() {
+        let spec = AscendStaticSpec { schema_version: 1 };
+        assert!(spec.requires_v6());
+        assert_eq!(spec.permanent_threshold(), 10);
+        assert!(spec.is_sticky());
+
+        // Negative: fewer than 10 permanents with active ascend does not grant.
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            0, false, true
+        ));
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            9, false, true
+        ));
+
+        // Negative: 10+ permanents without an active ascend source does not grant.
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            10, false, false
+        ));
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            12, false, false
+        ));
+
+        // Positive: crossing to 10 (or more) with active ascend grants city's blessing.
+        assert!(AscendStaticSpec::should_grant_citys_blessing(
+            10, false, true
+        ));
+        assert!(AscendStaticSpec::should_grant_citys_blessing(
+            11, false, true
+        ));
+
+        // Sticky/idempotent: once blessed, dropping to 9 or losing ascend does not
+        // revoke (and never re-grants).
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            9, true, true
+        ));
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            9, true, false
+        ));
+        assert!(!AscendStaticSpec::should_grant_citys_blessing(
+            10, true, true
+        ));
+
+        // Serde roundtrip for typed spec and W8hStaticSpec envelope.
+        let encoded = serde_json::to_string(&W8hStaticSpec::Ascend(spec)).expect("serialize");
+        let decoded: W8hStaticSpec = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, W8hStaticSpec::Ascend(spec));
     }
 }

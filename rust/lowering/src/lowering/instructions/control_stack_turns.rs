@@ -22,14 +22,17 @@ pub(crate) mod turn_control;
 
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
+use _np_rules_native::game::artifacts::instruction::{
+    Operation, OptionalPaymentCost, RecipientRef,
+};
 use _np_rules_native::game::artifacts::instruction_path::{
     EffectCondition,
     InstructionBranch,
     MAX_CHILD_DEPTH,
 };
 use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{LibraryInstruction, TokenDefinition};
+use _np_rules_native::game::artifacts::{LibraryInstruction, ObjectPredicate, TokenDefinition};
+use _np_rules_native::game::state::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringError,
@@ -1149,6 +1152,9 @@ fn lower_optional_mana_payment_base(
             "offer_optional_mana_payment requires schema version 6+",
         ));
     }
+    if map.contains_key("action") {
+        return lower_commander_learn(map);
+    }
     let payment_price = if let Some(payment_val) = map.get("payment") {
         let payment = payment_val
             .as_object()
@@ -1305,6 +1311,41 @@ fn lower_optional_mana_payment_base(
         price,
         then_body,
         else_body,
+    })
+}
+
+fn lower_commander_learn(map: &Map<String, Value>) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "action", "player", "rules_scope", "schema_version"])?;
+    if str_field(map, "action") != Some("learn") {
+        return Err(err(
+            "offer_optional_mana_payment only supports `action == \"learn\"`",
+        ));
+    }
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err(
+            "commander learn action requires `$controller` player",
+        ));
+    }
+    if str_field(map, "rules_scope") != Some("commander") {
+        return Err(err(
+            "learn action requires `rules_scope == \"commander\"`",
+        ));
+    }
+    if as_u16(&map["schema_version"]) != Some(5) {
+        return Err(err("commander learn action requires schema_version 5"));
+    }
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller,
+        cost: OptionalPaymentCost::Discard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            },
+            amount: 1,
+        },
+        then_body: vec![Operation::Draw { amount: 1 }],
+        else_body: Vec::new(),
+        mandatory: false,
     })
 }
 
@@ -1502,5 +1543,145 @@ mod tests {
         let map = op.as_object().unwrap();
         let mut derivatives = Vec::new();
         assert!(lower_conditional(&ctx, map, &[], &mut derivatives).is_err());
+    }
+
+    fn commander_learn_op() -> Value {
+        json!({
+            "action": "learn",
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "rules_scope": "commander",
+            "schema_version": 5
+        })
+    }
+
+    #[test]
+    fn lower_optional_mana_payment_lowers_commander_learn_to_optional_discard_draw() {
+        let op = commander_learn_op();
+        let (rec, prog) = make_spell_ctx_data(vec![op.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let map = op.as_object().unwrap();
+        let mut derivatives = Vec::new();
+        let lowered = lower_optional_mana_payment(&ctx, map, &[], &mut derivatives)
+            .expect("commander learn should lower on v6+");
+        assert!(derivatives.is_empty());
+        assert_eq!(
+            lowered,
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::Discard {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..ObjectPredicate::default()
+                    },
+                    amount: 1,
+                },
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+                mandatory: false,
+            }
+        );
+    }
+
+    #[test]
+    fn lower_optional_mana_payment_allows_decline_and_no_lesson_branch_for_commander_learn() {
+        let op = commander_learn_op();
+        let (rec, prog) = make_spell_ctx_data(vec![op.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let map = op.as_object().unwrap();
+        let mut derivatives = Vec::new();
+        let lowered = lower_optional_mana_payment(&ctx, map, &[], &mut derivatives)
+            .expect("commander learn should lower");
+        match lowered {
+            Operation::OfferOptionalPayment {
+                payer,
+                cost,
+                then_body,
+                else_body,
+                mandatory,
+            } => {
+                // Decline is always legal (mandatory: false) with no outside-game Lesson fetch
+                // and no free draw without paying the discard cost.
+                assert_eq!(payer, RecipientRef::Controller);
+                assert!(!mandatory);
+                assert!(matches!(
+                    cost,
+                    OptionalPaymentCost::Discard {
+                        amount: 1,
+                        predicate,
+                    } if predicate.zones == vec![Zone::Hand]
+                ));
+                assert_eq!(then_body, vec![Operation::Draw { amount: 1 }]);
+                assert!(else_body.is_empty());
+            }
+            other => panic!("expected OfferOptionalPayment for commander learn, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lower_optional_mana_payment_rejects_malformed_and_pre_v6_commander_learn() {
+        let base_op = commander_learn_op();
+        let (rec, prog) = make_spell_ctx_data(vec![base_op.clone()]);
+
+        // Pre-v6 schema gate.
+        let pre_v6_base = LoweringContext::new(&rec, &prog, 5);
+        let pre_v6_ctx = pre_v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivatives = Vec::new();
+        assert!(
+            lower_optional_mana_payment(&pre_v6_ctx, base_op.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
+
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let mut wrong_scope = base_op.clone();
+        wrong_scope["rules_scope"] = json!("constructed");
+        assert!(
+            lower_optional_mana_payment(&v6_ctx, wrong_scope.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
+
+        let mut wrong_action = base_op.clone();
+        wrong_action["action"] = json!("venture");
+        assert!(
+            lower_optional_mana_payment(&v6_ctx, wrong_action.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
+
+        let mut wrong_player = base_op.clone();
+        wrong_player["player"] = json!("$target.0");
+        assert!(
+            lower_optional_mana_payment(&v6_ctx, wrong_player.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
+
+        let mut wrong_ver = base_op.clone();
+        wrong_ver["schema_version"] = json!(6);
+        assert!(
+            lower_optional_mana_payment(&v6_ctx, wrong_ver.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
+
+        let mut extra_field = base_op;
+        extra_field["lesson_zone"] = json!("outside_game");
+        assert!(
+            lower_optional_mana_payment(&v6_ctx, extra_field.as_object().unwrap(), &[], &mut derivatives)
+                .is_err()
+        );
     }
 }

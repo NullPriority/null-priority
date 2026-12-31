@@ -4,16 +4,27 @@ pub(crate) mod time_counters;
 
 pub(crate) mod step_begin;
 use _np_rules_native::game::artifacts::AbilityKind;
+use _np_rules_native::game::artifacts::quantity::{PreviousTurnSpellMode, PublicCondition};
 use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::events::{InterveningCondition, SourceRoster, StepPlayer, Timing};
+use _np_rules_native::game::events::{
+    InterveningCondition, SourceRoster, StepPlayer, Timing, UsageLimit,
+};
 use _np_rules_native::game::scheduler::Step;
-use serde_json::Value;
+use serde_json::{Value, json};
 use super::super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::super::input::AbilityIR;
 
-use super::common::{build_subscription, condition_opt, conjuncts, exact_i32_value, exact_nonneg_i32_value, is_atom, non_null_opt, parse_live_limit, parse_player_relation, source_roster};
-use super::intervening::{PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition, fixed_source_counter_condition, fixed_source_counter_shape, lower_creature_power_exists, parse_battlefield_count_intervening, parse_source_counter_intervening};
-use super::COVERAGE_BATCH;
+use super::common::{
+    build_subscription, condition_opt, conjuncts, exact_i32_value, exact_nonneg_i32_value,
+    is_atom, json_exact_eq, non_null_opt, parse_live_limit, parse_player_relation, source_roster,
+};
+use super::intervening::{
+    PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition,
+    fixed_source_counter_condition, fixed_source_counter_shape, lower_creature_power_exists,
+    lower_previous_turn_spell_intervening, parse_battlefield_count_intervening,
+    parse_source_counter_intervening,
+};
+use super::{COVERAGE_BATCH, COVERAGE_INTERVENING};
 
 const STEP_NAMES: &[(&str, Step)] = &[
     ("untap", Step::Untap),
@@ -211,6 +222,88 @@ fn intervening_step(
     Ok(guard.map(|g| (stage, g)))
 }
 
+fn has_linked_transform_face(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {
+    if ctx.record.layout != "transform"
+        || ctx.record.faces.len() != 2
+        || ctx.program.faces.len() != 2
+    {
+        return false;
+    }
+    let Some(active_face) = ctx.face else {
+        return false;
+    };
+    let active_id = active_face.face_id.trim();
+    if active_id.is_empty() || ability.resolved_face_id() != Some(active_id) {
+        return false;
+    }
+    let active_count = ctx
+        .program
+        .faces
+        .iter()
+        .filter(|face| face.face_id.trim() == active_id)
+        .count();
+    if active_count != 1 {
+        return false;
+    }
+    ctx.program.faces.iter().any(|face| {
+        let id = face.face_id.trim();
+        !id.is_empty() && id != active_id
+    })
+}
+
+fn previous_turn_spell_transform_step(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    source: SourceRoster,
+    limit: Option<UsageLimit>,
+    condition: Option<&Value>,
+) -> Option<InterveningCondition> {
+    if source != SourceRoster::Battlefield
+        || limit.is_some()
+        || !ability.has_coverage(COVERAGE_INTERVENING)
+        || !ability.handlers.is_empty()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || non_null_opt(&ability.target_schema).is_some()
+        || ability.destination.is_some()
+        || !has_linked_transform_face(ctx, ability)
+    {
+        return None;
+    }
+    let [effect] = ability.effects.as_slice() else {
+        return None;
+    };
+    if !json_exact_eq(
+        effect,
+        &json!({
+            "op": "transform",
+            "card": "$source.zone_object",
+            "expected_transform_count": "$source.transform_count",
+        }),
+    ) {
+        return None;
+    }
+    let guard = lower_previous_turn_spell_intervening(ctx.schema_version, condition?)?;
+    let expected_template = match &guard {
+        InterveningCondition::Public {
+            condition:
+                PublicCondition::PreviousTurnSpellCondition {
+                    mode: PreviousTurnSpellMode::NoSpells,
+                },
+        } => "previous-turn-no-spells-self-transform-v1",
+        InterveningCondition::Public {
+            condition:
+                PublicCondition::PreviousTurnSpellCondition {
+                    mode: PreviousTurnSpellMode::OnePlayerTwoOrMore,
+                },
+        } => "previous-turn-player-two-spells-self-transform-v1",
+        _ => return None,
+    };
+    if ability.template_id() != Some(expected_template) {
+        return None;
+    }
+    Some(guard)
+}
+
 pub(super) fn lower_step_or_draw_subscription(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -236,15 +329,23 @@ pub(super) fn lower_step_or_draw_subscription(
             Some(stage) => (stage, None),
             None => match intervening_step(schema_version, condition)? {
                 Some((stage, guard)) => (stage, Some(guard)),
-                None => {
-                    if schema_version >= 6
-                        && let crate::lowering::triggers::steps_and_draw::step_begin::StepBeginClassification::Lowered(kind) =
-                            crate::lowering::triggers::steps_and_draw::step_begin::classify_step_begin_w8(ctx, ability)
-                    {
-                        return Ok(Some(kind));
+                None => match previous_turn_spell_transform_step(
+                    ctx, ability, source, limit, condition,
+                ) {
+                    Some(guard) => (
+                        (StepPlayer::Controller(PlayerRelation::Any), Step::Upkeep),
+                        Some(guard),
+                    ),
+                    None => {
+                        if schema_version >= 6
+                            && let crate::lowering::triggers::steps_and_draw::step_begin::StepBeginClassification::Lowered(kind) =
+                                crate::lowering::triggers::steps_and_draw::step_begin::classify_step_begin_w8(ctx, ability)
+                        {
+                            return Ok(Some(kind));
+                        }
+                        return Ok(None);
                     }
-                    return Ok(None);
-                }
+                },
             },
         };
         let (player, step) = stage;
@@ -318,14 +419,12 @@ mod tests {
     use super::*;
     use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
     use _np_rules_native::game::artifacts::quantity::{
-        ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+        ConditionSubject, QueryDomain, QueryQuantity, QueryReduction,
     };
     use _np_rules_native::game::artifacts::trigger::TriggerEvent;
     use _np_rules_native::game::events::{Cardinality, Subscription};
     use _np_rules_native::game::state::Zone;
-    use serde_json::json;
-    use crate::lowering::input::{CardProgram, CardRecord};
-    use crate::lowering::triggers::COVERAGE_INTERVENING;
+    use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
 
     fn make_ability(
         event: &str,
@@ -516,5 +615,307 @@ mod tests {
             &[],
         );
         assert_eq!(run_lower(6, &gy_draw).unwrap(), None);
+    }
+
+    fn transform_fixture(
+        active_face_id: &str,
+        mode: &str,
+        template_id: &str,
+    ) -> (CardRecord, CardProgram, AbilityIR) {
+        let record = CardRecord {
+            layout: "transform".to_string(),
+            faces: vec![
+                FaceIR {
+                    name: "Day Face".to_string(),
+                    ..FaceIR::default()
+                },
+                FaceIR {
+                    name: "Night Face".to_string(),
+                    ..FaceIR::default()
+                },
+            ],
+            ..CardRecord::default()
+        };
+        let program = CardProgram {
+            faces: vec![
+                FaceIR {
+                    face_id: "Day Face".to_string(),
+                    name: "Day Face".to_string(),
+                    ..FaceIR::default()
+                },
+                FaceIR {
+                    face_id: "Night Face".to_string(),
+                    name: "Night Face".to_string(),
+                    ..FaceIR::default()
+                },
+            ],
+            ..CardProgram::default()
+        };
+        let ability = AbilityIR {
+            key: format!("{active_face_id}:n1"),
+            ability_id: "n1".to_string(),
+            face_id: Some(active_face_id.to_string()),
+            event: "step.begin".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            coverage: vec![COVERAGE_INTERVENING.to_string()],
+            effects: vec![json!({
+                "op": "transform",
+                "card": "$source.zone_object",
+                "expected_transform_count": "$source.transform_count",
+            })],
+            event_condition: Some(json!({
+                "field": "previous_turn_spell_transform_condition",
+                "mode": mode,
+                "op": "eq",
+                "value": true,
+            })),
+            provenance: json!({
+                "face_id": active_face_id,
+                "template_id": template_id,
+            }),
+            ..AbilityIR::default()
+        };
+        (record, program, ability)
+    }
+
+    fn run_transform_lower(
+        schema_version: u16,
+        record: &CardRecord,
+        program: &CardProgram,
+        ability: &AbilityIR,
+    ) -> LoweringResult<Option<AbilityKind>> {
+        let base_ctx = LoweringContext::new(record, program, schema_version);
+        let ctx = base_ctx.for_ability(ability)?;
+        lower_step_or_draw_subscription(&ctx, ability)
+    }
+
+    #[test]
+    fn lowers_previous_turn_spell_transform_upkeep_for_any_player_on_v6() {
+        for (face_id, raw_mode, template_id, expected_mode) in [
+            (
+                "Day Face",
+                "no_spells",
+                "previous-turn-no-spells-self-transform-v1",
+                PreviousTurnSpellMode::NoSpells,
+            ),
+            (
+                "Night Face",
+                "one_player_two_or_more",
+                "previous-turn-player-two-spells-self-transform-v1",
+                PreviousTurnSpellMode::OnePlayerTwoOrMore,
+            ),
+        ] {
+            let (record, program, ability) = transform_fixture(face_id, raw_mode, template_id);
+            assert_eq!(
+                run_transform_lower(6, &record, &program, &ability).unwrap(),
+                Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Step {
+                            step: Step::Upkeep,
+                            player: StepPlayer::Controller(PlayerRelation::Any),
+                            only_first_postcombat_main: false,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: Some(InterveningCondition::Public {
+                            condition: PublicCondition::PreviousTurnSpellCondition {
+                                mode: expected_mode,
+                            },
+                        }),
+                    }),
+                })
+            );
+            assert_eq!(
+                run_transform_lower(5, &record, &program, &ability).unwrap(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_previous_turn_spell_transform_upkeep_variants() {
+        // Adjacent malformed mode (two players casting once each != one player casting twice).
+        let (record, program, bad_mode) = transform_fixture(
+            "Night Face",
+            "two_spells_total",
+            "previous-turn-player-two-spells-self-transform-v1",
+        );
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &bad_mode).unwrap(),
+            None
+        );
+
+        // Template/mode mismatch.
+        let (record, program, mismatched_template) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-player-two-spells-self-transform-v1",
+        );
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &mismatched_template).unwrap(),
+            None
+        );
+
+        // Extra key, wrong op, non-bool value, and false value.
+        let (record, program, mut extra_key) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        extra_key.event_condition = Some(json!({
+            "field": "previous_turn_spell_transform_condition",
+            "mode": "no_spells",
+            "op": "eq",
+            "value": true,
+            "extra": 1,
+        }));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &extra_key).unwrap(),
+            None
+        );
+
+        let (record, program, mut wrong_op) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        wrong_op.event_condition = Some(json!({
+            "field": "previous_turn_spell_transform_condition",
+            "mode": "no_spells",
+            "op": "truthy",
+            "value": true,
+        }));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &wrong_op).unwrap(),
+            None
+        );
+
+        let (record, program, mut int_value) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        int_value.event_condition = Some(json!({
+            "field": "previous_turn_spell_transform_condition",
+            "mode": "no_spells",
+            "op": "eq",
+            "value": 1,
+        }));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &int_value).unwrap(),
+            None
+        );
+
+        let (record, program, mut false_value) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        false_value.event_condition = Some(json!({
+            "field": "previous_turn_spell_transform_condition",
+            "mode": "no_spells",
+            "op": "eq",
+            "value": false,
+        }));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &false_value).unwrap(),
+            None
+        );
+
+        // Missing intervening coverage, non-battlefield zone, trigger_limit, target_schema.
+        let (record, program, mut no_cov) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        no_cov.coverage.clear();
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &no_cov).unwrap(),
+            None
+        );
+
+        let (record, program, mut gy) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        gy.active_zone = "graveyard".to_string();
+        assert_eq!(run_transform_lower(6, &record, &program, &gy).unwrap(), None);
+
+        let (record, program, mut limited) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        limited.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &limited).unwrap(),
+            None
+        );
+
+        let (record, program, mut targeted) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        targeted.target_schema = Some(json!({"min": 1, "max": 1}));
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &targeted).unwrap(),
+            None
+        );
+
+        // Wrong effect shape (missing expected_transform_count or non-self target).
+        let (record, program, mut bad_effect) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        bad_effect.effects = vec![json!({"op": "transform", "card": "$source.zone_object"})];
+        assert_eq!(
+            run_transform_lower(6, &record, &program, &bad_effect).unwrap(),
+            None
+        );
+
+        // Non-transform layout, missing linked face, and unrelated active face.
+        let (mut mdfc_record, program, ability) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        mdfc_record.layout = "modal_dfc".to_string();
+        assert_eq!(
+            run_transform_lower(6, &mdfc_record, &program, &ability).unwrap(),
+            None
+        );
+
+        let (record, mut dup_program, ability) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        dup_program.faces[1].face_id = "Day Face".to_string();
+        assert_eq!(
+            run_transform_lower(6, &record, &dup_program, &ability).unwrap(),
+            None
+        );
+
+        let (record, program, ability) = transform_fixture(
+            "Day Face",
+            "no_spells",
+            "previous-turn-no-spells-self-transform-v1",
+        );
+        let wrong_face_ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&ability)
+            .unwrap();
+        let mismatched_ctx = LoweringContext {
+            face: Some(&program.faces[1]),
+            ..wrong_face_ctx
+        };
+        assert_eq!(
+            lower_step_or_draw_subscription(&mismatched_ctx, &ability).unwrap(),
+            None
+        );
     }
 }

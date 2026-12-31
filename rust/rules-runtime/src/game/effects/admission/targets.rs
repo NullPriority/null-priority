@@ -302,7 +302,9 @@ pub(super) fn operation_target_is_supported(
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
         ),
         Operation::LifeBatch { batch } => {
-            if matches!(batch.losers, RecipientRef::TargetController { .. }) {
+            if matches!(batch.losers, RecipientRef::ContextPlayer) {
+                false
+            } else if matches!(batch.losers, RecipientRef::TargetController { .. }) {
                 schema_version >= 6
                     && (permanent
                         || matches!(

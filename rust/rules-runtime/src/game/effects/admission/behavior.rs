@@ -226,6 +226,14 @@ pub(super) fn validate_behavior(
                     ability.id
                 )));
             }
+            if batch.losers == RecipientRef::ContextPlayer
+                && !matches!(ability.kind, AbilityKind::Triggered { .. })
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks a trigger context player binding",
+                    ability.id
+                )));
+            }
             if matches!(batch.losers, RecipientRef::TargetController { .. })
                 && catalog.schema_version() < 6
             {

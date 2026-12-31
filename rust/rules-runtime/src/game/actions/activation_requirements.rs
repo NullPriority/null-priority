@@ -305,6 +305,10 @@ mod tests {
                 ActivationUseLimit::OncePerObject,
                 "once-per-object-ab".to_string(),
             ),
+            (
+                ActivationUseLimit::PowerUpOnce,
+                "power-up-once-ab".to_string(),
+            ),
         ] {
             let requirements = ActivationRequirements {
                 limit: Some(limit),

@@ -210,6 +210,7 @@ impl LifeBatch {
                     | RecipientRef::AnnouncedTarget { .. }
                     | RecipientRef::TargetController { .. }
                     | RecipientRef::DeclaredAttack
+                    | RecipientRef::ContextPlayer
             ))
             && match &self.gain {
                 CompanionGain::None => true,

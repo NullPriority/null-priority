@@ -184,10 +184,73 @@ pub(crate) struct MonstrositySpec {
     pub(crate) amount: MonstrosityAmountSpec,
 }
 
+/// Ordered resolution step required by CR 701.31a for `monstrosity`.
+///
+/// The permanent must first be checked for an existing `monstrous_value`
+/// designation (NOT `+1/+1` counters). If not yet monstrous, `+1/+1` counters
+/// are placed (subject to replacement effects) and then the permanent receives
+/// its once-only `BecomeMonstrous(n)` designation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MonstrosityStep {
+    /// Put `amount` `+1/+1` counters on `$source` (replacement effects apply).
+    PutPlusOnePlusOneCounters,
+    /// Commit `PermanentStatusChange::BecomeMonstrous(amount)` on `$source`.
+    DesignateMonstrous,
+}
+
+/// Typed CR 701.31a resolution contract for a validated `monstrosity` node.
+///
+/// Encodes the exact ordering and runtime prerequisites so future
+/// `Operation::Monstrosity` lowering cannot accidentally regress to
+/// `adapt`-style counter checks or drop `Maester Seymour`'s dynamic query.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MonstrosityResolutionContract {
+    /// Already-monstrous permanent is a no-op (never gated by `+1/+1` counters).
+    pub(crate) already_monstrous_noop: bool,
+    /// Exact resolution ordering: counters first, then designation.
+    pub(crate) steps: [MonstrosityStep; 2],
+    /// Even an evaluated amount of `0` designates the permanent monstrous once.
+    pub(crate) zero_amount_designates: bool,
+    /// True for dynamic `public_query_effect_amount` (`Maester Seymour`).
+    pub(crate) requires_public_query_total_counters: bool,
+}
+
 impl MonstrositySpec {
-    pub(crate) fn missing_variant_diagnostic(&self) -> &'static str {
-        "fixed_self_counter_keyword_action `monstrosity` is unrepresented; requires monstrous permanent designation + `Operation::Monstrosity { amount }`"
+    pub(crate) fn resolution_contract(&self) -> MonstrosityResolutionContract {
+        MonstrosityResolutionContract {
+            already_monstrous_noop: true,
+            steps: [
+                MonstrosityStep::PutPlusOnePlusOneCounters,
+                MonstrosityStep::DesignateMonstrous,
+            ],
+            zero_amount_designates: true,
+            requires_public_query_total_counters: matches!(
+                self.amount,
+                MonstrosityAmountSpec::PublicQueryEffectAmount { .. }
+            ),
+        }
     }
+
+    pub(crate) fn missing_variant_diagnostic(&self) -> &'static str {
+        match self.amount {
+            MonstrosityAmountSpec::Fixed(_) => {
+                "fixed_self_counter_keyword_action `monstrosity` is unrepresented; requires monstrous permanent designation + `Operation::Monstrosity { amount }`"
+            }
+            MonstrosityAmountSpec::PublicQueryEffectAmount { .. } => {
+                "fixed_self_counter_keyword_action `monstrosity` is unrepresented; requires monstrous permanent designation + `Operation::Monstrosity { amount }` + `QueryReduction::TotalCounters` for `public_query_effect_amount`"
+            }
+        }
+    }
+}
+
+#[inline]
+fn reject_monstrosity_targets(targets: &[TargetRequirement]) -> LoweringResult<()> {
+    if !targets.is_empty() {
+        return Err(LoweringError::native(
+            "monstrosity does not accept target slots",
+        ));
+    }
+    Ok(())
 }
 
 /// Parse and strictly validate a `fixed_self_counter_keyword_action` `monstrosity` node.
@@ -276,14 +339,15 @@ pub(crate) fn parse_monstrosity(
     })
 }
 
-/// Fail-closed lowering entrypoint ready to hook into `w9_counters_sets::lower_adapt`.
+/// Fail-closed lowering entrypoint called from `instructions::counters_tokens::adapt::lower_adapt`.
 pub(crate) fn lower_monstrosity(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let spec = parse_monstrosity(ctx.schema_version, map)?;
+    reject_monstrosity_targets(targets)?;
     Err(LoweringError::native(spec.missing_variant_diagnostic()))
 }
 
@@ -393,5 +457,137 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn test_monstrosity_resolution_contract_ordering_and_noop() {
+        let fixed_node = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 1
+        }));
+        let fixed_spec = parse_monstrosity(6, &fixed_node).expect("valid fixed monstrosity");
+        let fixed_contract = fixed_spec.resolution_contract();
+        assert!(fixed_contract.already_monstrous_noop);
+        assert_eq!(
+            fixed_contract.steps,
+            [
+                MonstrosityStep::PutPlusOnePlusOneCounters,
+                MonstrosityStep::DesignateMonstrous,
+            ]
+        );
+        assert!(fixed_contract.zero_amount_designates);
+        assert!(!fixed_contract.requires_public_query_total_counters);
+        assert!(!fixed_spec
+            .missing_variant_diagnostic()
+            .contains("QueryReduction::TotalCounters"));
+        assert!(reject_monstrosity_targets(&[]).is_ok());
+
+        let dynamic_node = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": {
+                "binding_id": "front:front:n2:quantity:x:controlled-creature-counter-monstrosity",
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {"reduction": "total_counters"},
+                "schema_version": 2
+            }
+        }));
+        let dynamic_spec =
+            parse_monstrosity(6, &dynamic_node).expect("valid dynamic monstrosity");
+        let dynamic_contract = dynamic_spec.resolution_contract();
+        assert!(dynamic_contract.already_monstrous_noop);
+        assert_eq!(
+            dynamic_contract.steps,
+            [
+                MonstrosityStep::PutPlusOnePlusOneCounters,
+                MonstrosityStep::DesignateMonstrous,
+            ]
+        );
+        assert!(dynamic_contract.zero_amount_designates);
+        assert!(dynamic_contract.requires_public_query_total_counters);
+        assert!(dynamic_spec
+            .missing_variant_diagnostic()
+            .contains("QueryReduction::TotalCounters"));
+    }
+
+    #[test]
+    fn test_monstrosity_malformed_and_v6_gate() {
+        let valid = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 3
+        }));
+        assert!(parse_monstrosity(5, &valid).is_err());
+
+        let bad_op = as_map(json!({
+            "op": "adapt",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 3
+        }));
+        assert!(parse_monstrosity(6, &bad_op).is_err());
+
+        let bad_action = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "adapt",
+            "amount": 3
+        }));
+        assert!(parse_monstrosity(6, &bad_action).is_err());
+
+        let bad_source = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$target",
+            "action": "monstrosity",
+            "amount": 3
+        }));
+        assert!(parse_monstrosity(6, &bad_source).is_err());
+
+        let bad_dyn_kind = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": {
+                "binding_id": "b",
+                "coefficient": 1,
+                "kind": "other_kind",
+                "quantity": {"reduction": "total_counters"},
+                "schema_version": 2
+            }
+        }));
+        assert!(parse_monstrosity(6, &bad_dyn_kind).is_err());
+
+        let bad_dyn_sv = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": {
+                "binding_id": "b",
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {"reduction": "total_counters"},
+                "schema_version": 1
+            }
+        }));
+        assert!(parse_monstrosity(6, &bad_dyn_sv).is_err());
+
+        let bad_dyn_qty = as_map(json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": {
+                "binding_id": "b",
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": "not_an_object",
+                "schema_version": 2
+            }
+        }));
+        assert!(parse_monstrosity(6, &bad_dyn_qty).is_err());
     }
 }
